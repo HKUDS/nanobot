@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 INTERNAL_CONTINUATION_META = "_internal_continuation"
 SKIP_USER_PERSIST_META = "_skip_user_persist"
+SUBAGENT_INITIAL_INPUT_META = "_subagent_initial_input"
 _ITERATION_LIMIT_META = "_stopped_at_iteration_limit"
 
 

@@ -26,7 +26,6 @@ class SubagentStatus:
     phase: str = "queued"
     owner: str = ""
     state: SubagentState = "queued"
-    receipts: dict[str, str] = field(default_factory=dict)
     result: str | None = None
     partial: bool = False
     iteration: int = 0
@@ -58,7 +57,6 @@ class SubagentStatus:
             "iteration": self.iteration,
             "tool_events": [dict(event) for event in self.tool_events],
             "usage": self.usage.to_dict() if self.usage is not None else None,
-            "receipts": dict(self.receipts),
             "result": self.result,
             "partial": self.partial,
             "stop_reason": self.stop_reason,

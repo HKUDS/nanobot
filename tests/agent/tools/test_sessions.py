@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from nanobot.agent.subagent_sessions import SubagentSessions
+from nanobot.agent.subagent_status import SubagentStatus
 from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.loader import ToolLoader
 from nanobot.agent.tools.registry import ToolRegistry
@@ -663,3 +665,88 @@ async def test_session_tools_hide_duplicate_or_stolen_sdk_handles(tmp_path, monk
         assert read_result.is_error and "session not found" in str(read_result)
         reassigned = await resolve(current.name)
         assert reassigned is not None and reassigned.session_key == "sdk:older"
+
+
+@pytest.mark.asyncio
+async def test_read_session_reads_owned_subagents_without_leaking_to_foreign_sessions_or_search(tmp_path):
+    async with _open_manager(tmp_path, "subagent_read") as manager:
+        _save_session(
+            manager,
+            "websocket:parent",
+            title="Parent chat",
+            messages=[{"role": "user", "content": "delegate work"}],
+        )
+        _save_session(
+            manager,
+            "websocket:other",
+            title="Other chat",
+            messages=[{"role": "user", "content": "unrelated"}],
+        )
+        subagents = SubagentSessions(manager)
+        status = SubagentStatus(
+            task_id="task-1",
+            revision=1,
+            label="Audit config",
+            task_description="Inspect config for secret needle",
+            started_at=1.0,
+            owner="websocket:parent",
+        )
+        child = await subagents.create(status)
+        assert child.key == "websocket:task-1"
+        child.add_message("assistant", "Found secret needle in config.yaml")
+        await manager.state.finish_turn(child)
+
+        # Non-WebUI parents still use the subagent:<task_id> key prefix.
+        await manager.state.open_with_metadata("telegram:chat-1", {"title": "TG chat"})
+        tg_child = await subagents.create(SubagentStatus(
+            task_id="task-2",
+            revision=1,
+            label="TG task",
+            task_description="Check TG",
+            started_at=1.0,
+            owner="telegram:chat-1",
+        ))
+        assert tg_child.key == "subagent:task-2"
+
+        read = ReadSessionTool(manager)
+        search = SearchSessionsTool(manager)
+
+        # Parent can read its own private subagent directly via read_session.
+        with _webui_request("websocket:parent"):
+            parent_read = _decode(await read.execute(session_key="websocket:task-1"))
+            parent_search = _decode(await search.execute(query="secret needle"))
+        assert parent_read["session_key"] == "websocket:task-1"
+        assert parent_read["title"] == "Audit config"
+        assert parent_read["task_state"] == "queued"
+        assert [m["content"] for m in parent_read["messages"]] == [
+            "Inspect config for secret needle",
+            "Found secret needle in config.yaml",
+        ]
+        assert parent_search["results"] == []
+
+        # Foreign session cannot read or discover the private subagent.
+        with _webui_request("websocket:other"):
+            foreign_read = await read.execute(session_key="websocket:task-1")
+            foreign_search = _decode(await search.execute(query="secret needle"))
+        assert foreign_read.is_error and "session not found" in str(foreign_read)
+        assert foreign_search["results"] == []
+
+        # Once promoted in-place, session_type is removed so it becomes a normal public chat with a @handle.
+        promoted_key, _ = await subagents.promote("task-1", "websocket:parent", title="Audit config")
+        assert promoted_key == "websocket:task-1"
+        promoted_header = await manager.state.read_header(promoted_key)
+        assert promoted_header is not None
+        assert "session_type" not in promoted_header.metadata
+
+        with _webui_request("websocket:other"):
+            public_search = _decode(await search.execute(query="secret needle"))
+        assert [row["session_key"] for row in public_search["results"]] == ["websocket:task-1"]
+        subagent_handle = public_search["results"][0]["handle"]
+        assert isinstance(subagent_handle, str) and subagent_handle.startswith("@")
+        with _webui_request("websocket:other"):
+            handle_read = _decode(await read.execute(session_key=subagent_handle))
+        assert handle_read["handle"] == subagent_handle
+        assert [m["content"] for m in handle_read["messages"]] == [
+            "Inspect config for secret needle",
+            "Found secret needle in config.yaml",
+        ]

@@ -71,7 +71,7 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
                     with pytest.raises(RuntimeMaintenanceError):
                         await agent.submit_automation_turn(message(kind=kind))
                 with pytest.raises(RuntimeMaintenanceError):
-                    await agent.subagents.spawn("not accepted")
+                    await agent.subagents.spawn("not accepted", runtime=agent.llm_runtime())
                 with pytest.raises(RuntimeMaintenanceError):
                     agent.schedule_background(background)
                 assert inspect.getcoroutinestate(background) == inspect.CORO_CLOSED
@@ -284,7 +284,7 @@ async def test_background_tasks_events_and_subagent_ownership(loop_factory, monk
     # 3. Subagent execution and its exec cleanup are both busy
     async with _make_agent(loop_factory) as agent:
         manager = agent.subagents
-        manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="finished"))
+        agent.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="finished"))
         runtime = LLMRuntime.capture(agent.provider, "test-model", context_window_tokens=4096)
         await manager.spawn("child", runtime=runtime)
         cleaning, release = asyncio.Event(), asyncio.Event()

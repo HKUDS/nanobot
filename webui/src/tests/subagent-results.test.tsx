@@ -34,7 +34,7 @@ function task(overrides: Partial<SubagentTaskSnapshot> = {}): SubagentTaskSnapsh
   return {
     task_id: "task-1", revision: 1, label: "Config check", task_description: "Check configuration values",
     state: "done", phase: "finished", elapsed_seconds: 4, iteration: 1,
-    tool_events: [], usage: null, receipts: {}, result: null, partial: false,
+    tool_events: [], usage: null, result: null, partial: false,
     stop_reason: null, error: null, origin_turn_id: "turn-a", origin_message_id: "prompt-a",
     created_at: 100, completed_at: 104, ...overrides,
   };

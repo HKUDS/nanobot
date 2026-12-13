@@ -47,7 +47,6 @@ from nanobot.webui.history import (
 )
 from nanobot.webui.markdown_images import project_markdown_images
 from nanobot.webui.metadata import WEBUI_MESSAGE_SOURCE_METADATA_KEY, WEBUI_TURN_METADATA_KEY
-from nanobot.webui.outbound_wire import project_tool_events
 from nanobot.webui.session_identity import webui_session_key
 from nanobot.webui.transcript_replay import (
     WEBUI_REPLAY_IDENTITY_KEY,
@@ -1297,76 +1296,6 @@ def _client_projection_events(
             deferred_until = group.stop
         events.append(event)
     return events, fork_boundary_event_index
-
-
-def build_session_thread_response(
-    session: Session,
-    *,
-    active: bool = False,
-    latency_ms: int | None = None,
-    augment_user_media: Callable[[list[str], list[str]], list[dict[str, Any]]] | None = None,
-    augment_assistant_media: Callable[[list[str]], list[dict[str, Any]]] | None = None,
-    augment_assistant_text: Callable[[str], str] | None = None,
-) -> dict[str, Any]:
-    """Project a Session snapshot without creating a second display transcript."""
-    rows: list[dict[str, Any]] = []
-    chat_id = session.key.split(":", 1)[-1]
-    turn_id = f"session:{session.key}:0"
-    created_at_ms = int(session.created_at.timestamp() * 1000)
-    for index, message in enumerate(session.messages):
-        if is_hidden_history_message(message):
-            continue
-        if message.get("role") == "user":
-            turn_id = f"session:{session.key}:{index}"
-        timestamp = message.get("timestamp")
-        if isinstance(timestamp, str):
-            try:
-                created_at_ms = int(datetime.fromisoformat(timestamp).timestamp() * 1000)
-            except ValueError:
-                pass
-        records: list[dict[str, Any]] = []
-        row = _session_user_event(session.key, message) or _session_assistant_event(session.key, message)
-        reasoning = message.get("reasoning_content")
-        if message.get("role") == "assistant" and isinstance(reasoning, str) and reasoning:
-            records.append({"event": "message", "text": reasoning, "kind": "reasoning"})
-        calls = message.get("tool_calls")
-        has_calls = isinstance(calls, list) and len(cast(list[object], calls)) > 0
-        if row is not None and has_calls:
-            row["kind"] = "progress"
-            records.append(row)
-        if message.get("role") == "assistant":
-            tools = project_tool_events(_normalize_tool_events(message.get("tool_events")))
-            if tools:
-                records.append({"event": "message", "kind": "tool_hint",
-                                "text": "\n".join(tool_trace_lines_from_events(tools)),
-                                "tool_events": tools})
-            edits = message.get("file_edit_events")
-            if isinstance(edits, list) and edits:
-                records.append({"event": "file_edit", "edits": edits})
-        if row is not None and not has_calls:
-            records.append(row)
-        for offset, record in enumerate(records):
-            record.update({
-                "chat_id": chat_id, "turn_id": turn_id,
-                "turn_phase": "user" if record["event"] == "user" else
-                    "reasoning" if record.get("kind") == "reasoning" else
-                    "activity" if record["event"] == "file_edit" or record.get("kind") in {"progress", "tool_hint"}
-                    else "answer",
-                "created_at_ms": created_at_ms,
-                WEBUI_REPLAY_IDENTITY_KEY: f"session:{session.key}:{index}:{offset}",
-            })
-            rows.append(record)
-    if not active and rows:
-        rows.append({"event": "turn_end", "chat_id": chat_id,
-                     "turn_id": turn_id, "latency_ms": latency_ms,
-                     WEBUI_REPLAY_IDENTITY_KEY: f"session:{session.key}:end"})
-    events = [event for record in rows if (event := _client_projection_event(
-        record, augment_user_media=augment_user_media, augment_assistant_media=augment_assistant_media,
-        augment_assistant_text=augment_assistant_text,
-    )) is not None]
-    return {"schemaVersion": WEBUI_TRANSCRIPT_SCHEMA_VERSION, "sessionKey": session.key,
-            "projection": "events", "events": events,
-            "active_turn_id": turn_id if active else None}
 
 
 @graph_decoding()

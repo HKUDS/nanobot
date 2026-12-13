@@ -1,4 +1,5 @@
 import {
+  ArrowUpRight,
   CancelledTaskIcon,
   ErrorTaskIcon,
   IncompleteTaskIcon,
@@ -24,9 +25,10 @@ import {
 import { SubagentThread } from "@/components/thread/SubagentThread";
 import { ComposerActionIcon } from "@/components/thread/ComposerActionIcon";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { useToast } from "@/components/ui/toast";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
-import { cancelSubagentTask, fetchSubagentTasks } from "@/lib/api";
+import { cancelSubagentTask, fetchSubagentTasks, promoteSubagentTask } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import { isActiveSubagentTask, isSubagentTask, mergeSubagentTasks, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import type { SubagentTaskSnapshot } from "@/lib/types";
@@ -43,16 +45,19 @@ interface SubagentTasksProviderProps {
   turnIds: string[];
   windowReady?: boolean;
   active?: boolean;
+  onOpenPromotedChat?: (sessionKey: string) => void;
   children: ReactNode;
 }
 
-export function SubagentTasksProvider({ client, sessionKey, token, enabled, liveEvents, historyEnabled = false, turnIds, windowReady = true, active = true, children }: SubagentTasksProviderProps) {
+export function SubagentTasksProvider({ client, sessionKey, token, enabled, liveEvents, historyEnabled = false, turnIds, windowReady = true, active = true, onOpenPromotedChat, children }: SubagentTasksProviderProps) {
   const { t } = useTranslation("common");
+  const showToast = useToast();
   const pageVisible = usePageVisibility();
   const paneVisible = useThreadVisibility();
   const [tasks, setTasks] = useState<ObservedSubagentTask[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
+  const [promotingId, setPromotingId] = useState<string | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
   const scopeGeneration = useRef(0);
   const mounted = useRef(true);
@@ -85,6 +90,7 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
     setTasks([]);
     setSelectedId(null);
     setStoppingId(null);
+    setPromotingId(null);
     setStopError(null);
     return () => { scopeGeneration.current += 1; };
   }, [client, sessionKey]);
@@ -100,8 +106,12 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
 
   useEffect(() => {
     if (!enabled || !active || !pageVisible || !paneVisible || !sessionKey || !token || !liveEvents) return;
+    const chatId = sessionKey.startsWith("websocket:")
+      ? sessionKey.slice("websocket:".length)
+      : null;
+    if (!chatId) return;
     let subscribing = true;
-    const unsubscribeChat = client.onChat(sessionKey.slice("websocket:".length), (event) => {
+    const unsubscribeChat = client.onChat(chatId, (event) => {
       if (readStateRef.current === readState && event.event === "subagent_task" && isSubagentTask(event.task)) mergeTasks([event.task]);
     });
     const unsubscribeStatus = client.onStatus((status) => {
@@ -189,6 +199,28 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
       if (mounted.current && generation === scopeGeneration.current) setStoppingId(null);
     }
   }, [client, sessionKey, t]);
+  const promote = useCallback(async (task: SubagentTaskSnapshot) => {
+    if (!sessionKey || !onOpenPromotedChat) return;
+    const generation = scopeGeneration.current;
+    setPromotingId(task.task_id);
+    try {
+      const promoted = await promoteSubagentTask(client, sessionKey, task.task_id);
+      if (!mounted.current || generation !== scopeGeneration.current) return;
+      mergeTasks([promoted.task]);
+      setSelectedId(null);
+      onOpenPromotedChat(promoted.session_key);
+    } catch (reason) {
+      if (mounted.current && generation === scopeGeneration.current) {
+        showToast?.({
+          message: t("thread.subagents.openAsChatFailed"),
+          detail: reason instanceof Error ? reason.message : undefined,
+          tone: "error",
+        });
+      }
+    } finally {
+      if (mounted.current && generation === scopeGeneration.current) setPromotingId(null);
+    }
+  }, [client, onOpenPromotedChat, sessionKey, showToast, t]);
   const openTask = useCallback((task: SubagentTaskSnapshot, target: HTMLButtonElement | null) => {
     trigger.current = target;
     setSelectedId(task.task_id);
@@ -242,11 +274,21 @@ export function SubagentTasksProvider({ client, sessionKey, token, enabled, live
                 <span>{t(`thread.subagents.states.${selected.state}`)}</span>
               </> : null}
             </SheetDescription>
+            {selected && onOpenPromotedChat ? <HoverHint content={t("thread.subagents.openAsChat")}>
+              <Button type="button" size="icon"
+                className="touch-target h-11 w-11 shrink-0 rounded-full border border-transparent bg-foreground/[0.045] bg-clip-padding text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50 sm:h-9 sm:w-9"
+                aria-label={t("thread.subagents.openAsChat")} aria-busy={promotingId === selected.task_id}
+                disabled={promotingId !== null || stoppingId !== null} onClick={() => void promote(selected)}>
+                {promotingId === selected.task_id
+                  ? <LoadingRing className="h-3.5 w-3.5" />
+                  : <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />}
+              </Button>
+            </HoverHint> : null}
             {selected && canStopSelected ? <HoverHint content={t("thread.subagents.stopTask", { label: selected.label })}>
               <Button type="button" size="icon"
                 className="composer-primary-action touch-target h-11 w-11 shrink-0 rounded-full border border-transparent bg-foreground/[0.045] bg-clip-padding text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50 sm:h-9 sm:w-9"
                 aria-label={t("thread.subagents.stopTask", { label: selected.label })} aria-busy={stoppingId === selected.task_id}
-                disabled={stoppingId !== null} onClick={() => void stop(selected)}>
+                disabled={stoppingId !== null || promotingId !== null} onClick={() => void stop(selected)}>
                 {selected.state === "running" ? <ComposerActionIcon state="stop" /> : <StopIcon className="h-3.5 w-3.5" aria-hidden />}
               </Button>
             </HoverHint> : null}

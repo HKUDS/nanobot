@@ -85,7 +85,6 @@ export interface SubagentTaskSnapshot {
   iteration: number;
   tool_events: { name: string; status: string }[];
   usage: Record<string, number | string | null> | null;
-  receipts: Record<string, "accepted" | "delivered" | "undelivered">;
   result: string | null;
   partial: boolean;
   stop_reason: string | null;
@@ -570,6 +569,9 @@ export interface ChatSummary {
   projectLocked?: boolean;
   /** Stable, server-owned @handle for this session. */
   handle?: SessionHandle | null;
+  /** Owning parent session when this chat was promoted from a subagent task. */
+  parentSessionKey?: string | null;
+  parentHandle?: string | null;
 }
 
 export type WorkspaceAccessMode = "restricted" | "full";

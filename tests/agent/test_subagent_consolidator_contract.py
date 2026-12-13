@@ -5,28 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from nanobot.agent.memory import Consolidator, MemoryStore
-from nanobot.agent.subagent import SubagentManager
+from agent.session_helpers import make_agent_loop
 from nanobot.bus.queue import MessageBus
+from nanobot.config.schema import ToolsConfig
 from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.session.manager import SessionManager
 from nanobot.utils.helpers import estimate_prompt_tokens_chain
 from nanobot.utils.llm_runtime import LLMRuntime
-
-
-def test_subagent_requires_consolidator_at_construction(tmp_path):
-    with pytest.raises(TypeError, match="consolidator"):
-        SubagentManager(workspace=tmp_path, bus=MessageBus(), max_tool_result_chars=16_000)
-
-
-def test_subagent_rejects_explicit_none_consolidator(tmp_path):
-    with pytest.raises(TypeError, match="consolidator"):
-        SubagentManager(
-            workspace=tmp_path,
-            bus=MessageBus(),
-            max_tool_result_chars=16_000,
-            consolidator=None,
-        )
 
 
 class _EvidenceProvider(LLMProvider):
@@ -83,21 +68,20 @@ async def test_sdk_preserves_evidence_across_transient_compaction(tmp_path, back
         ]
         (workspace / f"evidence-{index}.txt").write_text("\n".join(lines), encoding="utf-8")
     sessions = SessionManager(workspace, sessions_root=tmp_path / "sessions")
-    consolidator = Consolidator(
-        MemoryStore(workspace), sessions, lambda **kwargs: [], lambda: [],
-    )
     bus = MessageBus()
     provider = _EvidenceProvider()
     runtime = LLMRuntime.capture(provider, "test", context_window_tokens=24_000)
-    manager = SubagentManager(
-        workspace=workspace,
+    loop = make_agent_loop(
         bus=bus,
-        max_tool_result_chars=16_000,
-        max_iterations=12,
-        restrict_to_workspace=True,
-        consolidator=consolidator,
+        provider=provider,
+        workspace=workspace,
+        model="test",
+        max_tool_iterations=12,
+        tools_config=ToolsConfig(restrict_to_workspace=True),
+        session_manager=sessions,
     )
-    before = _files(tmp_path)
+    manager = loop.subagents
+    before = _files(workspace)
     try:
         kwargs = {
             "task": "Read evidence-0.txt through evidence-7.txt and retain the early identifier.",
@@ -109,12 +93,15 @@ async def test_sdk_preserves_evidence_across_transient_compaction(tmp_path, back
             event = await asyncio.wait_for(bus.consume_inbound(), timeout=15)
             assert event.session_key_override == "test:parent"
             assert event.metadata["injected_event"] == "subagent_result"
-            result = event.content
+            task_id = event.metadata["subagent_task_id"]
+            assert task_id in event.content
+            assert "EARLY_EVIDENCE_78291" not in event.content
+            result = manager.check(task_id, "test:parent").result
         else:
             result = await asyncio.wait_for(manager.run_inline(**kwargs), timeout=15)
         assert "Completed: EARLY_EVIDENCE_78291" in result
         assert provider.reads == 8
         assert provider.summaries >= 2
-        assert _files(tmp_path) == before
+        assert _files(workspace) == before
     finally:
-        await manager.close()
+        await loop.aclose()

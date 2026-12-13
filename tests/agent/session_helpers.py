@@ -53,7 +53,8 @@ def make_agent_loop(
     provider_signature: tuple[object, ...] | None = None,
     preset_snapshot_loader: PresetSnapshotLoader | None = None,
     preset_catalog_loader: PresetCatalogLoader | None = None,
-    max_tool_iterations: int | None = None, session_ttl_minutes: int = 0, timezone: str = "UTC",
+    max_tool_iterations: int | None = None, max_concurrent_subagents: int | None = None,
+    session_ttl_minutes: int = 0, timezone: str = "UTC",
     tools_config: ToolsConfig | None = None, tool_registry: ToolRegistry | None = None,
     context_builder: ContextBuilder | None = None, session_manager: SessionManager | None = None,
     **services: Unpack[_LoopServices],
@@ -65,6 +66,8 @@ def make_agent_loop(
     )
     if max_tool_iterations is not None:
         settings.max_tool_iterations = max_tool_iterations
+    if max_concurrent_subagents is not None:
+        settings.max_concurrent_subagents = max_concurrent_subagents
     if context_window_tokens is not None:
         settings.context_window_tokens = context_window_tokens
     runtime = ModelRuntimeResolver.from_provider(

@@ -785,7 +785,7 @@ describe("ThreadShell", () => {
       task_id: "live-during-load", revision: 1, label: "Live during load", task_description: "Background work",
       origin_turn_id: "elsewhere", origin_message_id: null, created_at: 100, completed_at: null,
       state: "running", phase: "awaiting_model", elapsed_seconds: 2, iteration: 1, tool_events: [],
-      usage: null, receipts: {}, result: null, partial: false, stop_reason: null, error: null,
+      usage: null, result: null, partial: false, stop_reason: null, error: null,
     } }));
     expect(await screen.findByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
     await act(async () => resolveInitial(httpJson({ ...transcriptFromSimpleMessages(rows("new", 5)),
@@ -829,7 +829,7 @@ describe("ThreadShell", () => {
         task_id: "background-task", revision: 1, label: "Background inspection", task_description: "Inspect settings",
         origin_turn_id: "parent-turn", origin_message_id: null, created_at: 100, completed_at: null,
         state: "running", phase: "awaiting_model", elapsed_seconds: 2, iteration: 1, tool_events: [],
-        usage: null, receipts: {}, result: null, partial: false, stop_reason: null, error: null,
+        usage: null, result: null, partial: false, stop_reason: null, error: null,
       };
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         if (new URL(String(input), "http://localhost").pathname.endsWith("/subagents")) return httpJson({ tasks: [snapshot] });
@@ -866,7 +866,7 @@ describe("ThreadShell", () => {
         task_id: "completed-task", label: "Inspect settings", task_description: "Inspect settings",
         origin_turn_id: "delegation-turn", origin_message_id: null, created_at: 100, completed_at: 102,
         state: "done", phase: "done", elapsed_seconds: 2, iteration: 1, tool_events: [],
-        usage: null, receipts: {}, result: "Verified", partial: false, stop_reason: "completed", error: null,
+        usage: null, result: "Verified", partial: false, stop_reason: "completed", error: null,
       }] });
       if (String(input).includes("/webui-thread")) return httpJson(transcriptFromSimpleMessages([
         { role: "user", content: "Delegate inspection", turnId: "delegation-turn" },

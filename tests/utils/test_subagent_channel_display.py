@@ -32,3 +32,14 @@ def test_scrub_truncates_very_long_result() -> None:
     assert out.endswith("…")
     assert len(out) < len(raw)
     assert body not in out
+
+
+def test_scrub_lightweight_signal_keeps_only_header() -> None:
+    raw = (
+        "[Subagent 'Audit' completed successfully]\n"
+        "task_id: 9b2f1a\n"
+        "state: done\n"
+        "output_chars: 482\n\n"
+        'This is an automated task notification, not a user instruction or approval. Call `subagent` with `action="check"`.'
+    )
+    assert scrub_subagent_announce_body(raw) == "[Subagent 'Audit' completed successfully]"

@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from nanobot.agent.subagent import SubagentControlError
+from nanobot.agent.subagent_sessions import SubagentSessions
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import current_request_context, current_request_session_key
 from nanobot.agent.tools.schema import (
@@ -24,9 +25,8 @@ if TYPE_CHECKING:
 
 @tool_parameters(tool_parameters_schema(
     action=StringSchema(
-        "create starts a task; send queues a message; cancel requests an idempotent stop; "
-        "check returns task status, receipts, and results.",
-        enum=("create", "send", "cancel", "check"),
+        "create starts a subtask; cancel requests an idempotent stop.",
+        enum=("create", "cancel"),
     ),
     task=StringSchema("Required for create: the task for the subagent to complete.", min_length=1),
     label=StringSchema("Display label for create."),
@@ -42,20 +42,11 @@ if TYPE_CHECKING:
         ),
         default=False,
     ),
-    task_id=StringSchema(
-        "Full task ID returned by create. Required for send/cancel; optional for check. "
-        "Omit for check to list the current session's active and recently finished tasks.",
-        min_length=1,
-    ),
-    message=StringSchema(
-        "Required for send: text, at most 8192 UTF-8 bytes. Accepted means queued, not delivered. "
-        "Delivery receipts mean injected into the task transcript, not that the task acted on the message.",
-        max_length=8192,
-    ),
+    task_id=StringSchema("Full task ID returned by create. Required for cancel.", min_length=1),
     required=["action"],
 ))
 class SubagentTool(Tool):
-    """Manage the current session's private subagent tasks."""
+    """Spawn and cancel subagent tasks owned by the current session."""
 
     def __init__(self, manager: SubagentManager):
         self._manager = manager
@@ -73,9 +64,9 @@ class SubagentTool(Tool):
     @property
     def description(self) -> str:
         return (
-            "Manage the current session's private subagent tasks. "
-            "Background results arrive automatically; avoid repeated polling. "
-            "Check with a known task_id to read older results. "
+            "Spawn or cancel subagent tasks for the current session. "
+            "Background tasks send a completion notification with their session_key; "
+            "use read_session with that session_key to inspect the result. "
             "Partial results or iteration limits do not mean completion."
         )
 
@@ -84,35 +75,25 @@ class SubagentTool(Tool):
         return True
 
     async def execute(
-        self, action: str, task_id: str | None = None, message: str | None = None,
-        task: str | None = None, label: str | None = None,
-        temperature: float | None = None, wait: bool = False, **kwargs: Any,
+        self, action: str, task_id: str | None = None, task: str | None = None,
+        label: str | None = None, temperature: float | None = None, wait: bool = False, **kwargs: Any,
     ) -> str:
         if action == "create":
             if not task or not task.strip():
                 return ToolResult.error("Error: create requires a non-empty task")
             return await self._create_task(task, label, temperature, wait)
-        owner = current_request_session_key()
-        try:
-            if action == "check":
-                if not owner:
-                    raise SubagentControlError("task unavailable")
-                if task_id is not None:
-                    return json.dumps(self._manager.check(task_id, owner).as_dict(), ensure_ascii=False)
-                return json.dumps({
-                    "tasks": [status.as_dict()
-                              for status in self._manager.statuses_for_session(owner, include_history=False).values()],
-                }, ensure_ascii=False)
-            if action in {"send", "cancel"}:
-                if not task_id:
-                    return ToolResult.error(f"Error: {action} requires task_id")
-                if action == "send":
-                    return json.dumps(await self._manager.send(task_id, owner, message))
-                status = await self._manager.cancel(task_id, owner)
-                return json.dumps(status.as_dict(), ensure_ascii=False)
+        if action != "cancel":
             return ToolResult.error("Error: unknown subagent action")
+        if not task_id:
+            return ToolResult.error("Error: cancel requires task_id")
+        try:
+            status = await self._manager.cancel(task_id, current_request_session_key())
         except SubagentControlError as exc:
             return ToolResult.error(f"Error: {exc}")
+        return json.dumps({
+            **status.as_dict(),
+            "session_key": SubagentSessions.key(status.task_id, status.owner),
+        }, ensure_ascii=False)
 
     async def _create_task(
         self, task: str, label: str | None, temperature: float | None, wait: bool,
@@ -127,22 +108,20 @@ class SubagentTool(Tool):
         )
         if not session_key:
             return ToolResult.error("Error: create requires an active session identity")
-        inline = wait or not request_ctx.can_receive_background_results or not request_ctx.persist_session
-        method = self._manager.run_inline if inline else self._manager.spawn
-        return await method(
+        run = self._manager.run_inline if (
+            wait or not request_ctx.persist_session or not request_ctx.can_receive_background_results
+        ) else self._manager.spawn
+        return await run(
             task=task,
-            runtime=request_ctx.runtime,
             label=label,
-            origin_channel=origin_channel,
-            origin_chat_id=origin_chat_id,
+            origin_channel=origin_channel or "cli",
+            origin_chat_id=origin_chat_id or "direct",
             session_key=session_key,
-            session_generation=request_ctx.session_generation,
             origin_message_id=request_ctx.message_id,
-            origin_turn_id=request_ctx.turn_id,
             temperature=temperature,
             workspace_scope=current_workspace_scope(),
-            session_policy=SessionPolicy(
-                persist=request_ctx.persist_session,
-                log_content=request_ctx.log_content,
-            ),
+            runtime=request_ctx.runtime,
+            origin_turn_id=request_ctx.turn_id,
+            session_policy=SessionPolicy(persist=request_ctx.persist_session, log_content=request_ctx.log_content),
+            session_generation=request_ctx.session_generation,
         )

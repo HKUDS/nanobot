@@ -4,13 +4,11 @@ import asyncio
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from agent.session_helpers import make_agent_loop, mock_session_manager, run_session
-from nanobot.agent.memory import Consolidator
 from nanobot.bus.outbound_events import StreamDeltaEvent, StreamEndEvent
 from nanobot.command.results import message_text
 from nanobot.config.schema import AgentDefaults
@@ -496,42 +494,44 @@ class TestSubagentCancellation:
     async def test_cancel_by_session_handles_empty_active_exec_isolation_and_running_tool(
         self, monkeypatch, tmp_path
     ):
-        from nanobot.agent.subagent import SubagentManager
         from nanobot.agent.tools.exec_session import ExecSessionManager
         from nanobot.bus.queue import MessageBus
         from nanobot.providers.base import LLMResponse, ToolCallRequest
 
+        def _make_provider():
+            p = MagicMock()
+            p.provider_name = "test"
+            p.get_default_model.return_value = "test-model"
+            p.aclose = AsyncMock()
+            return p
+
         # No tasks for nonexistent session
-        mgr = SubagentManager(
-            workspace=MagicMock(),
-            bus=MessageBus(),
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            consolidator=MagicMock(spec=Consolidator),
-        )
-        assert await mgr.cancel_by_session("nonexistent") == 0
+        ws_empty = tmp_path / "empty"
+        ws_empty.mkdir()
+        loop_empty = make_agent_loop(bus=MessageBus(), provider=_make_provider(), workspace=ws_empty, model="test-model")
+        try:
+            assert await loop_empty.subagents.cancel_by_session("nonexistent") == 0
+        finally:
+            await loop_empty.aclose()
 
         # Does not terminate parent exec sessions
-        mgr = SubagentManager(
-            workspace=MagicMock(),
-            bus=MessageBus(),
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            consolidator=MagicMock(spec=Consolidator),
-        )
-        mock_exec_mgr = AsyncMock(spec=ExecSessionManager)
-        mock_exec_mgr.terminate_by_owner = AsyncMock(return_value=0)
-        mgr._exec_session_manager = mock_exec_mgr
-        await mgr.cancel_by_session("test:c1")
-        mock_exec_mgr.terminate_by_owner.assert_not_awaited()
+        ws_iso = tmp_path / "exec_iso"
+        ws_iso.mkdir()
+        loop_iso = make_agent_loop(bus=MessageBus(), provider=_make_provider(), workspace=ws_iso, model="test-model")
+        try:
+            mock_exec_mgr = AsyncMock(spec=ExecSessionManager)
+            mock_exec_mgr.terminate_by_owner = AsyncMock(return_value=0)
+            loop_iso.subagents._exec_session_manager = mock_exec_mgr
+            await loop_iso.subagents.cancel_by_session("test:c1")
+            mock_exec_mgr.terminate_by_owner.assert_not_awaited()
+        finally:
+            await loop_iso.aclose()
 
         # Cancels active subagent task
         ws_active = tmp_path / "active"
         ws_active.mkdir()
-        mgr = SubagentManager(
-            workspace=ws_active,
-            bus=MessageBus(),
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            consolidator=MagicMock(spec=Consolidator),
-        )
+        loop_active = make_agent_loop(bus=MessageBus(), provider=_make_provider(), workspace=ws_active, model="test-model")
+        mgr = loop_active.subagents
         cancelled = asyncio.Event()
         started = asyncio.Event()
 
@@ -543,28 +543,26 @@ class TestSubagentCancellation:
                 cancelled.set()
                 raise
 
-        mgr.runner.run = slow
-        await mgr.spawn("task", runtime=_runtime(MagicMock()), session_key="test:c1")
-        await started.wait()
-        assert await mgr.cancel_by_session("test:c1") == 1
-        assert cancelled.is_set()
+        loop_active.runner.run = slow
+        try:
+            await mgr.spawn("task", runtime=_runtime(_make_provider()), session_key="test:c1")
+            await started.wait()
+            assert await mgr.cancel_by_session("test:c1") == 1
+            assert cancelled.is_set()
+        finally:
+            await loop_active.aclose()
 
         # Cancels a running subagent tool without announcing result
         ws_tool = tmp_path / "running_tool"
         ws_tool.mkdir()
         with monkeypatch.context() as mp:
-            provider = MagicMock()
-            provider.get_default_model.return_value = "test-model"
+            provider = _make_provider()
             provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
                 content="thinking",
                 tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={"path": "."})],
             ))
-            mgr = SubagentManager(
-                workspace=ws_tool,
-                bus=MessageBus(),
-                max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-                consolidator=MagicMock(),
-            )
+            loop_tool = make_agent_loop(bus=MessageBus(), provider=provider, workspace=ws_tool, model="test-model")
+            mgr = loop_tool.subagents
             mgr._announce_result = AsyncMock()
             tool_started = asyncio.Event()
             tool_cancelled = asyncio.Event()
@@ -578,31 +576,40 @@ class TestSubagentCancellation:
                     raise
 
             mp.setattr("nanobot.agent.tools.filesystem.ListDirTool.execute", fake_execute)
-            await mgr.spawn("do task", label="label", runtime=_runtime(provider), session_key="test:c1")
-            task = next(iter(mgr._running_tasks.values()))
-            await asyncio.wait_for(tool_started.wait(), timeout=1.0)
-            count = await mgr.cancel_by_session("test:c1")
-            assert count == 1
-            assert tool_cancelled.is_set()
-            assert task.cancelled()
-            mgr._announce_result.assert_not_awaited()
+            try:
+                await mgr.spawn("do task", label="label", runtime=_runtime(provider), session_key="test:c1")
+                task = next(iter(mgr._running_tasks.values()))
+                await asyncio.wait_for(tool_started.wait(), timeout=1.0)
+                count = await mgr.cancel_by_session("test:c1")
+                assert count == 1
+                assert tool_cancelled.is_set()
+                assert task.cancelled()
+                mgr._announce_result.assert_not_awaited()
+            finally:
+                await loop_tool.aclose()
 
     @pytest.mark.asyncio
     async def test_subagent_tool_turn_reasoning_disabled_exec_and_recovery(
         self, monkeypatch, tmp_path
     ):
-        from nanobot.agent.subagent import SubagentManager
+        from nanobot.agent.runner import AgentRunResult
         from nanobot.agent.tools.shell import ExecToolConfig
         from nanobot.bus.queue import MessageBus
         from nanobot.config.schema import ToolsConfig
         from nanobot.providers.base import LLMResponse, ToolCallRequest
 
+        def _make_provider():
+            p = MagicMock()
+            p.provider_name = "test"
+            p.get_default_model.return_value = "test-model"
+            p.aclose = AsyncMock()
+            return p
+
         # Preserves reasoning_content and thinking_blocks across a tool turn
         ws_reasoning = tmp_path / "reasoning"
         ws_reasoning.mkdir()
         with monkeypatch.context() as mp:
-            provider = MagicMock()
-            provider.get_default_model.return_value = "test-model"
+            provider = _make_provider()
             captured_second_call: list[dict] = []
             call_count = {"n": 0}
 
@@ -619,96 +626,75 @@ class TestSubagentCancellation:
                 return LLMResponse(content="done", tool_calls=[])
 
             provider.chat_stream_with_retry = scripted_chat_stream_with_retry
-            mgr = SubagentManager(
-                workspace=ws_reasoning,
-                bus=MessageBus(),
-                max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-                consolidator=MagicMock(),
-            )
+            loop_r = make_agent_loop(bus=MessageBus(), provider=provider, workspace=ws_reasoning, model="test-model")
+            mgr = loop_r.subagents
 
             async def fake_execute(self, **kwargs):
                 return "tool result"
 
             mp.setattr("nanobot.agent.tools.filesystem.ListDirTool.execute", fake_execute)
-            await mgr.spawn(
-                task="do task",
-                label="label",
-                origin_channel="test",
-                origin_chat_id="c1",
-                runtime=_runtime(provider),
-            )
-            await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
+            try:
+                await mgr.spawn(
+                    task="do task", label="label", origin_channel="test", origin_chat_id="c1",
+                    runtime=_runtime(provider),
+                )
+                await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
 
-            assistant_messages = [
-                msg for msg in captured_second_call
-                if msg.get("role") == "assistant" and msg.get("tool_calls")
-            ]
-            assert len(assistant_messages) == 1
-            assert assistant_messages[0]["reasoning_content"] == "hidden reasoning"
-            assert assistant_messages[0]["thinking_blocks"] == [{"type": "thinking", "thinking": "step"}]
+                assistant_messages = [
+                    msg for msg in captured_second_call
+                    if msg.get("role") == "assistant" and msg.get("tool_calls")
+                ]
+                assert len(assistant_messages) == 1
+                assert assistant_messages[0]["reasoning_content"] == "hidden reasoning"
+                assert assistant_messages[0]["thinking_blocks"] == [{"type": "thinking", "thinking": "step"}]
+            finally:
+                await loop_r.aclose()
 
         # Disabled exec tool is not registered in subagent runner
         ws_exec = tmp_path / "disabled_exec"
         ws_exec.mkdir()
-        provider = MagicMock()
-        provider.get_default_model.return_value = "test-model"
-        mgr = SubagentManager(
-            workspace=ws_exec,
-            bus=MessageBus(),
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            consolidator=MagicMock(spec=Consolidator),
+        provider = _make_provider()
+        loop_e = make_agent_loop(
+            bus=MessageBus(), provider=provider, workspace=ws_exec, model="test-model",
             tools_config=ToolsConfig(exec=ExecToolConfig(enable=False)),
         )
+        mgr = loop_e.subagents
         mgr._announce_result = AsyncMock()
 
         async def fake_run(spec):
             assert spec.tools.get("exec") is None
-            return SimpleNamespace(
-                stop_reason="done",
-                final_content="done",
-                error=None,
-                tool_events=[],
-            )
+            return AgentRunResult(stop_reason="done", final_content="done", messages=[])
 
-        mgr.runner.run = AsyncMock(side_effect=fake_run)
-        await mgr.spawn(
-            task="do task",
-            label="label",
-            origin_channel="test",
-            origin_chat_id="c1",
-            runtime=_runtime(provider),
-        )
-        await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
-        mgr.runner.run.assert_awaited_once()
-        mgr._announce_result.assert_awaited_once()
+        loop_e.runner.run = AsyncMock(side_effect=fake_run)
+        try:
+            await mgr.spawn(
+                task="do task", label="label", origin_channel="test", origin_chat_id="c1",
+                runtime=_runtime(provider),
+            )
+            await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
+            loop_e.runner.run.assert_awaited_once()
+            mgr._announce_result.assert_awaited_once()
+        finally:
+            await loop_e.aclose()
 
         # Announces success after recovering from a tool failure
         ws_recover = tmp_path / "recover"
         ws_recover.mkdir()
         with monkeypatch.context() as mp:
-            provider = MagicMock()
-            provider.get_default_model.return_value = "test-model"
+            provider = _make_provider()
             provider.chat_stream_with_retry = AsyncMock(side_effect=[
                 LLMResponse(
                     content="first attempt",
-                    tool_calls=[
-                        ToolCallRequest(id="call_1", name="list_dir", arguments={"path": "."})
-                    ],
+                    tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={"path": "."})],
                 ),
                 LLMResponse(
                     content="retrying",
-                    tool_calls=[
-                        ToolCallRequest(id="call_2", name="list_dir", arguments={"path": "."})
-                    ],
+                    tool_calls=[ToolCallRequest(id="call_2", name="list_dir", arguments={"path": "."})],
                 ),
                 LLMResponse(content="recovered after tool failure", tool_calls=[]),
             ])
-            mgr = SubagentManager(
-                workspace=ws_recover,
-                bus=MessageBus(),
-                max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-                consolidator=MagicMock(),
-            )
+            loop_rec = make_agent_loop(bus=MessageBus(), provider=provider, workspace=ws_recover, model="test-model")
+            mgr = loop_rec.subagents
             mgr._announce_result = AsyncMock()
             calls = {"n": 0}
 
@@ -719,76 +705,55 @@ class TestSubagentCancellation:
                 raise RuntimeError("boom")
 
             mp.setattr("nanobot.agent.tools.filesystem.ListDirTool.execute", failing_second_execute)
-            await mgr.spawn(
-                task="do task",
-                label="label",
-                origin_channel="test",
-                origin_chat_id="c1",
-                runtime=_runtime(provider),
-            )
-            await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
-            mgr._announce_result.assert_awaited_once()
-            args = mgr._announce_result.await_args.args
-            assert args[3] == "recovered after tool failure"
-            assert args[5] == "ok"
-            assert calls["n"] == 2
-            assert provider.chat_stream_with_retry.await_count == 3
+            try:
+                await mgr.spawn(
+                    task="do task", label="label", origin_channel="test", origin_chat_id="c1",
+                    runtime=_runtime(provider),
+                )
+                await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
+                mgr._announce_result.assert_awaited_once()
+                _record, outcome = mgr._announce_result.await_args.args
+                assert outcome.state == "done"
+                assert outcome.result == "recovered after tool failure"
+                assert next(iter(mgr.runtime_statuses().values())).result == "recovered after tool failure"
+                assert calls["n"] == 2
+                assert provider.chat_stream_with_retry.await_count == 3
+            finally:
+                await loop_rec.aclose()
 
 
 class TestSubagentAnnounceSessionKey:
-    def _make_mgr(self):
-        """Create a SubagentManager with mocked deps and its bus."""
-        from nanobot.agent.subagent import SubagentManager
+    @pytest.mark.asyncio
+    async def test_announce_and_spawn_session_key_routing(self, tmp_path):
+        from nanobot.agent.runner import AgentRunResult
         from nanobot.bus.queue import MessageBus
 
-        bus = MessageBus()
-        mgr = SubagentManager(
-            workspace=MagicMock(),
-            bus=bus,
-            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-            consolidator=MagicMock(spec=Consolidator),
-        )
-        return mgr, bus
-
-    @pytest.mark.asyncio
-    async def test_announce_and_spawn_session_key_routing(self):
-        # Explicit topic session key
-        mgr, bus = self._make_mgr()
-        origin = {"channel": "telegram", "chat_id": "111", "session_key": "telegram:111:topic:5"}
-        await mgr._announce_result("sub-1", "label", "task", "result", origin, "ok")
-        msg = await bus.consume_inbound()
-        assert msg.session_key_override == "telegram:111:topic:5"
-        assert msg.session_key == "telegram:111:topic:5"
-
-        # Fallback to origin when session_key is None
-        mgr, bus = self._make_mgr()
-        origin = {"channel": "discord", "chat_id": "333", "session_key": None}
-        await mgr._announce_result("sub-3", "label", "task", "result", origin, "ok")
-        msg = await bus.consume_inbound()
-        assert msg.session_key_override == "discord:333"
-        assert msg.channel == "system"
-        assert msg.chat_id == "discord:333"
-
-        # Spawn routes result to parent session
-        mgr, bus = self._make_mgr()
-
-        async def fake_run(spec):
-            return SimpleNamespace(
-                stop_reason="done",
-                final_content="done",
-                error=None,
-                tool_events=[],
-            )
-
-        mgr.runner.run = AsyncMock(side_effect=fake_run)
-        await mgr.spawn(
-            task="task",
-            label="label",
-            origin_channel="telegram",
-            origin_chat_id="444",
-            runtime=_runtime(),
-            session_key="telegram:444:topic:5",
-        )
-        await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
-        msg = await bus.consume_inbound()
-        assert msg.session_key_override == "telegram:444:topic:5"
+        for idx, (channel, chat_id, session_key, expected) in enumerate((
+            ("telegram", "111", "telegram:111:topic:5", "telegram:111:topic:5"),
+            ("discord", "333", None, "discord:333"),
+            ("telegram", "444", "telegram:444:topic:5", "telegram:444:topic:5"),
+        )):
+            ws = tmp_path / f"route_{idx}"
+            ws.mkdir()
+            provider = MagicMock()
+            provider.provider_name = "test"
+            provider.get_default_model.return_value = "test-model"
+            provider.aclose = AsyncMock()
+            bus = MessageBus()
+            loop = make_agent_loop(bus=bus, provider=provider, workspace=ws, model="test-model")
+            loop.runner.run = AsyncMock(return_value=AgentRunResult(
+                stop_reason="done", final_content="done", messages=[],
+            ))
+            try:
+                await loop.subagents.spawn(
+                    task="task", label="label", origin_channel=channel, origin_chat_id=chat_id,
+                    runtime=_runtime(provider), session_key=session_key,
+                )
+                await asyncio.gather(*loop.subagents._running_tasks.values(), return_exceptions=True)
+                msg = await bus.consume_inbound()
+                assert msg.session_key_override == expected
+                assert msg.session_key == expected
+                assert msg.channel == "system"
+                assert msg.chat_id == f"{channel}:{chat_id}"
+            finally:
+                await loop.aclose()

@@ -37,7 +37,9 @@ def _make_loop(
 ) -> AgentLoop:
     tmp_path.mkdir(parents=True, exist_ok=True)
     provider = MagicMock()
+    provider.provider_name = "test"
     provider.get_default_model.return_value = "test-model"
+    provider.aclose = AsyncMock()
     tools_config = ToolsConfig(restrict_to_workspace=restricted)
     tools_config.exec.sandbox = sandbox
     return make_agent_loop(
@@ -508,67 +510,65 @@ async def test_workspace_context_compaction_reuses_serialized_prefix(tmp_path: P
 
 
 async def test_subagent_validation_scoping_and_detached_results(tmp_path: Path, runtime: LLMRuntime) -> None:
-    # Missing/blank action inputs are rejected without spawning
+    # Missing/blank/unknown action inputs are rejected without spawning
     loop_val = _make_loop(tmp_path / "validation")
     for params in [
         {"action": "create"},
         {"action": "create", "task": "  "},
         {"action": "send", "message": "update"},
+        {"action": "check"},
         {"action": "cancel"},
     ]:
         with request_context(RequestContext("test", "route", session_key="owner", runtime=runtime)):
             result = await loop_val.tools.execute("subagent", params)
         assert result.startswith("Error:"), params
         assert loop_val.subagents.get_running_count() == 0, params
+    await loop_val.aclose()
 
-    # Only the subagent tool exposes private task status, scoped to its owner.
-    for single_task in (False, True):
-        loop_sc = _make_loop(tmp_path / f"scoped_{single_task}")
-        manager = loop_sc.subagents
-        for _ in range(manager.max_concurrent_subagents):
-            await manager._run_slots.acquire()
-        await manager.spawn("ALPHA_PRIVATE_TASK", label="ALPHA_LABEL", session_key="owner:a", runtime=runtime)
-        await manager.spawn("BETA_PRIVATE_TASK", label="BETA_LABEL", session_key="owner:b", runtime=runtime)
-        try:
-            for owner, visible, hidden in [("owner:a", "ALPHA", "BETA"), ("owner:b", "BETA", "ALPHA")]:
-                with request_context(RequestContext("test", "same-chat", session_key=owner)):
-                    params = {"action": "check"}
-                    if single_task:
-                        params["task_id"] = next(iter(manager.statuses_for_session(owner)))
-                    result = await loop_sc.tools.execute("subagent", params)
-                    assert visible + "_LABEL" in result
-                    assert visible + "_PRIVATE_TASK" in result
-                    assert hidden not in result
-                    assert "queued" in result
-                    overview = await loop_sc.tools.execute("learn_about_runtime", {})
-                    assert "ALPHA" not in overview and "BETA" not in overview
-                    assert (await loop_sc.tools.execute("learn_about_runtime", {"key": "subagents"})).is_error
-        finally:
-            await manager.close()
+    # learn_about_runtime never leaks private subagent task state, and subagent status is owner-scoped.
+    loop_sc = _make_loop(tmp_path / "scoped")
+    manager = loop_sc.subagents
+    for _ in range(manager.max_concurrent_subagents):
+        await manager._run_slots.acquire()
+    await manager.spawn("ALPHA_PRIVATE_TASK", label="ALPHA_LABEL", session_key="owner:a", runtime=runtime)
+    await manager.spawn("BETA_PRIVATE_TASK", label="BETA_LABEL", session_key="owner:b", runtime=runtime)
+    try:
+        for owner, visible, hidden in [("owner:a", "ALPHA", "BETA"), ("owner:b", "BETA", "ALPHA")]:
+            statuses = manager.statuses_for_session(owner)
+            assert len(statuses) == 1
+            status = next(iter(statuses.values()))
+            assert status.label == visible + "_LABEL"
+            assert status.task_description == visible + "_PRIVATE_TASK"
+            assert status.state == "queued"
+            with request_context(RequestContext("test", "same-chat", session_key=owner)):
+                overview = await loop_sc.tools.execute("learn_about_runtime", {})
+                assert "ALPHA" not in overview and "BETA" not in overview
+                assert (await loop_sc.tools.execute("learn_about_runtime", {"key": "subagents"})).is_error
+                assert hidden not in overview
+    finally:
+        await loop_sc.aclose()
 
-    # Foreign task check indistinguishable from unknown task; missing/empty session cannot enumerate
+    # Foreign cancel is indistinguishable from unknown cancel; missing/empty session cannot cancel
     loop_iso = _make_loop(tmp_path / "isolation")
     iso_mgr = loop_iso.subagents
     await iso_mgr.spawn("PRIVATE_TASK", session_key="owner:a", runtime=runtime)
     try:
         task_id = next(iter(iso_mgr.statuses_for_session("owner:a")))
         with request_context(RequestContext("test", "same-chat", session_key="owner:b")):
-            foreign = await loop_iso.tools.execute("subagent", {"action": "check", "task_id": task_id})
-            unknown = await loop_iso.tools.execute("subagent", {"action": "check", "task_id": "unknown"})
+            foreign = await loop_iso.tools.execute("subagent", {"action": "cancel", "task_id": task_id})
+            unknown = await loop_iso.tools.execute("subagent", {"action": "cancel", "task_id": "unknown"})
             assert foreign == unknown
             assert foreign.startswith("Error: task unavailable")
 
-        assert "unavailable" in await loop_iso.tools.execute("subagent", {"action": "check"})
         for session_key in (None, ""):
             with request_context(RequestContext("test", "same-chat", session_key=session_key)):
-                assert "unavailable" in await loop_iso.tools.execute("subagent", {"action": "check"})
                 assert "unavailable" in await loop_iso.tools.execute("subagent", {
-                    "action": "check", "task_id": task_id,
+                    "action": "cancel", "task_id": task_id,
                 })
     finally:
-        await iso_mgr.close()
+        await loop_iso.aclose()
 
-    # Retained results and receipts are session-scoped and detached from snapshot mutation
+    # Retained results are session-scoped, detached from snapshot mutation, and readable via read_session
     loop_ret = _make_loop(tmp_path / "retained")
     ret_mgr = loop_ret.subagents
     entered, release = asyncio.Event(), asyncio.Event()
@@ -578,32 +578,31 @@ async def test_subagent_validation_scoping_and_detached_results(tmp_path: Path, 
         await release.wait()
         return AgentRunResult(messages=[], final_content="PRIVATE_RESULT")
 
-    ret_mgr.runner.run = run
+    loop_ret.runner.run = run
     owner_ctx = RequestContext("test", "route", session_key="owner:a", runtime=runtime)
     try:
         with request_context(owner_ctx):
             await loop_ret.tools.execute("subagent", {"action": "create", "task": "private"})
             await entered.wait()
             task_id = next(iter(ret_mgr.statuses_for_session("owner:a")))
-            sent = json.loads(await loop_ret.tools.execute("subagent", {
-                "action": "send", "task_id": task_id, "message": "pending",
-            }))
             release.set()
             await asyncio.gather(*ret_mgr._running_tasks.values())
-            params = {"action": "check", "task_id": task_id}
-            result = json.loads(await loop_ret.tools.execute("subagent", params))
-            assert result["state"] == "done"
-            assert result["result"] == "PRIVATE_RESULT"
-            assert result["receipts"] == {sent["message_id"]: "undelivered"}
-            snapshot = ret_mgr.check(task_id, "owner:a")
-            snapshot.receipts.clear()
-            snapshot.result = "tampered"
-            assert json.loads(await loop_ret.tools.execute("subagent", params)) == result
-            listed = json.loads(await loop_ret.tools.execute("subagent", {"action": "check"}))
-            assert listed == {"tasks": [result]}
+            result = ret_mgr.check(task_id, "owner:a")
+            assert result.state == "done"
+            assert result.result == "PRIVATE_RESULT"
+            result.result = "tampered"
+            assert ret_mgr.check(task_id, "owner:a").result == "PRIVATE_RESULT"
+            read_payload = json.loads(await loop_ret.tools.execute(
+                "read_session", {"session_key": f"subagent:{task_id}"},
+            ))
+            assert read_payload["task_state"] == "done"
             with request_context(RequestContext("test", "route", session_key="owner:b")):
-                assert "unavailable" in await loop_ret.tools.execute("subagent", params)
-                assert json.loads(await loop_ret.tools.execute("subagent", {"action": "check"})) == {"tasks": []}
+                assert "unavailable" in await loop_ret.tools.execute(
+                    "subagent", {"action": "cancel", "task_id": task_id},
+                )
+                assert "not found" in await loop_ret.tools.execute(
+                    "read_session", {"session_key": f"subagent:{task_id}"},
+                )
     finally:
         release.set()
-        await ret_mgr.close()
+        await loop_ret.aclose()

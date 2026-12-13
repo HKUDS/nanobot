@@ -1,4 +1,15 @@
-import type { SubagentTaskSnapshot, UIMessage } from "./types";
+import type { ChatSummary, SubagentTaskSnapshot, UIMessage } from "./types";
+
+export function resolveParentSession(
+  session: Pick<ChatSummary, "parentSessionKey" | "parentHandle"> | null | undefined,
+  liveParent: { handle?: { name: string } | null; title?: string | null } | null | undefined,
+): { key: string; label: string; navigable: boolean } | null {
+  const key = session?.parentSessionKey ?? null;
+  if (!key) return null;
+  const handle = liveParent?.handle?.name ?? session?.parentHandle ?? null;
+  const label = handle ? `@${handle}` : (liveParent?.title || null);
+  return label ? { key, label, navigable: Boolean(liveParent) } : null;
+}
 
 export interface ObservedSubagentTask extends SubagentTaskSnapshot {
   observedAtMs: number;
@@ -38,7 +49,6 @@ export function isSubagentTask(value: unknown): value is SubagentTaskSnapshot {
     && nullableText(value.result) && nullableText(value.error) && nullableText(value.stop_reason)
     && typeof value.partial === "boolean"
     && Array.isArray(value.tool_events) && value.tool_events.every((entry: unknown) => isRecord(entry) && typeof entry.name === "string" && typeof entry.status === "string")
-    && isRecord(value.receipts) && Object.values(value.receipts).every((entry) => typeof entry === "string" && ["accepted", "delivered", "undelivered"].includes(entry))
     && (value.usage === null || (isRecord(value.usage) && Object.values(value.usage).every((entry) => entry === null || typeof entry === "string" || (typeof entry === "number" && Number.isFinite(entry)))));
 }
 

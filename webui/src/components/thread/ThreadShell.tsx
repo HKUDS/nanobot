@@ -76,6 +76,7 @@ import {
 import { McpCatalogContext, useMcpPresetCatalog } from "@/hooks/useMcpPresetCatalog";
 import { installedMcpPresetsFromPayload } from "@/lib/mcp-preset-events";
 import { getToolsCatalog } from "@/lib/tools-catalog-cache";
+import { resolveParentSession } from "@/lib/subagent-tasks";
 import type { StreamError } from "@/lib/nanobot-client";
 import { isLocalAttachment } from "../../../../packages/client-events/attachments";
 import type {
@@ -238,6 +239,8 @@ interface ThreadShellProps {
   pendingFirstMessage?: PendingFirstMessage & { id: string; chatId: string } | null;
   onPendingFirstMessageConsumed?: (id: string) => void;
   onForkChat?: (sourceChatId: string, beforeUserIndex: number) => Promise<string | null>;
+  onOpenSubagentChat?: (sessionKey: string) => void;
+  onSelectSession?: (sessionKey: string) => void;
   onTurnEnd?: () => void;
   theme?: "light" | "dark";
   onToggleTheme?: () => void;
@@ -391,6 +394,8 @@ function ThreadShellContent({
   pendingFirstMessage = null,
   onPendingFirstMessageConsumed,
   onForkChat,
+  onOpenSubagentChat,
+  onSelectSession,
   onTurnEnd,
   theme = "light",
   onToggleTheme = NOOP,
@@ -1628,6 +1633,11 @@ function ThreadShellContent({
     [historyKey, visibleWindow],
   );
 
+  const paneParentProvenance = useMemo(() => {
+    const resolved = resolveParentSession(session, session?.parentSessionKey ? sessions.find((item) => item.key === session.parentSessionKey) : null);
+    return resolved ? { ...resolved, navigable: resolved.navigable && Boolean(onSelectSession) } : null;
+  }, [onSelectSession, session, sessions]);
+
   return (
     <SubagentTasksProvider client={client} token={token}
       sessionKey={session?.key ?? null}
@@ -1636,22 +1646,38 @@ function ThreadShellContent({
       turnIds={subagentTurnIds}
       windowReady={messagesReady && visibleWindow?.key === historyKey && (!initialHistoryLoading || visibleWindow.hasMessages)}
       active={composerActive}
+      onOpenPromotedChat={!temporary ? onOpenSubagentChat : undefined}
       enabled={!temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1")}>
     <section ref={setSidebarHost} data-preview-open={sidebarOpen || undefined} data-temporary-readonly={temporaryReadOnly || undefined} className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
       <div ref={setConversationElement} className={cn(
         "thread-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden",
         headerPortalTarget === undefined && !hideHeader && "thread-workspace",
       )}>
-        {hideHeaderTitle && multiplePanes && !temporary && session?.handle ? (
+        {hideHeaderTitle && multiplePanes && !temporary && (session?.handle || paneParentProvenance) ? (
           <div
-            aria-label={`Session @${session.handle.name}`}
-            className="flex shrink-0 items-center justify-end px-3 pt-[var(--pane-topbar-inset,0px)] text-[11px]"
+            aria-label={session?.handle ? `Session @${session.handle.name}` : undefined}
+            className="flex shrink-0 items-center justify-end gap-2 px-3 pt-[var(--pane-topbar-inset,0px)] text-[11px]"
           >
-            <span className="flex h-8 items-center">
-              <SessionHandleLabel id={session.handle.id}>
-                @{session.handle.name}
-              </SessionHandleLabel>
-            </span>
+            {paneParentProvenance ? (
+              <button
+                type="button"
+                disabled={!paneParentProvenance.navigable}
+                onClick={paneParentProvenance.navigable ? () => onSelectSession?.(paneParentProvenance.key) : undefined}
+                className={cn(
+                  "inline-flex h-6 items-center rounded-full border border-border/60 bg-foreground/[0.03] px-2 text-[11px] text-muted-foreground",
+                  paneParentProvenance.navigable ? "transition-colors hover:bg-foreground/[0.07] hover:text-foreground" : "cursor-default",
+                )}
+              >
+                {t("thread.subagents.fromParent", { parent: paneParentProvenance.label })}
+              </button>
+            ) : null}
+            {session?.handle ? (
+              <span className="flex h-8 items-center">
+                <SessionHandleLabel id={session.handle.id}>
+                  @{session.handle.name}
+                </SessionHandleLabel>
+              </span>
+            ) : null}
           </div>
         ) : null}
         {headerPortalTarget === undefined ? threadHeader : null}

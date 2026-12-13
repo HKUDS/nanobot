@@ -6,7 +6,6 @@ import re
 import shlex
 import shutil
 import sys
-from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,7 +15,11 @@ from urllib.parse import unquote
 from loguru import logger
 
 from nanobot.agent.tools.base import Tool, ToolResult
-from nanobot.agent.tools.context import ToolContext, current_request_session_key
+from nanobot.agent.tools.context import (
+    ToolContext,
+    current_request_context,
+    current_request_session_key,
+)
 from nanobot.agent.tools.exec_session import (
     DEFAULT_EXEC_SESSION_MANAGER,
     DEFAULT_MAX_OUTPUT_CHARS,
@@ -152,7 +155,6 @@ class ExecTool(Tool):
             allow_patterns=cfg.allow_patterns,
             deny_patterns=cfg.deny_patterns,
             session_manager=ctx.exec_session_manager,
-            exec_owner_key=ctx.exec_owner_key,
         )
 
     def __init__(
@@ -172,7 +174,6 @@ class ExecTool(Tool):
         allowed_env_keys: list[str] | None = None,
         session_manager: ExecSessionManager | None = None,
         *,
-        exec_owner_key: Callable[[], str] | None = None,
         max_runtime: int | None = None,
         max_runtime_limit: int | None = None,
         idle_timeout: int = 300,
@@ -220,7 +221,6 @@ class ExecTool(Tool):
         self.sandbox_rw_binds = self._normalize_bind_roots(sandbox_rw_binds)
         self.allowed_env_keys = allowed_env_keys or []
         self._session_manager = session_manager or DEFAULT_EXEC_SESSION_MANAGER
-        self._exec_owner_key = exec_owner_key or current_request_session_key
 
     @property
     def name(self) -> str:
@@ -303,6 +303,9 @@ class ExecTool(Tool):
         *,
         until_exit: bool = False,
     ) -> str:
+        ctx = current_request_context()
+        if ctx is not None and ctx.check_active is not None:
+            ctx.check_active()
         try:
             session_id, poll = await self._session_manager.start(
                 command=prepared.command,
@@ -320,7 +323,7 @@ class ExecTool(Tool):
                 idle_action=self._exec_config.idle_action,
                 # start() registers the launch before yielding, so owner cleanup
                 # either sees it or has already revoked this registry's key.
-                owner_session_key=self._exec_owner_key(),
+                owner_session_key=current_request_session_key(),
                 max_output_chars=clamp_session_int(
                     max_output_chars,
                     DEFAULT_MAX_OUTPUT_CHARS,

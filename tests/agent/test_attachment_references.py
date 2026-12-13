@@ -245,7 +245,7 @@ def test_same_named_documents_match_their_verified_paths_not_caption_order(tmp_p
 
 @pytest.mark.asyncio
 async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -> None:
-    from nanobot.webui.transcript import build_session_thread_response
+    from nanobot.webui.transcript import build_webui_thread_response, session_display_facts
 
     source = tmp_path / "borrowed.png"
     source.write_bytes(base64.b64decode(
@@ -262,8 +262,17 @@ async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -
     loop.sessions.invalidate(message.session_key)
     persisted = loop.sessions.get_or_create(message.session_key)
     assert persisted.messages[0]["local_media_paths"] == [str(source)]
+    await loop.sessions.state.append_history(
+        persisted.key, session_display_facts(persisted), expected_generation=persisted.generation,
+    )
     augment = MagicMock(return_value=[{"kind": "image", "url": "/borrowed"}])
-    response = build_session_thread_response(persisted, augment_user_media=augment)
+    response = await loop.sessions.state.project_history(
+        persisted.key,
+        lambda history: build_webui_thread_response(
+            persisted.key, history=history, augment_user_media=augment,
+        ),
+    )
+    assert response is not None
     augment.assert_called_once_with([str(source)], [str(source)])
     assert response["events"][0]["text"] == "look"
     assert response["events"][0]["media_urls"][0]["url"] == "/borrowed"

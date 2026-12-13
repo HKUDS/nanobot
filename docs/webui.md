@@ -164,7 +164,7 @@ If a model call fails after automatic retries stop, any partial reply is preserv
 
 ### Delegated work
 
-When nanobot delegates work to subagents, a **Subtasks** bar appears above the composer while tasks are active. Open it to watch live progress, inspect a subtask's read-only trace, or stop an individual subtask. Finished subtasks appear inline beside the message that started them. See [Subagents](./concepts.md#subagents) for cancellation and restart behavior.
+When nanobot delegates work to subagents, a **Subtasks** bar appears above the composer while tasks are active. Open it to watch live progress, inspect a subtask's trace, stop an individual subtask, or choose **Open in chat** in the subtask header to open that same subtask session directly in the interactive WebUI chat view without interrupting it. Opened subtask sessions receive a `@handle`, keep their link back to the parent session, accept live follow-up messages while running, and continue as normal chats once finished. Finished subtasks remain visible inline beside the message that started them. See [Subagents](./concepts.md#subagents) for cancellation and restart behavior.
 
 ## Temporary Chats
 

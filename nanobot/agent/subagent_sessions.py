@@ -10,6 +10,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from nanobot.agent.subagent_status import SubagentSessionError as SubagentSessionError
 from nanobot.agent.subagent_status import SubagentStatus
+from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session.manager import (
     Session,
     SessionManager,
@@ -34,8 +35,13 @@ class SubagentSessions:
         sessions.types.register(SUBAGENT)
 
     @staticmethod
-    def key(task_id: str) -> str:
-        return f"subagent:{task_id}"
+    def key(task_id: str, owner: str | None = None) -> str:
+        channel, sep, _ = (owner or "").partition(":")
+        return f"{channel}:{task_id}" if sep and channel == "websocket" else f"subagent:{task_id}"
+
+    @staticmethod
+    def channel(session_key: str) -> str:
+        return session_key.partition(":")[0]
 
     def exists(self, owner: str) -> bool:
         return (
@@ -44,17 +50,14 @@ class SubagentSessions:
         )
 
     def contains(self, task_id: str, owner: str) -> bool:
-        key = self.key(task_id)
+        key = self.key(task_id, owner)
         metadata = self.sessions.get_cached_metadata(key)
         if metadata is None:
             metadata = (self.sessions.read_session_metadata(key) or {}).get("metadata", {})
-        return metadata.get(SESSION_TYPE_KEY) == SUBAGENT.name and metadata.get(PARENT_SESSION_KEY) == owner
-
-    def snapshot(self, task_id: str, owner: str) -> Session | None:
-        """Read a detached child only while its parent still owns it."""
-        if not self.exists(owner) or not self.contains(task_id, owner):
-            return None
-        return self.sessions.get_existing(self.key(task_id))
+        return (
+            metadata.get(PARENT_SESSION_KEY) == owner
+            and TASK_METADATA_KEY in metadata
+        )
 
     @staticmethod
     def _payload(status: SubagentStatus) -> dict[str, Any]:
@@ -63,26 +66,71 @@ class SubagentSessions:
             "elapsed_seconds": status.as_dict()["elapsed_seconds"],
         }
 
-    async def create(self, status: SubagentStatus, *, policy: SessionPolicy | None = None) -> Session:
+    async def create(
+        self,
+        status: SubagentStatus,
+        *,
+        policy: SessionPolicy | None = None,
+        workspace_scope_metadata: dict[str, Any] | None = None,
+    ) -> Session:
+        metadata: dict[str, Any] = {
+            SESSION_TYPE_KEY: SUBAGENT.name,
+            TASK_METADATA_KEY: self._payload(status),
+        }
+        if workspace_scope_metadata is not None:
+            metadata[WORKSPACE_SCOPE_METADATA_KEY] = dict(workspace_scope_metadata)
         return await self.sessions.state.create_child(
-            status.owner, self.key(status.task_id),
-            metadata={SESSION_TYPE_KEY: SUBAGENT.name, TASK_METADATA_KEY: self._payload(status)},
+            status.owner, self.key(status.task_id, status.owner),
+            metadata=metadata,
             content=status.task_description, policy=policy or SessionPolicy(),
         )
 
     async def save(self, status: SubagentStatus) -> bool:
         try:
             await self.sessions.state.update_metadata(
-                self.key(status.task_id), {TASK_METADATA_KEY: self._payload(status)},
+                self.key(status.task_id, status.owner), {TASK_METADATA_KEY: self._payload(status)},
             )
         except SessionConflictError:
             return False
         return True
 
+    async def promote(
+        self,
+        task_id: str,
+        owner: str,
+        *,
+        title: str | None = None,
+        workspace_scope_metadata: dict[str, Any] | None = None,
+    ) -> tuple[str, SubagentStatus]:
+        """Promote an owned persistent subagent session in-place into a public WebUI chat."""
+        key = self.key(task_id, owner)
+        header = await self.sessions.state.read_header(key)
+        if header is None:
+            raise SessionConflictError("task unavailable")
+        if not header.policy.persist:
+            raise SubagentSessionError("temporary task cannot be opened as a saved chat")
+        cleaned_title = title.strip() if isinstance(title, str) and title.strip() else None
+
+        def _apply(metadata: dict[str, Any]) -> SubagentStatus:
+            status = self._status_from_metadata(task_id, owner, metadata)
+            if status is None:
+                raise SessionConflictError("task unavailable")
+            metadata.pop(SESSION_TYPE_KEY, None)
+            metadata["webui"] = True
+            if cleaned_title and not metadata.get("title"):
+                metadata["title"] = cleaned_title
+            if workspace_scope_metadata is not None and WORKSPACE_SCOPE_METADATA_KEY not in metadata:
+                metadata[WORKSPACE_SCOPE_METADATA_KEY] = dict(workspace_scope_metadata)
+            return status
+
+        status, _ = await self.sessions.state.mutate_metadata(key, _apply)
+        return key, status
+
     def status(self, task_id: str, owner: str) -> SubagentStatus | None:
-        payload = self.sessions.read_session_metadata(self.key(task_id))
+        key = self.key(task_id, owner)
+        payload = self.sessions.read_session_metadata(key)
         if payload is None:
-            metadata = self.sessions.get_cached_metadata(self.key(task_id))
+            metadata = self.sessions.get_cached_metadata(key)
             payload = {"metadata": metadata} if metadata is not None else None
         if payload is None:
             return None
@@ -93,7 +141,7 @@ class SubagentSessions:
     def _status_from_metadata(
         task_id: str, owner: str, metadata: dict[str, Any],
     ) -> SubagentStatus | None:
-        if metadata.get(SESSION_TYPE_KEY) != SUBAGENT.name or metadata.get(PARENT_SESSION_KEY) != owner:
+        if metadata.get(PARENT_SESSION_KEY) != owner or TASK_METADATA_KEY not in metadata:
             return None
         raw: object = metadata.get(TASK_METADATA_KEY)
         if not isinstance(raw, dict):
@@ -128,7 +176,7 @@ class SubagentSessions:
         """Read already observed tasks in one query when they fall outside the loaded turns."""
         return self._statuses(
             owner, self.sessions.read_child_session_metadata(
-                owner, [self.key(task_id) for task_id in task_ids],
+                owner, [self.key(task_id, owner) for task_id in task_ids],
             ),
         )
 
@@ -138,8 +186,8 @@ class SubagentSessions:
         result: dict[str, SubagentStatus] = {}
         for row in rows:
             key = row["key"]
-            task_id = key.removeprefix("subagent:")
-            if key != self.key(task_id):
+            task_id = key.partition(":")[2]
+            if not task_id or key != self.key(task_id, owner):
                 continue
             status = self._status_from_metadata(task_id, owner, row["metadata"])
             if status is not None:
@@ -153,9 +201,9 @@ class SubagentSessions:
     async def interrupt_pending(self) -> None:
         """Seal abandoned work after the gateway acquires execution ownership."""
         for key, metadata in await self.sessions.state.typed_session_headers(SUBAGENT.name):
-            task_id = key.removeprefix("subagent:")
             owner = metadata.get(PARENT_SESSION_KEY)
-            if key != self.key(task_id) or not isinstance(owner, str):
+            task_id = key.partition(":")[2]
+            if not isinstance(owner, str) or not task_id or key != self.key(task_id, owner):
                 continue
             try:
                 status = self._status_from_metadata(task_id, owner, metadata)
@@ -168,8 +216,6 @@ class SubagentSessions:
                 status.completed_at = time.time()
                 status.partial = bool(status.result)
                 status.tool_events = []
-                status.receipts = {key: "undelivered" if receipt == "accepted" else receipt
-                                   for key, receipt in status.receipts.items()}
                 await self.save(status)
             except (OSError, SubagentSessionError):
                 logger.exception("Could not recover subagent session {}", key)

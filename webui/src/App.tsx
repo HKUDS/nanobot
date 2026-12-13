@@ -1211,6 +1211,15 @@ function Shell({
     }
   }, [forkChat, forkingChatId, navigate, sessions, showToast, sidebarState.title_overrides, t]);
 
+  const onOpenSubagentChat = useCallback((sessionKey: string) => {
+    pendingCreatedSessionKeyRef.current = sessionKey;
+    navigate(
+      { view: "chat", activeKey: sessionKey, settingsSection: "overview" },
+      { viewed: true, focusComposer: true },
+    );
+    void refresh();
+  }, [navigate, refresh]);
+
   const onNewChatInProject = useCallback((projectPath?: string, projectName?: string) => {
     const path = projectPath?.trim();
     const accessMode = workspaces?.default_scope.access_mode ?? "restricted";
@@ -2356,6 +2365,8 @@ function Shell({
                               pendingFirstMessage={pendingAutomationMessage}
                               onPendingFirstMessageConsumed={onPendingAutomationMessageConsumed}
                               onForkChat={temporaryChatActive || forkingChatId ? undefined : onForkChat}
+                              onOpenSubagentChat={temporaryChatActive ? undefined : onOpenSubagentChat}
+                              onSelectSession={onSelectChat}
                               onTurnEnd={onTurnEnd}
                               theme={theme}
                               onToggleTheme={toggle}
@@ -2409,6 +2420,8 @@ function Shell({
                             pendingFirstMessage={pendingAutomationMessage}
                             onPendingFirstMessageConsumed={onPendingAutomationMessageConsumed}
                             onForkChat={forkingChatId ? undefined : onForkChat}
+                            onOpenSubagentChat={onOpenSubagentChat}
+                            onSelectSession={onSelectChat}
                             onTurnEnd={context.active ? onTurnEnd : () => void refresh()}
                             theme={theme}
                             onToggleTheme={toggle}

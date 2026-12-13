@@ -772,7 +772,6 @@ def _run_claimed_gateway(
     def _webui_skill_state_action(disabled_skills: set[str]) -> None:
         config.agents.defaults.disabled_skills = sorted(disabled_skills)
         agent.context.skills.disabled_skills = set(disabled_skills)
-        agent.subagents.disabled_skills = set(disabled_skills)
 
     async def _webui_image_generation_reload() -> dict[str, Any]:
         return await reload_image_generation_tool(

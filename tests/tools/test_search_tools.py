@@ -7,15 +7,13 @@ import re
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from zipfile import ZipFile
 
 import pytest
 from agent.session_helpers import make_agent_loop
 
-from nanobot.agent.memory import Consolidator
-from nanobot.agent.subagent import SubagentManager
+from nanobot.agent.runner import AgentRunResult
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
 from nanobot.agent.tools.search import FindFilesTool, GrepTool
 from nanobot.agent.tools.web import WebSearchTool
@@ -1157,37 +1155,38 @@ async def test_agent_loop_and_subagent_search_registration_and_skills(
             assert ("find_files" in loop.tools.tool_names) == (not use_rg)
             assert ("grep" in loop.tools.tool_names) == (not use_rg)
 
-        # SubagentManager registers matching search backend
+        # Subagent execution receives matching search backend from AgentLoop
         sub_dir = _case_dir(tmp_path, f"subagent_rg_{use_rg}")
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.agent.tools.rg.RgTool.enabled", lambda ctx, _flag=use_rg: _flag)
             provider = MagicMock()
+            provider.provider_name = "test"
             provider.get_default_model.return_value = "test-model"
             provider.generation = GenerationSettings()
-            mgr = SubagentManager(
-                consolidator=MagicMock(spec=Consolidator),
-                workspace=sub_dir,
-                bus=MessageBus(),
-                max_tool_result_chars=4096,
+            provider.aclose = AsyncMock()
+            sub_loop = make_agent_loop(
+                bus=MessageBus(), provider=provider, workspace=sub_dir, model="test-model",
             )
+            mgr = sub_loop.subagents
             captured: dict[str, list[str]] = {}
 
             async def fake_run(spec, _captured=captured):
                 _captured["tool_names"] = spec.tools.tool_names
-                return SimpleNamespace(
-                    stop_reason="ok", final_content="done", tool_events=[], error=None,
-                )
+                return AgentRunResult(stop_reason="ok", final_content="done", messages=[])
 
-            mgr.runner.run = fake_run
+            sub_loop.runner.run = fake_run
             mgr._announce_result = AsyncMock()
-            await mgr.spawn(
-                task="search task",
-                label="label",
-                origin_channel="cli",
-                origin_chat_id="direct",
-                runtime=LLMRuntime.capture(provider, "test-model", context_window_tokens=128_000),
-            )
-            await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
+            try:
+                await mgr.spawn(
+                    task="search task",
+                    label="label",
+                    origin_channel="cli",
+                    origin_chat_id="direct",
+                    runtime=LLMRuntime.capture(provider, "test-model", context_window_tokens=128_000),
+                )
+                await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
+            finally:
+                await sub_loop.aclose()
 
         assert ("rg" in captured["tool_names"]) == use_rg
         assert ("find_files" in captured["tool_names"]) == (not use_rg)
@@ -1200,13 +1199,15 @@ async def test_agent_loop_and_subagent_search_registration_and_skills(
     (skills_dir / "alpha" / "SKILL.md").write_text("# Alpha\n\nhidden\n", encoding="utf-8")
     (skills_dir / "beta").mkdir(parents=True)
     (skills_dir / "beta" / "SKILL.md").write_text("# Beta\n\nshown\n", encoding="utf-8")
-    mgr = SubagentManager(
-        consolidator=MagicMock(spec=Consolidator),
-        workspace=skills_root,
-        bus=MessageBus(),
-        max_tool_result_chars=4096,
-        disabled_skills=["alpha"],
+    provider = MagicMock()
+    provider.provider_name = "test"
+    provider.get_default_model.return_value = "test-model"
+    provider.aclose = AsyncMock()
+    skills_loop = make_agent_loop(
+        bus=MessageBus(), provider=provider, workspace=skills_root, model="test-model",
     )
-    prompt = mgr._build_subagent_prompt()
+    skills_loop.context.skills.disabled_skills = {"alpha"}
+    prompt = skills_loop.context.build_system_prompt(has_cron=False)
     assert "alpha" not in prompt
     assert "beta" in prompt
+    await skills_loop.aclose()

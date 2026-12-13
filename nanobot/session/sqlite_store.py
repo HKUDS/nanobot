@@ -39,8 +39,14 @@ _T = TypeVar("_T")
 # The expression below defines the v6 partial index and must stay stable for upgrades.
 _SUBAGENT_ORIGIN = "origin_turn_id"
 _SUBAGENT_PARENT = f"json_extract(metadata, '$.{PARENT_SESSION_KEY}')"
-_SUBAGENT_ORIGIN_FILTER = (
+_SUBAGENT_ORIGIN_FILTER_V6 = (
     f"json_extract(metadata, '$.{SESSION_TYPE_KEY}')='subagent' "
+    f"AND json_type(metadata, '$.{PARENT_SESSION_KEY}')='text' "
+    f"AND json_type(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}')='text'"
+)
+_SUBAGENT_ORIGIN_FILTER = (
+    f"(json_extract(metadata, '$.{SESSION_TYPE_KEY}') IS NULL "
+    f"OR json_extract(metadata, '$.{SESSION_TYPE_KEY}')='subagent') "
     f"AND json_type(metadata, '$.{PARENT_SESSION_KEY}')='text' "
     f"AND json_type(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}')='text'"
 )
@@ -140,7 +146,7 @@ def _create_schema_v5(db: sqlite3.Connection) -> None:
 def _create_schema_v6(db: sqlite3.Connection) -> None:
     db.execute(f"""CREATE INDEX sessions_subagent_{_SUBAGENT_ORIGIN} ON sessions (
         {_SUBAGENT_PARENT}, json_extract(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}')
-    ) WHERE {_SUBAGENT_ORIGIN_FILTER}""")
+    ) WHERE {_SUBAGENT_ORIGIN_FILTER_V6}""")
 
 
 # Entries upgrade version N to N+1. Preserve released entries and append upgrades.
@@ -304,6 +310,9 @@ class SqliteSessionStore:
                     json_extract(metadata, '$.parent_session_key')
                 ) WHERE json_type(metadata, '$.parent_session_key') = 'text'"""
             )
+            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_subagent_{_SUBAGENT_ORIGIN}_v2 ON sessions (
+                {_SUBAGENT_PARENT}, json_extract(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}')
+            ) WHERE {_SUBAGENT_ORIGIN_FILTER}""")
             db.execute(
                 """CREATE INDEX IF NOT EXISTS history_entries_session_kind ON history_entries (
                     session_key, kind, turn_ordinal, position

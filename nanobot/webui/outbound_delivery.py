@@ -796,6 +796,9 @@ class WebUIOutboundDelivery:
         await self._fanout(recipients, payload, label=" goal_status ")
 
     async def session_updated(self, chat_id: str, *, scope: str | None = None) -> None:
+        sessions = self._transcripts.sessions
+        if sessions is not None and await sessions.state.is_private(webui_display_session_key(chat_id)):
+            return
         recipients = self._transport.webui_recipients(
             "authenticated_webui" if channel_session_key(chat_id) is not None else "all_connections",
         )

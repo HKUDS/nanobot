@@ -44,6 +44,7 @@ from nanobot.session.session_messages import (
     session_message_public_metadata,
 )
 from nanobot.session.sqlite_store import SessionConflictError
+from nanobot.session.turn_continuation import SUBAGENT_INITIAL_INPUT_META
 from nanobot.webui.goal_state import goal_state_ws_blob
 from nanobot.webui.metadata import (
     WEBSOCKET_TURN_OWNER_METADATA_KEY,
@@ -493,6 +494,13 @@ class WebuiTurnCoordinator:
                 expected_generation=event.context.session_generation,
                 create_if_missing=False,
             )
+            initial_input = event.context.metadata.get(SUBAGENT_INITIAL_INPUT_META)
+            if isinstance(initial_input, str) and initial_input:
+                header = await self.sessions.state.read_header(event.context.session_key)
+                if header is not None and header.policy.persist and event.context.session_generation in (None, header.generation):
+                    await WebUITranscriptRecorder(self.sessions).append_user_message(
+                        event.context.chat_id, initial_input, metadata=event.context.metadata,
+                    )
 
     async def _handle_run_status_changed(self, event: TurnRunStatusChanged) -> None:
         ctx = event.context
@@ -576,7 +584,11 @@ class WebuiTurnCoordinator:
                 failure_model=failure_model,
                 failure_detail=event.failure_message,
             )
-        if event.outcome == "completed" and is_webui_session_key(event.context.session_key):
+        if (
+            event.outcome == "completed"
+            and is_webui_session_key(event.context.session_key)
+            and SUBAGENT_INITIAL_INPUT_META not in event.context.metadata
+        ):
             turn_id = event.context.metadata.get(WEBUI_TURN_METADATA_KEY)
             if isinstance(turn_id, str) and turn_id:
                 try:

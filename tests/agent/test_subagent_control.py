@@ -15,9 +15,7 @@ from agent.conftest import make_provider
 from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import ContextBuilder
 from nanobot.agent.loop import AgentLoop
-from nanobot.agent.memory import Consolidator
 from nanobot.agent.runner import AgentRunResult
-from nanobot.agent.subagent import SubagentManager
 from nanobot.agent.tools.base import Tool
 from nanobot.agent.tools.context import RequestContext, current_request_context, request_context
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
@@ -34,27 +32,43 @@ from nanobot.session.webui_turns import WebuiTurnRoutePolicy
 from nanobot.utils.llm_runtime import LLMRuntime
 
 
-def _make_isolated_loop(workspace):
+def _make_isolated_loop(workspace, **kwargs):
+    provider = kwargs.pop("provider", None) or make_provider()
+    provider.aclose = AsyncMock()
     return make_agent_loop(
         bus=MessageBus(),
         workspace=workspace,
         model="test-model",
         context_window_tokens=128_000,
-        provider=make_provider(),
+        provider=provider,
         session_ttl_minutes=0,
+        **kwargs,
     )
 
 
 def setup(tmp_path, **kwargs):
-    manager = SubagentManager(
-        workspace=tmp_path, bus=MessageBus(), max_tool_result_chars=16000,
-        consolidator=MagicMock(spec=Consolidator), **kwargs,
-    )
     provider = MagicMock(spec=LLMProvider)
+    provider.provider_name = "test"
+    provider.get_default_model.return_value = "test"
     provider.generation = GenerationSettings()
+    provider.aclose = AsyncMock()
+    loop = make_agent_loop(
+        bus=MessageBus(),
+        workspace=tmp_path,
+        model="test",
+        provider=provider,
+        session_ttl_minutes=0,
+        **kwargs,
+    )
     runtime = LLMRuntime.capture(provider, "test", context_window_tokens=128000)
     ctx = RequestContext("websocket", "route", session_key="owner", runtime=runtime)
-    return manager, provider, ctx
+    return loop, loop.subagents, provider, ctx
+
+
+def _task_text(spec) -> str:
+    if spec.transcript_input is not None and spec.transcript_input.current_message is not None:
+        return spec.transcript_input.current_message
+    return spec.initial_messages[-1]["content"]
 
 
 async def spawn(manager, ctx, text="task"):
@@ -65,9 +79,9 @@ async def spawn(manager, ctx, text="task"):
     return task_id
 
 
-async def control(manager, ctx, task_id, action=None, message=None):
+async def cancel_tool(manager, ctx, task_id):
     with request_context(ctx):
-        return await SubagentTool(manager).execute(action or "check", task_id, message)
+        return await SubagentTool(manager).execute(action="cancel", task_id=task_id)
 
 
 async def settled(manager):
@@ -100,7 +114,7 @@ async def test_direct_turn_child_origin_and_ephemeral_delegation(tmp_path):
         assert loop.subagents.get_running_count() == 0
         assert next(iter(loop.subagents.statuses_for_session("cli:direct").values())).state == "done"
     finally:
-        await loop.subagents.close()
+        await loop.aclose()
 
     # 2. Child origin uses the channel turn identity
     c2 = tmp_path / "child_origin"
@@ -122,7 +136,7 @@ async def test_direct_turn_child_origin_and_ephemeral_delegation(tmp_path):
         status = next(iter(loop2.subagents.statuses_for_session(message.session_key).values()))
         assert status.origin_turn_id == "visible-parent-turn"
     finally:
-        await loop2.subagents.close()
+        await loop2.aclose()
 
     # 3. SDK ephemeral delegation never persists on later flush (existing_parent x streamed)
     for existing_parent in (False, True):
@@ -223,7 +237,19 @@ async def test_default_loop_keeps_slack_thread_for_late_subagent_result(tmp_path
                         )])
                     if self.parent_calls == 2:
                         parent_tool_results.extend(m["content"] for m in messages if m.get("role") == "tool")
-                    return LLMResponse(content="Parent reply" if self.parent_calls == 2 else "Late follow-up")
+                        return LLMResponse(content="Parent reply")
+                    if self.parent_calls == 3:
+                        assert all("Child findings" not in str(m.get("content", "")) for m in messages)
+                        match = re.search(r"session_key:\s*(\S+)", str(messages[-1]["content"]))
+                        assert match is not None
+                        return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                            id="pull", name="read_session",
+                            arguments={"session_key": match.group(1)},
+                        )])
+                    payload = json.loads(messages[-1]["content"])
+                    assert payload["task_state"] == "done"
+                    assert payload["messages"][-1]["content"] == "Child findings"
+                    return LLMResponse(content="Late follow-up")
 
                 def get_default_model(self):
                     return "test-model"
@@ -292,128 +318,55 @@ async def test_default_loop_keeps_slack_thread_for_late_subagent_result(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_owner_isolation_inbox_limits_retention_and_schema(tmp_path):
-    # 1. Owner canonical fallback, snapshot immutability, and absent context denial
+async def test_owner_isolation_capacity_retention_and_schema(tmp_path):
+    # 1. Owner canonical fallback, snapshot immutability, absent context denial, and schema
     c1 = tmp_path / "owner"
     c1.mkdir()
-    manager, _, ctx = setup(c1)
-    manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="private"))
-    task_id = await spawn(manager, ctx)
-    receipt = await manager.send(task_id, "owner", "follow-up")
-    snapshot = manager.statuses_for_session("owner")[task_id]
-    snapshot.state = "cancelled"
-    snapshot.owner = "other"
-    snapshot.receipts.clear()
-    current = manager.runtime_statuses()[task_id]
-    assert current.state == "queued"
-    assert current.owner == "owner"
-    assert current.receipts == {receipt["message_id"]: "accepted"}
-    await settled(manager)
-    terminal = await manager.cancel(task_id, "owner")
-    terminal.result = "tampered"
-    terminal.receipts.clear()
-    current = manager.statuses_for_session("owner")[task_id]
-    assert current.result == "private"
-    assert current.receipts == {receipt["message_id"]: "undelivered"}
-    denied = await SubagentTool(manager).execute("cancel", task_id)
-    assert is_tool_error_result(denied)
-    for stranger in [RequestContext("websocket", "route", session_key="other"),
-                     RequestContext("websocket", "route"), RequestContext("", "")]:
-        for action in [None, "send", "cancel"]:
-            assert await control(manager, stranger, task_id, action, "secret") == denied
-    assert await control(manager, ctx, "missing") == denied
-    same_owner = RequestContext("cli", "different", session_key="owner")
-    assert json.loads(await control(manager, same_owner, task_id))["result"] == "private"
-    fallback = RequestContext("cli", "fallback", runtime=ctx.runtime)
-    fallback_id = await spawn(manager, fallback)
-    await settled(manager)
-    assert await control(manager, fallback, fallback_id, "cancel") == denied
-    explicit_owner = RequestContext("cli", "fallback", session_key="cli:fallback")
-    assert json.loads(await control(manager, explicit_owner, fallback_id))["state"] == "done"
-    assert manager.statuses_for_session(None) == {}
+    loop, manager, _, ctx = setup(c1)
+    loop.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="private"))
+    try:
+        task_id = await spawn(manager, ctx)
+        snapshot = manager.statuses_for_session("owner")[task_id]
+        snapshot.state = "cancelled"
+        snapshot.owner = "other"
+        current = manager.runtime_statuses()[task_id]
+        assert current.state == "queued"
+        assert current.owner == "owner"
+        await settled(manager)
+        terminal = await manager.cancel(task_id, "owner")
+        terminal.result = "tampered"
+        current = manager.statuses_for_session("owner")[task_id]
+        assert current.result == "private"
+        denied = await SubagentTool(manager).execute("cancel", task_id)
+        assert is_tool_error_result(denied)
+        for stranger in [RequestContext("websocket", "route", session_key="other"),
+                         RequestContext("websocket", "route"), RequestContext("", "")]:
+            assert await cancel_tool(manager, stranger, task_id) == denied
+        assert await cancel_tool(manager, ctx, "missing") == denied
+        same_owner = RequestContext("cli", "different", session_key="owner")
+        assert json.loads(await cancel_tool(manager, same_owner, task_id))["result"] == "private"
+        fallback = RequestContext("cli", "fallback", runtime=ctx.runtime)
+        fallback_id = await spawn(manager, fallback)
+        await settled(manager)
+        assert await cancel_tool(manager, fallback, fallback_id) == denied
+        explicit_owner = RequestContext("cli", "fallback", session_key="cli:fallback")
+        assert json.loads(await cancel_tool(manager, explicit_owner, fallback_id))["state"] == "done"
+        assert manager.statuses_for_session(None) == {}
 
-    # Schema exposes task actions without owner
-    tool = SubagentTool(manager)
-    properties = tool.parameters["properties"]
-    assert properties["action"]["enum"] == ["create", "send", "cancel", "check"]
-    assert "owner" not in properties
-    assert tool.validate_params({"action": "create", "task": "review"}) == []
-    assert tool.validate_params({"action": "check"}) == []
-    assert tool.validate_params({"action": "send", "task_id": "task", "message": "update"}) == []
-    assert tool.validate_params({"action": "cancel", "task_id": "task"}) == []
-    await manager.close()
+        # Schema exposes only create/cancel without owner
+        tool = SubagentTool(manager)
+        properties = tool.parameters["properties"]
+        assert properties["action"]["enum"] == ["create", "cancel"]
+        assert "owner" not in properties
+        assert tool.validate_params({"action": "create", "task": "review"}) == []
+        assert tool.validate_params({"action": "cancel", "task_id": "task"}) == []
+    finally:
+        await loop.aclose()
 
-    # 2. Bounded FIFO snapshot and terminal receipts
-    c2 = tmp_path / "fifo"
-    c2.mkdir()
-    manager2, _, ctx2 = setup(c2)
-    entered, drain, drained, finish = (asyncio.Event() for _ in range(4))
-    snapshots = []
-
-    async def run_fifo(spec):
-        entered.set()
-        await drain.wait()
-        snapshots.append(await spec.injection_callback())
-        drained.set()
-        await finish.wait()
-        return AgentRunResult(messages=[], final_content="done")
-
-    manager2.runner.run = run_fifo
-    tid2 = await spawn(manager2, ctx2)
-    await entered.wait()
-    for invalid in ["", "  ", "x" * 8193, "界" * 2731]:
-        assert is_tool_error_result(await control(manager2, ctx2, tid2, "send", invalid))
-    receipts = []
-    for i in range(manager2.MAX_INBOX):
-        rec = json.loads(await control(manager2, ctx2, tid2, "send", str(i)))
-        assert rec["receipt"] == "accepted" and not rec["delivered"]
-        receipts.append(rec["message_id"])
-    assert is_tool_error_result(await control(manager2, ctx2, tid2, "send", "overflow"))
-    drain.set()
-    await drained.wait()
-    assert snapshots == [[{"role": "user", "content": str(i)} for i in range(manager2.MAX_INBOX)]]
-    last = json.loads(await control(manager2, ctx2, tid2, "send", "late"))["message_id"]
-    finish.set()
-    await settled(manager2)
-    status = json.loads(await control(manager2, ctx2, tid2))
-    assert status["state"] == "done"
-    assert status["receipts"] == {**dict.fromkeys(receipts, "delivered"), last: "undelivered"}
-    assert is_tool_error_result(await control(manager2, ctx2, tid2, "send", "no restart"))
-    notice = await manager2.bus.consume_inbound()
-    assert notice.metadata["subagent_task_id"] == tid2
-    assert notice.metadata["subagent_message_receipts"] == status["receipts"]
-    assert last in notice.content
-    assert manager2.bus.inbound_size == 0
-    await manager2.close()
-
-    # 3. Lifetime receipt limit rejects without silent eviction
-    c3 = tmp_path / "lifetime"
-    c3.mkdir()
-    manager3, _, ctx3 = setup(c3)
-    manager3.MAX_MESSAGES = 2
-    entered3 = asyncio.Event()
-    specs3 = []
-
-    async def run_life(spec):
-        specs3.append(spec)
-        entered3.set()
-        await asyncio.Event().wait()
-
-    manager3.runner.run = run_life
-    tid3 = await spawn(manager3, ctx3)
-    await entered3.wait()
-    for text in ["one", "two"]:
-        assert not is_tool_error_result(await control(manager3, ctx3, tid3, "send", text))
-        await specs3[0].injection_callback()
-    assert is_tool_error_result(await control(manager3, ctx3, tid3, "send", "three"))
-    await control(manager3, ctx3, tid3, "cancel")
-    assert len(json.loads(await control(manager3, ctx3, tid3))["receipts"]) == 2
-    await manager3.close()
-
-    # 4. Terminal retention and active capacity are bounded
+    # 2. Terminal retention and active capacity are bounded
     c4 = tmp_path / "capacity"
     c4.mkdir()
-    manager4, _, ctx4 = setup(c4)
+    loop4, manager4, _, ctx4 = setup(c4)
     manager4.MAX_TERMINAL = 2
     manager4.MAX_ACTIVE = 1
     entered4, release4 = asyncio.Event(), asyncio.Event()
@@ -423,85 +376,31 @@ async def test_owner_isolation_inbox_limits_retention_and_schema(tmp_path):
         await release4.wait()
         return AgentRunResult(messages=[], final_content="done")
 
-    manager4.runner.run = run_cap
-    first = await spawn(manager4, ctx4)
-    await entered4.wait()
-    with request_context(ctx4):
-        assert is_tool_error_result(await SubagentTool(manager4).execute(action="create", task="overflow"))
-    release4.set()
-    await settled(manager4)
-    for _ in range(3):
-        await spawn(manager4, ctx4)
+    loop4.runner.run = run_cap
+    try:
+        first = await spawn(manager4, ctx4)
+        await entered4.wait()
+        with request_context(ctx4):
+            assert is_tool_error_result(await SubagentTool(manager4).execute(action="create", task="overflow"))
+        release4.set()
         await settled(manager4)
-    assert len(manager4.runtime_statuses()) == 2
-    assert len(manager4.statuses_for_session("owner")) == 2
-    assert is_tool_error_result(await control(manager4, ctx4, first))
-    await manager4.close()
-
-    # 5. Long-running task receipts survive newer task retention
-    c5 = tmp_path / "long_running"
-    c5.mkdir()
-    manager5, _, ctx5 = setup(c5)
-    manager5.MAX_TERMINAL = 1
-    entered5, release5 = asyncio.Event(), asyncio.Event()
-
-    async def run_long(spec):
-        if spec.initial_messages[-1]["content"] == "old":
-            entered5.set()
-            await release5.wait()
-        return AgentRunResult(messages=[], final_content="done")
-
-    manager5.runner.run = run_long
-    old = await spawn(manager5, ctx5, "old")
-    await entered5.wait()
-    msg_id = json.loads(await control(manager5, ctx5, old, "send", "pending"))["message_id"]
-    newer = await spawn(manager5, ctx5, "new")
-    await manager5._running_tasks[newer]
-    release5.set()
-    await settled(manager5)
-    assert is_tool_error_result(await control(manager5, ctx5, newer))
-    assert json.loads(await control(manager5, ctx5, old))["receipts"][msg_id] == "undelivered"
-    await manager5.bus.consume_inbound()
-    notice5 = await manager5.bus.consume_inbound()
-    assert notice5.metadata["subagent_task_id"] == old
-    assert notice5.metadata["subagent_message_receipts"] == {msg_id: "undelivered"}
-    await manager5.close()
+        for _ in range(3):
+            await spawn(manager4, ctx4)
+            await settled(manager4)
+        assert len(manager4.runtime_statuses()) == 2
+        assert len(manager4.statuses_for_session("owner", include_history=False)) == 2
+        assert first not in manager4.runtime_statuses()
+    finally:
+        release4.set()
+        await loop4.aclose()
 
 
 @pytest.mark.asyncio
-async def test_real_runner_followup_iteration_limit_and_error_reporting(tmp_path):
-    # 1. Real runner injects follow-ups in FIFO order without durable child session
-    c1 = tmp_path / "followup"
-    c1.mkdir()
-    manager, provider, ctx = setup(c1)
-    entered, release = asyncio.Event(), asyncio.Event()
-    requests = []
-
-    async def chat(**kwargs):
-        requests.append([dict(m) for m in kwargs["messages"]])
-        if len(requests) == 1:
-            entered.set()
-            await release.wait()
-        return LLMResponse(content="answer")
-
-    provider.chat_stream_with_retry = AsyncMock(side_effect=chat)
-    tid = await spawn(manager, ctx)
-    await entered.wait()
-    ids = [json.loads(await control(manager, ctx, tid, "send", text))["message_id"]
-           for text in ["first update", "second update"]]
-    release.set()
-    await settled(manager)
-    assert len(requests) == 2
-    user_text = "\n".join(m["content"] for m in requests[-1] if m["role"] == "user")
-    assert user_text.index("first update") < user_text.index("second update")
-    assert json.loads(await control(manager, ctx, tid))["receipts"] == dict.fromkeys(ids, "delivered")
-    assert not (c1 / "sessions").exists()
-    await manager.close()
-
-    # 2. Iteration limit returns partial findings without success notice (background & inline)
+async def test_real_runner_iteration_limit_and_error_reporting(tmp_path):
+    # 1. Iteration limit returns partial findings without success notice (background & inline)
     c2 = tmp_path / "max_iter"
     c2.mkdir()
-    manager2, provider2, ctx2 = setup(c2, max_iterations=1)
+    loop2, manager2, provider2, ctx2 = setup(c2, max_tool_iterations=1)
     (c2 / "note.txt").write_text("evidence", encoding="utf-8")
     lookup = LLMResponse(
         content="Found the relevant file; verification is still pending.",
@@ -511,61 +410,67 @@ async def test_real_runner_followup_iteration_limit_and_error_reporting(tmp_path
     provider2.chat_stream_with_retry = AsyncMock(side_effect=[
         lookup, LLMResponse(content=handoff), lookup, LLMResponse(content=None, finish_reason="error"),
     ])
-    tid2 = await spawn(manager2, ctx2)
-    await settled(manager2)
-    status = json.loads(await control(manager2, ctx2, tid2))
-    assert status["state"] == "incomplete"
-    assert status["stop_reason"] == "max_iterations"
-    assert status["partial"] is True
-    assert status["result"] == handoff
-    final_request = provider2.chat_stream_with_retry.await_args.kwargs
-    assert not final_request["tools"]
-    assert any(m["role"] == "tool" and "evidence" in m["content"] for m in final_request["messages"])
-    notice = await manager2.bus.consume_inbound()
-    assert "completed successfully" not in notice.content
-    assert notice.metadata["subagent_state"] == "incomplete"
-    assert notice.metadata["subagent_partial"] is True
-    assert notice.metadata["subagent_stop_reason"] == "max_iterations"
-    with request_context(ctx2):
-        inline = await SubagentTool(manager2).execute("create", task="verify", wait=True)
-    assert is_tool_error_result(inline)
-    assert "max_iterations" in inline
-    assert "verification is still pending" in inline
-    await manager2.close()
+    try:
+        tid2 = await spawn(manager2, ctx2)
+        await settled(manager2)
+        status = manager2.check(tid2, "owner")
+        assert status.state == "incomplete"
+        assert status.stop_reason == "max_iterations"
+        assert status.partial is True
+        assert status.result == handoff
+        final_request = provider2.chat_stream_with_retry.await_args.kwargs
+        assert not final_request["tools"]
+        assert any(m["role"] == "tool" and "evidence" in m["content"] for m in final_request["messages"])
+        notice = await manager2.bus.consume_inbound()
+        assert "completed successfully" not in notice.content
+        assert notice.metadata["subagent_state"] == "incomplete"
+        assert notice.metadata["subagent_partial"] is True
+        assert notice.metadata["subagent_stop_reason"] == "max_iterations"
+        with request_context(ctx2):
+            inline = await SubagentTool(manager2).execute("create", task="verify", wait=True)
+        assert is_tool_error_result(inline)
+        assert "max_iterations" in inline
+        assert "verification is still pending" in inline
+    finally:
+        await loop2.aclose()
 
-    # 3. Failed child reports error to parent across empty_final_response & server error
+    # 2. Failed child reports error to parent across empty_final_response & server error
     for idx, (response, stop_reason, error) in enumerate((
         (LLMResponse(content=""), "empty_final_response", "empty_final_response"),
         (LLMResponse(content=None, finish_reason="error", error_status_code=503), "error", "server"),
     )):
         c3 = tmp_path / f"failed_{idx}"
         c3.mkdir()
-        m3, p3, ctx3 = setup(c3)
+        loop3, m3, p3, ctx3 = setup(c3)
         p3.chat_stream_with_retry = AsyncMock(return_value=response)
-        tid3 = await spawn(m3, ctx3)
-        await settled(m3)
-        st3 = json.loads(await control(m3, ctx3, tid3))
-        assert st3["state"] == "error"
-        assert st3["stop_reason"] == stop_reason
-        assert st3["error"] == error
-        n3 = await m3.bus.consume_inbound()
-        assert "completed successfully" not in n3.content
-        assert n3.metadata["subagent_state"] == "error"
-        await m3.close()
+        try:
+            tid3 = await spawn(m3, ctx3)
+            await settled(m3)
+            st3 = m3.check(tid3, "owner")
+            assert st3.state == "error"
+            assert st3.stop_reason == stop_reason
+            assert st3.error == error
+            n3 = await m3.bus.consume_inbound()
+            assert "completed successfully" not in n3.content
+            assert n3.metadata["subagent_state"] == "error"
+        finally:
+            await loop3.aclose()
 
-    # 4. Host without background consumer returns child result inline
+    # 3. Host without background consumer returns child result inline
     c4 = tmp_path / "no_bg"
     c4.mkdir()
-    m4, _, ctx4 = setup(c4)
+    loop4, m4, _, ctx4 = setup(c4)
     ctx_oneshot = RequestContext("cli", "oneshot", session_key="cli:oneshot", runtime=ctx4.runtime,
                                  can_receive_background_results=False)
-    m4.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="verified"))
-    with request_context(ctx_oneshot):
-        result = await SubagentTool(m4).execute("create", task="verify")
-    assert result == "verified"
-    assert m4.get_running_count() == 0
-    assert m4.bus.inbound_size == 0
-    await m4.close()
+    loop4.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="verified"))
+    try:
+        with request_context(ctx_oneshot):
+            result = await SubagentTool(m4).execute("create", task="verify")
+        assert result == "verified"
+        assert m4.get_running_count() == 0
+        assert m4.bus.inbound_size == 0
+    finally:
+        await loop4.aclose()
 
 
 @pytest.mark.asyncio
@@ -574,39 +479,39 @@ async def test_cancellation_races_and_partial_output(tmp_path):
     for begun in (False, True):
         c1 = tmp_path / f"queued_cancel_{begun}"
         c1.mkdir()
-        manager, _, ctx = setup(c1, max_concurrent_subagents=1)
+        loop, manager, _, ctx = setup(c1, max_concurrent_subagents=1)
         entered = asyncio.Event()
         calls = []
 
         async def run_q(spec):
-            calls.append(spec.initial_messages[-1]["content"])
+            calls.append(_task_text(spec))
             entered.set()
             await asyncio.Event().wait()
 
-        manager.runner.run = run_q
-        await spawn(manager, ctx, "occupy")
-        await entered.wait()
-        queued = await spawn(manager, ctx, "queued")
-        accepted = json.loads(await control(manager, ctx, queued, "send", "pending"))
-        if begun:
-            await asyncio.sleep(0)
-        a, b = await asyncio.gather(control(manager, ctx, queued, "cancel"),
-                                    control(manager, ctx, queued, "cancel"))
-        assert json.loads(a) == json.loads(b)
-        assert json.loads(a)["state"] == "cancelled"
-        assert json.loads(a)["receipts"][accepted["message_id"]] == "undelivered"
-        assert calls == ["occupy"]
-        assert manager.bus.inbound_size == 1
-        await manager.close()
-        assert manager.bus.inbound_size == 1
-        with request_context(ctx):
-            assert is_tool_error_result(await SubagentTool(manager).execute(action="create", task="after close"))
+        loop.runner.run = run_q
+        try:
+            await spawn(manager, ctx, "occupy")
+            await entered.wait()
+            queued = await spawn(manager, ctx, "queued")
+            if begun:
+                await asyncio.sleep(0)
+            a, b = await asyncio.gather(cancel_tool(manager, ctx, queued), cancel_tool(manager, ctx, queued))
+            assert json.loads(a) == json.loads(b)
+            assert json.loads(a)["state"] == "cancelled"
+            assert calls == ["occupy"]
+            assert manager.bus.inbound_size == 1
+            await manager.close()
+            assert manager.bus.inbound_size == 1
+            with request_context(ctx):
+                assert is_tool_error_result(await SubagentTool(manager).execute(action="create", task="after close"))
+        finally:
+            await loop.aclose()
 
-    # 2. Cancel preserves completed iteration output and receipts (inline=False/True)
+    # 2. Cancel preserves completed iteration output (inline=False/True)
     for inline in (False, True):
         c2 = tmp_path / f"partial_cancel_{inline}"
         c2.mkdir()
-        manager, provider, ctx = setup(c2)
+        loop, manager, provider, ctx = setup(c2)
         (c2 / "note.txt").write_text("evidence", encoding="utf-8")
         entered = asyncio.Event()
         call_count = 0
@@ -622,40 +527,41 @@ async def test_cancellation_races_and_partial_output(tmp_path):
             await asyncio.Event().wait()
 
         provider.chat_stream_with_retry = AsyncMock(side_effect=chat)
-        if inline:
-            execution = asyncio.create_task(manager.run_inline(
-                task="task", session_key=ctx.session_key, runtime=ctx.runtime,
-            ))
-        else:
-            task_id = await spawn(manager, ctx)
-        await entered.wait()
-        if inline:
-            task_id = next(iter(manager.statuses_for_session(ctx.session_key)))
-        receipt = json.loads(await control(manager, ctx, task_id, "send", "please verify"))
-        status = json.loads(await control(manager, ctx, task_id, "cancel"))
-        assert status["state"] == "cancelled"
-        assert status["partial"] is True
-        assert status["result"] == "Found a possible cause; not yet verified."
-        assert status["receipts"][receipt["message_id"]] == "undelivered"
-        if inline:
-            result = await execution
-            assert is_tool_error_result(result)
-            assert result == f"Task cancelled.\nPartial result:\n{status['result']}"
-            assert manager.bus.inbound_size == 0
-        else:
-            notice = await manager.bus.consume_inbound()
-            assert status["result"] in notice.content
-            assert notice.metadata["subagent_state"] == "cancelled"
-        await manager.close()
+        try:
+            if inline:
+                execution = asyncio.create_task(manager.run_inline(
+                    task="task", session_key=ctx.session_key, runtime=ctx.runtime,
+                ))
+            else:
+                task_id = await spawn(manager, ctx)
+            await entered.wait()
+            if inline:
+                task_id = next(iter(manager.statuses_for_session(ctx.session_key)))
+            status = json.loads(await cancel_tool(manager, ctx, task_id))
+            assert status["state"] == "cancelled"
+            assert status["partial"] is True
+            assert status["result"] == "Found a possible cause; not yet verified."
+            if inline:
+                result = await execution
+                assert is_tool_error_result(result)
+                assert result == f"Task cancelled.\nPartial result:\n{status['result']}"
+                assert manager.bus.inbound_size == 0
+            else:
+                notice = await manager.bus.consume_inbound()
+                assert status["result"] not in notice.content
+                assert task_id in notice.content
+                assert f"output_chars: {len(status['result'])}" in notice.content
+                assert notice.metadata["subagent_state"] == "cancelled"
+        finally:
+            await loop.aclose()
 
-    # 3. Completion wins cancel/shutdown race and rejects late messages
+    # 3. Completion wins cancel/shutdown race
     for shutdown in (False, True):
         c3 = tmp_path / f"comp_wins_{shutdown}"
         c3.mkdir()
-        manager, _, ctx = setup(c3)
-        manager.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="finished"))
+        loop, manager, _, ctx = setup(c3)
+        loop.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="finished"))
         cleaning, release = asyncio.Event(), asyncio.Event()
-        tid = await spawn(manager, ctx)
         exec_manager = manager._exec_session_manager
         orig_cleanup = exec_manager.terminate_by_owner
 
@@ -665,27 +571,28 @@ async def test_cancellation_races_and_partial_output(tmp_path):
             return await orig_cleanup(owner)
 
         exec_manager.terminate_by_owner = gated_cleanup
-        message_id = json.loads(await control(manager, ctx, tid, "send", "too late"))["message_id"]
-        await cleaning.wait()
-        assert json.loads(await control(manager, ctx, tid))["state"] == "stopping"
-        assert is_tool_error_result(await control(manager, ctx, tid, "send", "rejected"))
-        cancellation = asyncio.create_task(manager.close() if shutdown else control(manager, ctx, tid, "cancel"))
-        await asyncio.sleep(0)
-        release.set()
-        await cancellation
-        await settled(manager)
-        state = json.loads(await control(manager, ctx, tid))
-        assert state["state"] == "done"
-        assert state["receipts"][message_id] == "undelivered"
-        assert state["result"] == "finished"
-        assert manager.bus.inbound_size == (0 if shutdown else 1)
-        await manager.close()
+        try:
+            tid = await spawn(manager, ctx)
+            await cleaning.wait()
+            assert manager.check(tid, "owner").state == "stopping"
+            cancellation = asyncio.create_task(manager.close() if shutdown else cancel_tool(manager, ctx, tid))
+            await asyncio.sleep(0)
+            release.set()
+            await cancellation
+            await settled(manager)
+            state = manager.check(tid, "owner")
+            assert state.state == "done"
+            assert state.result == "finished"
+            assert manager.bus.inbound_size == (0 if shutdown else 1)
+        finally:
+            release.set()
+            await loop.aclose()
 
     # 4. Cancel wins over late execution result or late failure
     for late_failure in (False, True):
         c4 = tmp_path / f"cancel_wins_{late_failure}"
         c4.mkdir()
-        manager, _, ctx = setup(c4)
+        loop, manager, _, ctx = setup(c4)
         entered, stopping, release = (asyncio.Event() for _ in range(3))
 
         async def run_late(spec, _lf=late_failure):
@@ -699,63 +606,67 @@ async def test_cancellation_races_and_partial_output(tmp_path):
                     raise RuntimeError("late failure")
                 return AgentRunResult(messages=[], final_content="not success")
 
-        manager.runner.run = run_late
-        tid = await spawn(manager, ctx)
-        await entered.wait()
-        message_id = json.loads(await control(manager, ctx, tid, "send", "pending"))["message_id"]
-        cancelled = asyncio.create_task(control(manager, ctx, tid, "cancel"))
-        await stopping.wait()
-        assert is_tool_error_result(await control(manager, ctx, tid, "send", "late"))
-        release.set()
-        state = json.loads(await cancelled)
-        assert state["state"] == "cancelled"
-        assert state["receipts"][message_id] == "undelivered"
-        assert state["result"] == "Task cancelled."
-        assert json.loads(await control(manager, ctx, tid, "cancel")) == state
-        assert manager.bus.inbound_size == 1
-        await manager.close()
+        loop.runner.run = run_late
+        try:
+            tid = await spawn(manager, ctx)
+            await entered.wait()
+            cancelled = asyncio.create_task(cancel_tool(manager, ctx, tid))
+            await stopping.wait()
+            release.set()
+            state = json.loads(await cancelled)
+            assert state["state"] == "cancelled"
+            assert state["result"] == "Task cancelled."
+            assert json.loads(await cancel_tool(manager, ctx, tid)) == state
+            assert manager.bus.inbound_size == 1
+        finally:
+            release.set()
+            await loop.aclose()
 
     # 5. Inline caller cancel closes child without notice; targeted inline cancel preserves waiting parent
     c5 = tmp_path / "inline_caller_cancel"
     c5.mkdir()
-    m5, _, ctx5 = setup(c5)
+    loop5, m5, _, ctx5 = setup(c5)
     entered5 = asyncio.Event()
 
     async def wait_forever(spec):
         entered5.set()
         await asyncio.Event().wait()
 
-    m5.runner.run = wait_forever
-    with request_context(ctx5):
-        inline_task = asyncio.create_task(SubagentTool(m5).execute(action="create", task="wait", wait=True))
-    await entered5.wait()
-    inline_task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await inline_task
-    assert [s.state for s in m5.statuses_for_session("owner").values()] == ["cancelled"]
-    assert m5.get_running_count() == 0
-    assert m5.bus.inbound_size == 0
-    await m5.close()
+    loop5.runner.run = wait_forever
+    try:
+        with request_context(ctx5):
+            inline_task = asyncio.create_task(SubagentTool(m5).execute(action="create", task="wait", wait=True))
+        await entered5.wait()
+        inline_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await inline_task
+        assert [s.state for s in m5.statuses_for_session("owner").values()] == ["cancelled"]
+        assert m5.get_running_count() == 0
+        assert m5.bus.inbound_size == 0
+    finally:
+        await loop5.aclose()
 
     c6 = tmp_path / "targeted_inline_cancel"
     c6.mkdir()
-    m6, _, ctx6 = setup(c6)
+    loop6, m6, _, ctx6 = setup(c6)
     entered6 = asyncio.Event()
 
     async def wait_forever6(spec):
         entered6.set()
         await asyncio.Event().wait()
 
-    m6.runner.run = wait_forever6
-    with request_context(ctx6):
-        parent = asyncio.create_task(SubagentTool(m6).execute(action="create", task="wait", wait=True))
-    await entered6.wait()
-    tid6 = next(iter(m6.statuses_for_session("owner")))
-    await control(m6, ctx6, tid6, "cancel")
-    assert is_tool_error_result(await parent)
-    assert not parent.cancelled()
-    assert m6.bus.inbound_size == 0
-    await m6.close()
+    loop6.runner.run = wait_forever6
+    try:
+        with request_context(ctx6):
+            parent = asyncio.create_task(SubagentTool(m6).execute(action="create", task="wait", wait=True))
+        await entered6.wait()
+        tid6 = next(iter(m6.statuses_for_session("owner")))
+        await cancel_tool(m6, ctx6, tid6)
+        assert is_tool_error_result(await parent)
+        assert not parent.cancelled()
+        assert m6.bus.inbound_size == 0
+    finally:
+        await loop6.aclose()
 
 
 @pytest.mark.asyncio
@@ -763,7 +674,7 @@ async def test_suppressed_cancellation_and_cleanup_invariants(tmp_path, monkeypa
     # 1. Provider-suppressed cancellation cannot execute returned tools
     c1 = tmp_path / "provider_suppressed"
     c1.mkdir()
-    m1, p1, ctx1 = setup(c1)
+    loop1, m1, p1, ctx1 = setup(c1)
     entered1 = asyncio.Event()
 
     async def chat_suppress(**kwargs):
@@ -776,19 +687,21 @@ async def test_suppressed_cancellation_and_cleanup_invariants(tmp_path, monkeypa
             )])
 
     p1.chat_stream_with_retry = AsyncMock(side_effect=chat_suppress)
-    tid1 = await spawn(m1, ctx1)
-    await entered1.wait()
-    assert json.loads(await control(m1, ctx1, tid1, "cancel"))["state"] == "cancelled"
-    assert p1.chat_stream_with_retry.await_count == 1
-    assert not (c1 / "resurrected.txt").exists()
-    assert m1.bus.inbound_size == 1
-    await m1.close()
+    try:
+        tid1 = await spawn(m1, ctx1)
+        await entered1.wait()
+        assert json.loads(await cancel_tool(m1, ctx1, tid1))["state"] == "cancelled"
+        assert p1.chat_stream_with_retry.await_count == 1
+        assert not (c1 / "resurrected.txt").exists()
+        assert m1.bus.inbound_size == 1
+    finally:
+        await loop1.aclose()
 
     # 2. In-flight exec cannot launch after child cleanup
     c2 = tmp_path / "inflight_exec"
     c2.mkdir()
     with monkeypatch.context() as mp:
-        m2, p2, ctx2 = setup(c2)
+        loop2, m2, p2, ctx2 = setup(c2)
         exec_manager = m2._exec_session_manager
         entered2, cleaned2 = asyncio.Event(), asyncio.Event()
         terminate = exec_manager.terminate_by_owner
@@ -822,16 +735,17 @@ async def test_suppressed_cancellation_and_cleanup_invariants(tmp_path, monkeypa
             assert tid2 not in m2._tasks
             start.assert_not_awaited()
         finally:
-            await m2.close()
+            await loop2.aclose()
 
     # 3. Tool-suppressed cancellation cannot start next tool
     c3 = tmp_path / "tool_suppressed"
     c3.mkdir()
-    m3, p3, ctx3 = setup(c3)
+    loop3, m3, p3, ctx3 = setup(c3)
     entered3 = asyncio.Event()
     calls3 = []
 
     class PauseTool(Tool):
+        _scopes = frozenset({"core", "subagent"})
         name = "pause"
         description = "Wait for a signal."
         parameters = {"type": "object", "properties": {}}
@@ -844,65 +758,62 @@ async def test_suppressed_cancellation_and_cleanup_invariants(tmp_path, monkeypa
             except asyncio.CancelledError:
                 return "suppressed"
 
-    registry = ToolRegistry()
-    registry.register(PauseTool())
-    m3._build_tools = lambda **kwargs: registry
+    loop3.tools.register(PauseTool())
     p3.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content=None,
         tool_calls=[ToolCallRequest(id=str(i), name="pause", arguments={}) for i in range(2)],
     ))
-    tid3 = await spawn(m3, ctx3)
-    await entered3.wait()
-    assert json.loads(await control(m3, ctx3, tid3, "cancel"))["state"] == "cancelled"
-    assert calls3 == ["pause"]
-    assert p3.chat_stream_with_retry.await_count == 1
-    await m3.close()
+    try:
+        tid3 = await spawn(m3, ctx3)
+        await entered3.wait()
+        assert json.loads(await cancel_tool(m3, ctx3, tid3))["state"] == "cancelled"
+        assert calls3 == ["pause"]
+        assert p3.chat_stream_with_retry.await_count == 1
+    finally:
+        await loop3.aclose()
 
     # 4. Cleanup failure survives status eviction and shutdown retries
     c4 = tmp_path / "cleanup_failure"
     c4.mkdir()
-    m4, _, ctx4 = setup(c4)
+    loop4, m4, _, ctx4 = setup(c4)
     m4.MAX_TERMINAL = 1
-    m4.runner.run = AsyncMock(return_value=AgentRunResult(
+    loop4.runner.run = AsyncMock(return_value=AgentRunResult(
         messages=[], final_content="x" * (m4.settings_store.current.max_tool_result_chars + 1),
     ))
-    tid4 = await spawn(m4, ctx4)
     em4 = m4._exec_session_manager
     orig_cleanup4 = em4.terminate_by_owner
     em4.terminate_by_owner = AsyncMock(side_effect=RuntimeError("cleanup failed"))
-    msg_id4 = json.loads(await control(m4, ctx4, tid4, "send", "pending"))["message_id"]
-    await settled(m4)
-    state4 = json.loads(await control(m4, ctx4, tid4))
-    assert state4["state"] == "error"
-    assert "cleanup failed" in state4["error"]
-    assert state4["receipts"][msg_id4] == "undelivered"
-    assert json.loads(await control(m4, ctx4, tid4, "cancel")) == state4
-    em4.terminate_by_owner.assert_awaited_once_with(f"subagent:{tid4}")
-    em4.terminate_by_owner = orig_cleanup4
-    assert m4.bus.inbound_size == 1
-    assert tid4 in m4._tasks
-    assert len(m4._tasks[tid4].outcome.result) == m4.settings_store.current.max_tool_result_chars
-    newer4 = await spawn(m4, ctx4)
-    await settled(m4)
-    assert json.loads(await control(m4, ctx4, newer4))["state"] == "done"
-    assert is_tool_error_result(await control(m4, ctx4, tid4, "cancel"))
-    m4.MAX_ACTIVE = 1
-    with request_context(ctx4):
-        assert is_tool_error_result(await SubagentTool(m4).execute(action="create", task="over capacity"))
-    await m4.close()
-    assert not m4._tasks
-    assert list(m4.runtime_statuses()) == [newer4]
+    try:
+        tid4 = await spawn(m4, ctx4)
+        await settled(m4)
+        state4 = m4.check(tid4, "owner")
+        assert state4.state == "error"
+        assert "cleanup failed" in state4.error
+        assert json.loads(await cancel_tool(m4, ctx4, tid4))["state"] == "error"
+        em4.terminate_by_owner.assert_awaited_once_with(f"subagent:{tid4}")
+        em4.terminate_by_owner = orig_cleanup4
+        assert m4.bus.inbound_size == 1
+        assert tid4 in m4._tasks
+        assert len(m4._tasks[tid4].outcome.result) == m4.settings_store.current.max_tool_result_chars
+        newer4 = await spawn(m4, ctx4)
+        await settled(m4)
+        assert m4.check(newer4, "owner").state == "done"
+        m4.MAX_ACTIVE = 1
+        with request_context(ctx4):
+            assert is_tool_error_result(await SubagentTool(m4).execute(action="create", task="over capacity"))
+        await m4.close()
+        assert not m4._tasks
+        assert list(m4.runtime_statuses()) == [newer4]
+    finally:
+        await loop4.aclose()
 
     # 5. Cleanup wait is bounded and repeated cancel/close does not interrupt it
     c5 = tmp_path / "cleanup_bounded"
     c5.mkdir()
-    m5, _, ctx5 = setup(c5)
+    loop5, m5, _, ctx5 = setup(c5)
     m5.CANCEL_WAIT_SECONDS = 0.02
-    m5.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="done"))
+    loop5.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="done"))
     cleaning5, release5 = asyncio.Event(), asyncio.Event()
-    tid5 = await spawn(m5, ctx5)
-    rec5 = m5._tasks[tid5]
-    status5 = rec5.status
     orig5 = m5._exec_session_manager.terminate_by_owner
 
     async def cleanup5(owner):
@@ -911,9 +822,12 @@ async def test_suppressed_cancellation_and_cleanup_invariants(tmp_path, monkeypa
         return await orig5(owner)
 
     m5._exec_session_manager.terminate_by_owner = cleanup5
-    await cleaning5.wait()
     try:
-        assert json.loads(await asyncio.wait_for(control(m5, ctx5, tid5, "cancel"), 1))["state"] == "stopping"
+        tid5 = await spawn(m5, ctx5)
+        rec5 = m5._tasks[tid5]
+        status5 = rec5.status
+        await cleaning5.wait()
+        assert json.loads(await asyncio.wait_for(cancel_tool(m5, ctx5, tid5), 1))["state"] == "stopping"
         await asyncio.wait_for(m5.close(), 1)
         assert status5.state == "stopping"
         assert m5.get_running_count() == 1
@@ -921,6 +835,7 @@ async def test_suppressed_cancellation_and_cleanup_invariants(tmp_path, monkeypa
     finally:
         release5.set()
         await asyncio.wait_for(settled(m5), 2)
+        await loop5.aclose()
     assert status5.state == "done"
     assert m5.bus.inbound_size == 0
 
@@ -928,7 +843,7 @@ async def test_suppressed_cancellation_and_cleanup_invariants(tmp_path, monkeypa
     for operation in ("cancel", "session", "close", "inline"):
         c6 = tmp_path / f"resistant_{operation}"
         c6.mkdir()
-        m6, p6, ctx6 = setup(c6, max_concurrent_subagents=1)
+        loop6, m6, p6, ctx6 = setup(c6, max_concurrent_subagents=1)
         m6.CANCEL_WAIT_SECONDS = 0.02
         entered6, cancelled6, release6 = (asyncio.Event() for _ in range(3))
 
@@ -945,19 +860,19 @@ async def test_suppressed_cancellation_and_cleanup_invariants(tmp_path, monkeypa
 
         p6.chat_stream_with_retry = AsyncMock(side_effect=chat_resist)
         inline_t = None
-        if operation == "inline":
-            with request_context(ctx6):
-                inline_t = asyncio.create_task(SubagentTool(m6).execute(action="create", task="wait", wait=True))
-            await entered6.wait()
-            tid6 = next(iter(m6.statuses_for_session("owner")))
-        else:
-            tid6 = await spawn(m6, ctx6)
-            await entered6.wait()
-        record6 = m6._tasks[tid6]
-        status6 = record6.status
         try:
+            if operation == "inline":
+                with request_context(ctx6):
+                    inline_t = asyncio.create_task(SubagentTool(m6).execute(action="create", task="wait", wait=True))
+                await entered6.wait()
+                tid6 = next(iter(m6.statuses_for_session("owner")))
+            else:
+                tid6 = await spawn(m6, ctx6)
+                await entered6.wait()
+            record6 = m6._tasks[tid6]
+            status6 = record6.status
             if operation == "cancel":
-                res = await asyncio.wait_for(control(m6, ctx6, tid6, "cancel"), 1)
+                res = await asyncio.wait_for(cancel_tool(m6, ctx6, tid6), 1)
                 assert json.loads(res)["state"] == "stopping"
             elif operation == "session":
                 assert await asyncio.wait_for(m6.cancel_by_session("owner"), 1) == 1
@@ -972,13 +887,12 @@ async def test_suppressed_cancellation_and_cleanup_invariants(tmp_path, monkeypa
             assert m6.get_running_count() == 1
             assert m6._run_slots.locked()
             assert record6.cleanup_task.done()
-            assert is_tool_error_result(await control(m6, ctx6, tid6, "send", "rejected"))
-            assert json.loads(await control(m6, ctx6, tid6, "cancel"))["state"] == "stopping"
+            assert json.loads(await cancel_tool(m6, ctx6, tid6))["state"] == "stopping"
             assert m6.bus.inbound_size == 0
         finally:
             release6.set()
             await asyncio.wait_for(settled(m6), 2)
-            await m6.close()
+            await loop6.aclose()
         assert status6.state == "cancelled"
         assert not (c6 / "late.txt").exists()
         assert p6.chat_stream_with_retry.await_count == 1
@@ -1009,7 +923,7 @@ async def test_real_task_process_cleanup_preserves_sibling_parent_and_work_produ
         processes = {}
 
         async def run(spec, _ending=ending):
-            name = spec.initial_messages[-1]["content"]
+            name = _task_text(spec)
             written = await spec.tools.execute("write_file", {"path": f"{name}-output.txt", "content": name})
             assert not is_tool_error_result(written), written
             output = await spec.tools.execute("exec", kwargs)
@@ -1021,7 +935,7 @@ async def test_real_task_process_cleanup_preserves_sibling_parent_and_work_produ
                 raise RuntimeError("task failed")
             return AgentRunResult(messages=[], final_content="finished")
 
-        manager.runner.run = run
+        loop.runner.run = run
         try:
             with request_context(ctx):
                 output = await loop.tools.execute("exec", kwargs)
@@ -1038,12 +952,12 @@ async def test_real_task_process_cleanup_preserves_sibling_parent_and_work_produ
                     yield_time_ms=0, max_output_chars=1000, owner_session_key=f"subagent:{one}",
                 )
             if ending == "cancel":
-                await control(manager, ctx, one, "cancel")
+                await cancel_tool(manager, ctx, one)
             else:
                 releases["one"].set()
                 await asyncio.gather(manager._running_tasks[one], return_exceptions=True)
             expected = {"cancel": "cancelled", "error": "error", "done": "done"}[ending]
-            assert json.loads(await control(manager, ctx, one))["state"] == expected
+            assert manager.check(one, "owner").state == expected
             assert await asyncio.wait_for(processes["one"].wait(), timeout=5) is not None
             with pytest.raises(KeyError):
                 await exec_manager.write(

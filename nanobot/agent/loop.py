@@ -32,9 +32,15 @@ from nanobot.agent.hook import AgentHook, AgentTurnHookFactory
 from nanobot.agent.memory import ArchiveError, Consolidator
 from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.agent.pending_inputs import PendingInputs
-from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
+from nanobot.agent.runner import (
+    AgentCheckpoint,
+    AgentRunner,
+    AgentRunResult,
+    AgentRunSpec,
+    CheckpointCallback,
+)
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
-from nanobot.agent.subagent import SubagentManager
+from nanobot.agent.subagent import SubagentManager, SubagentTurnRequest
 from nanobot.agent.tools.context import (
     RequestContext,
     bind_request_context,
@@ -98,6 +104,7 @@ from nanobot.security.workspace_access import (
 )
 from nanobot.session import turn_continuation
 from nanobot.session.automation_turns import automation_history_overrides
+from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.image_attachments import persist_user_image_blocks
 from nanobot.session.manager import SESSION_CACHE_MAX_SIZE, Session, SessionManager, SessionPolicy
@@ -146,6 +153,14 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 _SUBAGENT_PROVIDER_TASK_META = "subagent_provider_task_id"
 _SUBAGENT_TERMINAL_WAIT_SECONDS = 300.0
+_SUBAGENT_TURN_META = "_subagent_turn_id"
+
+
+@dataclass
+class _SubagentTurn:
+    request: SubagentTurnRequest
+    future: asyncio.Future[AgentRunResult]
+    run_result: AgentRunResult | None = None
 
 
 def _prompt_scope_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
@@ -346,18 +361,15 @@ class AgentLoop:
                 workspace_scopes=self.workspace_scopes,
             ),
         )
+        self._subagent_turns: dict[str, _SubagentTurn] = {}
         self.subagents = SubagentManager(
-            workspace=self.workspace,
             bus=bus,
-            tools_config=tools_config,
-            network_config=self.network_config,
             settings_store=self.settings_store,
-            restrict_to_workspace=self.restrict_to_workspace,
-            disabled_skills=settings.disabled_skills,
-            max_concurrent_subagents=settings.max_concurrent_subagents,
-            consolidator=self.consolidator,
             session_manager=self.sessions,
             exec_session_manager=self._exec_session_manager,
+            run_turn=self._run_subagent_turn,
+            cancel_session=self._cancel_subagent_session,
+            max_concurrent_subagents=settings.max_concurrent_subagents,
         )
         self._running = False
         self._runtime_context_providers: list[RuntimeContextProvider] = []
@@ -627,6 +639,64 @@ class AgentLoop:
                 self._runtime_context_providers.remove(provider)
 
         return _unsubscribe
+
+    def _subagent_turn(self, msg: InboundMessage | None) -> _SubagentTurn | None:
+        task_id = msg.metadata.get(_SUBAGENT_TURN_META) if msg is not None else None
+        return self._subagent_turns.get(task_id) if isinstance(task_id, str) else None
+
+    def _subagent_tools(self) -> ToolRegistry:
+        excluded = frozenset(
+            name for name in self.tools.tool_names
+            if "subagent" not in getattr(type(self.tools.get(name)), "_scopes", {"core"})
+        )
+        return self.tools.excluding(excluded)
+
+    def _cancel_subagent_session(self, session_key: str) -> None:
+        self._request_worker_cancellation(self._active_tasks.get(session_key, ()))
+
+    async def _run_subagent_turn(self, req: SubagentTurnRequest) -> AgentRunResult:
+        future: asyncio.Future[AgentRunResult] = asyncio.get_running_loop().create_future()
+        self._subagent_turns[req.task_id] = _SubagentTurn(request=req, future=future)
+        is_webui = req.channel == "websocket"
+        metadata: dict[str, Any] = {
+            turn_continuation.SKIP_USER_PERSIST_META: True,
+            _SUBAGENT_TURN_META: req.task_id,
+        }
+        if req.origin_message_id:
+            metadata["message_id"] = req.origin_message_id
+        if req.workspace_scope is not None:
+            metadata[WORKSPACE_SCOPE_METADATA_KEY] = req.workspace_scope.metadata()
+        if is_webui:
+            metadata.update({
+                "webui": True,
+                "_wants_stream": True,
+                "webui_turn_id": f"subagent-run-{req.task_id}",
+                turn_continuation.SUBAGENT_INITIAL_INPUT_META: req.task,
+                HISTORY_GENERATION_METADATA_KEY: req.session_generation,
+            })
+        msg = InboundMessage(
+            channel=req.channel,
+            sender_id="subagent_task",
+            chat_id=req.task_id,
+            content=req.task,
+            session_key_override=req.session_key,
+            session_generation=req.session_generation,
+            require_existing_session=True,
+            metadata=metadata,
+        )
+        try:
+            try:
+                await self._pending_queues.enqueue(msg)
+            except SessionExecutionClosedError:
+                raise asyncio.CancelledError from None
+            req.on_dispatched()
+            try:
+                return await future
+            except asyncio.CancelledError:
+                self._cancel_subagent_session(req.session_key)
+                raise
+        finally:
+            self._subagent_turns.pop(req.task_id, None)
 
     async def submit_automation_turn(self, msg: InboundMessage) -> OutboundMessage | None:
         return await self._automation_turns.submit(msg)
@@ -1039,6 +1109,7 @@ class AgentLoop:
     async def _checkpoint_turn(
         self, session: Session, payload: AgentCheckpoint, *,
         initial_message_count: int, input_persisted_early: bool, history_positions: list[int],
+        persist_summary: bool = True,
     ) -> None:
         public_payload: dict[str, Any] = dict(payload)
         preceding = Session(key=session.key, policy=session.policy)
@@ -1083,7 +1154,7 @@ class AgentLoop:
         except BaseException:
             session.provider_state = previous_state
             raise
-        if summary:
+        if summary and persist_summary:
             await self.consolidator.append_summary(session, summary.summary)
 
     async def _run_agent_loop(
@@ -1105,8 +1176,9 @@ class AgentLoop:
         initial_message: InboundMessage | None = None,
         input_persisted_early: bool = False,
         commit_session: bool = True,
+        subagent_turn: _SubagentTurn | None = None,
     ) -> AgentRunResult:
-        settings = self.settings_store.current
+        settings = subagent_turn.request.settings if subagent_turn is not None else self.settings_store.current
 
         ephemeral = ephemeral or (session is not None and not session.policy.persist)
         # Detached SDK turns can share a durable key without owning that session.
@@ -1146,12 +1218,14 @@ class AgentLoop:
             request_ctx.persist_session and not ephemeral
             and (session is None or session.policy.persist)
         )
+        check_active = subagent_turn.request.check_active if subagent_turn is not None else request_ctx.check_active
         if (
             request_ctx.workspace != workspace
             or request_ctx.workspace_scope != effective_scope
             or request_ctx.session_generation != session_generation
             or request_ctx.log_content != log_content
             or request_ctx.persist_session != persist_session
+            or request_ctx.check_active != check_active
         ):
             request_ctx = dataclasses.replace(
                 request_ctx,
@@ -1160,6 +1234,7 @@ class AgentLoop:
                 session_generation=session_generation,
                 log_content=log_content,
                 persist_session=persist_session,
+                check_active=check_active,
             )
         with ExitStack() as turn_scope_stack:
             turn_scope_stack.callback(
@@ -1168,7 +1243,7 @@ class AgentLoop:
             turn_scope_stack.callback(reset_request_context, bind_request_context(request_ctx))
             turn_scope_stack.callback(reset_workspace_scope, bind_workspace_scope(effective_scope))
             turn_scope_stack.enter_context(self.context.prompt_scope(effective_scope.project_path))
-            transcript_builder = partial(
+            transcript_builder: Callable[[TranscriptInput], list[dict[str, Any]]] = partial(
                 self.context.build_transcript,
                 channel=request_ctx.channel,
                 workspace=effective_scope.project_path,
@@ -1179,11 +1254,13 @@ class AgentLoop:
             if initial_message is not None and turn_continuation.internal_continuation_inbound(initial_message.metadata):
                 build_transcript = transcript_builder
 
-                def transcript_builder(transcript: TranscriptInput) -> list[dict[str, Any]]:
+                def _with_continuation(transcript: TranscriptInput) -> list[dict[str, Any]]:
                     messages = build_transcript(transcript)
                     if transcript.current_message is not None:
                         messages[-1][HIDDEN_HISTORY_META] = {"kind": "internal_continuation"}
                     return messages
+
+                transcript_builder = _with_continuation
 
             if not include_memory:
                 turn_scope_stack.enter_context(exclude_file_paths(*self.context.private_memory_paths()))
@@ -1230,13 +1307,30 @@ class AgentLoop:
                 registered_hooks=self._extra_hooks,
                 turn_hooks=list(hooks or []),
                 ephemeral=ephemeral,
-                run_extra_hooks_for_ephemeral=run_extra_hooks_for_ephemeral,
+                run_extra_hooks_for_ephemeral=run_extra_hooks_for_ephemeral or subagent_turn is not None,
                 log_content=request_ctx.log_content,
             ))
             tool_definitions = effective_tools.get_definitions()
             history_positions = list(transcript_input.history_positions)
             if not history_positions and transcript_input.history and session is not None and retain_session_state:
                 await self.runner.prepare_prompt(session.get_turn_history, extend_to_user=False, positions=history_positions)
+            base_checkpoint = (
+                partial(
+                    self._checkpoint_turn, session,
+                    initial_message_count=transcript_input.message_count,
+                    input_persisted_early=input_persisted_early, history_positions=history_positions,
+                    persist_summary=self.sessions.types.public_history(session.metadata),
+                ) if session is not None and retain_session_state else None
+            )
+            if subagent_turn is not None:
+                async def _checkpoint(payload: AgentCheckpoint) -> None:
+                    await subagent_turn.request.checkpoint_callback(payload)
+                    if base_checkpoint is not None and "preceding_messages" in payload:
+                        await base_checkpoint(payload)
+
+                checkpoint_cb: CheckpointCallback | None = _checkpoint
+            else:
+                checkpoint_cb = base_checkpoint
             result = await self.runner.run(AgentRunSpec(
                 initial_messages=None,
                 reply_target=(
@@ -1250,19 +1344,14 @@ class AgentLoop:
                 transcript_input=transcript_input,
                 transcript_builder=transcript_builder,
                 hook=hook,
+                finalize_on_max_iterations="handoff" if subagent_turn is not None else True,
                 concurrent_tools=True,
                 # Temporary turns use the governor's bounded in-memory results;
                 # never create durable spill files, even before discard/cancellation.
                 workspace=None if ephemeral else effective_scope.project_path,
                 session_key=session.key if session else None,
                 provider_retry_mode=settings.provider_retry_mode,
-                checkpoint_callback=(
-                    partial(
-                        self._checkpoint_turn, session,
-                        initial_message_count=transcript_input.message_count,
-                        input_persisted_early=input_persisted_early, history_positions=history_positions,
-                    ) if session is not None and retain_session_state else None
-                ),
+                checkpoint_callback=checkpoint_cb,
                 consolidate_history=partial(
                     self.consolidator.summarize_history,
                     runtime=runtime,
@@ -1285,10 +1374,14 @@ class AgentLoop:
                     execution_scope.continuation_prompt if execution_scope is not None else None
                 ),
                 provider_state=provider_state,
-                llm_usage_source=source_from_request(
-                    active_session_key,
-                    channel=request_ctx.channel,
-                    metadata=request_metadata,
+                llm_usage_source=(
+                    subagent_turn.request.llm_usage_source
+                    if subagent_turn is not None
+                    else source_from_request(
+                        active_session_key,
+                        channel=request_ctx.channel,
+                        metadata=request_metadata,
+                    )
                 ),
                 events=events,
             ))
@@ -1530,6 +1623,8 @@ class AgentLoop:
         self._pending_queues.detach(session_key, pending)
         for item in pending.drain():
             self._automation_turns.complete(item, error=error)
+            if (sub := self._subagent_turn(item)) is not None and not sub.future.done():
+                sub.future.set_exception(error)
             if item.channel != "system" and self.commands.requires_session_queue(command_text(item)):
                 delivery = self.turn_delivery_factory.unrouted(item, session_key)
                 await delivery.complete(None, publish_completion=True)
@@ -1540,6 +1635,8 @@ class AgentLoop:
         pending: asyncio.Queue[InboundMessage],
     ) -> None:
         session_key = msg.session_key
+        subagent = self._subagent_turn(msg)
+        silent_subagent = subagent is not None and msg.channel != "websocket"
         # The request context is reset before errors reach this boundary, and
         # discard may evict the session while a turn is still unwinding.
         session = self.sessions.state.peek_header(session_key)
@@ -1550,11 +1647,12 @@ class AgentLoop:
         recovery_admission = self._recovery_admission
         current_task: asyncio.Task[Any] | None = None
         lock = self._get_session_lock(session_key)
-        gate = self._concurrency_gate or nullcontext()
+        gate = nullcontext() if subagent is not None else (self._concurrency_gate or nullcontext())
 
         delivery = self.turn_delivery_factory.unrouted(msg, session_key)
         processing = False
         skip_idle = False
+        subagent_error: BaseException | None = None
         try:
             async with AsyncExitStack() as execution:
                 try:
@@ -1585,6 +1683,7 @@ class AgentLoop:
                         )
                         return
                     processing = True
+                    skip_idle = silent_subagent
                     delivery = self.turn_delivery_factory.create(
                         msg,
                         session_key,
@@ -1595,14 +1694,18 @@ class AgentLoop:
                         pending_queue=pending,
                         delivery=delivery,
                         session=session,
+                        runtime=subagent.request.runtime if subagent is not None else None,
+                        hooks=[subagent.request.hook] if subagent is not None else None,
+                        tools=self._subagent_tools() if subagent is not None else None,
                     )
-                    failure = await delivery.complete(response, publish_completion=True)
+                    failure = await delivery.complete(response, publish_completion=not silent_subagent)
                     if response is not None and delivery.after_command_reply:
                         delivery.after_command_reply()
                     self._automation_turns.complete(
                         msg, response=response, error=AutomationTurnError(failure) if failure else None,
                     )
                 except asyncio.CancelledError as exc:
+                    subagent_error = exc
                     logger.info("Task cancelled for session {}", session_key)
                     if not processing:
                         if self.commands.requires_session_queue(command_text(msg)):
@@ -1650,9 +1753,11 @@ class AgentLoop:
                             "Could not finalize cancelled turn for session {}",
                             session_key,
                         )
-                    await delivery.cancelled()
+                    if not silent_subagent:
+                        await delivery.cancelled()
                     raise exc
                 except Exception as exc:
+                    subagent_error = exc
                     try:
                         if isinstance(exc, SessionConflictError):
                             current = await self.sessions.state.read_header(session_key)
@@ -1664,7 +1769,8 @@ class AgentLoop:
                         logger.opt(exception=log_content).error(
                             "Error processing message for session {}", session_key,
                         )
-                        await delivery.fail(publish_completion=True)
+                        if not silent_subagent:
+                            await delivery.fail(publish_completion=True)
                     finally:
                         # A deleted session or failed notice delivery must not strand the automation caller.
                         self._automation_turns.complete(msg, error=exc)
@@ -1672,6 +1778,15 @@ class AgentLoop:
                     if (processing or delivery.completed) and not skip_idle:
                         await delivery.idle()
         finally:
+            if subagent is not None and not subagent.future.done():
+                if isinstance(subagent_error, SessionConflictError) and subagent.run_result is not None:
+                    subagent.future.set_result(subagent.run_result)
+                elif subagent_error is not None:
+                    subagent.future.set_exception(subagent_error)
+                elif subagent.run_result is not None:
+                    subagent.future.set_result(subagent.run_result)
+                else:
+                    subagent.future.set_exception(asyncio.CancelledError())
             if (
                 recovery_task_registered
                 and current_task is not None
@@ -1875,11 +1990,16 @@ class AgentLoop:
             if await self._run_turn_stage(ctx, "command", self._dispatch_command):
                 self._log_turn_completion(ctx, outcome="command")
                 return ctx.outbound
-            scope = await self.runner.prepare_prompt(
-                self.workspace_scopes.for_turn,
-                channel=ctx.delivery.route.channel,
-                message_metadata=_prompt_scope_metadata(ctx.msg.metadata),
-                session_metadata=_prompt_scope_metadata(ctx.session.metadata),
+            subagent = self._subagent_turn(ctx.msg)
+            scope = (
+                subagent.request.workspace_scope
+                if subagent is not None and subagent.request.workspace_scope is not None
+                else await self.runner.prepare_prompt(
+                    self.workspace_scopes.for_turn,
+                    channel=ctx.delivery.route.channel,
+                    message_metadata=_prompt_scope_metadata(ctx.msg.metadata),
+                    session_metadata=_prompt_scope_metadata(ctx.session.metadata),
+                )
             )
             with self.context.prompt_scope(scope.project_path):
                 await self._run_turn_stage(ctx, "build", partial(self._build_turn, scope=scope))
@@ -1944,7 +2064,7 @@ class AgentLoop:
         if duration_ms is None:
             duration_ms = max(0, round((time.time() - ctx.turn_wall_started_at) * 1000))
         runtime = ctx.runtime
-        provider = runtime.provider.provider_name if runtime is not None else None
+        provider = getattr(runtime.provider, "provider_name", None) if runtime is not None else None
         model = runtime.model if runtime is not None else None
         response_preview = "[content hidden]"
         if (
@@ -2056,7 +2176,7 @@ class AgentLoop:
         ctx.pending_summary = pending
 
     async def _dispatch_command(self, ctx: TurnContext) -> bool:
-        if ctx.kind is TurnKind.SYSTEM or ctx.msg.channel == "system":
+        if ctx.kind is TurnKind.SYSTEM or ctx.msg.channel == "system" or self._subagent_turn(ctx.msg) is not None:
             return False
         session = ctx.session
         raw = command_text(ctx.msg)
@@ -2115,6 +2235,15 @@ class AgentLoop:
 
     async def _build_turn(self, ctx: TurnContext, *, scope: WorkspaceScope) -> None:
         session = ctx.session
+        if (subagent := self._subagent_turn(ctx.msg)) is not None:
+            ctx.input_persisted_early = True
+            await ctx.delivery.runtime_admitted(subagent.request.runtime)
+            ctx.request_context = await self._request_context_for_turn(ctx, scope)
+            ctx.transcript_input = TranscriptInput(
+                history=[], current_message=ctx.msg.content,
+                input_metadata=input_history_metadata(ctx.msg), expand_explicit_skills=False,
+            )
+            return
         runtime = ctx.runtime
         if runtime is None:
             runtime = await self.runtime_for_session(
@@ -2223,6 +2352,7 @@ class AgentLoop:
 
     async def _run_turn(self, ctx: TurnContext) -> None:
         runtime = ctx.require_runtime()
+        subagent = self._subagent_turn(ctx.msg)
         ctx.run_started_at = time.time()
         await ctx.delivery.running(started_at=ctx.run_started_at)
         assert ctx.transcript_input is not None
@@ -2243,6 +2373,7 @@ class AgentLoop:
             input_persisted_early=ctx.input_persisted_early,
             events=ctx.events,
             commit_session=ctx.commit_session,
+            subagent_turn=subagent,
         )
         ctx.final_content = result.final_content
         ctx.all_messages = result.messages
@@ -2254,6 +2385,12 @@ class AgentLoop:
         ctx.failure_error_kind = result.failure_error_kind
         ctx.failure_message = result.error
         ctx.suppress_response = result.reply_delivered
+        if subagent is not None:
+            subagent.run_result = result
+            if ctx.final_content is None:
+                ctx.final_content = ""
+            if ctx.msg.channel != "websocket":
+                ctx.suppress_response = True
         ctx.usage = result.usage
         ctx.delivery.record_usage(result.round_usages)
 

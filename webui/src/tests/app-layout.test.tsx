@@ -534,7 +534,7 @@ describe("App layout", () => {
         "/api/sessions/websocket%3Achat-a/subagents?scope=window": { tasks: [{
           task_id: "task-1", label: "Config check", task_description: "Inspect configuration",
           state: "running", phase: "awaiting_model", elapsed_seconds: 2, iteration: 1,
-          tool_events: [], usage: null, receipts: {}, result: null, partial: false,
+          tool_events: [], usage: null, result: null, partial: false,
           stop_reason: null, error: null, origin_turn_id: null, origin_message_id: null,
           created_at: 100, completed_at: null,
         }] },

@@ -239,10 +239,10 @@ async def test_channel_thread_replays_recorded_tool_activity(gateway, entry_chan
     session.add_message("user", "Check the workspace", entry_channel=entry_channel, input_id=input_id, webui_turn_id=turn_id)
     session.add_message("assistant", "private intermediate text", response_input_ids=[input_id], tool_calls=[
         {"id": call_id, "type": "function", "function": {"name": name, "arguments": '{"secret":"private arguments"}'}}
-        for call_id, name in [("call-1", "exec"), ("call-2", "read_file"), ("call-3", "edit_file")]
+        for call_id, name in [("call-1", "exec"), ("call_abc|fc_xyz", "read_file"), ("call-3", "edit_file")]
     ])
     session.add_message("tool", "private output", tool_call_id="call-1", name="exec")
-    session.add_message("tool", "private file contents", tool_call_id="call-2", name="read_file")
+    session.add_message("tool", "private file contents", tool_call_id="call_abc|fc_xyz", name="read_file")
     session.add_message("tool", "Outcome unknown", tool_call_id="call-3", name="edit_file", _recovery_interrupted=True)
     session.add_message("assistant", "Checked the workspace", response_input_ids=[input_id])
     sessions.save(session)
@@ -257,7 +257,7 @@ async def test_channel_thread_replays_recorded_tool_activity(gateway, entry_chan
     assert activity["text"] == ""
     assert activity["tool_events"] == [
         {"name": "exec", "call_id": "call-1", "phase": "end"},
-        {"name": "read_file", "call_id": "call-2", "phase": "end"},
+        {"name": "read_file", "call_id": "call_abc|fc_xyz", "phase": "end"},
     ]
     assert activity.get("turn_id") == turn_id
     if turn_id:

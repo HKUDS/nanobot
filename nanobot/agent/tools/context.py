@@ -49,6 +49,7 @@ class RequestContext:
     persist_session: bool = True
     # Effective tool scope; injected inputs retain the active run's scope.
     workspace_scope: WorkspaceScope | None = None
+    check_active: Callable[[], None] | None = None
 
 
 @runtime_checkable
@@ -106,5 +107,4 @@ class ToolContext:
     timezone: str = "UTC"
     workspace_sandbox: WorkspaceSandboxStatus | None = None
     runtime_control: RuntimeControl | None = None
-    exec_owner_key: Callable[[], str] | None = None
     local_trigger_store: LocalTriggerStore | None = None

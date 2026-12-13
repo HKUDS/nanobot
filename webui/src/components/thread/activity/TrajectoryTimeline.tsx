@@ -1417,13 +1417,15 @@ function TrajectorySubagentRow({
   const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   const presentation = describeGenericToolRun(items, t);
-  const labelText = row.subagentLabel || presentation.detail;
+  const rawLabel = row.subagentLabel || presentation.detail;
   const matchedTask = useMemo(() => {
     const tasks = subagents?.tasks ?? [];
-    if (!tasks.length || !labelText) return undefined;
-    return tasks.find((task) => task.label === labelText)
-      ?? tasks.find((task) => task.label.includes(labelText) || labelText.includes(task.label));
-  }, [subagents?.tasks, labelText]);
+    if (!tasks.length || !rawLabel) return undefined;
+    return tasks.find((task) => task.task_id === rawLabel)
+      ?? tasks.find((task) => task.label === rawLabel)
+      ?? tasks.find((task) => task.label.includes(rawLabel) || rawLabel.includes(task.label));
+  }, [subagents?.tasks, rawLabel]);
+  const labelText = matchedTask?.label || rawLabel;
 
   const taskRunning = matchedTask ? isActiveSubagentTask(matchedTask) : (active && presentation.status === "running");
   const isError = presentation.status === "error" || matchedTask?.state === "error";

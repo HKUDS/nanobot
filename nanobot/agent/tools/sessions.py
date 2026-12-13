@@ -138,7 +138,8 @@ class SearchSessionsTool(_SessionTool):
 @tool_parameters(
     tool_parameters_schema(
         session_key=StringSchema(
-            "Exact session_key from a selected reference or search_sessions, or a session @handle.",
+            "Exact session_key from a selected reference, search_sessions, or an owned subagent "
+            "notification, or a session @handle.",
             min_length=1,
             max_length=512,
         ),
@@ -189,14 +190,18 @@ class ReadSessionTool(_SessionTool):
                 "Error: query matches literal substrings; '*' and '.*' do not mean match all. "
                 "Omit query to read the latest messages."
             )
+        caller_key = current_request_session_key()
+        allow_owned_by = caller_key if handle_name is None else None
         match = await self._access.aread(
             session_key,
             query=query_text,
             limit=_READ_LIMIT,
-            exclude_session_key=current_request_session_key(),
+            exclude_session_key=caller_key,
+            allow_owned_by=allow_owned_by,
         )
         validated = await self._access.avalidate(
             [match], {session_key: handle_name} if handle_name is not None else {},
+            allow_owned_by=allow_owned_by,
         ) if match is not None else []
         if not validated or (handle_name is not None and validated[0][1] is None):
             reference = f"@{handle_name}" if handle_name is not None else session_key
@@ -220,4 +225,10 @@ class ReadSessionTool(_SessionTool):
                 "session_ref": _session_ref(session_key),
                 "title": match["title"],
             })
+        if (task_state := match.get("task_state")) is not None:
+            result["task_state"] = task_state
+        if (stop_reason := match.get("stop_reason")) is not None:
+            result["stop_reason"] = stop_reason
+        if (error := match.get("error")) is not None:
+            result["error"] = error
         return json.dumps(result, ensure_ascii=False)

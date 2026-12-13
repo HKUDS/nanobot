@@ -584,6 +584,11 @@ class SessionManager:
         """Read named persisted child headers without transcripts or pending inputs."""
         return self._store.read_child_session_metadata(parent_key, child_keys)
 
+    def is_private(self, key: str) -> bool:
+        """Return whether *key* is a persisted/cached non-public (background) session."""
+        meta = self.get_cached_metadata(key) or (self.read_session_metadata(key) or {}).get("metadata")
+        return isinstance(meta, dict) and not self.types.public_history(cast(dict[str, Any], meta))
+
     def save(self, session: Session) -> None:
         """Commit an offline administrative snapshot, rejecting obsolete history."""
         self._require_offline_mutation()
@@ -629,7 +634,10 @@ class SessionManager:
                 if current in collected:
                     continue
                 collected.add(current)
-                pending.extend(self.child_session_keys(current))
+                for child_key in self.child_session_keys(current):
+                    child_meta = self._store.read_metadata(child_key)
+                    if child_meta is None or not self.types.public_history(child_meta["metadata"]):
+                        pending.append(child_key)
             deleted = False
             for current in collected:
                 deleted = self._store.delete(current) or deleted

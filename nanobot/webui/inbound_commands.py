@@ -80,6 +80,7 @@ from nanobot.webui.session_identity import (
     channel_session_key,
     is_channel_chat_reference,
     is_valid_webui_chat_id,
+    is_webui_session_key,
     webui_session_key,
 )
 from nanobot.webui.temporary_chats import TemporaryChatError
@@ -499,6 +500,8 @@ class WebUICommandRouter:
                     await self._transport.webui_send_event(connection, "error", detail=exc.detail, chat_id=chat_id)
                     return
                 key = webui_session_key(chat_id)
+                if await self._reject_if_private_webui_session(connection, key, chat_id=chat_id):
+                    return
             self._transport.webui_attach(connection, chat_id)
             if connection in self._webui_connections and envelope.get("include_streams") is True:
                 await self._outbound.resume_streams(connection, chat_id)
@@ -544,6 +547,8 @@ class WebUICommandRouter:
                     "error",
                     detail="invalid chat_id",
                 )
+                return
+            if await self._reject_if_private_webui_session(connection, webui_session_key(chat_id), chat_id=chat_id):
                 return
             try:
                 self._temporary_chats.validate_workspace_update(chat_id)
@@ -610,6 +615,18 @@ class WebUICommandRouter:
             return
         async with self._message_lock(chat_id):
             await self._dispatch_message_once(connection, client_id, envelope)
+
+    async def _is_private_webui_session(self, key: str) -> bool:
+        sessions = self.gateway.session_manager
+        return sessions is not None and is_webui_session_key(key) and await sessions.state.is_private(key)
+
+    async def _reject_if_private_webui_session(
+        self, connection: ServerConnection, key: str, **fields: Any,
+    ) -> bool:
+        if not await self._is_private_webui_session(key):
+            return False
+        await self._transport.webui_send_event(connection, "error", detail="session_unavailable", **fields)
+        return True
 
     def _message_lock(self, chat_id: str) -> asyncio.Lock:
         lock = self._message_locks.get(chat_id)
@@ -733,6 +750,10 @@ class WebUICommandRouter:
                     connection, "error", detail="command_unavailable", **rejection_fields,
                 )
                 return
+        if channel_key is None and await self._reject_if_private_webui_session(
+            connection, session_key, **rejection_fields,
+        ):
+            return
         message_rejection = self._ingress.validate_text(content)
         if message_rejection is not None:
             await self._transport.webui_send_event(
@@ -1348,6 +1369,8 @@ class WebUICommandRouter:
                         chat_id = payload.get("chat_id")
                         if not is_valid_webui_chat_id(chat_id):
                             raise EditError("edit_invalid_request")
+                        if await self._is_private_webui_session(webui_session_key(chat_id)):
+                            raise EditError("edit_session_not_found")
                         with self._http_router.bus.admission.activity():
                             async with self._message_lock(chat_id), self._outbound.history_lock(chat_id):
                                 result = await edit_webui_message(self, payload)
@@ -1426,6 +1449,11 @@ class WebUICommandRouter:
                         await self.broadcast_webui_event("sessions_changed")
                     elif action == "session.delete" and response.result and response.result.get("deleted"):
                         await self._dialogues.changed([payload["key"]], confirmed_removal=True)
+                        await self.broadcast_webui_event("sessions_changed")
+                    elif action == "subagent.promote" and response.result and isinstance(
+                        promoted_key := response.result.get("session_key"), str,
+                    ):
+                        await self._dialogues.mark_viewed(promoted_key)
                         await self.broadcast_webui_event("sessions_changed")
                     return WebUIRequestResult(result=response.result)
                 return WebUIRequestResult(status=response.status_code, message=response.message)

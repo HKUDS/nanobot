@@ -120,4 +120,31 @@ describe("TrajectoryGraphRail growth choreography", () => {
     const node = view.container.querySelector('[data-trajectory-node="r1"] .trajectory-node-grow') as HTMLElement;
     expect(node.style.animationDelay).toBe("0ms");
   });
+
+  it("draws fork-and-merge-back S-curves for all-side-lane wait=true subagent batches", () => {
+    setupEnv(true);
+    const rows: TrajectoryRow[] = [
+      makeRow("s0", 0, { kind: "subagent-fork", lane: 1, branchColor: "brand", status: "done" }),
+      makeRow("s1", 1, { kind: "subagent-fork", lane: 2, branchColor: "teal", status: "done" }),
+      makeRow("s2", 2, { kind: "subagent-fork", lane: 3, branchColor: "indigo", status: "done" }),
+    ];
+    const branches: TrajectoryBranchEdge[] = [
+      { id: "subagent-wait:a:from-0", lane: 1, color: "brand", kind: "parallel", fromRow: 0, forkAtRow: 0, toRow: 2, joinAfterRow: 2, outcome: "merged" },
+      { id: "subagent-wait:b:from-1", lane: 2, color: "teal", kind: "parallel", fromRow: 1, forkAtRow: 1, toRow: 2, joinAfterRow: 2, outcome: "merged" },
+      { id: "subagent-wait:c:from-2", lane: 3, color: "indigo", kind: "parallel", fromRow: 2, forkAtRow: 2, toRow: 2, joinAfterRow: 2, outcome: "merged" },
+    ];
+    const view = render(
+      <TrajectoryGraphRail rows={rows} branches={branches} maxLane={3} geometry={{ height: 96, rowY: [14, 42, 70] }} active={false} stopped={false} hasBodyBelow />,
+    );
+    const paths = [...view.container.querySelectorAll('path[data-trajectory-stroke="parallel"]')];
+    expect(paths).toHaveLength(3);
+    // Every settled wait=true branch forks from x0=9 and converges back to x0=9 at joinY=86.
+    for (const path of paths) {
+      const d = path.getAttribute("d") ?? "";
+      expect(d.startsWith("M 9 ")).toBe(true);
+      expect(d.endsWith(" 9 86")).toBe(true);
+    }
+    const trunk = view.container.querySelector('path[data-trajectory-stroke="trunk"]');
+    expect(trunk?.getAttribute("d")).toBe("M 9 2 L 9 88");
+  });
 });

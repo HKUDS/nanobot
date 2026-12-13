@@ -232,6 +232,8 @@ export async function listSessions(
     archived?: boolean;
     project_locked?: boolean;
     handle?: SessionHandle | null;
+    parent_session_key?: string | null;
+    parent_handle?: string | null;
   };
   const body = await request<{ sessions: Row[] }>(
     archived === undefined ? "/api/sessions" : `/api/sessions?archived=${archived}`,
@@ -263,6 +265,9 @@ export async function listSessions(
       workspaceScope: s.workspace_scope ?? null,
       projectLocked: channelSession || (s.project_locked ?? true),
       handle: normalizeSessionHandle(s.handle, channelSession),
+      ...(s.parent_session_key
+        ? { parentSessionKey: s.parent_session_key, parentHandle: s.parent_handle || null }
+        : {}),
     }];
   });
 }
@@ -807,6 +812,24 @@ export async function cancelSubagentTask(
   });
   if (!isSubagentTask(result) || result.task_id !== taskId) throw new Error("Invalid subagent cancellation response");
   return result;
+}
+
+export interface PromotedSubagentChat {
+  chat_id: string;
+  session_key: string;
+  parent_session_key: string;
+  task: SubagentTaskSnapshot;
+}
+
+export async function promoteSubagentTask(
+  transport: WebUIMutationTransport, sessionKey: string, taskId: string,
+): Promise<PromotedSubagentChat> {
+  const res = await mutation<Record<string, unknown>>(transport, "subagent.promote", { session_key: sessionKey, task_id: taskId });
+  if (!isRecord(res) || typeof res.chat_id !== "string" || !res.chat_id || typeof res.session_key !== "string" || !res.session_key
+    || typeof res.parent_session_key !== "string" || !isSubagentTask(res.task) || res.task.task_id !== taskId) {
+    throw new Error("Invalid subagent promotion response");
+  }
+  return res as unknown as PromotedSubagentChat;
 }
 
 export const fetchSkills = readEndpoint<SkillsPayload>("/api/webui/skills");

@@ -562,7 +562,6 @@ async def test_gateway_recovers_private_children_and_deletes_them_with_parent(tm
     await children.create(SubagentStatus(
         task_id="abandoned", label="Abandoned", task_description="inspect", owner=parent.key,
         started_at=now, state="running", phase="thinking", result="Partial findings", partial=True,
-        receipts={"follow-up": "accepted"},
     ))
     process = _start_gateway(config_path, log_path)
     base_url = f"http://127.0.0.1:{ws_port}"
@@ -577,7 +576,6 @@ async def test_gateway_recovers_private_children_and_deletes_them_with_parent(tm
         assert tasks["abandoned"]["state"] == "interrupted"
         assert tasks["abandoned"]["stop_reason"] == "host_restarted"
         assert tasks["abandoned"]["result"] == "Partial findings"
-        assert tasks["abandoned"]["receipts"] == {"follow-up": "undelivered"}
         assert _get_json(path, token=api_token) == first
         sidebar = _get_json(f"{base_url}/api/sessions", token=api_token)
         assert {row["key"] for row in sidebar["sessions"]} == {parent.key}
@@ -591,7 +589,7 @@ async def test_gateway_recovers_private_children_and_deletes_them_with_parent(tm
             response = await _recv_until(ws, "webui_response")
             assert response["ok"] is True, response
         assert sessions.read_session_file(parent.key) is None
-        assert all(sessions.read_session_file(children.key(task_id)) is None for task_id in tasks)
+        assert all(sessions.read_session_file(children.key(task_id, parent.key)) is None for task_id in tasks)
     finally:
         _stop_gateway(process)
 

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from agent.session_helpers import make_agent_loop
+from nanobot.agent.subagent_sessions import SubagentSessions
 from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.subagent import SubagentTool
 from nanobot.bus.events import InboundMessage
@@ -34,8 +35,13 @@ def message(text="question"):
                           metadata={"webui": True, "webui_turn_id": text})
 
 
-async def drain(loop):
-    tasks = [task for group in loop._active_tasks.values() for task in group]
+async def drain(loop, session_key: str | None = None):
+    groups = (
+        [loop._active_tasks.get(session_key, ())]
+        if session_key is not None
+        else loop._active_tasks.values()
+    )
+    tasks = [task for group in groups for task in group]
     if tasks:
         await asyncio.wait_for(asyncio.gather(*tasks), 10)
 
@@ -167,17 +173,21 @@ async def test_child_from_previous_generation_cannot_enter_next_prompt(loop, arr
         await asyncio.wait_for(main_started.wait(), 5)
         if arrival == "after_reply":
             # The new turn must not wait for a child of the retired generation.
-            await drain(loop)
+            await drain(loop, msg.session_key)
         release_child.set()
         late = await asyncio.wait_for(loop.bus.consume_inbound(), 5)
         assert late.session_generation == source.generation
-        assert child_result in late.content
+        task_id = late.metadata["subagent_task_id"]
+        assert isinstance(task_id, str) and f"session_key: {SubagentSessions.key(task_id, source.key)}" in late.content
+        assert child_result not in late.content
         await loop._enqueue_session_message(late)
         release_main.set()
         await drain(loop)
         assert len(main_prompts) == 1
+        assert task_id not in str(main_prompts)
         assert child_result not in str(main_prompts)
         saved = await loop.sessions.state.read(source.key)
+        assert task_id not in str(saved.messages)
         assert child_result not in str(saved.messages)
     finally:
         release_child.set()

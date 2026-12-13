@@ -42,7 +42,7 @@ function task(overrides: Partial<SubagentTaskSnapshot> = {}): SubagentTaskSnapsh
   return {
     task_id: "task-1", revision: 1, label: "Config check", task_description: "Check configuration values",
     state: "running", phase: "awaiting_model", elapsed_seconds: 2, iteration: 1,
-    tool_events: [], usage: null, receipts: {}, result: null, partial: false,
+    tool_events: [], usage: null, result: null, partial: false,
     stop_reason: null, error: null, origin_turn_id: "turn-a", origin_message_id: null,
     created_at: 100, completed_at: null, ...overrides,
   };
@@ -69,10 +69,12 @@ interface LayoutOptions {
   active?: boolean;
   inputKey?: string | null;
   threadMessages?: UIMessage[];
+  onOpenPromotedChat?: (chatId: string) => void;
 }
-function layout({ enabled = true, liveEvents = true, historyEnabled = false, sessionKey = "websocket:a", visible = true, active = true, inputKey = null, threadMessages = messages }: LayoutOptions = {}) {
+function layout({ enabled = true, liveEvents = true, historyEnabled = false, sessionKey = "websocket:a", visible = true, active = true, inputKey = null, threadMessages = messages, onOpenPromotedChat }: LayoutOptions = {}) {
   return <ThreadVisibilityContext.Provider value={visible}>
     <SubagentTasksProvider client={client} sessionKey={sessionKey} token="tok" enabled={enabled} liveEvents={liveEvents} historyEnabled={historyEnabled} active={active}
+      onOpenPromotedChat={onOpenPromotedChat}
       turnIds={[...new Set(threadMessages.flatMap(message => message.role === "user" && message.turnId ? [message.turnId] : []))]}>
       <div data-testid="messages"><SubagentThreadMessages messages={threadMessages} /></div>
       <div data-testid="composer" className="thread-composer-stack"><SubagentTaskDock inputKey={inputKey ?? latestSubagentInputKey(threadMessages)} /><textarea aria-label="Message" /></div>
@@ -1005,5 +1007,29 @@ describe("session-owned task UI", () => {
     const reads = vi.mocked(fetch).mock.calls.length;
     await act(async () => { vi.advanceTimersByTime(6000); });
     expect(fetch).toHaveBeenCalledTimes(reads);
+  });
+
+  it("opens a subtask in-place in the interactive chat view using its websocket session key", async () => {
+    const user = userEvent.setup();
+    const onOpenPromotedChat = vi.fn();
+    const runningTask = task({ revision: 2, state: "running" });
+    vi.mocked(fetch).mockImplementation(async () => response([runningTask]));
+    requestMutation.mockResolvedValueOnce({
+      chat_id: "task-1",
+      session_key: "websocket:task-1",
+      parent_session_key: "websocket:a",
+      task: runningTask,
+    });
+    render(layout({ onOpenPromotedChat }));
+    await openTaskList(user);
+    await user.click(screen.getByRole("button", { name: /Config check Running/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Config check" });
+    await user.click(within(dialog).getByRole("button", { name: "Open in chat" }));
+    await waitFor(() => expect(requestMutation).toHaveBeenCalledWith("subagent.promote", {
+      session_key: "websocket:a",
+      task_id: "task-1",
+    }, 20_000));
+    await waitFor(() => expect(onOpenPromotedChat).toHaveBeenCalledWith("websocket:task-1"));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Config check" })).not.toBeInTheDocument());
   });
 });

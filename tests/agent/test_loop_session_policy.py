@@ -454,7 +454,7 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
     c3.mkdir()
     loop3 = _loop(c3, [])
     key3 = "websocket:recreated-parent"
-    loop3.subagents.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="old result"))
+    loop3.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="old result"))
     try:
         await loop3.subagents.spawn("old task", session_key=key3, runtime=loop3.llm_runtime())
         await asyncio.gather(*loop3.subagents._running_tasks.values())
@@ -462,7 +462,7 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
         notice = await asyncio.wait_for(loop3.bus.consume_inbound(), timeout=2)
         assert notice.require_existing_session
         assert await loop3.sessions.state.delete(key3)
-        assert loop3.sessions.read_session_file(SubagentSessions.key(task_id)) is None
+        assert loop3.sessions.read_session_file(SubagentSessions.key(task_id, key3)) is None
         await loop3.sessions.state.get(key3)
 
         assert loop3.subagents.statuses_for_session(key3) == {}
