@@ -63,11 +63,7 @@ class CliAppsTool(Tool):
         return cls(
             workspace=Path(ctx.workspace),
             restrict_to_workspace=ctx.config.restrict_to_workspace,
-            runtime=CliAppsRuntimeConfig(
-                install_timeout=cfg.install_timeout,
-                run_timeout=cfg.run_timeout,
-                catalog_ttl_seconds=cfg.catalog_ttl_seconds,
-            ),
+            runtime=CliAppsRuntimeConfig(run_timeout=cfg.run_timeout),
         )
 
     def __init__(

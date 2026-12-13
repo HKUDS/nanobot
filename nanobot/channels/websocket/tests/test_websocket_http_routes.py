@@ -4,6 +4,7 @@ import random
 import shlex
 import socket
 import sqlite3
+import sys
 import time
 from contextlib import suppress
 from pathlib import Path
@@ -1669,32 +1670,13 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
     from nanobot.config import loader
     from nanobot.config.schema import Config
 
-    # 1. Auth, full payload, installed_only flag, and install mutation
-    calls: list[bool] = []
-
-    async def fake_payload(*, installed_only: bool = False, config_path: Path | None = None) -> dict[str, Any]:
-        calls.append(installed_only)
-        if installed_only:
-            return {"apps": [], "installed_count": 0, "catalog_updated_at": None}
-        return {
-            "apps": [{
-                "name": "gimp", "display_name": "GIMP", "category": "image", "description": "Image editing",
-                "requires": "Python", "source": "harness", "entry_point": "cli-anything-gimp",
-                "install_supported": True, "installed": False, "available": False, "status": "not_installed",
-                "logo_url": None, "brand_color": None, "skill_installed": False,
-            }],
-            "installed_count": 0, "catalog_updated_at": "2026-04-18",
-        }
-
+    # 1. Auth, both list callers, test and detach. No package mutations remain.
     with monkeypatch.context() as mp:
-        mp.setattr("nanobot.webui.settings_routes.cli_apps_payload", fake_payload)
-        mp.setattr(
-            "nanobot.webui.settings_routes.cli_apps_action",
-            lambda action, params, *, config_path=None: {
-                "apps": [], "installed_count": 1, "catalog_updated_at": "2026-04-18",
-                "last_action": {"ok": True, "message": f"{action}:{params.values['name']}"},
-            },
-        )
+        manager = cli_service.CliAppManager(workspace=tmp_path, data_dir=tmp_path / "cli-data")
+        manager._save_installed({"hyperframes": {
+            "source": "extensions", "strategy": "npm", "entry_point": sys.executable,
+        }})
+        mp.setattr("nanobot.webui.cli_apps_api._manager", lambda config_path: manager)
         port1 = _free_port()
         ch1 = _ch(bus, session_manager=_seed_session(tmp_path / "cli_apps"), port=port1)
         t1 = asyncio.create_task(ch1.start())
@@ -1702,16 +1684,19 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
             assert (await _http_get(f"http://127.0.0.1:{port1}/api/settings/cli-apps")).status_code == 401
             auth = {"Authorization": f"Bearer {ch1.gateway.tokens.issue_api_token(300)}"}
             cat = await _http_get(f"http://127.0.0.1:{port1}/api/settings/cli-apps", headers=auth)
-            assert cat.status_code == 200 and cat.json()["apps"][0]["name"] == "gimp"
-
+            assert cat.status_code == 200 and cat.json()["apps"][0]["name"] == "hyperframes"
+            assert cat.json()["apps"][0]["source"] == "local"
             inst_only = await _http_get(f"http://127.0.0.1:{port1}/api/settings/cli-apps?installed_only=1", headers=auth)
-            assert inst_only.status_code == 200 and inst_only.json()["apps"] == []
-            assert calls == [False, True]
+            assert inst_only.status_code == 200 and inst_only.json() == cat.json()
 
-            installed = await _webui_mutate(ch1, "settings.cli_app.install", {"name": "gimp"})
-            assert installed.status_code == 200 and installed.result["last_action"]["message"] == "install:gimp"
-            detached = await _webui_mutate(ch1, "settings.cli_app.detach", {"name": "gimp"})
-            assert detached.status_code == 200 and detached.result["last_action"]["message"] == "detach:gimp"
+            for action in ("install", "update", "uninstall"):
+                rejected = await _webui_mutate(ch1, f"settings.cli_app.{action}", {"name": "hyperframes"})
+                assert rejected.status_code == 404
+            tested = await _webui_mutate(ch1, "settings.cli_app.test", {"name": "hyperframes"})
+            assert tested.status_code == 200 and tested.result["last_action"]["ok"]
+            detached = await _webui_mutate(ch1, "settings.cli_app.detach", {"name": "hyperframes"})
+            assert detached.status_code == 200 and detached.result["last_action"]["removed"]
+            assert detached.result["apps"] == [] and manager.installed_names() == []
         finally:
             await ch1.stop()
             await t1
@@ -1729,11 +1714,8 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
             mp.setattr(loader, "_current_config_path", config_path)
             mp.setenv("PATH", str(cdir / "empty-bin"))
             manager = cli_service.CliAppManager(workspace=workspace)
-            app = {"name": "blocked", "entry_point": "nanobot-blocked-cli", "package_manager": "bundled"}
-            manager._cache_path("extensions").write_text(
-                json.dumps({"_cached_at": time.time(), "data": {"clis": [app]}}), encoding="utf-8",
-            )
-            manager._save_installed({"blocked": {"entry_point": app["entry_point"], "strategy": "bundled"}})
+            entry_point = "nanobot-blocked-cli"
+            manager._save_installed({"blocked": {"entry_point": entry_point, "strategy": "bundled"}})
 
             loop = asyncio.get_running_loop()
             entered = asyncio.Event()
@@ -1742,7 +1724,7 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
             native_which = cli_service.shutil.which
 
             def slow_which(command: str, *args: Any, **kwargs: Any) -> str | None:
-                if command == app["entry_point"]:
+                if command == entry_point:
                     loop.call_soon_threadsafe(entered.set)
                     release.wait()
                 return native_which(command, *args, **kwargs)
@@ -1775,7 +1757,7 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
                 assert catalog.status_code == 200
                 pl = catalog.json()
                 assert pl["apps"][0]["name"] == "blocked" and pl["apps"][0]["status"] == "missing"
-                assert ("catalog_refresh_pending" in pl) is not installed_only
+                assert "catalog_refresh_pending" not in pl
             finally:
                 release.set()
                 watchdog.cancel()

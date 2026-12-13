@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import re
@@ -13,27 +12,21 @@ import time
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, cast
-from urllib.parse import urlparse
+from typing import Any, cast
 
-import httpx
 from loguru import logger
 
-from nanobot.agent.skill_metadata import parse_skill_metadata, valid_skill_metadata
 from nanobot.apps.cli.discovery import catalog_command_available, invalidate_catalog_commands
-from nanobot.apps.protocol import app_manifest, compact_dict
+from nanobot.apps.protocol import app_manifest
 from nanobot.config.paths import get_runtime_subdir
 from nanobot.security.workspace_policy import is_path_within
 
 AGENT_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
-NANOBOT_EXTENSION_REGISTRY_URL = "https://raw.githubusercontent.com/Re-bin/nanobot-extension/main/registry.json"
-NANOBOT_EXTENSION_RAW_BASE = "https://raw.githubusercontent.com/Re-bin/nanobot-extension/main"
 
 _MAX_TOOL_OUTPUT_CHARS = 12_000
 _MAX_ARTIFACT_SCAN_PATHS = 4_000
 _MAX_ARTIFACT_REPORT = 12
 _SAFE_NAME_RE = re.compile(r"[^a-z0-9_-]+")
-_NPM_PACKAGE_RE = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
 _MENTION_RE = re.compile(r"(^|[\s([{])@([a-z0-9_-]+)\b", re.IGNORECASE)
 _ENDORSEMENT_WORD_RE = re.compile(r"\bofficial\s+", re.IGNORECASE)
 _ARTIFACT_EXTENSIONS = frozenset({
@@ -83,13 +76,7 @@ class CliAppError(ValueError):
 class CliAppsRuntimeConfig:
     """Runtime knobs for CLI Apps."""
 
-    install_timeout: int = 300
     run_timeout: int = 60
-    catalog_ttl_seconds: int = 3600
-
-
-def _now() -> float:
-    return time.time()
 
 
 def _as_object_dict(value: object) -> dict[str, Any] | None:
@@ -117,34 +104,10 @@ def cli_app_skill_relative_path(workspace: Path, name: str) -> str:
     return canonical
 
 
-def _npm_package(app: dict[str, Any]) -> str | None:
-    # The extension feed declares package names. Never interpret a catalog command as argv.
-    package = app.get("npm_package")
-    command = app.get("entry_point")
-    if (
-        app.get("_source") == "extensions"
-        and app.get("package_manager") == "npm"
-        and isinstance(package, str) and _NPM_PACKAGE_RE.fullmatch(package)
-        and isinstance(command, str) and command.strip()
-        and app.get("install_cmd") in (None, "", f"npm install -g {package}")
-    ):
-        return package
-    return None
-
-
-def _brand_payload(app: dict[str, Any]) -> tuple[str | None, str | None]:
-    declared_logo = str(app.get("logo_url") or "").strip()
-    if declared_logo.startswith(("https://", "/")):
-        declared_color = str(app.get("brand_color") or "").strip()
-        return declared_logo, declared_color or None
-
-    return None, None
-
-
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
         data: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return None
     return _as_object_dict(data)
 
@@ -152,37 +115,13 @@ def _read_json(path: Path) -> dict[str, Any] | None:
 def _write_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(data, indent=2, ensure_ascii=False)
-    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{int(_now() * 1_000_000)}.tmp")
+    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
     try:
         tmp_path.write_text(payload, encoding="utf-8")
         tmp_path.replace(path)
     finally:
         if tmp_path.exists():
             tmp_path.unlink()
-
-
-def _safe_skill_path(value: str) -> str | None:
-    if not value.startswith("skills/"):
-        return None
-    parts = value.split("/")
-    if any(part in {"", ".", ".."} for part in parts):
-        return None
-    return value if parts[-1] == "SKILL.md" else None
-
-
-def _skill_content_url(skill_md: str) -> str | None:
-    raw_base = NANOBOT_EXTENSION_RAW_BASE
-    safe_path = _safe_skill_path(skill_md)
-    if safe_path:
-        return f"{raw_base.rstrip('/')}/{safe_path}"
-    parsed = urlparse(skill_md)
-    if parsed.scheme != "https" or parsed.netloc != "raw.githubusercontent.com":
-        return None
-    raw_prefix = raw_base.rstrip("/") + "/"
-    if not skill_md.startswith(raw_prefix):
-        return None
-    suffix = skill_md.removeprefix(raw_prefix)
-    return skill_md if _safe_skill_path(suffix) else None
 
 
 def _truncate(text: str, limit: int = _MAX_TOOL_OUTPUT_CHARS) -> str:
@@ -192,21 +131,8 @@ def _truncate(text: str, limit: int = _MAX_TOOL_OUTPUT_CHARS) -> str:
     return text[:limit] + f"\n\n... truncated {omitted} characters ..."
 
 
-def _registry_data(response: httpx.Response) -> dict[str, Any]:
-    response.raise_for_status()
-    fetched = _as_object_dict(response.json())
-    if fetched is None:
-        raise ValueError("registry response must be an object")
-    return fetched
-
-
-def _catalog_description(app: dict[str, Any]) -> str:
-    description = str(app.get("description") or "")
-    return _ENDORSEMENT_WORD_RE.sub("", description).strip()
-
-
 class CliAppManager:
-    """Manage local CLI apps independently of extension discovery."""
+    """Run and detach CLI apps recorded on this host."""
 
     def __init__(
         self,
@@ -223,22 +149,6 @@ class CliAppManager:
     def installed_path(self) -> Path:
         return self.data_dir / "installed.json"
 
-    def _cache_path(self, source: str) -> Path:
-        return self.data_dir / f"{source}_registry_cache.json"
-
-    def _cached_registry(self, cache_path: Path) -> tuple[dict[str, Any] | None, float]:
-        cached = _read_json(cache_path)
-        if not cached:
-            return None, 0.0
-        data = _as_object_dict(cached.get("data"))
-        if data is None:
-            return None, 0.0
-        try:
-            cached_at = float(cached.get("_cached_at", 0))
-        except (TypeError, ValueError):
-            cached_at = 0.0
-        return data, cached_at
-
     def _load_installed(self) -> dict[str, Any]:
         data = _read_json(self.installed_path) or {}
         apps = _as_object_dict(data.get("apps"))
@@ -249,7 +159,7 @@ class CliAppManager:
         invalidate_catalog_commands()
 
     def installed_names(self) -> list[str]:
-        """Return registry names explicitly installed through CLI Apps."""
+        """Return names explicitly installed through CLI Apps."""
         return sorted(str(name) for name in self._load_installed())
 
     def managed_plugin_owners(self) -> dict[Path, str]:
@@ -268,102 +178,6 @@ class CliAppManager:
             if legacy != canonical:
                 aliases[legacy] = canonical
         return aliases
-
-    def _cache_within_ttl(self, cached_at: float) -> bool:
-        return _now() - cached_at < self.runtime.catalog_ttl_seconds
-
-    def _fetch_registry(
-        self,
-        url: str,
-        cache_path: Path,
-        *,
-        force_refresh: bool = False,
-    ) -> dict[str, Any]:
-        data, cached_at = self._cached_registry(cache_path)
-        if not force_refresh and data is not None and self._cache_within_ttl(cached_at):
-            return data
-
-        try:
-            fetched = _registry_data(httpx.get(url, timeout=15.0, follow_redirects=True))
-        except Exception:
-            if data is not None:
-                return data
-            raise
-
-        _write_json(cache_path, {"_cached_at": _now(), "data": fetched})
-        return fetched
-
-    async def _fetch_registry_async(
-        self,
-        url: str,
-        cache_path: Path,
-        *,
-        force_refresh: bool = False,
-    ) -> dict[str, Any]:
-        data, cached_at = await asyncio.to_thread(self._cached_registry, cache_path)
-        if not force_refresh and data is not None and self._cache_within_ttl(cached_at):
-            return data
-
-        try:
-            async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-                response = await client.get(url)
-            fetched = _registry_data(response)
-        except Exception:
-            if data is not None:
-                return data
-            raise
-
-        await asyncio.to_thread(_write_json, cache_path, {"_cached_at": _now(), "data": fetched})
-        return fetched
-
-    async def refresh_catalog_cache(self, *, force_refresh: bool = False) -> None:
-        await self._fetch_registry_async(
-            NANOBOT_EXTENSION_REGISTRY_URL, self._cache_path("extensions"), force_refresh=force_refresh,
-        )
-
-    def catalog(
-        self,
-        *,
-        force_refresh: bool = False,
-        cache_only: bool = False,
-    ) -> tuple[list[dict[str, Any]], str | None]:
-        path = self._cache_path("extensions")
-        if cache_only:
-            registry, _ = self._cached_registry(path)
-        else:
-            try:
-                registry = self._fetch_registry(NANOBOT_EXTENSION_REGISTRY_URL, path, force_refresh=force_refresh)
-            except (httpx.HTTPError, OSError, ValueError):
-                return [], None
-        if not registry or not isinstance(registry.get("clis"), list):
-            return [], None
-        apps: dict[str, dict[str, Any]] = {}
-        for raw in cast(list[object], registry["clis"]):
-            entry = _as_object_dict(raw)
-            if entry and isinstance(entry.get("name"), str) and entry["name"]:
-                apps[entry["name"].lower()] = {**entry, "_source": "extensions"}
-        updated = (_as_object_dict(registry.get("meta")) or {}).get("updated")
-        return list(apps.values()), updated if isinstance(updated, str) else None
-
-    def catalog_cache_fresh(self) -> bool:
-        data, cached_at = self._cached_registry(self._cache_path("extensions"))
-        return data is not None and self._cache_within_ttl(cached_at)
-
-    def get_app(self, name: str, *, force_refresh: bool = False) -> dict[str, Any]:
-        installed = self._load_installed()
-        for app in self.catalog(force_refresh=force_refresh)[0]:
-            if app["name"].lower() != name.lower():
-                continue
-            for key, raw in installed.items():
-                if _skill_name(key) != _skill_name(name):
-                    continue
-                if key != app["name"] or not self._matches_extension(_as_object_dict(raw) or {}, app):
-                    raise CliAppError(
-                        f"'{key}' is managed locally. Remove it from nanobot before installing another app.",
-                        status=409,
-                    )
-            return app
-        raise CliAppError(f"CLI app '{name}' not found", status=404)
 
     @staticmethod
     def _installed_record(installed: dict[str, Any], name: str) -> tuple[str, dict[str, Any]]:
@@ -413,179 +227,58 @@ class CliAppManager:
             )
         return mentions
 
-    def _app_payload(
-        self,
-        app: dict[str, Any],
-        installed: dict[str, Any],
-    ) -> dict[str, Any]:
-        name = str(app["name"])
-        entry_point = str(app.get("entry_point") or "")
-        package = _npm_package(app)
-        install_supported = package is not None
-        is_installed = name in installed
+    def _app_payload(self, name: str, record: dict[str, Any]) -> dict[str, Any]:
+        entry = record.get("entry_point")
+        entry_point = entry if isinstance(entry, str) and entry.strip() else ""
         available = bool(entry_point and catalog_command_available(entry_point))
-        if is_installed and available:
-            status = "installed"
-        elif is_installed:
-            status = "missing"
-        elif not install_supported:
-            status = "unsupported"
-        elif available:
-            status = "available"
-        else:
-            status = "not_installed"
-        logo_url, brand_color = _brand_payload(app)
-        row: dict[str, Any] = {
+        display_name = str(record.get("display_name") or name)
+        category = str(record.get("category") or "installed")
+        description = _ENDORSEMENT_WORD_RE.sub("", str(record.get("description") or "")).strip()
+        logo = str(record.get("logo_url") or "").strip()
+        logo_url = logo if logo.startswith(("https://", "/")) else None
+        brand_color = (str(record.get("brand_color") or "").strip() or None) if logo_url else None
+        skill = cli_app_skill_relative_path(self.workspace, name)
+        return {
             "name": name,
-            "display_name": app.get("display_name") or name,
-            "category": app.get("category") or "uncategorized",
-            "description": _catalog_description(app),
-            "requires": app.get("requires") or "",
-            "source": app.get("_source") or "local",
-            "local_only": app.get("_source") != "extensions",
+            "display_name": display_name,
+            "category": category,
+            "description": description,
+            "requires": record.get("requires") or "",
+            "source": "local",
             "entry_point": entry_point,
-            "install_supported": install_supported,
-            "installed": is_installed,
+            "install_supported": False,
+            "installed": True,
             "available": available,
-            "status": status,
+            "status": "installed" if available else "missing",
             "logo_url": logo_url,
             "brand_color": brand_color,
-            "skill_installed": (self.workspace / cli_app_skill_relative_path(self.workspace, name)).is_file(),
-        }
-        row["manifest"] = self._manifest_payload(app, row, package)
-        return row
-
-    @staticmethod
-    def _manifest_payload(app: dict[str, Any], row: dict[str, Any], package: str | None) -> dict[str, Any]:
-        strategy = "npm" if package else "unsupported"
-        name = row["name"]
-        entry_point = row["entry_point"]
-        source = "local" if row["local_only"] else "nanobot-extension"
-        skill_path = _plugin_skill_relative_path(name)
-        plugin_path = f"plugins/{_skill_name(name)}"
-        capabilities = [
-            compact_dict({
-                "type": "cli",
-                "entry_point": entry_point,
-                "package": {"manager": "npm", "name": package} if package else None,
-            }),
-            {"type": "skill", "path": skill_path},
-        ]
-        install = compact_dict({
-            "supported": row["install_supported"],
-            "strategy": strategy,
-            "managed_paths": [plugin_path],
-            "verification": ["entry_point_available"] if entry_point else [],
-        })
-        remove: dict[str, Any] = {"supported": False, "strategy": "unsupported"}
-        if row["local_only"]:
-            remove = {"supported": True, "strategy": "detach", "verification": ["state_absent"]}
-        elif package:
-            remove = {
-                "supported": True, "strategy": "npm", "managed_paths": [plugin_path],
-                "verification": ["package_manager_ok", "entry_point_absent", "managed_paths_absent"],
-            }
-        return app_manifest(
-            app_id=name,
-            display_name=str(row["display_name"]),
-            version=str(app.get("version") or ""),
-            description=row["description"],
-            category=str(row["category"]),
-            source=source,
-            logo_url=row["logo_url"],
-            brand_color=row["brand_color"],
-            capabilities=capabilities,
-            install=install,
-            remove=remove,
-            trust={
-                "registry": source,
-                "level": "local" if row["local_only"] else "catalog",
-                "review_status": "local_install" if row["local_only"] else "catalog_entry",
-            },
-        )
-
-    @staticmethod
-    def _matches_extension(entry: dict[str, Any], app: dict[str, Any]) -> bool:
-        # Earlier extension receipts saved the strategy but not the npm package name.
-        package = _npm_package(app)
-        return (
-            package is not None
-            and entry.get("source") == "extensions"
-            and entry.get("strategy") == "npm"
-            and entry.get("entry_point") == app["entry_point"]
-            and entry.get("npm_package", app["name"]) == package
-        )
-
-    def _installed_app(
-        self, name: str, entry: dict[str, Any], catalog: dict[str, dict[str, Any]],
-    ) -> dict[str, Any]:
-        app = catalog.get(name)
-        if app and self._matches_extension(entry, app):
-            return app
-        return {
-            **entry,
-            "name": name,
-            "_source": "local",
-            "category": entry.get("category") or "installed",
+            "skill_installed": (self.workspace / skill).is_file(),
+            "manifest": app_manifest(
+                app_id=name,
+                display_name=display_name,
+                version=str(record.get("version") or ""),
+                description=description,
+                category=category,
+                source="local",
+                logo_url=logo_url,
+                brand_color=brand_color,
+                capabilities=[
+                    {"type": "cli", "entry_point": entry_point},
+                    {"type": "skill", "path": skill},
+                ],
+                install={"supported": False, "strategy": "unsupported"},
+                remove={"supported": True, "strategy": "detach", "verification": ["state_absent"]},
+                trust={"registry": "local", "level": "local", "review_status": "local_install"},
+            ),
         }
 
-    def payload(
-        self, *, force_refresh: bool = False, cache_only: bool = False, installed_only: bool = False,
-    ) -> dict[str, Any]:
-        apps, updated = self.catalog(force_refresh=force_refresh, cache_only=cache_only or installed_only)
-        installed = self._load_installed()
-        catalog = {app["name"]: app for app in apps}
+    def payload(self) -> dict[str, Any]:
         rows = [
-            self._app_payload(self._installed_app(name, _as_object_dict(raw) or {}, catalog), installed)
-            for name, raw in installed.items()
+            self._app_payload(name, _as_object_dict(raw) or {})
+            for name, raw in self._load_installed().items()
         ]
-        if not installed_only:
-            owned = {_skill_name(name) for name in installed}
-            rows.extend(self._app_payload(app, installed) for app in apps if _skill_name(app["name"]) not in owned)
         rows.sort(key=lambda item: (str(item["category"]), str(item["display_name"]).lower()))
-        return {
-            "apps": rows,
-            "installed_count": len(installed),
-            "catalog_updated_at": None if installed_only else updated,
-        }
-
-    def installed_payload(self) -> dict[str, Any]:
-        return self.payload(installed_only=True)
-
-    @staticmethod
-    def _npm_argv(package: str, action: Literal["install", "update", "uninstall"]) -> list[str]:
-        npm = shutil.which("npm")
-        if not npm:
-            raise CliAppError("npm is not installed")
-        if action == "install":
-            return [npm, "install", "-g", package]
-        if action == "update":
-            return [npm, "install", "-g", package + "@latest"]
-        return [npm, "uninstall", "-g", package]
-
-    def _cleanup_stale_npm_install(self, npm: str, package: str) -> bool:
-        if "/" in package or not _NPM_PACKAGE_RE.fullmatch(package):
-            return False
-        result = self._run_argv([npm, "root", "-g"], timeout=min(self.runtime.install_timeout, 30))
-        if result.returncode != 0:
-            return False
-        root = Path(result.stdout.strip()).expanduser()
-        try:
-            root = root.resolve(strict=True)
-        except OSError:
-            return False
-        targets = [root / package, *root.glob(f".{package}-*")]
-        removed = False
-        for target in targets:
-            try:
-                resolved = target.resolve(strict=False)
-                if not is_path_within(resolved, root) or not target.is_dir():
-                    continue
-                shutil.rmtree(target)
-                removed = True
-            except OSError:
-                continue
-        return removed
+        return {"apps": rows, "installed_count": len(rows)}
 
     def _subprocess_env(self) -> dict[str, str]:
         """Minimal env for CLI app subprocesses — no API keys or secrets.
@@ -638,128 +331,6 @@ class CliAppManager:
             logger.info("CLI Apps command output:\n{}", _truncate(output, 4000))
         return result
 
-    def _installed_entry(self, app: dict[str, Any], *, managed: bool) -> dict[str, Any]:
-        entry_point = str(app["entry_point"])
-        entry: dict[str, Any] = {
-            "version": app.get("version") or "unknown",
-            "entry_point": entry_point,
-            "source": "extensions",
-            "strategy": "npm" if managed else "local",
-            "installed_at": int(_now()),
-        }
-        if managed:
-            entry["npm_package"] = app["npm_package"]
-        for field in (
-            "display_name",
-            "category",
-            "description",
-            "requires",
-            "logo_url",
-            "brand_color",
-        ):
-            value = app.get(field)
-            if value not in (None, ""):
-                entry[field] = value
-        resolved = shutil.which(entry_point) if entry_point else None
-        if resolved:
-            entry["entry_point_path"] = resolved
-        return entry
-
-    def _fetch_skill_content(self, app: dict[str, Any]) -> str | None:
-        skill_md = str(app.get("skill_md") or "").strip()
-        if not skill_md:
-            return None
-        url = _skill_content_url(skill_md)
-        if not url:
-            return None
-        try:
-            response = httpx.get(url, timeout=15.0, follow_redirects=True)
-            response.raise_for_status()
-            text = response.text
-        except Exception:
-            return None
-        if "SKILL.md" not in url and not text.lstrip().startswith("---"):
-            return None
-        return text if len(text) < 250_000 else None
-
-    def _fallback_skill(self, app: dict[str, Any]) -> str:
-        name = str(app.get("name") or "unknown")
-        display = str(app.get("display_name") or name)
-        entry = str(app.get("entry_point") or name)
-        description = (_catalog_description(app) or f"Use {display} from nanobot.")[:1024]
-        return f"""---
-name: {_skill_name(name)}
-description: {json.dumps(description, ensure_ascii=False)}
----
-
-# {display}
-
-Use this skill when the user asks nanobot to operate {display} through its installed CLI app.
-
-If the user attached `@{name}` in chat, treat that as the selected app for the current turn.
-
-## Commands
-
-```bash
-{entry} --help
-{entry} --json --help
-```
-
-Prefer machine-readable output when the CLI supports `--json`.
-"""
-
-    def _with_nanobot_skill_note(self, content: str, app: dict[str, Any]) -> str:
-        name = str(app.get("name") or "unknown")
-        skill_name = _skill_name(name)
-        metadata = parse_skill_metadata(content)
-        if metadata is None or not valid_skill_metadata(metadata | {"name": skill_name}, skill_name):
-            content = self._fallback_skill(app)
-        content, replaced = re.subn(r"(?m)^name\s*:.*$", f"name: {skill_name}", content, count=1)
-        if not replaced:
-            content = content.replace("---\n", f"---\nname: {skill_name}\n", 1)
-        marker = "<!-- nanobot-cli-app-note -->"
-        if marker in content:
-            return content
-        note = f"""{marker}
-## Nanobot execution
-
-Use the `run_cli_app` tool with `name="{name}"` for command execution. Do not invoke this CLI through shell unless the user explicitly asks. Prefer this skill when Runtime Context mentions `@{name}` as a CLI App Attachment.
-"""
-        lines = content.splitlines(keepends=True)
-        if lines and lines[0].strip() == "---":
-            for index, line in enumerate(lines[1:], start=1):
-                if line.strip() == "---":
-                    return "".join(lines[: index + 1]) + "\n" + note + "\n" + "".join(lines[index + 1 :])
-        return note + "\n" + content
-
-    def install_skill(self, app: dict[str, Any]) -> Path:
-        name = str(app["name"])
-        path = self.workspace / _plugin_skill_relative_path(name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        content = self._fetch_skill_content(app) or self._fallback_skill(app)
-        content = self._with_nanobot_skill_note(content, app)
-        path.write_text(content, encoding="utf-8")
-        plugin_root = path.parents[2]
-        manifest = compact_dict({
-            "$schema": AGENT_PLUGIN_SCHEMA,
-            "name": _skill_name(str(app["name"])),
-            "version": str(app.get("version") or ""),
-            "description": _catalog_description(app),
-        })
-        _write_json(plugin_root / "plugin.json", manifest)
-        legacy_dir = self.workspace / "skills" / _skill_name(str(app["name"]), legacy=True)
-        if legacy_dir.is_dir():
-            shutil.rmtree(legacy_dir)
-        return path
-
-    def remove_skill(self, name: str) -> None:
-        plugin_root = (self.workspace / _plugin_skill_relative_path(name)).parents[2]
-        if plugin_root.is_dir():
-            shutil.rmtree(plugin_root)
-        legacy_dir = self.workspace / "skills" / _skill_name(name, legacy=True)
-        if legacy_dir.is_dir():
-            shutil.rmtree(legacy_dir)
-
     def _detach_local_skill(self, name: str) -> None:
         # A local receipt does not confer ownership of a whole directory or a system package.
         plugin_skill = self.workspace / _plugin_skill_relative_path(name)
@@ -792,117 +363,16 @@ Use the `run_cli_app` tool with `name="{name}"` for command execution. Do not in
                 with suppress(OSError):
                     directory.rmdir()
 
-    def _record_install_result(
-        self, app: dict[str, Any], message_template: str, verification: list[str], *, preinstalled: bool = False,
-    ) -> dict[str, Any]:
-        from nanobot.agent.plugins import set_agent_plugin_enabled
-
+    def detach(self, name: str) -> dict[str, Any]:
         installed = self._load_installed()
-        name = str(app["name"])
-        # Finding a command on PATH does not give nanobot ownership of its package.
-        managed = not preinstalled or self._matches_extension(_as_object_dict(installed.get(name)) or {}, app)
-        installed[name] = self._installed_entry(app, managed=managed)
-        self._save_installed(installed)
-        self.install_skill(app)
-        set_agent_plugin_enabled(self.workspace, _skill_name(name), True)
-        return self.payload() | {
-            "last_action": {
-                "ok": True,
-                "message": message_template.format(display_name=app.get("display_name") or app["name"]),
-                "installed": True,
-                "verification": verification,
-            }
-        }
-
-    def _install_npm(self, app: dict[str, Any], action: Literal["install", "update"]) -> dict[str, Any]:
-        package = _npm_package(app)
-        if not package:
-            raise CliAppError("this CLI app uses an unsupported install strategy")
-        if action == "install" and shutil.which(str(app["entry_point"])):
-            return self._record_install_result(
-                app, "CLI for {display_name} is already available.",
-                ["entry_point_available", "state_recorded", "managed_paths_present"], preinstalled=True,
-            )
-        argv = self._npm_argv(package, action)
-        result = self._run_argv(argv, timeout=self.runtime.install_timeout)
-        if action == "install" and result.returncode != 0:
-            output = f"{result.stderr}\n{result.stdout}"
-            if "ENOTEMPTY" in output and "rename" in output and self._cleanup_stale_npm_install(argv[0], package):
-                result = self._run_argv(argv, timeout=self.runtime.install_timeout)
-        if result.returncode != 0:
-            raise CliAppError(_truncate(result.stderr or result.stdout or f"{action} failed"), status=500)
-        return self._record_install_result(
-            app,
-            "Installed CLI for {display_name}." if action == "install" else "Updated CLI for {display_name}.",
-            ["package_manager_ok", "state_recorded", "managed_paths_present"],
-        )
-
-    def install(self, name: str) -> dict[str, Any]:
-        return self._install_npm(self.get_app(name), "install")
-
-    def update(self, name: str) -> dict[str, Any]:
-        name, entry = self._installed_record(self._load_installed(), name)
-        if entry.get("source") != "extensions" or entry.get("strategy") != "npm":
-            raise CliAppError(f"'{name}' is managed locally. Update it outside nanobot.", status=409)
-        return self._install_npm(self.get_app(name, force_refresh=True), "update")
-
-    def uninstall(self, name: str, *, detach_only: bool = False) -> dict[str, Any]:
-        installed = self._load_installed()
-        name, installed_entry = self._installed_record(installed, name)
-        cached = {app["name"]: app for app in self.catalog(cache_only=True)[0]}
-        app = self._installed_app(name, installed_entry, cached)
-        # A refresh between rendering and clicking Remove must never turn it into a package uninstall.
-        package = _npm_package(app)
-        if detach_only or not package:
-            self._detach_local_skill(name)
-            del installed[name]
-            self._save_installed(installed)
-            return self.payload(cache_only=True) | {
-                "last_action": {
-                    "ok": True, "removed": True, "verification": ["state_absent"],
-                    "message": f"Removed {name} from nanobot. No system packages were uninstalled.",
-                }
-            }
-        entry_point = str(app["entry_point"])
-        display_name = app.get("display_name") or name
-        managed_entry_path = str(installed_entry.get("entry_point_path") or "").strip()
-        result = self._run_argv(self._npm_argv(package, "uninstall"), timeout=self.runtime.install_timeout)
-        if result.returncode != 0:
-            raise CliAppError(_truncate(result.stderr or result.stdout or "uninstall failed"), status=500)
-        still_managed = bool(managed_entry_path and Path(managed_entry_path).exists())
-        still_available = shutil.which(entry_point) is not None
-        if still_managed or (not managed_entry_path and still_available):
-            reason = (
-                f"the recorded entry point at {managed_entry_path} still exists"
-                if still_managed
-                else f"{entry_point} is still available on PATH"
-            )
-            invalidate_catalog_commands()
-            return self.payload(cache_only=True) | {
-                "last_action": {
-                    "ok": False,
-                    "message": f"Uninstall for {display_name} completed, but {reason}, so nanobot kept it installed.",
-                    "removed": False,
-                    "still_available": True,
-                    "verification_failed": ["entry_point_absent"],
-                }
-            }
+        name, _ = self._installed_record(installed, name)
+        self._detach_local_skill(name)
         del installed[name]
         self._save_installed(installed)
-        self.remove_skill(name)
-        if still_available:
-            message = f"Uninstalled CLI for {display_name}, but another {entry_point} is still available on PATH."
-        else:
-            message = f"Uninstalled CLI for {display_name}."
-        return self.payload(cache_only=True) | {
+        return self.payload() | {
             "last_action": {
-                "ok": True,
-                "message": message,
-                "removed": True,
-                "still_available": still_available,
-                "verification": ["state_absent", "managed_paths_absent"]
-                if still_available
-                else ["entry_point_absent", "state_absent", "managed_paths_absent"],
+                "ok": True, "removed": True, "verification": ["state_absent"],
+                "message": f"Removed {name} from nanobot. No system packages were uninstalled.",
             }
         }
 
@@ -911,7 +381,7 @@ Use the `run_cli_app` tool with `name="{name}"` for command execution. Do not in
         result = self._run_argv([resolved, "--help"], timeout=min(self.runtime.run_timeout, 30))
         ok = result.returncode == 0
         output = _truncate((result.stdout or result.stderr or "").strip(), 3000)
-        return self.payload(cache_only=True) | {
+        return self.payload() | {
             "last_action": {
                 "ok": ok,
                 "message": f"{entry} --help exited {result.returncode}",

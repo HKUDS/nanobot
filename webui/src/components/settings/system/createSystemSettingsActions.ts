@@ -170,12 +170,12 @@ export function createSystemSettingsActions({
     try {
       const payload = await runCliAppAction(client, action, name);
       setCliApps(payload);
-      if (action !== "test") {
+      if (action === "detach") {
         notifyCliAppsChanged(payload);
         state.toolsCatalog.invalidateMcpPresets();
       }
       setCliAppsMessage(payload.last_action?.message ?? null);
-      setCliAppsFocusName(action === "uninstall" || action === "detach" ? null : name);
+      setCliAppsFocusName(action === "test" ? name : null);
     } catch (err) {
       setCliAppsError(catalogRequestErrorMessage(err, t));
     } finally {

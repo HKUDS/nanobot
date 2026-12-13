@@ -569,7 +569,7 @@
         },
         "tools_cli_apps_enable": {
           "label": "CLI apps",
-          "help": "Allow installing, managing, and running CLI apps.\n\nAllow the agent to manage and run CLI apps."
+          "help": "Allow the agent to run installed CLI apps."
         },
         "tools_exec_timeout": {
           "label": "Command runtime",
@@ -631,17 +631,9 @@
           "label": "Remote installs",
           "help": "Allow remote package and skill installs; set this on the gateway host.\n\nAllow WebUI browsers on other devices to install optional packages and skills. This setting can only be changed on the gateway host."
         },
-        "tools_cli_apps_install_timeout": {
-          "label": "Install timeout",
-          "help": "Maximum seconds for installing a CLI app.\n\nTime allowed for CLI app installation."
-        },
         "tools_cli_apps_run_timeout": {
           "label": "Run timeout",
           "help": "Maximum seconds for a CLI command.\n\nTime allowed for a CLI app command."
-        },
-        "tools_cli_apps_catalog_ttl_seconds": {
-          "label": "Cache duration",
-          "help": "Seconds to cache the CLI app list.\n\nHow long the CLI app catalog stays cached."
         },
         "gateway_host": {
           "label": "Gateway address",
@@ -707,7 +699,7 @@
         },
         "cli": {
           "title": "CLI limits",
-          "help": "Set install and run timeouts, and list cache duration.\n\nSet installation and command timeouts, and how long to cache the app catalog."
+          "help": "Set how long CLI commands can run."
         },
         "gateway": {
           "title": "Gateway",
@@ -973,18 +965,14 @@
     "cliApps": {
       "statusInstalled": "App ready",
       "test": "Test app",
-      "update": "Update app",
-      "uninstall": "Uninstall app",
       "removeFromNanobot": "Remove from nanobot",
       "addToPath": "Add {{command}} to nanobot’s PATH.",
       "checkInstallation": "Check the CLI installation on the nanobot host.",
-      "install": "Install app",
       "readyStatus": "Ready",
       "readyTry": "Try @{{name}}",
       "readyCopied": "Copied",
       "readyPrompt": "Ask nanobot to use @{{name}} for this task.",
-      "openChat": "Open chat",
-      "unavailable": "Unavailable"
+      "openChat": "Open chat"
     },
     "about": {
       "updateNotice": "Update available",

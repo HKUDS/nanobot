@@ -569,7 +569,7 @@
         },
         "tools_cli_apps_enable": {
           "label": "Ứng dụng CLI",
-          "help": "Cho phép cài đặt, quản lý và chạy ứng dụng CLI.\n\nCho phép tác nhân quản lý và chạy ứng dụng dòng lệnh."
+          "help": "Cho phép tác nhân chạy các ứng dụng CLI đã cài đặt."
         },
         "tools_exec_timeout": {
           "label": "Thời gian chạy lệnh",
@@ -631,17 +631,9 @@
           "label": "Cài đặt từ xa",
           "help": "Cho phép cài gói và kỹ năng từ xa; đặt trên máy chạy gateway.\n\nCho phép cài gói và kỹ năng từ WebUI từ xa. Cài đặt này phải được thay đổi trên máy chạy gateway."
         },
-        "tools_cli_apps_install_timeout": {
-          "label": "Thời hạn cài đặt",
-          "help": "Số giây cài ứng dụng CLI tối đa.\n\nThời gian tối đa để cài ứng dụng CLI."
-        },
         "tools_cli_apps_run_timeout": {
           "label": "Thời hạn chạy",
           "help": "Số giây chạy lệnh CLI tối đa.\n\nThời gian chạy tối đa của lệnh ứng dụng CLI."
-        },
-        "tools_cli_apps_catalog_ttl_seconds": {
-          "label": "Thời gian cache",
-          "help": "Số giây cache danh sách ứng dụng CLI.\n\nThời gian giữ danh mục ứng dụng CLI trong bộ nhớ đệm."
         },
         "gateway_host": {
           "label": "Địa chỉ gateway",
@@ -1226,13 +1218,9 @@
       "readyCopied": "Đã sao chép",
       "openChat": "Mở chat",
       "test": "Kiểm tra CLI",
-      "update": "Cập nhật CLI",
-      "uninstall": "Gỡ CLI",
       "removeFromNanobot": "Xóa khỏi nanobot",
       "addToPath": "Thêm {{command}} vào PATH của nanobot.",
-      "checkInstallation": "Kiểm tra cài đặt CLI trên máy chạy nanobot.",
-      "install": "Cài CLI",
-      "unavailable": "Không khả dụng"
+      "checkInstallation": "Kiểm tra cài đặt CLI trên máy chạy nanobot."
     },
     "about": {
       "updateNotice": "Có bản cập nhật",

@@ -569,7 +569,7 @@
         },
         "tools_cli_apps_enable": {
           "label": "CLI 앱",
-          "help": "CLI 앱 설치, 관리 및 실행을 허용합니다.\n\n에이전트의 CLI 앱 관리와 실행을 허용합니다."
+          "help": "에이전트가 이미 설치된 CLI 앱을 실행하도록 허용합니다."
         },
         "tools_exec_timeout": {
           "label": "명령 실행 시간",
@@ -631,17 +631,9 @@
           "label": "원격 설치",
           "help": "패키지와 스킬의 원격 설치를 허용합니다. 게이트웨이 호스트에서 설정하세요.\n\n원격 WebUI에서 추가 패키지와 스킬을 설치하도록 허용합니다. 이 설정은 게이트웨이를 실행하는 컴퓨터에서 변경해야 합니다."
         },
-        "tools_cli_apps_install_timeout": {
-          "label": "설치 제한 시간",
-          "help": "CLI 앱 설치에 허용되는 최대 초입니다.\n\nCLI 앱 설치에 허용되는 최대 시간입니다."
-        },
         "tools_cli_apps_run_timeout": {
           "label": "실행 제한 시간",
           "help": "CLI 명령 실행에 허용되는 최대 초입니다.\n\nCLI 앱 명령의 최대 실행 시간입니다."
-        },
-        "tools_cli_apps_catalog_ttl_seconds": {
-          "label": "캐시 유지 시간",
-          "help": "CLI 앱 목록을 캐시하는 초입니다.\n\nCLI 앱 카탈로그를 캐시에 보관하는 시간입니다."
         },
         "gateway_host": {
           "label": "게이트웨이 주소",
@@ -1226,13 +1218,9 @@
       "readyCopied": "복사됨",
       "openChat": "채팅 열기",
       "test": "CLI 테스트",
-      "update": "CLI 업데이트",
-      "uninstall": "CLI 제거",
       "removeFromNanobot": "nanobot에서 제거",
       "addToPath": "nanobot의 PATH에 {{command}} 명령을 추가하세요.",
-      "checkInstallation": "nanobot 호스트에서 CLI 설치 상태를 확인하세요.",
-      "install": "CLI 설치",
-      "unavailable": "사용 불가"
+      "checkInstallation": "nanobot 호스트에서 CLI 설치 상태를 확인하세요."
     },
     "about": {
       "updateNotice": "업데이트가 있습니다",

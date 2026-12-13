@@ -2,10 +2,6 @@ import { useCallback, useEffect, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { SettingsSectionKey } from "@/components/settings/contracts";
-import {
-  CLI_APPS_REFRESH_MAX_RETRIES,
-  CLI_APPS_REFRESH_RETRY_MS,
-} from "@/components/settings/system/AppsSettings";
 import { catalogRequestErrorMessage } from "@/components/settings/system/catalog-request-error";
 import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
 import {
@@ -56,45 +52,22 @@ export function useSystemSettingsEffects({
     setMcpError(null);
   }, [toolsCatalog]);
 
-  const cliPending = Boolean(state.cliApps?.catalog_refresh_pending);
   const mcpConnecting = Boolean(state.mcpPresets?.presets.some(mcpNeedsRefresh));
 
   useEffect(() => {
     if (activeSection !== "apps") return;
+    setCliAppsLoading(!toolsCatalog.getSnapshot().cliApps);
+    if (toolsCatalog.cliFresh()) return;
     let cancelled = false;
-    let retry: number | null = null;
-    let retryCount = 0;
-    const loadCliApps = (showLoading: boolean) => {
-      if (showLoading) setCliAppsLoading(true);
-      toolsCatalog.loadCliApps()
-        .then(() => {
-          if (cancelled) return;
-          if (toolsCatalog.getSnapshot().cliApps?.catalog_refresh_pending && retryCount < CLI_APPS_REFRESH_MAX_RETRIES) {
-            retryCount += 1;
-            retry = window.setTimeout(() => {
-              retry = null;
-              loadCliApps(false);
-            }, CLI_APPS_REFRESH_RETRY_MS);
-          }
-          setCliAppsError(null);
-          setCliAppsLoading(false);
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setCliAppsError(catalogRequestErrorMessage(err, t));
-            setCliAppsLoading(false);
-          }
-        });
-    };
-    const cached = toolsCatalog.getSnapshot().cliApps;
-    setCliAppsLoading(!cached);
-    if (!toolsCatalog.cliFresh()) loadCliApps(!cached);
-    else if (cliPending) retry = window.setTimeout(() => loadCliApps(false), CLI_APPS_REFRESH_RETRY_MS);
-    return () => {
-      cancelled = true;
-      if (retry !== null) window.clearTimeout(retry);
-    };
-  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, cliPending, t]);
+    toolsCatalog.loadCliApps().then(() => {
+      if (!cancelled) setCliAppsError(null);
+    }, (err) => {
+      if (!cancelled) setCliAppsError(catalogRequestErrorMessage(err, t));
+    }).finally(() => {
+      if (!cancelled) setCliAppsLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, t]);
 
   useEffect(() => {
     if (

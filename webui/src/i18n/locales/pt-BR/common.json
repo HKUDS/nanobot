@@ -569,7 +569,7 @@
         },
         "tools_cli_apps_enable": {
           "label": "Apps CLI",
-          "help": "Permita instalar, gerenciar e executar apps CLI.\n\nPermite que o agente gerencie e execute aplicativos de linha de comando."
+          "help": "Permite que o agente execute apps CLI já instalados."
         },
         "tools_exec_timeout": {
           "label": "Duração dos comandos",
@@ -631,17 +631,9 @@
           "label": "Instalações remotas",
           "help": "Permita instalar pacotes e habilidades remotamente; ajuste no host do gateway.\n\nPermite instalar pacotes e habilidades pela WebUI remota. Esta configuração precisa ser alterada no computador que executa o gateway."
         },
-        "tools_cli_apps_install_timeout": {
-          "label": "Tempo limite de instalação",
-          "help": "Máximo de segundos para instalar um app CLI.\n\nDuração máxima da instalação de aplicativos CLI."
-        },
         "tools_cli_apps_run_timeout": {
           "label": "Tempo limite de execução",
           "help": "Máximo de segundos para um comando CLI.\n\nDuração máxima dos comandos de aplicativos CLI."
-        },
-        "tools_cli_apps_catalog_ttl_seconds": {
-          "label": "Duração do cache",
-          "help": "Segundos de cache da lista de apps CLI.\n\nTempo de armazenamento do catálogo de aplicativos CLI em cache."
         },
         "gateway_host": {
           "label": "Endereço do gateway",
@@ -973,18 +965,14 @@
     "cliApps": {
       "statusInstalled": "Instalado",
       "test": "Testar ferramenta CLI",
-      "update": "Atualizar ferramenta CLI",
-      "uninstall": "Desinstalar ferramenta CLI",
       "removeFromNanobot": "Remover do nanobot",
       "addToPath": "Adicione {{command}} ao PATH do nanobot.",
       "checkInstallation": "Verifique a instalação da CLI no host do nanobot.",
-      "install": "Instalar ferramenta CLI",
       "readyStatus": "Pronto",
       "readyTry": "Experimentar @{{name}}",
       "readyCopied": "Copiado",
       "readyPrompt": "Peça ao nanobot para usar @{{name}} nesta tarefa.",
-      "openChat": "Abrir conversa",
-      "unavailable": "Indisponível"
+      "openChat": "Abrir conversa"
     },
     "about": {
       "updateNotice": "Atualização disponível",

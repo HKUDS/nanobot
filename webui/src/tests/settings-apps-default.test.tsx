@@ -14,8 +14,8 @@ import {
 
 const app = {
   name: "example", display_name: "Example App", category: "productivity", description: "Example app",
-  requires: "", source: "catalog", entry_point: "example", install_supported: true,
-  installed: false, available: false, status: "not_installed", skill_installed: false,
+  requires: "", source: "local", entry_point: "example", install_supported: false,
+  installed: true, available: false, status: "missing", skill_installed: false,
 };
 const mcp = {
   name: "docs", display_name: "Docs MCP", category: "productivity", description: "Example MCP",
@@ -38,25 +38,25 @@ describe("Apps default filter", () => {
     const language = i18n.language;
     onTestFinished(async () => { await i18n.changeLanguage(language); });
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [app], installed_count: 0 });
+      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [app], installed_count: 1 });
       if (String(input) === "/api/settings/mcp-presets") return jsonResponse({
         presets: [{ ...mcp, installed: false, configured: false, available: false, runtime_status: "disconnected" }], installed_count: 0,
       });
       return jsonResponse(settingsPayload());
     }));
     renderSettingsView({ initialSettings: settingsPayload() });
-    const install = await screen.findByRole("button", { name: i18n.t("settings.cliApps.install") });
+    const remove = await screen.findByRole("button", { name: i18n.t("settings.cliApps.removeFromNanobot") });
     const connect = screen.getByRole("button", { name: i18n.t("settings.mcp.connectTitle", { name: mcp.display_name }) });
     connect.focus();
     await act(() => i18n.changeLanguage("zh-CN"));
-    expect(install).toHaveAccessibleName("安装应用");
+    expect(remove).toHaveAccessibleName("从 nanobot 移除");
     expect(connect).toHaveAccessibleName("连接 Docs MCP");
     expect(connect).toHaveFocus();
   });
 
   it("opens Apps when nothing is ready, including disconnected MCP and disabled plugins", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [app], installed_count: 0 });
+      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [app], installed_count: 1 });
       if (String(input) === "/api/settings/mcp-presets") return jsonResponse({
         presets: [{ ...mcp, runtime_status: "disconnected" }, { ...plugin, enabled: false }], installed_count: 2,
       });
@@ -79,7 +79,7 @@ describe("Apps default filter", () => {
     const client = { status: "open", onStatus: () => () => {} } as unknown as NanobotClient;
     const pending = deferred<Response>();
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings/cli-apps") return Promise.resolve(jsonResponse({ apps: [app], installed_count: 0 }));
+      if (String(input) === "/api/settings/cli-apps") return Promise.resolve(jsonResponse({ apps: [app], installed_count: 1 }));
       if (String(input) === "/api/settings/mcp-presets") return pending.promise;
       return Promise.resolve(jsonResponse(settingsPayload()));
     }));

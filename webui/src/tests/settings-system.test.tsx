@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { installedMcpPresetsFromPayload } from "@/lib/mcp-preset-events";
 import { SkillsCatalogSettings } from "@/components/settings/SkillsCatalogSettings";
 import { ClientProvider } from "@/providers/ClientProvider";
-import type { McpPresetInfo } from "@/lib/types";
+import type { LocalCliAppInfo, McpPresetInfo } from "@/lib/types";
 import { __clearLogoFallbackCacheForTests } from "@/hooks/useLogoFallback";
 import { requestMutationMock, jsonResponse, settingsPayload, renderSettingsView, selectToolType, showOnlyReadyTools, installSettingsViewTestHooks } from "@/tests/settings-test-utils";
 
@@ -13,18 +13,16 @@ const installedAnyGen = {
   category: "generation",
   description: "Generate docs, slides, websites and more via AnyGen cloud API",
   requires: "ANYGEN_API_KEY",
-  source: "harness",
+  source: "local",
   entry_point: "cli-anything-anygen",
-  install_supported: true,
+  install_supported: false,
   installed: true,
   available: true,
   status: "installed",
   logo_url: "https://www.google.com/s2/favicons?domain=anygen.io&sz=64",
   brand_color: "#111827",
   skill_installed: true,
-};
-
-const localAnyGen = { ...installedAnyGen, local_only: true, install_supported: false };
+} satisfies LocalCliAppInfo;
 
 const agentPlugin = {
   name: "plugin-computer-use",
@@ -202,23 +200,22 @@ describe("Settings system domains", () => {
     expect(await screen.findByRole("button", { name: "Enable" })).toBeInTheDocument();
   });
 
-  it("keeps test and plugin actions for local-only CLIs while only active apps offer updates", async () => {
-    const hyperframes = { ...installedAnyGen, name: "hyperframes", display_name: "HyperFrames", source: "extensions", entry_point: "hyperframes" };
-    const catalog = { apps: [localAnyGen, hyperframes], installed_count: 2 };
-    const managed = { ...agentPlugin, managed_by_cli: localAnyGen.name };
+  it("offers only plugin details, test and removal from nanobot for installed CLIs", async () => {
+    const catalog = { apps: [installedAnyGen], installed_count: 1 };
+    const managed = { ...agentPlugin, managed_by_cli: installedAnyGen.name };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === "/api/settings/cli-apps") return jsonResponse(catalog);
       if (String(input) === "/api/settings/mcp-presets") return jsonResponse({ presets: [managed], installed_count: 1 });
       return jsonResponse(settingsPayload());
     }));
-    requestMutationMock.mockResolvedValueOnce(catalog).mockResolvedValueOnce({ apps: [hyperframes], installed_count: 1 });
+    requestMutationMock.mockResolvedValueOnce(catalog).mockResolvedValueOnce({ apps: [], installed_count: 0 });
     renderSettingsView({ initialSettings: settingsPayload() });
 
     const local = within((await screen.findByRole("heading", { name: "AnyGen" })).closest("article")!);
     fireEvent.pointerDown(local.getByRole("button", { name: "App ready" }), { button: 0, ctrlKey: false });
-    expect(await screen.findByRole("menuitem", { name: "Agent Plugin" })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: "Update app" })).not.toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Remove from nanobot" })).toBeVisible();
+    expect((await screen.findAllByRole("menuitem")).map(item => item.textContent)).toEqual([
+      "Agent Plugin", "Test app", "Remove from nanobot",
+    ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Test app" }));
     expect(await screen.findByRole("button", { name: "Try @anygen" })).toBeVisible();
     expect(requestMutationMock).toHaveBeenCalledWith("settings.cli_app.test", { name: "anygen" }, 20_000);
@@ -226,17 +223,15 @@ describe("Settings system domains", () => {
     fireEvent.click(local.getByRole("button", { name: "Remove from nanobot" }));
     await waitFor(() => expect(screen.queryByRole("heading", { name: "AnyGen" })).not.toBeInTheDocument());
     expect(requestMutationMock).toHaveBeenCalledWith("settings.cli_app.detach", { name: "anygen" }, 20_000);
-    expect(screen.getByRole("heading", { name: "HyperFrames" })).toBeVisible();
-    fireEvent.pointerDown(screen.getByRole("button", { name: "App ready" }), { button: 0, ctrlKey: false });
-    expect(await screen.findByRole("menuitem", { name: "Update app" })).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Uninstall app" })).toBeVisible();
+    expect(requestMutationMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Try @anygen" })).not.toBeInTheDocument();
   });
 
   it.each([
     ["cli-anything-anygen", "Add cli-anything-anygen to nanobot’s PATH."],
     ["", "Check the CLI installation on the nanobot host."],
-  ])("offers removal and guidance for a missing local-only CLI (entry point: '%s')", async (entry_point, hint) => {
-    const missing = { ...localAnyGen, entry_point, available: false, status: "missing" };
+  ])("offers removal and guidance for a missing CLI (entry point: '%s')", async (entry_point, hint) => {
+    const missing = { ...installedAnyGen, entry_point, available: false, status: "missing" };
     const managed = { ...agentPlugin, managed_by_cli: missing.name, enabled: true, available: true, status: "enabled" };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [missing], installed_count: 1 });
@@ -250,9 +245,7 @@ describe("Settings system domains", () => {
     expect(screen.queryByRole("button", { name: "App ready" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove from nanobot" })).toBeEnabled();
     fireEvent.pointerDown(screen.getByRole("button", { name: "More actions" }), { button: 0, ctrlKey: false });
-    expect(screen.getByRole("menuitem", { name: "Remove from nanobot" })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: "Test app" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Update app" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Agent Plugin", "Remove from nanobot"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Agent Plugin" }));
     expect(screen.getByRole("dialog", { name: managed.display_name })).toBeVisible();
   });
@@ -293,7 +286,7 @@ describe("Settings system domains", () => {
 
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 1 });
+      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
       if (url === "/api/settings/mcp-presets") {
         return jsonResponse({ presets: [{ ...agentPlugin, managed_by_cli: "missing-app" }], installed_count: 0 });
       }
@@ -427,7 +420,7 @@ describe("Settings system domains", () => {
       const url = String(input);
       if (url === "/api/settings") return jsonResponse(settingsPayload());
       if (url === "/api/settings/cli-apps") {
-        return jsonResponse({ apps: [{ ...installedAnyGen, installed: false, status: "available" }], installed_count: 0 });
+        return jsonResponse({ apps: [{ ...installedAnyGen, available: false, status: "missing" }], installed_count: 1 });
       }
       if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
       if (url === "/api/settings/nanobot-features") {
@@ -633,86 +626,59 @@ describe("Settings system domains", () => {
     expect(await screen.findByRole("button", { name: /Daily review/ })).toBeVisible();
   });
 
-  it("refreshes plugin ownership on CLI app install, announces prompt copy failures, and caches uninstall results", async () => {
-    let installed = false;
-    const managed = { ...agentPlugin, name: "plugin-cli-app-anygen", display_name: "Managed plugin", enabled: true, managed_by_cli: "anygen" };
-    const installFetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings/cli-apps") {
-        return jsonResponse({ apps: [{ ...installedAnyGen, installed: false }], installed_count: 0 });
-      }
-      if (url === "/api/settings/mcp-presets") {
-        return jsonResponse({ presets: installed ? [managed] : [], installed_count: Number(installed) });
-      }
-      return jsonResponse(settingsPayload());
-    });
-    vi.stubGlobal("fetch", installFetch);
-    requestMutationMock.mockImplementation(async () => {
-      installed = true;
-      return { apps: [installedAnyGen], installed_count: 1 };
-    });
-    renderSettingsView({ initialSection: "apps" });
-    fireEvent.click(await screen.findByRole("button", { name: "Install app" }));
-    await waitFor(() => expect(installFetch.mock.calls.filter(([url]) => String(url) === "/api/settings/mcp-presets")).toHaveLength(2));
-    const appAction = await screen.findByRole("button", { name: "App ready" });
-    fireEvent.pointerDown(appAction, { button: 0, ctrlKey: false });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Agent Plugin" }));
-    expect(screen.getByRole("dialog", { name: "Managed plugin" })).toBeVisible();
-    expect(installFetch.mock.calls.filter(([url]) => String(url) === "/api/settings/cli-apps")).toHaveLength(1);
-    resetScenario();
-
+  it("announces prompt copy failures after testing a CLI app", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("Clipboard blocked"));
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     try {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         if (String(input) === "/api/settings/cli-apps") {
-          return jsonResponse({ apps: [{ ...installedAnyGen, installed: false }], installed_count: 0 });
+          return jsonResponse({ apps: [installedAnyGen], installed_count: 1 });
         }
         if (String(input) === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
         return jsonResponse(settingsPayload());
       }));
       requestMutationMock.mockResolvedValue({ apps: [installedAnyGen], installed_count: 1 });
       renderSettingsView({ initialSection: "apps" });
-      fireEvent.click(await screen.findByRole("button", { name: "Install app" }));
+      fireEvent.pointerDown(await screen.findByRole("button", { name: "App ready" }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Test app" }));
       fireEvent.click(await screen.findByRole("button", { name: "Try @anygen" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("Could not copy. Please try again.");
       expect(writeText).toHaveBeenCalledWith("Ask nanobot to use @anygen for this task.");
     } finally {
       Reflect.deleteProperty(navigator, "clipboard");
-      resetScenario();
     }
+  });
 
-    const uninstallFetch = vi.fn(async (input: RequestInfo | URL) => {
+  it("refreshes plugin ownership and caches the remaining CLI list after detaching from the menu", async () => {
+    const managed = { ...agentPlugin, enabled: true, managed_by_cli: "anygen" };
+    let mcpReads = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") {
-        return jsonResponse({ apps: [installedAnyGen], installed_count: 1, catalog_updated_at: "2026-04-18" });
+      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [installedAnyGen], installed_count: 1 });
+      if (url === "/api/settings/mcp-presets") {
+        mcpReads++;
+        return jsonResponse({ presets: [{ ...managed, managed_by_cli: mcpReads === 1 ? "anygen" : null }], installed_count: 1 });
       }
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
-      return { ok: false, status: 404, json: async () => ({}) } as Response;
+      return jsonResponse(settingsPayload());
     });
-    vi.stubGlobal("fetch", uninstallFetch);
+    vi.stubGlobal("fetch", fetchMock);
     requestMutationMock.mockResolvedValueOnce({
-      apps: [{ ...installedAnyGen, installed: false, status: "available" }],
-      installed_count: 0,
-      catalog_updated_at: "2026-04-18",
-      last_action: { ok: true, message: "Uninstalled CLI for AnyGen.", still_available: false },
+      apps: [], installed_count: 0, last_action: { ok: true, message: "Removed AnyGen from nanobot." },
     });
     const client = { requestMutation: requestMutationMock, status: "open", onStatus: () => () => {} } as never;
     renderSettingsView({ client });
-    expect(await screen.findByText("AnyGen")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Uninstall app" }));
-    await waitFor(() =>
-      expect(requestMutationMock).toHaveBeenCalledWith("settings.cli_app.uninstall", { name: "anygen" }, 20_000),
-    );
-    expect(await screen.findByText("Uninstalled CLI for AnyGen.")).toBeInTheDocument();
+    fireEvent.pointerDown(await screen.findByRole("button", { name: "App ready" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from nanobot" }));
+    expect(await screen.findByText("Removed AnyGen from nanobot.")).toBeVisible();
+    expect(requestMutationMock).toHaveBeenCalledWith("settings.cli_app.detach", { name: "anygen" }, 20_000);
+    expect(await screen.findByRole("heading", { name: managed.display_name })).toBeVisible();
+    expect(mcpReads).toBe(2);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     cleanup();
-    uninstallFetch.mockClear();
     renderSettingsView({ client, initialSettings: settingsPayload() });
-    expect(screen.getByText("AnyGen")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Uninstall app" })).not.toBeInTheDocument();
-    expect(uninstallFetch.mock.calls.filter(([url]) => String(url).includes("cli-apps"))).toHaveLength(0);
+    expect(screen.queryByRole("heading", { name: "AnyGen" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: managed.display_name })).toBeVisible();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("cli-apps"))).toHaveLength(1);
   });
 
   it("installs optional channel support before enabling, configuring, and disabling it", async () => {

@@ -69,7 +69,6 @@ def test_child_process_receives_runtime_dir_without_api_keys(
 
     manager = CliAppManager(workspace=tmp_path, data_dir=tmp_path / "cli-apps")
     manager._save_installed({"env-check": {"entry_point": sys.executable}})
-    monkeypatch.setattr(manager, "get_app", lambda name: {"name": name})
     keys = ("XDG_RUNTIME_DIR", *secrets)
     args = [
         "-c",

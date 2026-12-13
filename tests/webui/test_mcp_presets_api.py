@@ -216,14 +216,14 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         _use_config(cli_case, mp)
         workspace = load_config().workspace_path
         manager = CliAppManager(workspace=workspace)
-        app = {
-            "name": "example", "display_name": "Example", "entry_point": sys.executable,
-            "_source": "extensions", "package_manager": "npm", "npm_package": "example",
-        }
-        mp.setattr(CliAppManager, "get_app", lambda self, name, **kwargs: app)
-        mp.setattr(CliAppManager, "payload", lambda self, **kwargs: {})
-        mp.setattr(CliAppManager, "_fetch_skill_content", lambda self, app: None)
-        manager.install("example")
+        manager._save_installed({"example": {"entry_point": sys.executable, "source": "extensions"}})
+        plugin = workspace / "plugins/cli-app-example"
+        skill = plugin / "skills/cli-app-example/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text('<!-- nanobot-cli-app-note -->\nUse `name="example"`.\n', encoding="utf-8")
+        (plugin / "plugin.json").write_text(json.dumps({
+            "$schema": AGENT_PLUGIN_SCHEMA, "name": "cli-app-example", "description": "Example",
+        }), encoding="utf-8")
 
         unrelated = workspace / "plugins" / "cli-app-unrelated"
         unrelated.mkdir(parents=True)
@@ -238,7 +238,7 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         assert plugin_rows["plugin-cli-app-example"]["managed_by_cli"] == "example"
         assert plugin_rows["plugin-cli-app-unrelated"]["managed_by_cli"] is None
 
-        manager.uninstall("example")
+        manager.detach("example")
         names = {item["name"] for item in mcp_presets_payload()["presets"] if item["source"] == "agent-plugin"}
         assert names == {"plugin-cli-app-unrelated"}
 

@@ -569,7 +569,7 @@
         },
         "tools_cli_apps_enable": {
           "label": "CLI アプリ",
-          "help": "CLI アプリのインストール・管理・実行を許可します。\n\nエージェントによる CLI アプリの管理と実行を許可します。"
+          "help": "エージェントがインストール済みの CLI アプリを実行できるようにします。"
         },
         "tools_exec_timeout": {
           "label": "コマンドの実行時間",
@@ -631,17 +631,9 @@
           "label": "リモートインストール",
           "help": "パッケージとスキルのリモートインストールを許可します。ゲートウェイ端末で設定します。\n\nリモートの WebUI から追加パッケージやスキルをインストールできるようにします。この設定はゲートウェイを実行しているマシン上で変更する必要があります。"
         },
-        "tools_cli_apps_install_timeout": {
-          "label": "インストール制限時間",
-          "help": "CLI アプリのインストールに待つ秒数の上限です。\n\nCLI アプリのインストール時間の上限です。"
-        },
         "tools_cli_apps_run_timeout": {
           "label": "実行の制限時間",
           "help": "CLI コマンドの実行秒数の上限です。\n\nCLI アプリのコマンド実行時間の上限です。"
-        },
-        "tools_cli_apps_catalog_ttl_seconds": {
-          "label": "キャッシュ期間",
-          "help": "CLI アプリ一覧をキャッシュする秒数です。\n\nCLI アプリのカタログをキャッシュする期間です。"
         },
         "gateway_host": {
           "label": "ゲートウェイアドレス",
@@ -1226,13 +1218,9 @@
       "readyCopied": "コピーしました",
       "openChat": "チャットを開く",
       "test": "CLI をテスト",
-      "update": "CLI を更新",
-      "uninstall": "CLI をアンインストール",
       "removeFromNanobot": "nanobot から削除",
       "addToPath": "{{command}} を nanobot の PATH に追加してください。",
-      "checkInstallation": "nanobot のホストで CLI のインストール状況を確認してください。",
-      "install": "CLI をインストール",
-      "unavailable": "利用不可"
+      "checkInstallation": "nanobot のホストで CLI のインストール状況を確認してください。"
     },
     "about": {
       "updateNotice": "アップデートがあります",

@@ -271,7 +271,7 @@ describe("Settings overview and appearance", () => {
     }
   });
 
-  it("persists edit preview mode, shows brand logo tooltip, publishes settings, and handles pending empty Apps catalog", async () => {
+  it("persists edit preview mode, shows brand logo tooltip, publishes settings, and handles an empty Apps catalog", async () => {
     renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload(), showSidebar: true });
     expect(screen.getByText("Edit preview")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Diff" }));
@@ -291,7 +291,7 @@ describe("Settings overview and appearance", () => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(payload);
         if (url === "/api/settings/cli-apps") {
-          return jsonResponse({ apps: [], installed_count: 0, catalog_updated_at: null, catalog_refresh_pending: true });
+          return jsonResponse({ apps: [], installed_count: 0 });
         }
         if (url === "/api/settings/mcp-presets") {
           return jsonResponse({ presets: [], installed_count: 0 });

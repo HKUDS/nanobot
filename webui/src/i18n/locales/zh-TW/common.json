@@ -569,7 +569,7 @@
         },
         "tools_cli_apps_enable": {
           "label": "CLI 應用",
-          "help": "允許安裝、管理和執行 CLI 應用"
+          "help": "允許代理程式執行已安裝的 CLI 應用"
         },
         "tools_exec_timeout": {
           "label": "執行上限",
@@ -631,17 +631,9 @@
           "label": "遠端安裝",
           "help": "包和技能可遠端安裝，僅閘道器裝置可設\n\n允許從其他裝置上的 WebUI 安裝可選軟體包和技能。此開關只能在執行閘道器的裝置上修改。"
         },
-        "tools_cli_apps_install_timeout": {
-          "label": "安裝超時",
-          "help": "CLI 應用安裝的最長等待秒數"
-        },
         "tools_cli_apps_run_timeout": {
           "label": "執行超時",
           "help": "CLI 命令執行的最長秒數"
-        },
-        "tools_cli_apps_catalog_ttl_seconds": {
-          "label": "快取時長",
-          "help": "CLI 應用列表的快取有效秒數"
         },
         "gateway_host": {
           "label": "閘道器地址",
@@ -707,7 +699,7 @@
         },
         "cli": {
           "title": "CLI 限制",
-          "help": "設定安裝、執行超時和列表快取\n\n設定安裝和執行超時，以及應用列表的快取時長。"
+          "help": "設定 CLI 指令的執行時限"
         },
         "gateway": {
           "title": "閘道器",
@@ -1226,13 +1218,9 @@
       "readyCopied": "已複製",
       "openChat": "開啟聊天",
       "test": "測試 CLI",
-      "update": "更新 CLI",
-      "uninstall": "解除安裝 CLI",
       "removeFromNanobot": "從 nanobot 移除",
       "addToPath": "將 {{command}} 加入 nanobot 的 PATH。",
-      "checkInstallation": "檢查 nanobot 主機上的 CLI 安裝狀態。",
-      "install": "安裝 CLI",
-      "unavailable": "不可用"
+      "checkInstallation": "檢查 nanobot 主機上的 CLI 安裝狀態。"
     },
     "about": {
       "updateNotice": "有可用更新",

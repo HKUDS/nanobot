@@ -62,8 +62,8 @@ test("settings reentry reuses tools immediately and refreshes expired catalogs w
     if (refresh) await gate;
     await route.fulfill({ json: { apps: [{
       name: "fixture-cli", display_name: refresh ? "Updated CLI" : "Fixture CLI", category: "tools",
-      description: "Fixture app", requires: "", source: "catalog", entry_point: "fixture-cli",
-      install_supported: true, installed: true, available: true, status: "installed", skill_installed: false,
+      description: "Fixture app", requires: "", source: "local", entry_point: "fixture-cli",
+      install_supported: false, installed: true, available: true, status: "installed", skill_installed: false,
     }], installed_count: 1 } });
   });
   await page.route("**/api/settings/mcp-presets", async route => {
@@ -117,7 +117,7 @@ test("reveals hidden MCP tools and opens generated plugins from CLI apps", async
       const page = await context.newPage();
       await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [{
         name: "fixture-cli", display_name: "Fixture CLI", category: "tools", description: "Fixture app",
-        requires: "", source: "catalog", entry_point: "fixture-cli", install_supported: true,
+        requires: "", source: "local", entry_point: "fixture-cli", install_supported: false,
         installed: true, available: true, status: "installed", skill_installed: false,
       }], installed_count: 1 } }));
       await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [{
@@ -150,7 +150,7 @@ test("reveals hidden MCP tools and opens generated plugins from CLI apps", async
       const page = await context.newPage();
       await page.route("**/api/settings/cli-apps", route => route.fulfill({ json: { apps: [{
         name: "fixture-cli", display_name: "Fixture CLI", category: "tools", description: "Fixture app",
-        requires: "", source: "catalog", entry_point: "fixture-cli", install_supported: true,
+        requires: "", source: "local", entry_point: "fixture-cli", install_supported: false,
         installed: true, available: true, status: "installed", skill_installed: true,
       }], installed_count: 1 } }));
       await page.route("**/api/settings/mcp-presets", route => route.fulfill({ json: { presets: [{

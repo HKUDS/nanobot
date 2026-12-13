@@ -1184,14 +1184,7 @@ export async function runCliAppAction(
   action: CliAppAction,
   name: string,
 ): Promise<CliAppsPayload> {
-  return mutation<CliAppsPayload>(
-    transport,
-    `settings.cli_app.${action}`,
-    { name },
-    action === "install" || action === "update"
-      ? PACKAGE_MUTATION_TIMEOUT_MS
-      : API_MUTATION_TIMEOUT_MS,
-  );
+  return mutation<CliAppsPayload>(transport, `settings.cli_app.${action}`, { name });
 }
 
 export const fetchMcpPresets = readEndpoint<McpPresetsPayload>("/api/settings/mcp-presets");

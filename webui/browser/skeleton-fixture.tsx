@@ -43,9 +43,9 @@ export function SkeletonFixture({ surface, loading }: { surface: string; loading
       onChange={noop} /> : surface === "apps" || surface === "cli" ? <AppsCatalogSettings
       cliApps={{ apps: surface === "cli" && !loading ? names.map((name, index) => ({
         name: `app-${index}`, display_name: name, category: "Tools", description: "Search and inspect the project.",
-        requires: "", source: "builtin", entry_point: `app-${index}`, install_supported: true, installed: false,
-        available: false, status: "not_installed", skill_installed: false,
-      })) : [], installed_count: 0 }}
+        requires: "", source: "local", entry_point: `app-${index}`, install_supported: false, installed: true,
+        available: true, status: "installed", skill_installed: false,
+      })) : [], installed_count: surface === "cli" && !loading ? names.length : 0 }}
       mcpPresets={loading ? null : { presets: names.map((name, index) => ({ ...preset, name: `docs-${index}`, display_name: name })), installed_count: 6 }}
       cliAppsLoading={loading} mcpPresetsLoading={loading} query="" filter={{ kind: surface === "cli" ? "cli" : "mcp", status: "all" }}
       cliActionKey={null} mcpActionKey={null} mcpOAuthFlow={null} mcpOAuthPopupBlocked={false}
