@@ -484,7 +484,13 @@ export function useModelSettingsActions({
       if (supportName && !(await installCapabilities([supportName]))) return false;
       const update: ProviderSettingsUpdate = { provider: providerName };
       if (!isOauthProvider) {
-        update.apiKey = apiKey || undefined;
+        const nextBase = (providerForm.apiBase.trim() || provider.default_api_base || "").replace(/\/+$/, "");
+        const savedBase = (provider.api_base || provider.default_api_base || "").replace(/\/+$/, "");
+        const clearOptionalKey = !!provider.api_key_hint
+          && !(provider.api_key_required ?? true)
+          && nextBase !== savedBase
+          && !apiKey;
+        update.apiKey = apiKey || (clearOptionalKey ? "" : undefined);
         update.apiBase = providerForm.apiBase.trim();
         if (provider.is_custom) update.displayName = providerForm.displayName.trim();
         if (provider.provider_api_configurable) update.api = providerForm.api;
