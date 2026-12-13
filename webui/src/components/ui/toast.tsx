@@ -74,7 +74,7 @@ export function ToastViewport({ children, surface = "global" }: { children: Reac
   const unavailable = state.hidden || (local && !threadVisible);
   const hostEl = !anchor || !local ? null
     : surface === "catalog" ? (anchor.closest<HTMLElement>('[role="dialog"]') ?? anchor.parentElement) : anchor.parentElement;
-  const [frame, setFrame] = useState<CSSProperties | undefined>(undefined);
+  const [frame, setFrame] = useState<{ left: number; right: number; "--toast-host-top"?: string }>();
   const hasContent = Children.toArray(children).length > 0;
   const host = useMemo(() => ({
     collisionBoundary: local && surface !== "catalog" ? hostEl : null,
@@ -84,6 +84,7 @@ export function ToastViewport({ children, surface = "global" }: { children: Reac
   useLayoutEffect(() => {
     if (!anchor) return;
     const doc = anchor.ownerDocument;
+    const topbar = hasContent ? doc.querySelector<HTMLElement>("[data-workspace-topbar]") : null;
     const ancestors: HTMLElement[] = [];
     for (let node = anchor.parentElement; node; node = node.parentElement) ancestors.push(node);
     const update = () => {
@@ -93,17 +94,21 @@ export function ToastViewport({ children, surface = "global" }: { children: Reac
       ));
       const modalCovered = [anchor, ...ancestors].some((node) => node.getAttribute("data-aria-hidden") === "true")
         && hasActiveModalDialog(doc);
-      const hidden = inactive || (local && modalCovered);
+      // Mobile menus open in the toast lane. Pause Undo until the menu closes.
+      const menuOpen = topbar?.dataset.workspaceTopbar === "mobile"
+        && !!topbar.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
+      const hidden = inactive || (local && modalCovered) || menuOpen;
       setState((prev) => (prev.hidden === hidden && prev.modalTrapped === modalCovered ? prev : { hidden, modalTrapped: modalCovered }));
     };
     const observer = new MutationObserver(update);
     observer.observe(anchor, { attributeFilter: ["data-aria-hidden"] });
+    if (topbar) observer.observe(topbar, { subtree: true, attributeFilter: ["aria-expanded", "data-workspace-topbar"] });
     for (const node of ancestors) observer.observe(node, { attributeFilter: ["aria-hidden", "data-aria-hidden", "inert", "hidden", "class"] });
     if (doc.body) observer.observe(doc.body, { childList: true });
     doc.addEventListener("visibilitychange", update);
     update();
     return () => { observer.disconnect(); doc.removeEventListener("visibilitychange", update); };
-  }, [anchor, surface]);
+  }, [anchor, surface, hasContent]);
   useLayoutEffect(() => {
     if (!hostEl || !hasContent || unavailable) { setFrame(undefined); return; }
     const doc = hostEl.ownerDocument;
@@ -113,13 +118,9 @@ export function ToastViewport({ children, surface = "global" }: { children: Reac
       if (rect.width <= 0 || vw <= 24) { setFrame(undefined); return; }
       const left = Math.min(Math.max(12, Math.round(rect.left + 12)), vw - 12);
       const right = Math.max(12, vw - Math.max(left, Math.min(vw - 12, Math.round(rect.right - 12))));
-      const top = surface === "catalog" ? undefined
-        : doc.documentElement.classList.contains("native-host") && rect.top >= 0 && rect.top < 36
-          ? Math.max(Math.round(rect.top + 12), 48)
-          : rect.top <= 0
-            ? undefined
-            : `max(${Math.round(rect.top + 12)}px, calc(0.75rem + env(safe-area-inset-top)))`;
-      setFrame((prev) => (prev?.left === left && prev?.right === right && prev?.top === top ? prev : { left, right, ...(top !== undefined ? { top } : {}) }));
+      const top = surface === "catalog" || rect.top <= 0 ? undefined : `${Math.round(rect.top + 12)}px`;
+      setFrame((prev) => prev?.left === left && prev.right === right && prev["--toast-host-top"] === top
+        ? prev : { left, right, "--toast-host-top": top });
     };
     update();
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
@@ -142,7 +143,7 @@ export function ToastViewport({ children, surface = "global" }: { children: Reac
     <span ref={setAnchor} data-toast-anchor={surface} hidden aria-hidden="true" />
     {body && createPortal(
       <div data-toast-viewport={surface} aria-live="polite" onPointerDown={stopOutsideDismiss} onFocus={stopOutsideDismiss}
-        className="pointer-events-none fixed inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[90] mx-auto flex max-w-[min(calc(100vw-1.5rem),36rem)] flex-col items-center gap-2 [.native-host_&]:top-12"
+        className="pointer-events-none fixed inset-x-3 z-[90] mx-auto flex max-w-[min(calc(100vw-1.5rem),36rem)] flex-col items-center gap-2"
         style={unavailable ? { ...frame, visibility: "hidden" } : frame}>
         {children}
       </div>,

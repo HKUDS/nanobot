@@ -512,7 +512,7 @@ export function WorkspaceTopBar({
   return (
     <header
       data-testid="workspace-top-bar"
-      data-workspace-topbar=""
+      data-workspace-topbar={mobile ? "mobile" : "desktop"}
       data-topbar-overlay={inChat ? "" : undefined}
       data-theme-surface
       onMouseDown={dragWindowFromBackground}
