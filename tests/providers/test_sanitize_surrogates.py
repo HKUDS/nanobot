@@ -41,8 +41,8 @@ class TestSanitizeSurrogates:
         lone.encode("utf-8")
 
         # Clean text is returned unchanged.
-        clean = "plain ascii + 中文 + 🤖"
-        assert sanitize_surrogates(clean) == clean
+        for clean in ("plain ascii", "中文 + 🤖", "\ud7ff\ue000"):
+            assert sanitize_surrogates(clean) is clean
 
         # Non-strings pass through untouched.
         assert sanitize_surrogates(None) is None  # type: ignore[arg-type]
