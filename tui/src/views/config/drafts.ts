@@ -174,6 +174,12 @@ export function buildProviderTestPayload(
     api_base: draft.apiBase.trim(),
     use_proxy: draft.useProxy,
   }
+  if (!provider || provider.providerApiConfigurable) {
+    payload.api = draft.api ? JSON.stringify(draft.api) : ""
+  }
+  const fields = provider ? new Set(provider.advancedFields) : null
+  if (!fields || fields.has("extra_headers")) payload.extra_headers = draft.extraHeaders.trim()
+  if (!fields || fields.has("extra_query")) payload.extra_query = draft.extraQuery.trim()
   if (draft.apiKeyEdited && draft.apiKey.trim()) payload.api_key = draft.apiKey.trim()
   return payload
 }

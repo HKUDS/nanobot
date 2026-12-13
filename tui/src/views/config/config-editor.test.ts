@@ -871,11 +871,15 @@ describe("ConfigEditor WebUI-parity flows", () => {
       setup.mockInput.pressArrow("down") // Test connection
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Connected (12 models available)"))
-      expect(mutations.some((m) =>
+      const tested = mutations.find((m) =>
         m.action === "settings.provider.test"
         && m.payload.provider === "custom"
         && m.payload.api_base === "https://gw.example.com/v1",
-      )).toBe(true)
+      )?.payload
+      expect(tested).toBeDefined()
+      expect(JSON.parse(String(tested?.api))).toEqual({ supported_apis: customApis, preferred_api: "anthropic_messages" })
+      expect(tested?.extra_headers).toBe("")
+      expect(tested?.extra_query).toBe("")
 
       // Create custom provider via Ctrl+S -> transitions into preset creation.
       setup.mockInput.pressKey("s", { ctrl: true })
