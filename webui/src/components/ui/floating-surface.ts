@@ -1,3 +1,5 @@
+import { useCallback, useRef } from "react";
+
 export const floatingSurfaceElevationClassName =
   "liquid-glass-panel text-popover-foreground";
 
@@ -45,6 +47,24 @@ export const floatingPanelTitleClassName =
 
 export const floatingPanelListClassName =
   "min-h-0 space-y-0.5 overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+
+export const fadingPanelListClassName =
+  `${floatingPanelListClassName} data-[more-below]:[mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)] ` +
+  "forced-colors:![mask-image:none] forced-colors:[scrollbar-width:auto] forced-colors:[&::-webkit-scrollbar]:block";
+
+export function useFloatingListEnd() {
+  const observer = useRef<IntersectionObserver | null>(null);
+  return useCallback((end: HTMLElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    const list = end?.parentElement;
+    if (!end || !list) return;
+    observer.current = new IntersectionObserver((entries) => {
+      list.toggleAttribute("data-more-below", !entries[entries.length - 1].isIntersecting);
+    }, { root: list, rootMargin: "0px 0px 1px" });
+    observer.current.observe(end);
+  }, []);
+}
 
 export const floatingPanelRowClassName =
   "glass-item host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] text-foreground/80 transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground";

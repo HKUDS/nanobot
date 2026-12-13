@@ -4,14 +4,13 @@ import { fetchAutomaticModelAPI } from "@/lib/api";
 import type { AutomaticModelAPIPayload, SettingsPayload } from "@/lib/types";
 
 export function useAutomaticModelAPI({
-  token, provider, model, reasoningEffort, providers, supported, editorOpen,
+  token, provider, model, reasoningEffort, providers, editorOpen,
 }: {
   token: string;
   provider: string;
   model: string;
   reasoningEffort: string;
   providers: SettingsPayload["providers"];
-  supported: boolean;
   editorOpen: boolean;
 }): AutomaticModelAPIPayload | null {
   const scope = JSON.stringify([token, provider, model, reasoningEffort, providers]);
@@ -21,7 +20,7 @@ export function useAutomaticModelAPI({
   } | null>(null);
 
   useEffect(() => {
-    if (!editorOpen || !supported || !model.trim()) return;
+    if (!editorOpen || !model.trim()) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void fetchAutomaticModelAPI(token, provider, model, reasoningEffort)
@@ -36,7 +35,7 @@ export function useAutomaticModelAPI({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [editorOpen, supported, scope, token, provider, model, reasoningEffort]);
+  }, [editorOpen, scope, token, provider, model, reasoningEffort]);
 
-  return supported && preview?.scope === scope ? preview.result : null;
+  return preview?.scope === scope ? preview.result : null;
 }

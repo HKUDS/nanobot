@@ -256,3 +256,325 @@ describe("liquid-glass optical attachment", () => {
     for (const detach of cleanups) detach();
   });
 });
+
+describe("liquid-glass bit-for-bit pixel parity", () => {
+  const originalUA = navigator.userAgent;
+  const originalDPR = window.devicePixelRatio;
+  const originalRO = globalThis.ResizeObserver;
+
+  // Verbatim pre-optimization full-grid reference implementations.
+  const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+  const bezelSamples = (() => {
+    const samples = new Float32Array(128);
+    let max = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const t = Math.max(0.004, i / (samples.length - 1));
+      const surface = (1 - (1 - t) ** 4) ** 0.25;
+      const incident = Math.atan((1 - t) ** 3 / surface ** 3);
+      const refracted = Math.asin(Math.sin(incident) / 1.5);
+      samples[i] = Math.tan(incident - refracted) * (0.6 + surface);
+      if (samples[i]! > max) max = samples[i]!;
+    }
+    if (max > 0) {
+      for (let i = 0; i < samples.length; i++) samples[i] = samples[i]! / max;
+    }
+    return samples;
+  })();
+
+  function refSampleBezel(t: number): number {
+    const pos = clamp(t, 0, 1) * (bezelSamples.length - 1);
+    const lo = Math.floor(pos);
+    const hi = Math.min(lo + 1, bezelSamples.length - 1);
+    const a = bezelSamples[lo]!;
+    return a + (bezelSamples[hi]! - a) * (pos - lo);
+  }
+
+  function refEdgeOf(
+    x: number,
+    y: number,
+    halfWidth: number,
+    halfHeight: number,
+    radius: number,
+    exponent: number,
+  ): { distance: number; x: number; y: number } {
+    const qx = Math.abs(x) - halfWidth + radius;
+    const qy = Math.abs(y) - halfHeight + radius;
+    if (qx > 0 && qy > 0) {
+      if (exponent === 2 || radius <= 0) {
+        const length = Math.hypot(qx, qy);
+        return { distance: length - radius, x: qx / length, y: qy / length };
+      }
+      const most = Math.max(qx, qy);
+      const across = qx / most;
+      const down = qy / most;
+      const level = most * (across ** exponent + down ** exponent) ** (1 / exponent);
+      const nx = across ** (exponent - 1);
+      const ny = down ** (exponent - 1);
+      const length = Math.hypot(nx, ny);
+      const slope = length / (level / most) ** (exponent - 1);
+      const depth = radius - level;
+      const eased = depth > 0 ? slope + ((1 - slope) * depth) / radius : slope;
+      return { distance: -Math.min(radius, depth / eased), x: nx / length, y: ny / length };
+    }
+    if (qx > qy) return { distance: qx - radius, x: 1, y: 0 };
+    return { distance: qy - radius, x: 0, y: 1 };
+  }
+
+  function referenceAlongRim(
+    width: number,
+    height: number,
+    radius: number,
+    exponent: number,
+    shine: number,
+    density: number,
+  ): Uint8ClampedArray {
+    const columns = Math.max(1, Math.round(width * density));
+    const rows = Math.max(1, Math.round(height * density));
+    const data = new Uint8ClampedArray(columns * rows * 4);
+    const halfWidth = width / 2;
+    const halfHeight = height / 2;
+    const corner = clamp(radius, 0, Math.min(halfWidth, halfHeight));
+    const half = 0.5 / density;
+    const band = 7 + 2 / density;
+
+    for (let row = 0; row < rows; row++) {
+      const y = ((row + 0.5) / rows) * height - halfHeight;
+      if (halfHeight - Math.abs(y) > band) continue;
+      for (let col = 0; col < columns; col++) {
+        const x = ((col + 0.5) / columns) * width - halfWidth;
+        const at = refEdgeOf(x, y, halfWidth, halfHeight, corner, exponent);
+        const depth = -at.distance;
+        if (depth < -half || depth > 7) continue;
+        const facing = at.y;
+        if (facing <= 0) continue;
+        const inside = Math.max(0, depth);
+        const along = inside / 1.22;
+        const line = along < 1 ? 1 - along ** 1.5 : 0;
+        const glow = 0.31 * Math.exp(-inside / 2.1) * (1 - inside / 7);
+        const alpha = shine * facing ** 3 * Math.max(line, glow) * clamp((depth + half) * density, 0, 1);
+        if (alpha <= 0) continue;
+        const idx = (row * columns + col) * 4;
+        data[idx] = 255;
+        data[idx + 1] = 255;
+        data[idx + 2] = 255;
+        data[idx + 3] = Math.round(255 * alpha);
+      }
+    }
+    return data;
+  }
+
+  function referenceBezelMaps(
+    width: number,
+    height: number,
+    radius: number,
+    exponent: number,
+  ): { across: Uint8ClampedArray; down: Uint8ClampedArray } {
+    const depth = Math.min(Math.min(width, height) * 0.34, 28);
+    const cols = Math.max(1, Math.round(width));
+    const rows = Math.max(1, Math.round(height));
+    const across = new Uint8ClampedArray(cols * rows * 4);
+    const down = new Uint8ClampedArray(cols * rows * 4);
+    const halfW = width / 2;
+    const halfH = height / 2;
+    const round = clamp(Math.max(radius, depth), 0, Math.min(halfW, halfH));
+
+    for (let row = 0; row < rows; row++) {
+      const y = ((row + 0.5) / rows) * height - halfH;
+      for (let col = 0; col < cols; col++) {
+        const x = ((col + 0.5) / cols) * width - halfW;
+        const at = refEdgeOf(x, y, halfW, halfH, radius, exponent);
+        const idx = (row * cols + col) * 4;
+        const dist = -at.distance;
+        if (dist <= 0 || dist >= depth) {
+          across[idx] = across[idx + 1] = across[idx + 2] = 128;
+          across[idx + 3] = 255;
+          down[idx] = down[idx + 1] = down[idx + 2] = 128;
+          down[idx + 3] = 255;
+          continue;
+        }
+        const qx = Math.abs(x) - halfW + round;
+        const qy = Math.abs(y) - halfH + round;
+        let px = 0;
+        let py = 0;
+        if (qx > 0 && qy > 0) {
+          const most = Math.max(qx, qy);
+          const tx = exponent === 2 ? qx : (qx / most) ** (exponent - 1);
+          const ty = exponent === 2 ? qy : (qy / most) ** (exponent - 1);
+          const len = Math.hypot(tx, ty);
+          px = (Math.sign(x) * tx) / len;
+          py = (Math.sign(y) * ty) / len;
+        } else if (qx > qy) {
+          px = Math.sign(x);
+        } else {
+          py = Math.sign(y);
+        }
+        const amount = refSampleBezel(dist / depth);
+        const gx = Math.round((0.5 - 0.5 * px * amount) * 255);
+        const gy = Math.round((0.5 - 0.5 * py * amount) * 255);
+        across[idx] = across[idx + 1] = across[idx + 2] = gx;
+        across[idx + 3] = 255;
+        down[idx] = down[idx + 1] = down[idx + 2] = gy;
+        down[idx + 3] = 255;
+      }
+    }
+    return { across, down };
+  }
+
+  function encodeImageUrl(width: number, height: number, data: Uint8ClampedArray): string {
+    // Deterministic FNV-1a + length + boundary byte fingerprint over every single RGBA byte.
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < data.length; i++) {
+      const b = data[i]!;
+      h1 = Math.imul(h1 ^ b, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ ((b + i) & 0xff), 0x01000193) >>> 0;
+    }
+    return `data:image/png;base64,${width}x${height}:${data.length}:${h1.toString(16)}:${h2.toString(16)}`;
+  }
+
+  function expectExactBytes(actual: Uint8ClampedArray, expected: Uint8ClampedArray, cols: number, label: string) {
+    expect(actual.length, label).toBe(expected.length);
+    for (let i = 0; i < expected.length; i++) {
+      if (actual[i] !== expected[i]) {
+        const px = i >> 2;
+        const row = Math.floor(px / cols);
+        const col = px % cols;
+        throw new Error(`${label} byte mismatch at (${row}, ${col}) ch=${i & 3}: got ${actual[i]}, expected ${expected[i]}`);
+      }
+    }
+  }
+
+  afterEach(() => {
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: originalUA });
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: originalDPR });
+    globalThis.ResizeObserver = originalRO;
+    document.body.innerHTML = "";
+  });
+
+  it("produces 100% byte-for-byte identical ImageData and dataURLs across odd/even capsules, toolbars, panels, and corner shapes", () => {
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value: "Mozilla/5.0 Chrome/139.0.0.0 Safari/537.36",
+    });
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: HTMLElement) { deliverBorderBox(target, this.callback, this as unknown as ResizeObserver); }
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+
+    const lastCanvasImage = new WeakMap<HTMLCanvasElement, ImageData>();
+    const paintedLog: ImageData[] = [];
+
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+      this: HTMLCanvasElement,
+      type: string,
+    ) {
+      if (type !== "2d") return null;
+      let fill = "#000000";
+      return {
+        get fillStyle() {
+          return fill;
+        },
+        set fillStyle(value: string) {
+          if (value === "transparent" || value === "#0000") fill = "rgba(0, 0, 0, 0)";
+          else if (value.startsWith("rgb")) fill = value;
+          else fill = "#ffffff";
+        },
+        createImageData: (w: number, h: number) => ({
+          width: w,
+          height: h,
+          data: new Uint8ClampedArray(w * h * 4),
+        }),
+        putImageData: (image: ImageData) => {
+          const snapshot = {
+            width: image.width,
+            height: image.height,
+            data: new Uint8ClampedArray(image.data),
+          } as ImageData;
+          lastCanvasImage.set(this, snapshot);
+          paintedLog.push(snapshot);
+        },
+      } as unknown as CanvasRenderingContext2D;
+    });
+
+    const toDataUrlSpy = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockImplementation(function (
+      this: HTMLCanvasElement,
+    ) {
+      const img = lastCanvasImage.get(this);
+      return img ? encodeImageUrl(img.width, img.height, img.data) : "data:image/png;base64,empty";
+    });
+
+    try {
+      const cases: Array<{
+        width: number;
+        height: number;
+        rawRadius: string;
+        expectedRadius: number;
+        cornerShape?: string;
+        exponent: number;
+        dpr: number;
+        shine: number;
+      }> = [
+        // Small capsules (even & odd with half-pixel clamped radius)
+        { width: 36, height: 36, rawRadius: "18px", expectedRadius: 18, exponent: 2, dpr: 2, shine: 0.35 },
+        { width: 37, height: 37, rawRadius: "999px", expectedRadius: 18.5, cornerShape: "squircle", exponent: 4, dpr: 2, shine: 0.35 },
+        // Topbar pills & fractional DPR / Pythagorean boundary seams
+        { width: 160, height: 36, rawRadius: "18px", expectedRadius: 18, cornerShape: "superellipse(1.5)", exponent: 2 ** 1.5, dpr: 2, shine: 0.35 },
+        { width: 161, height: 37, rawRadius: "18px", expectedRadius: 18, cornerShape: "squircle", exponent: 4, dpr: 1.5, shine: 0.25 },
+        { width: 6, height: 36, rawRadius: "3px", expectedRadius: 3, exponent: 2, dpr: 1.5, shine: 0.35 },
+        { width: 17, height: 19, rawRadius: "999px", expectedRadius: 8.5, exponent: 2, dpr: 1, shine: 0.35 },
+        { width: 23, height: 13, rawRadius: "999px", expectedRadius: 6.5, exponent: 2, dpr: 1, shine: 0.35 },
+        { width: 23, height: 19, rawRadius: "999px", expectedRadius: 9.5, exponent: 2, dpr: 1, shine: 0.35 },
+        // Wide toolbars (even & odd, circular & squircle)
+        { width: 780, height: 56, rawRadius: "28px", expectedRadius: 28, exponent: 2, dpr: 2, shine: 0.35 },
+        { width: 781, height: 57, rawRadius: "28px", expectedRadius: 28, cornerShape: "squircle", exponent: 4, dpr: 2, shine: 0.45 },
+        // Panels up to 80,000 px refraction ceiling (even, odd, square, round, squircle, high exponent)
+        { width: 320, height: 240, rawRadius: "16px", expectedRadius: 16, exponent: 2, dpr: 1, shine: 0.35 },
+        { width: 320, height: 240, rawRadius: "16px", expectedRadius: 16, cornerShape: "squircle", exponent: 4, dpr: 2, shine: 0.35 },
+        { width: 321, height: 183, rawRadius: "999px", expectedRadius: 91.5, exponent: 2, dpr: 1, shine: 0.35 },
+        { width: 321, height: 241, rawRadius: "20px", expectedRadius: 20, cornerShape: "superellipse(3)", exponent: 8, dpr: 1.5, shine: 0.35 },
+        { width: 259, height: 183, rawRadius: "20px", expectedRadius: 0, cornerShape: "square", exponent: 2, dpr: 1, shine: 0 },
+      ];
+
+      for (const tc of cases) {
+        // Clear defs & caches between cases by resetting document.body so each shape computes fresh bitmaps.
+        document.body.innerHTML = "";
+        paintedLog.length = 0;
+        Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: tc.dpr });
+
+        const el = makeSizedBox(tc.width, tc.height, tc.rawRadius, tc.cornerShape);
+        el.style.setProperty("--lg-rim-shine", String(tc.shine));
+        // Use a unique shine jitter per case if needed? No, rimCache persists across body resets, so vary shine slightly or clear via unique shine:
+        const detach = attachLiquidGlass(el, { rim: "along", refract: true });
+
+        const label = `${tc.width}x${tc.height} r=${tc.expectedRadius} e=${tc.exponent.toFixed(2)} dpr=${tc.dpr}`;
+        expect(paintedLog.length, `${label} painted count`).toBe(3);
+
+        const [rimImg, acrossImg, downImg] = paintedLog as [ImageData, ImageData, ImageData];
+        const density = Math.min(tc.dpr, 2);
+        const expectedRim = referenceAlongRim(tc.width, tc.height, tc.expectedRadius, tc.exponent, tc.shine, density);
+        const expectedBezel = referenceBezelMaps(tc.width, tc.height, tc.expectedRadius, tc.exponent);
+
+        expectExactBytes(rimImg.data, expectedRim, rimImg.width, `${label} along-rim`);
+        expectExactBytes(acrossImg.data, expectedBezel.across, acrossImg.width, `${label} bezel-across`);
+        expectExactBytes(downImg.data, expectedBezel.down, downImg.width, `${label} bezel-down`);
+
+        const expectedRimUrl = encodeImageUrl(rimImg.width, rimImg.height, expectedRim);
+        const expectedAcrossUrl = encodeImageUrl(acrossImg.width, acrossImg.height, expectedBezel.across);
+        const expectedDownUrl = encodeImageUrl(downImg.width, downImg.height, expectedBezel.down);
+
+        expect(el.style.getPropertyValue("--lg-rim"), `${label} --lg-rim url`).toBe(`url("${expectedRimUrl}")`);
+        const feImages = Array.from(document.querySelectorAll("svg defs filter feImage"));
+        expect(feImages).toHaveLength(2);
+        expect(feImages[0]?.getAttribute("href"), `${label} feImage xraw`).toBe(expectedAcrossUrl);
+        expect(feImages[1]?.getAttribute("href"), `${label} feImage yraw`).toBe(expectedDownUrl);
+
+        detach();
+      }
+    } finally {
+      getContextSpy.mockRestore();
+      toDataUrlSpy.mockRestore();
+    }
+  });
+});

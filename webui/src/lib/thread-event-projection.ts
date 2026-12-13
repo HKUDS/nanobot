@@ -85,54 +85,6 @@ function positionedTurnFields(
   return { ...turn, ...(start !== undefined ? { projectionStartSeq: start } : {}) };
 }
 
-/** Find a still-open streamed assistant turn. Closed stream segments stay visible
- * as streaming until ``turn_end`` for visual continuity, but they must not
- * receive later delta segments. */
-function findStreamingAssistantIndex(
-  prev: UIMessage[],
-  closedStreamIds: ReadonlySet<string>,
-  turn: UIMessageTurnFields = {},
-  streamId?: string,
-  lookup?: ThreadProjectionIndex,
-): number | null {
-  if (streamId && lookup) {
-    let target: number | null = null;
-    for (const index of lookup.answer("")) {
-      const row = prev[index];
-      if (index > lookup.lastUser && row.kind !== "trace" && row.isStreaming
-        && !closedStreamIds.has(row.id) && matchesTurn(row, turn)
-        && (target === null || index > target)) target = index;
-    }
-    return target;
-  }
-  for (let i = prev.length - 1; i >= 0; i -= 1) {
-    const m = prev[i];
-    if (m.kind === "trace") continue;
-    if (
-      m.role === "assistant"
-      && m.isStreaming
-      && !closedStreamIds.has(m.id)
-      && (!streamId || !m.streamId || m.streamId === streamId)
-      && matchesTurn(m, turn)
-    ) return i;
-    if (m.role === "user") break;
-  }
-  return null;
-}
-
-function findActiveAssistantPlaceholderIndex(
-  prev: UIMessage[],
-  turn: UIMessageTurnFields = {},
-): number | null {
-  const last = prev[prev.length - 1];
-  if (!last) return null;
-  if (last.role !== "assistant" || last.kind === "trace") return null;
-  if (last.content.length > 0) return null;
-  if (!last.isStreaming) return null;
-  if (!matchesTurn(last, turn)) return null;
-  return prev.length - 1;
-}
-
 function replaceMessageAt(
   prev: UIMessage[],
   index: number,
@@ -559,15 +511,13 @@ function answerStreamIndex(
       if (message.role === "assistant" && message.streamId === streamId && matchesTurn(message, turn)) return index;
     }
   }
-  const active = activeAssistantIndex(state, turn, lookup);
-  if (active !== null && (!streamId || !state.messages[active].streamId || state.messages[active].streamId === streamId)) {
-    return active;
-  }
-  const placeholder = findActiveAssistantPlaceholderIndex(state.messages, turn);
-  if (placeholder !== null && (!streamId || !state.messages[placeholder].streamId || state.messages[placeholder].streamId === streamId)) {
-    return placeholder;
-  }
-  return findStreamingAssistantIndex(state.messages, state.closedAssistantIds, turn, streamId, lookup);
+  // Earlier reasoning rows can stay marked streaming until turn_end. Without a cursor,
+  // only the tail can be a placeholder or a partial answer restored from history.
+  const index = activeAssistantIndex(state, turn, lookup) ?? state.messages.length - 1;
+  const row = state.messages[index];
+  if (!row?.isStreaming || row.role !== "assistant" || row.kind === "trace" || !matchesTurn(row, turn)) return null;
+  if (state.closedAssistantIds.has(row.id) || (streamId && row.streamId && row.streamId !== streamId)) return null;
+  return index;
 }
 
 function appendAnswerText(

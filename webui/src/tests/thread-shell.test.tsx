@@ -3,6 +3,8 @@ import { Profiler, StrictMode, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { preloadMarkdownText } from "@/components/MarkdownText";
+import { PromptRail } from "@/components/thread/PromptRail";
+import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ThreadCameraController } from "@/components/thread/thread-camera";
 import { ThreadShell } from "@/components/thread/ThreadShell";
 import { SessionSearchDialog } from "@/components/SessionSearchDialog";
@@ -474,7 +476,8 @@ describe("ThreadShell", () => {
 
   async function changeOptions() {
     fireEvent.click(await screen.findByRole("button", { name: "Default" }));
-    fireEvent.change(screen.getByRole("slider", { name: "Reasoning effort" }), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("option", { selected: true }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "High (Deep)" }));
     fireEvent.click(screen.getByRole("button", { name: "Fast" }));
     fireEvent.keyDown(screen.getByRole("dialog", { name: "Switch model" }), { key: "Escape" });
   }
@@ -525,7 +528,7 @@ describe("ThreadShell", () => {
       fireEvent.click(screen.getByRole("button", { name: "Default" }));
       fireEvent.click(await screen.findByRole("option", { name: "fast" }));
       fireEvent.click(await screen.findByRole("button", { name: "fast" }));
-      expect(screen.getByRole("slider", { name: "Reasoning effort" })).toHaveAttribute("aria-valuetext", "low");
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Light");
       expect(screen.getByRole("button", { name: "Fast" })).toHaveAttribute("aria-pressed", "true");
       expect(client.sendSystemCommand).toHaveBeenCalledWith("model-options", "/model fast");
       expect(client.sendMessage).toHaveBeenCalledTimes(1);
@@ -548,7 +551,7 @@ describe("ThreadShell", () => {
       await waitFor(() => expect(client.sendMessage).toHaveBeenCalledWith("options-created", "first selection", undefined,
         expect.objectContaining({ modelOptions: { reasoning_effort: "high", codex_fast_mode: false } })));
       fireEvent.click(await screen.findByRole("button", { name: "Default" }));
-      expect(screen.getByRole("slider", { name: "Reasoning effort" })).toHaveAttribute("aria-valuetext", "high");
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Deep");
       expect(screen.getByRole("button", { name: "Fast" })).toHaveAttribute("aria-pressed", "false");
       await resetThreadSubtest();
     }
@@ -1781,8 +1784,7 @@ describe("ThreadShell", () => {
     }
   });
 
-  it("hides assistant-only actions until turn_end, keeps title static, and waits for parent settings with failure retry", async () => {
-    // Hides actions for a complete assistant-only message until turn_end.
+  it("allows copying an automation reply before turn_end, keeps title static, and waits for parent settings with failure retry", async () => {
     {
       const client = makeClient();
       vi.mocked(fetch).mockImplementation(async (input) => (
@@ -1803,9 +1805,8 @@ describe("ThreadShell", () => {
       act(() => client._emitChat("assistant-only-actions", {
         event: "message", chat_id: "assistant-only-actions", text: "new automation", turn_id: turnId,
       }));
-      await waitFor(() => expect(screen.getByText("new automation")).toBeInTheDocument());
-      expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(1);
-      expect(screen.getByText("new automation").closest("[data-thread-display-unit]")).not.toHaveAttribute("data-message-context-block");
+      const activeActions = await findSideActions("new automation");
+      expect(within(activeActions).getByRole("button", { name: "Copy" })).toBeInTheDocument();
       act(() => client._emitChat("assistant-only-actions", {
         event: "turn_end", chat_id: "assistant-only-actions", turn_id: turnId,
       }));
@@ -2862,7 +2863,7 @@ describe("ThreadShell", () => {
       expect(screen.queryByText("row from the expired latest window")).not.toBeInTheDocument();
       expect(client.reconcileCanonicalCompletion).toHaveBeenCalledWith(
         "window-reset-chat", expect.any(Number), expect.arrayContaining([canonicalTurnId]),
-        { observedTurnIds: [canonicalTurnId], hasPendingToolCalls: false, activeTurnId: null, completionIdsProvided: false },
+        { observedTurnIds: [canonicalTurnId], hasPendingToolCalls: false, activeTurnId: null },
       );
       await resetThreadSubtest();
     }
@@ -2952,7 +2953,7 @@ describe("ThreadShell", () => {
         if (String(input).includes("websocket%3Aempty-reset-chat/webui-thread")) {
           historyCalls += 1;
           if (historyCalls > 1) return httpJson({
-            schemaVersion: 3, projection: "events", events: [], has_pending_tool_calls: false,
+            schemaVersion: 3, projection: "events", events: [], completed_turn_ids: [], has_pending_tool_calls: false,
           });
         }
         return { ok: false, status: 404, json: async () => ({}) };
@@ -2979,7 +2980,7 @@ describe("ThreadShell", () => {
       await waitFor(() => expect(screen.queryByText("rejected local turn")).not.toBeInTheDocument());
       expect(client.reconcileCanonicalCompletion).toHaveBeenCalledWith(
         "empty-reset-chat", expect.any(Number), [],
-        { observedTurnIds: [], hasPendingToolCalls: false, activeTurnId: null, completionIdsProvided: false },
+        { observedTurnIds: [], hasPendingToolCalls: false, activeTurnId: null },
       );
       await resetThreadSubtest();
     }
@@ -4939,6 +4940,174 @@ describe("ThreadShell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(client.sendMessage).not.toHaveBeenCalled();
     expect(await screen.findByText("Trigger name already exists.")).toBeVisible();
+  });
+
+  it("does not re-render ThreadComposer or PromptRail across 40 consecutive assistant streaming delta flushes", async () => {
+    const composerMemo = ThreadComposer as unknown as { type: (...args: unknown[]) => unknown };
+    const railMemo = PromptRail as unknown as { type: (...args: unknown[]) => unknown };
+
+    for (const capabilities of [
+      ["webui.model-options.v1", "webui.prompt-navigation.v1"],
+      ["webui.model-options.v1"],
+    ]) {
+      const composerSpy = vi.spyOn(composerMemo, "type");
+      const railSpy = vi.spyOn(railMemo, "type");
+      const onShellCommit = vi.fn();
+      const chatId = capabilities.includes("webui.prompt-navigation.v1")
+        ? "stream-perf-indexed"
+        : "stream-perf-local";
+      const client = makeClient();
+      const historyPayload = canonicalThreadPayload({
+        schemaVersion: 3,
+        messages: [
+          { id: "m-0", role: "user", content: "First question", turnId: "turn-1", createdAt: 1_000 },
+          {
+            id: "m-1",
+            role: "assistant",
+            content: "First answer",
+            turnId: "turn-1",
+            createdAt: 1_001,
+            usage: { prompt_tokens: 10_000, completion_tokens: 200, total_tokens: 10_200, context_tokens: 10_000 },
+            contextWindowTokens: 200_000,
+          },
+          { id: "m-2", role: "user", content: "Second question", turnId: "turn-2", createdAt: 1_002 },
+          {
+            id: "m-3",
+            role: "assistant",
+            content: "Second answer",
+            turnId: "turn-2",
+            createdAt: 1_003,
+            usage: { prompt_tokens: 14_000, completion_tokens: 250, total_tokens: 14_250, context_tokens: 14_000 },
+            contextWindowTokens: 200_000,
+          },
+        ],
+      })!;
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/prompts")) {
+          return Response.json({
+            prompts: [
+              { id: "m-0", preview: "First question", answerPreview: "First answer", createdAt: 1_000, cursor: "0", turnId: "turn-1" },
+              { id: "m-2", preview: "Second question", answerPreview: "Second answer", createdAt: 1_002, cursor: "1", turnId: "turn-2" },
+            ],
+            revision: "rev-1",
+          });
+        }
+        if (url.includes(`/api/sessions/websocket%3A${chatId}/webui-thread`)) {
+          return httpJson(historyPayload);
+        }
+        return new Response("{}", { status: 404 });
+      }));
+
+      try {
+        render(wrap(
+          client,
+          <Profiler id="streaming-hot-path" onRender={onShellCommit}>
+            <ThreadShell
+              session={session(chatId)}
+              title="Streaming perf"
+              onToggleSidebar={() => {}}
+              settingsSnapshot={optionsSettings()}
+            />
+          </Profiler>,
+          null,
+          "tok",
+          capabilities,
+        ));
+
+        await screen.findByText("Second answer");
+        expect(screen.getByTestId("composer-context-usage")).toBeInTheDocument();
+        await waitFor(() => {
+          expect(screen.getAllByRole("button", { name: /Jump to message:/ })).toHaveLength(2);
+        });
+
+        const input = screen.getByLabelText("Message input");
+        fireEvent.change(input, { target: { value: "Third question" } });
+        fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+        expect(screen.getByRole("button", { name: "Stop response" })).toBeInTheDocument();
+        await waitFor(() => {
+          expect(screen.getAllByRole("button", { name: /Jump to message:/ })).toHaveLength(3);
+        });
+
+        const activeTurnId = client.getRunTurnId(chatId)!;
+        expect(activeTurnId).toEqual(expect.any(String));
+
+        vi.useFakeTimers({
+          toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame", "performance"],
+        });
+        await act(async () => {
+          client._emitChat(chatId, {
+            event: "delta",
+            chat_id: chatId,
+            turn_id: activeTurnId,
+            stream_id: "answer-3",
+            turn_seq: 2,
+            text: "chunk-0",
+            response_input_ids: [`user:${activeTurnId}`],
+          });
+          await vi.advanceTimersByTimeAsync(68);
+        });
+        expect(screen.getByText("chunk-0")).toBeInTheDocument();
+
+        composerSpy.mockClear();
+        railSpy.mockClear();
+        onShellCommit.mockClear();
+
+        for (let step = 1; step <= 40; step += 1) {
+          await act(async () => {
+            client._emitChat(chatId, {
+              event: "delta",
+              chat_id: chatId,
+              turn_id: activeTurnId,
+              stream_id: "answer-3",
+              turn_seq: step + 2,
+              text: ` chunk-${step}`,
+              response_input_ids: [`user:${activeTurnId}`],
+            });
+            await vi.advanceTimersByTimeAsync(68);
+          });
+        }
+
+        expect(onShellCommit.mock.calls.length).toBeGreaterThanOrEqual(40);
+        expect(composerSpy).toHaveBeenCalledTimes(0);
+        expect(railSpy).toHaveBeenCalledTimes(0);
+        expect(screen.getByText(/chunk-0 chunk-1 .* chunk-40/)).toBeInTheDocument();
+
+        const fullText = Array.from({ length: 41 }, (_, idx) => `chunk-${idx}`).join(" ");
+        act(() => {
+          client._emitChat(chatId, {
+            event: "stream_end",
+            chat_id: chatId,
+            turn_id: activeTurnId,
+            stream_id: "answer-3",
+            turn_seq: 44,
+            text_from_seq: 2,
+            text: fullText,
+            response_input_ids: [`user:${activeTurnId}`],
+          });
+          client._emitChat(chatId, {
+            event: "turn_end",
+            chat_id: chatId,
+            turn_id: activeTurnId,
+            turn_seq: 45,
+            outcome: "completed",
+          });
+        });
+
+        vi.useRealTimers();
+        await waitFor(() => {
+          expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
+        });
+        expect(composerSpy).toHaveBeenCalled();
+        fireEvent.pointerEnter(screen.getByRole("button", { name: "Jump to message: Third question" }));
+        expect(await screen.findByTestId("prompt-rail-preview")).toHaveTextContent(/chunk-0 chunk-1/);
+      } finally {
+        vi.useRealTimers();
+        composerSpy.mockRestore();
+        railSpy.mockRestore();
+        await resetThreadSubtest();
+      }
+    }
   });
 
 });

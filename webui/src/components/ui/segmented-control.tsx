@@ -137,7 +137,7 @@ export function SegmentedControl<T extends string>({
       role={tabs ? "tablist" : radio ? "radiogroup" : ariaLabel ? "group" : undefined}
       aria-label={ariaLabel}
       className={cn(
-        "segmented-control relative isolate inline-flex min-h-8 max-w-full flex-nowrap items-center gap-1 rounded-full bg-muted/65 p-1 text-ui-label text-muted-foreground",
+        "segmented-control relative isolate inline-flex min-h-8 max-w-full flex-nowrap items-center gap-1 rounded-full p-1 text-ui-label text-muted-foreground",
         className,
       )}
     >
@@ -147,7 +147,7 @@ export function SegmentedControl<T extends string>({
           data-segmented-control-indicator
           data-animate={indicator.animate ? "true" : "false"}
           className={cn(
-            "segmented-control-indicator glass-control pointer-events-none absolute left-0 z-0 rounded-full",
+            "segmented-control-indicator pointer-events-none absolute left-0 z-0 rounded-full",
             indicatorClassName,
           )}
           style={{

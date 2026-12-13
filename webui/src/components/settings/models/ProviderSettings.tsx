@@ -70,44 +70,39 @@ import type {
   ProviderOAuthAuthorizationRequired,
   SettingsPayload,
 } from "@/lib/types";
+import {
+  applyProviderRequestOption,
+  isProviderRequestOptionEnabled,
+  providerRequestOptions,
+  type ProviderRequestOptionId,
+  type ProviderRequestOptionSpec,
+} from "../../../../../packages/client-events/provider-catalog";
 
 const OAUTH_PROXY_PROVIDERS = new Set(["openai_codex", "xai_grok"]);
-type ProviderRequestOption = {
-  kind: "priority" | "hosted_tool";
+const PROVIDER_REQUEST_OPTION_COPY: Record<ProviderRequestOptionId, {
   titleKey: string;
   title: string;
   helpKey: string;
   help: string;
-  toolType?: "web_search" | "x_search";
-  defaultEnabled?: boolean;
-  forceResponses?: boolean;
-};
-const PROVIDER_REQUEST_OPTIONS: Partial<Record<string, ProviderRequestOption[]>> = {
-  openai_codex: [{
-    kind: "priority",
+}> = {
+  codex_fast: {
     titleKey: "settings.providers.capabilityFastMode",
     title: "Fast",
     helpKey: "settings.providers.capabilityFastModeHelp",
     help: "Faster responses, increased usage.",
-  }],
-  openai: [{
-    kind: "hosted_tool",
+  },
+  openai_search: {
     titleKey: "settings.providers.capabilityOpenAISearch",
     title: "OpenAI web search",
     helpKey: "settings.providers.capabilityOpenAISearchHelp",
     help: "Allow compatible Responses API models to search the web. Search activity appears in chat.",
-    toolType: "web_search",
-    forceResponses: true,
-  }],
-  xai_grok: [{
-    kind: "hosted_tool",
+  },
+  grok_x_search: {
     titleKey: "settings.providers.capabilityXSearch",
     title: "X Search",
     helpKey: "settings.providers.capabilityXSearchHelp",
     help: "Allow supported Grok models to use xAI-hosted X Search. Search activity appears in chat.",
-    toolType: "x_search",
-    defaultEnabled: true,
-  }],
+  },
 };
 const CUSTOM_PROVIDER_ADVANCED_FIELDS: ProviderAdvancedField[] = [
   "extra_headers",
@@ -117,53 +112,15 @@ const CUSTOM_PROVIDER_ADVANCED_FIELDS: ProviderAdvancedField[] = [
   "thinking_style",
 ];
 
-function isHostedSearchTool(tool: unknown, toolType: "web_search" | "x_search"): boolean {
-  if (!tool || typeof tool !== "object" || Array.isArray(tool)) return false;
-  const configuredType = (tool as Record<string, unknown>).type;
-  if (typeof configuredType !== "string") return false;
-  return configuredType === toolType
-    || (toolType === "web_search" && configuredType.startsWith("web_search_"));
-}
-
-function hasHostedSearchTool(value: unknown, toolType: "web_search" | "x_search"): boolean {
-  return Array.isArray(value) && value.some((tool) => isHostedSearchTool(tool, toolType));
-}
-
-function providerRequestOptionEnabled(
-  option: ProviderRequestOption,
-  extraBody: Record<string, unknown>,
-): boolean {
-  if (option.kind === "priority") return extraBody.service_tier === "priority";
-  if (Object.prototype.hasOwnProperty.call(extraBody, "tools")) {
-    return hasHostedSearchTool(extraBody.tools, option.toolType!);
-  }
-  return option.defaultEnabled === true;
-}
-
 function updateProviderRequestOption(
-  option: ProviderRequestOption,
+  option: ProviderRequestOptionSpec,
   enabled: boolean,
   form: ProviderForm,
 ): Partial<ProviderForm> {
-  const extraBody = { ...(parseProviderObject(form.extraBody) ?? {}) };
-  if (option.kind === "priority") {
-    if (enabled) extraBody.service_tier = "priority";
-    else if (extraBody.service_tier === "priority") delete extraBody.service_tier;
-  } else {
-    const toolType = option.toolType!;
-    const tools = Array.isArray(extraBody.tools)
-      ? extraBody.tools.filter((tool) => !isHostedSearchTool(tool, toolType))
-      : [];
-    if (enabled) tools.push({ type: toolType });
-    if (tools.length || option.defaultEnabled) {
-      extraBody.tools = tools;
-    } else {
-      delete extraBody.tools;
-    }
-  }
+  const applied = applyProviderRequestOption(option, parseProviderObject(form.extraBody), enabled);
   return {
-    extraBody: providerJsonValue(extraBody),
-    ...(option.forceResponses && enabled
+    extraBody: providerJsonValue(applied.extraBody),
+    ...(applied.forceResponses
       ? { api: { supported_apis: ["responses"], preferred_api: "responses" } satisfies ModelAPIConfig }
       : {}),
   };
@@ -384,8 +341,7 @@ function ProviderRequestOptions({
   onChange: (value: Partial<ProviderForm>) => void;
 }) {
   const { t } = useTranslation();
-  const options = (PROVIDER_REQUEST_OPTIONS[providerName] ?? [])
-    .filter((option) => !option.forceResponses || apiConfigurable);
+  const options = providerRequestOptions(providerName, apiConfigurable);
   if (options.length === 0) return null;
   const extraBody = parseProviderObject(form.extraBody) ?? {};
 
@@ -394,12 +350,13 @@ function ProviderRequestOptions({
   return (
     <div className="overflow-hidden rounded-floating border border-border/45 bg-background/75">
       {options.map((option) => {
-        const title = tx(option.titleKey, option.title);
+        const copy = PROVIDER_REQUEST_OPTION_COPY[option.id];
+        const title = tx(copy.titleKey, copy.title);
         const Icon = option.kind === "priority" ? Zap : Globe2;
-        const checked = providerRequestOptionEnabled(option, extraBody);
+        const checked = isProviderRequestOptionEnabled(option, extraBody);
         return (
           <div
-            key={option.titleKey}
+            key={copy.titleKey}
             className="flex items-center justify-between gap-4 px-4 py-3"
           >
             <div className="flex min-w-0 items-center gap-3">
@@ -409,12 +366,12 @@ function ProviderRequestOptions({
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-foreground">
                   {option.kind === "priority"
-                    ? <SettingsHint description={tx(option.helpKey, option.help)}>{title}</SettingsHint>
+                    ? <SettingsHint description={tx(copy.helpKey, copy.help)}>{title}</SettingsHint>
                     : title}
                 </div>
                 {option.kind !== "priority" ? (
                   <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">
-                    {tx(option.helpKey, option.help)}
+                    {tx(copy.helpKey, copy.help)}
                   </p>
                 ) : null}
               </div>
@@ -1155,12 +1112,10 @@ export function ProvidersSettings({
             setCustomProviderDraft((current) => ({ ...current, ...value }));
           }}
         >
-          {settings.provider_api_configuration_supported && (
-            <ProviderAPIControl
-              value={customProviderDraft.api}
-              onChange={(api) => { clearTestResult(); setCustomProviderDraft((current) => ({ ...current, api })); }}
-            />
-          )}
+          <ProviderAPIControl
+            value={customProviderDraft.api}
+            onChange={(api) => { clearTestResult(); setCustomProviderDraft((current) => ({ ...current, api })); }}
+          />
         </ProviderAdvancedOptions>
         {connectionNotice}
         <div className="flex flex-wrap items-center justify-end gap-2">

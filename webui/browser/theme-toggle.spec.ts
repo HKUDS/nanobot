@@ -184,6 +184,16 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
       await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
       await expect(highlight).toHaveCSS("transition-property", "none");
       await expect(highlight).not.toHaveCSS("background-color", lightPaint);
+
+      const notifications = page.getByRole("navigation").getByRole("button", { name: "Notifications" });
+      await notifications.hover();
+      for (const row of [highlight, notifications]) {
+        await expect(row).toHaveCSS("background-image", "none");
+        await expect(row).toHaveCSS("box-shadow", "none");
+        await expect(row).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      }
+      const selectedFill = await highlight.evaluate(node => getComputedStyle(node).backgroundColor);
+      await expect(notifications).not.toHaveCSS("background-color", selectedFill);
     } finally {
       await context.close();
     }

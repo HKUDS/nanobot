@@ -2,7 +2,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useSessionHistory } from "@/hooks/useSessionHistory";
+import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { useSessions } from "@/hooks/useSessions";
 import * as api from "@/lib/api";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
@@ -20,6 +20,13 @@ vi.mock("@/lib/api", async (importOriginal) => {
     fetchWebuiThread: vi.fn(),
   };
 });
+
+function useHistoryOnly(key: string | null) {
+  const { messages, messagesKey, messagesReady, history, refreshHistory, loadOlder } = useNanobotStream(
+    null, undefined, false, undefined, undefined, undefined, { key },
+  );
+  return { messages, messagesKey, messagesReady, ...history, refresh: refreshHistory, loadOlder };
+}
 
 function fakeClient() {
   const sessionUpdateHandlers = new Set<(chatId: string, scope?: string) => void>();
@@ -511,7 +518,7 @@ describe("useSessions", () => {
         ],
       }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:chat-media"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:chat-media"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       const [first, second, third] = result.current.messages;
       expect(first.role).toBe("user");
@@ -545,7 +552,7 @@ describe("useSessions", () => {
         ],
       }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:chat-video"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:chat-video"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.messages[0]!.role).toBe("assistant");
       expect(result.current.messages[0]!.images).toBeUndefined();
@@ -570,7 +577,7 @@ describe("useSessions", () => {
         ],
       }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:chat-reasoning"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:chat-reasoning"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.messages).toHaveLength(1);
       expect(result.current.messages[0]!.role).toBe("assistant");
@@ -597,7 +604,7 @@ describe("useSessions", () => {
         ],
       }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:chat-tools"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:chat-tools"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.messages.map((m) => m.role)).toEqual(["user", "tool", "assistant"]);
       const trace = result.current.messages[1]!;
@@ -664,7 +671,7 @@ describe("useSessions", () => {
         ],
       }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:chat-event-history"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:chat-event-history"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.messages).toHaveLength(2);
       expect(result.current.messages[1]).toMatchObject({
@@ -687,12 +694,12 @@ describe("useSessions", () => {
       });
       vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce(cached);
 
-      const first = renderHook(() => useSessionHistory("websocket:cached"), { wrapper: wrap(fakeClient()) });
+      const first = renderHook(() => useHistoryOnly("websocket:cached"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(first.result.current.loading).toBe(false));
       first.unmount();
 
       vi.mocked(api.fetchWebuiThread).mockImplementationOnce(() => new Promise(() => {}));
-      const second = renderHook(() => useSessionHistory("websocket:cached"), { wrapper: wrap(fakeClient()) });
+      const second = renderHook(() => useHistoryOnly("websocket:cached"), { wrapper: wrap(fakeClient()) });
 
       expect(second.result.current.loading).toBe(false);
       expect(second.result.current.messages[0]?.content).toBe("cached answer");
@@ -718,7 +725,7 @@ describe("useSessions", () => {
         }],
       })!;
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(cached);
-      const { result, unmount } = renderHook(() => useSessionHistory("websocket:unchanged"), { wrapper: wrap(fakeClient()) });
+      const { result, unmount } = renderHook(() => useHistoryOnly("websocket:unchanged"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       const previousVersion = result.current.version;
       const lineage = result.current.lineage;
@@ -741,8 +748,8 @@ describe("useSessions", () => {
         const options = typeof optionsOrBase === "string" ? undefined : optionsOrBase;
         requests.push({ resolve, signal: options?.signal });
       }));
-      const first = renderHook(() => useSessionHistory("websocket:shared-reconnect"), { wrapper: wrap(fakeClient()) });
-      const second = renderHook(() => useSessionHistory("websocket:shared-reconnect"), { wrapper: wrap(fakeClient()) });
+      const first = renderHook(() => useHistoryOnly("websocket:shared-reconnect"), { wrapper: wrap(fakeClient()) });
+      const second = renderHook(() => useHistoryOnly("websocket:shared-reconnect"), { wrapper: wrap(fakeClient()) });
       const completed = canonicalThreadPayload({
         schemaVersion: 3, revision: "completed-response", has_pending_tool_calls: false,
         completed_turn_ids: ["completed-turn"],
@@ -787,7 +794,7 @@ describe("useSessions", () => {
         .mockResolvedValueOnce(loaded)
         .mockImplementationOnce(() => new Promise(() => {}));
 
-      const { result, unmount } = renderHook(() => useSessionHistory("websocket:evicted"), { wrapper: wrap(fakeClient()) });
+      const { result, unmount } = renderHook(() => useHistoryOnly("websocket:evicted"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.messages[0]?.content).toBe("still visible");
 
@@ -808,7 +815,7 @@ describe("useSessions", () => {
         schemaVersion: 3,
         messages: [{ id: "t1", role: "tool", kind: "trace", content: "Using 2 tools", traces: ["Using 2 tools"], createdAt: 1 }],
       }));
-      const { result } = renderHook(() => useSessionHistory("websocket:chat-pending"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:chat-pending"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.hasPendingToolCalls).toBe(true);
       resetMocks();
@@ -824,7 +831,7 @@ describe("useSessions", () => {
           { id: "t1", role: "tool", kind: "trace", content: "message({})", traces: ["message({})"], turnId: "cron:run", createdAt: 2 },
         ],
       }));
-      const { result } = renderHook(() => useSessionHistory("websocket:chat-cron-done"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:chat-cron-done"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.messages.at(-1)?.kind).toBe("trace");
       expect(result.current.hasPendingToolCalls).toBe(false);
@@ -840,7 +847,7 @@ describe("useSessions", () => {
         completed_turn_ids: ["turn-empty", "", null, "turn-empty"],
         events: [{ event: "user_message", chat_id: "chat-empty", text: "stop", turn_id: "turn-empty", starts_turn: true }],
       }));
-      const { result } = renderHook(() => useSessionHistory("websocket:chat-empty"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:chat-empty"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.error).toBeNull();
       expect(result.current.messages[0]?.content).toBe("stop");
@@ -862,10 +869,9 @@ describe("useSessions", () => {
           { event: "turn_end", chat_id: "incomplete", turn_id: "incomplete-turn" },
         ],
       });
-      const { result } = renderHook(() => useSessionHistory("websocket:incomplete"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:incomplete"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.completedTurnIds).toEqual([]);
-      expect(result.current.completionIdsProvided).toBe(true);
       expect(result.current.hasPendingToolCalls).toBe(true);
       resetMocks();
     }
@@ -876,7 +882,7 @@ describe("useSessions", () => {
         schemaVersion: 3,
         messages: [{ id: "a1", role: "assistant", content: "All done", createdAt: 1 }],
       }));
-      const { result } = renderHook(() => useSessionHistory("websocket:chat-done"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:chat-done"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.hasPendingToolCalls).toBe(false);
       resetMocks();
@@ -885,7 +891,7 @@ describe("useSessions", () => {
     // 6. Treats missing transcript (404) as empty history
     {
       vi.mocked(api.fetchWebuiThread).mockResolvedValue(null);
-      const { result } = renderHook(() => useSessionHistory("websocket:new-chat"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:new-chat"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.messages).toEqual([]);
       expect(result.current.hasPendingToolCalls).toBe(false);
@@ -906,7 +912,7 @@ describe("useSessions", () => {
           loaded_event_count: 1, user_message_offset: 4,
         },
       }));
-      const { result, rerender } = renderHook(({ sessionKey }) => useSessionHistory(sessionKey), {
+      const { result, rerender } = renderHook(({ sessionKey }) => useHistoryOnly(sessionKey), {
         initialProps: { sessionKey: "websocket:selected" as string | null },
         wrapper: wrap(fakeClient()),
       });
@@ -944,7 +950,7 @@ describe("useSessions", () => {
       }));
 
       const { result, rerender } = renderHook(
-        () => useSessionHistory("websocket:token-rotation"),
+        () => useHistoryOnly("websocket:token-rotation"),
         { wrapper: wrap(fakeClient(), tokenSource) },
       );
 
@@ -983,7 +989,7 @@ describe("useSessions", () => {
           {children}
         </ClientProvider>
       );
-      const { result, rerender } = renderHook(() => useSessionHistory("websocket:host-switch"), { wrapper });
+      const { result, rerender } = renderHook(() => useHistoryOnly("websocket:host-switch"), { wrapper });
       await waitFor(() => expect(oldSignal).toBeDefined());
 
       client = fakeClient();
@@ -1017,7 +1023,7 @@ describe("useSessions", () => {
           messages: [{ id: "a2", role: "assistant", content: "latest", createdAt: 2 }],
         }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:superseded"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:superseded"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(firstSignal).toBeDefined());
       act(() => result.current.refresh());
 
@@ -1050,7 +1056,7 @@ describe("useSessions", () => {
           page: { before_cursor: null, has_more_before: false, loaded_event_count: 2, user_message_offset: 0 },
         }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:paged"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:paged"), { wrapper: wrap(fakeClient()) });
 
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(api.fetchWebuiThread).toHaveBeenCalledWith(
@@ -1096,7 +1102,7 @@ describe("useSessions", () => {
           page: { before_cursor: null, has_more_before: false, truncated_oversized_turn: true,
             record_range: { turn: 0, start: 0, end: 3 } },
         });
-      const { result } = renderHook(() => useSessionHistory("websocket:empty-tail"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:empty-tail"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.messages.map((row) => row.content)).toEqual(["Question"]));
       expect(api.fetchWebuiThread).toHaveBeenCalledTimes(2);
       expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("tok", "websocket:empty-tail",
@@ -1122,7 +1128,7 @@ describe("useSessions", () => {
       }).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
       const loading: boolean[] = [];
       const { result } = renderHook(() => {
-        const history = useSessionHistory("websocket:ready");
+        const history = useHistoryOnly("websocket:ready");
         loading.push(history.loadingOlder);
         return history;
       }, { wrapper: wrap(fakeClient()) });
@@ -1166,7 +1172,7 @@ describe("useSessions", () => {
           page: { before_cursor: null, has_more_before: false, loaded_event_count: 1, user_message_offset: 0 },
         }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:retry-older"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:retry-older"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
 
       await act(async () => { await result.current.loadOlder(); });
@@ -1193,7 +1199,7 @@ describe("useSessions", () => {
         .mockRejectedValueOnce(new Error("offline"))
         .mockResolvedValueOnce({ ...latest })
         .mockResolvedValueOnce(canonicalThreadPayload({ schemaVersion: 3, messages: [] }));
-      const { result, rerender } = renderHook(({ sessionKey }) => useSessionHistory(sessionKey), {
+      const { result, rerender } = renderHook(({ sessionKey }) => useHistoryOnly(sessionKey), {
         initialProps: { sessionKey: "websocket:failed-prefix" },
         wrapper: wrap(fakeClient()),
       });
@@ -1236,7 +1242,7 @@ describe("useSessions", () => {
         }))
         .mockRejectedValueOnce(new Error("latest unavailable"))
         .mockResolvedValueOnce(older);
-      const { result } = renderHook(() => useSessionHistory("websocket:superseded-older"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:superseded-older"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.messages[0]?.content).toBe("current answer"));
       let pending!: Promise<void>;
       act(() => { pending = result.current.loadOlder(); });
@@ -1269,7 +1275,7 @@ describe("useSessions", () => {
           olderSignal?.addEventListener("abort", () => { reject(new DOMException("Aborted", "AbortError")); });
         }));
 
-      const { result, unmount } = renderHook(() => useSessionHistory("websocket:unmount-older"), { wrapper: wrap(fakeClient()) });
+      const { result, unmount } = renderHook(() => useHistoryOnly("websocket:unmount-older"), { wrapper: wrap(fakeClient()) });
 
       await waitFor(() => expect(result.current.loading).toBe(false));
       let olderRequest!: Promise<void>;
@@ -1316,7 +1322,7 @@ describe("useSessions", () => {
           page: { before_cursor: "cursor-shifted", has_more_before: true, loaded_event_count: 3, user_message_offset: 1 },
         }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:paged-refresh"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:paged-refresh"), { wrapper: wrap(fakeClient()) });
 
       await waitFor(() => expect(result.current.loading).toBe(false));
       await act(async () => { await result.current.loadOlder(); });
@@ -1363,7 +1369,7 @@ describe("useSessions", () => {
           schemaVersion: 3, messages: newWindow, page: { before_cursor: "new-window-cursor", has_more_before: true },
         }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:window-reset"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:window-reset"), { wrapper: wrap(fakeClient()) });
 
       await waitFor(() => expect(result.current.loading).toBe(false));
       const initialLineage = result.current.lineage;
@@ -1407,7 +1413,7 @@ describe("useSessions", () => {
           page: { before_cursor: "shifted-source-cursor", has_more_before: true },
         }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:source-overlap"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:source-overlap"), { wrapper: wrap(fakeClient()) });
 
       await waitFor(() => expect(result.current.loading).toBe(false));
       await act(async () => { await result.current.loadOlder(); });
@@ -1439,7 +1445,7 @@ describe("useSessions", () => {
           page: { before_cursor: "cursor-new-lineage", has_more_before: true },
         }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:paged-race"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:paged-race"), { wrapper: wrap(fakeClient()) });
 
       await waitFor(() => expect(result.current.loading).toBe(false));
       const oldLineage = result.current.lineage;
@@ -1487,7 +1493,7 @@ describe("useSessions", () => {
           page: { before_cursor: null, has_more_before: false, loaded_event_count: 2, user_message_offset: 0 },
         }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:paged-active"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:paged-active"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.hasPendingToolCalls).toBe(true);
       const latestVersion = result.current.version;
@@ -1516,7 +1522,7 @@ describe("useSessions", () => {
           page: { before_cursor: null, has_more_before: false, loaded_event_count: 2, user_message_offset: 0 },
         }));
 
-      const { result } = renderHook(() => useSessionHistory("websocket:paged-complete"), { wrapper: wrap(fakeClient()) });
+      const { result } = renderHook(() => useHistoryOnly("websocket:paged-complete"), { wrapper: wrap(fakeClient()) });
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.hasPendingToolCalls).toBe(false);
 

@@ -38,7 +38,6 @@ class AutoCompact:
         self.consolidator = consolidator
         self._settings_store = settings_store
         self._archiving: set[str] = set()
-        self._summaries: dict[str, SessionSummary] = {}
         self._bind_events = bind_events
         self._session_lock = session_lock
 
@@ -98,49 +97,34 @@ class AutoCompact:
     async def _archive(self, key: str, *, runtime: LLMRuntime) -> None:
         try:
             async with self._session_lock(key):
-                # A turn may have refreshed activity while this archive waited.
+                # A turn or explicit compaction may have committed since the scan.
                 session = await self.sessions.state.get_header(key)
                 if (
                     not self._is_expired(session.updated_at)
                     or session.metadata.get(PENDING_USER_TURN_KEY)
                     or RUNTIME_CHECKPOINT_KEY in session.metadata
+                    or not await self.sessions.state.has_unarchived_messages(key)
                 ):
                     return
-                # Idle compaction and turns share one transcript boundary.
-                summary = await self.consolidator.compact_idle_session(
+                await self.consolidator.compact_idle_session(
                     key,
                     runtime=runtime,
                     events=self._bind_events(key) if self._bind_events else NO_EVENTS,
                     reason="idle",
                 )
-                if summary:
-                    session = await self.sessions.state.get_header(key)
-                    stored = session_summary_from_metadata(
-                        session.metadata,
-                        fallback_last_active=session.updated_at,
-                    )
-                    if stored is not None:
-                        self._summaries[key] = stored
         except Exception:
             logger.exception("Auto-compact: failed for {}", key)
         finally:
             self._archiving.discard(key)
-
-    def discard_summary(self, key: str) -> None:
-        """A replaced history must reload its retained summary from the owner."""
-        self._summaries.pop(key, None)
 
     async def prepare_session(
         self,
         session: Session,
         key: str,
     ) -> tuple[Session, SessionSummary | None]:
-        """Resolve a summary while preserving the turn's owner-issued draft."""
+        """Read the summary from the same draft as the replayed history."""
         if is_dream_session(key):
             return session, None
-        entry = self._summaries.pop(key, None)
-        if entry:
-            return session, entry
         # Persisted metadata may outlive schema changes; a malformed summary must
         # not abort turn preparation.
         return session, session_summary_from_metadata(

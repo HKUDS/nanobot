@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { memo, useId } from "react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { ThinkingReasoningStatus } from "./ThinkingReasoningShell";
 
@@ -54,7 +54,7 @@ function MiniGraphShimmer({
  * - Active: subtle animated flow along the active spine + pulsing head
  * - Stopped: terminates in a warm-amber stop bar
  */
-export function TrajectoryMiniGraph({
+export const TrajectoryMiniGraph = memo(function TrajectoryMiniGraph({
   status,
   hasBranches = false,
   hasEdits = false,
@@ -182,4 +182,4 @@ export function TrajectoryMiniGraph({
       )}
     </svg>
   );
-}
+});

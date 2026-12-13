@@ -7,6 +7,7 @@
 }
 
 .math-fit-content {
+  --math-tag-width: 0px;
   position: absolute;
   top: 0;
   left: 50%;
@@ -17,6 +18,7 @@
 }
 
 .math-fit .katex-display {
+  position: relative;
   margin: 0;
 }
 
@@ -26,6 +28,9 @@
 
 /* KaTeX tags are out of flow; reserve equal space to keep the formula centered. */
 .math-fit .katex-html:has(> .tag) {
+  position: static;
+  width: max-content;
+  margin-inline: auto;
   padding-inline: calc(var(--math-tag-width) + 1em);
 }
 

@@ -269,7 +269,7 @@ describe("model editor completion boundaries", () => {
     expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.blur(effort);
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.model_configuration.update", { name: "primary", reasoning_effort: "m" }, 20_000,
+      "settings.model_configuration.update", { include_usage: false, name: "primary", reasoning_effort: "m" }, 20_000,
     ));
   });
 
@@ -294,7 +294,7 @@ describe("model editor completion boundaries", () => {
       model_call_order: ["First"],
     }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
-      "settings.model_configuration.update", { name: "First", new_name: "primary" }, 20_000,
+      "settings.model_configuration.update", { include_usage: false, name: "First", new_name: "primary" }, 20_000,
     ));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByTestId("model-call-order-row-primary")).toBeInTheDocument();
@@ -325,7 +325,7 @@ describe("model editor completion boundaries", () => {
       model_call_order: ["First"],
     }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
-      "settings.model_configuration.update", { name: "First", new_name: "Latest" }, 20_000,
+      "settings.model_configuration.update", { include_usage: false, name: "First", new_name: "Latest" }, 20_000,
     ));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByTestId("model-call-order-row-Latest")).toBeInTheDocument();

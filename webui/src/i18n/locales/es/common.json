@@ -413,7 +413,6 @@
     "disconnectedPlaceholder": "Conexión interrumpida. Copia el contenido que necesites o cierra este chat temporal."
   },
   "sidebar": {
-    "resize": "Cambiar el ancho de la barra lateral",
     "newChat": "Nuevo tema",
     "searchAria": "Buscar",
     "searchPlaceholder": "Buscar en el contenido cargado",
@@ -1977,6 +1976,40 @@
         "removeContext": "Elimina los archivos adjuntos y el texto citado antes de ejecutar un comando."
       },
       "modelOptions": {
+        "thinking": {
+          "title": "Modo de razonamiento",
+          "short": {
+            "none": "No",
+            "minimal": "Mín",
+            "low": "Bajo",
+            "medium": "Med",
+            "high": "Alto",
+            "xhigh": "Extra",
+            "max": "Máx"
+          },
+          "name": {
+            "none": "Apagado",
+            "minimal": "Mínimo",
+            "low": "Ligero",
+            "medium": "Equilibrado",
+            "high": "Profundo",
+            "xhigh": "Intensivo",
+            "max": "Máximo",
+            "ultra": "Ultra",
+            "persistent": "Continuo",
+            "auto": "Automático"
+          },
+          "help": {
+            "none": "Responde sin razonamiento adicional",
+            "minimal": "Reflexión breve para instrucciones simples",
+            "low": "Suele responder antes a preguntas sencillas",
+            "medium": "Equilibra rapidez y profundidad a diario",
+            "high": "El análisis de casos complejos puede tardar",
+            "xhigh": "Dedica más tiempo a razonar paso a paso",
+            "max": "Para retos que pueden exigir más tiempo",
+            "auto": "El modelo decide cuándo razonar más"
+          }
+        },
         "codexFast": "Fast",
         "ultrafast": "Ultrarrápido"
       },

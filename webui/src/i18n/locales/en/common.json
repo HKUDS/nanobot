@@ -413,7 +413,6 @@
     "disconnectedPlaceholder": "Connection interrupted. Copy any content you need or close this temporary chat."
   },
   "sidebar": {
-    "resize": "Resize sidebar",
     "newChat": "New topic",
     "searchAria": "Search",
     "searchPlaceholder": "Search loaded content",
@@ -1977,6 +1976,40 @@
         "removeContext": "Remove attachments and quoted text before running a command."
       },
       "modelOptions": {
+        "thinking": {
+          "title": "Thinking mode",
+          "short": {
+            "none": "Off",
+            "minimal": "Min",
+            "low": "Low",
+            "medium": "Med",
+            "high": "High",
+            "xhigh": "Extra",
+            "max": "Max"
+          },
+          "name": {
+            "none": "Off",
+            "minimal": "Minimal",
+            "low": "Light",
+            "medium": "Balanced",
+            "high": "Deep",
+            "xhigh": "Extra deep",
+            "max": "Maximum",
+            "ultra": "Ultra",
+            "persistent": "Persistent",
+            "auto": "Auto"
+          },
+          "help": {
+            "none": "Answers without extra thinking",
+            "minimal": "Brief reasoning for simple instructions",
+            "low": "Often faster for simple questions",
+            "medium": "Balances speed and depth for everyday tasks",
+            "high": "Analyzing complex problems may take longer",
+            "xhigh": "More thought for multi-step reasoning",
+            "max": "For tough problems that may take longer",
+            "auto": "The model decides when to think more"
+          }
+        },
         "codexFast": "Fast",
         "ultrafast": "Ultrafast"
       },

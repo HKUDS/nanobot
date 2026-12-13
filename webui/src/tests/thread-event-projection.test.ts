@@ -173,6 +173,34 @@ describe("canonical thread event projection", () => {
     expect(latencyState.messages[0]).toMatchObject({ reasoning: "Thought", reasoningStreaming: false, latencyMs: 75 });
   });
 
+  it("keeps the final reply after progress and tools when earlier reasoning has no answer", () => {
+    const turn = { chat_id: "chat", turn_id: "turn" };
+    const messages = projectThreadEvents([
+      { ...turn, event: "reasoning_end", text: "First step", created_at_ms: 100 },
+      { ...turn, event: "reasoning_end", text: "Second step", created_at_ms: 200 },
+      { ...turn, event: "stream_end", stream_id: "progress", text: "Checking", resuming: true },
+      { ...turn, event: "message", kind: "tool_hint", text: "read_file(notes)" },
+      { ...turn, event: "stream_end", stream_id: "final", text: "Done", created_at_ms: 500 },
+      { ...turn, event: "turn_end" },
+    ]);
+    expect(messages.map((row) => row.content).filter(Boolean)).toEqual(["Checking", "read_file(notes)", "Done"]);
+    expect(messages.at(-1)?.createdAt).toBe(500);
+  });
+
+  it("appends live text after a tool instead of filling a reasoning row before it", () => {
+    const turn = { chat_id: "chat", turn_id: "turn" };
+    const events: ThreadProjectionEvent[] = [
+      { ...turn, event: "reasoning_end", text: "Check notes" },
+      { ...turn, event: "message", kind: "tool_hint", text: "read_file(notes)" },
+      { ...turn, event: "delta", text: "All " },
+      { ...turn, event: "delta", text: "clear" },
+    ];
+    const state = events.reduce((prev, event, index) => projectThreadEvent(prev, event, {
+      createId: () => `live-${index}`, now: index,
+    }), createThreadProjectionState());
+    expect(state.messages.map((row) => row.content).filter(Boolean)).toEqual(["read_file(notes)", "All clear"]);
+  });
+
   it("handles cumulative merge_next replay, legacy tool contributions, and complete-message stream replacement", () => {
     const merged = projectThreadEvents([
       { event: "stream_end", chat_id: "chat", turn_id: "turn", stream_id: "answer", turn_seq: 2, text: "First ", resuming: true, merge_next: true, projection_id: "replay-one" },

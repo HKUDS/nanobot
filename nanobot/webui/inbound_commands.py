@@ -1424,6 +1424,7 @@ class WebUICommandRouter:
                         await self.broadcast_webui_event("sessions_changed")
                     elif action == "session.delete" and response.result and response.result.get("deleted"):
                         await self._dialogues.changed([payload["key"]], confirmed_removal=True)
+                        await self.broadcast_webui_event("sessions_changed")
                     return WebUIRequestResult(result=response.result)
                 return WebUIRequestResult(status=response.status_code, message=response.message)
         except asyncio.CancelledError:

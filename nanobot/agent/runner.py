@@ -296,6 +296,7 @@ class AgentRunResult:
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
     summary_checkpoint: SessionSummaryCheckpoint | None = field(default=None, repr=False)
     provider_compaction_applied: bool = field(default=False, repr=False)
+    archive_input_digest: str | None = field(default=None, repr=False)
 
 
 class AgentRunner:
@@ -1062,7 +1063,12 @@ class AgentRunner:
                 final_content = terminal_content
             self._append_final_message(messages, terminal_content, response_input_ids)
 
+        digest = None
+        if stop_reason == "completed" and spec.checkpoint_callback is not None:
+            if (prefix := request_state.measured_prefix()) is not None:
+                digest = await asyncio.to_thread(prefix.digest, spec.runtime)
         return AgentRunResult(
+            archive_input_digest=digest,
             final_content=final_content,
             messages=messages,
             tools_used=tools_used,

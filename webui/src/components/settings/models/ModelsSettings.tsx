@@ -56,6 +56,7 @@ import { cn } from "@/lib/utils";
 import type { CodexFastMode, ModelAPIConfig, SettingsPayload } from "@/lib/types";
 import { ProviderParameterFields, type RequestParameterDraft } from "@/components/settings/models/ProviderParameterFields";
 import { parseProviderObject, providerJsonValue } from "@/components/settings/models/providerForm";
+import { suggestedPresetName } from "../../../../../packages/client-events/provider-catalog";
 
 export interface AgentSettingsDraft {
   model: string;
@@ -80,26 +81,6 @@ function modelPresetValue(payload: SettingsPayload): string {
     payload.model_presets.find((preset) => !preset.is_default)?.name ??
     ""
   );
-}
-
-function suggestedPresetName(
-  model: string,
-  presets: SettingsPayload["model_presets"],
-): string {
-  const modelName = model.trim().split("/").filter(Boolean).at(-1) ?? "";
-  const base = (modelName.toLowerCase() === "default" ? "model" : modelName).slice(0, 48);
-  if (!base) return "";
-
-  const existing = new Set(
-    presets.filter((preset) => !preset.is_default).map((preset) => preset.name.toLowerCase()),
-  );
-  if (!existing.has(base.toLowerCase())) return base;
-
-  for (let index = 2; ; index += 1) {
-    const suffix = ` ${index}`;
-    const candidate = `${base.slice(0, 48 - suffix.length)}${suffix}`;
-    if (!existing.has(candidate.toLowerCase())) return candidate;
-  }
 }
 
 export const DEFAULT_AGENT_SETTINGS_DRAFT: AgentSettingsDraft = {
@@ -289,7 +270,6 @@ export function ModelsSettings({
     model: form.model,
     reasoningEffort: form.reasoningEffort,
     providers: settings.providers,
-    supported: settings.model_api_resolution_supported === true,
     editorOpen: editorOpen && advancedOpen,
   });
   const editorTriggerRef = useRef<HTMLElement | null>(null);
@@ -596,7 +576,7 @@ export function ModelsSettings({
               creating &&
               (!form.modelPreset.trim() || form.modelPreset === suggestedPresetNameRef.current);
             const suggestion = canSuggestName
-              ? suggestedPresetName(model, settings.model_presets)
+              ? suggestedPresetName(model, namedPresets.map((preset) => preset.name))
               : "";
             if (canSuggestName) suggestedPresetNameRef.current = suggestion;
             setForm((prev) => ({
@@ -710,22 +690,20 @@ export function ModelsSettings({
                 setForm((prev) => ({ ...prev, ...value }));
               }}
             />
-            {settings.model_request_overrides_supported && (
-              <div className="settings-list-inset space-y-3 py-3">
-                <p className="text-[13px] text-muted-foreground">{t("settings.models.requestOverridesHint")}</p>
-                <ProviderParameterFields
-                  inherit
-                  draft={creating}
-                  disabled={saving || (!creating && dirty)}
-                  onSave={creating ? undefined : onSaveRequestSettings}
-                  fields={(selectedProvider ?? settings.providers.find(
-                    (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
-                  ))?.advanced_fields ?? []}
-                  form={form}
-                  onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
-                />
-              </div>
-            )}
+            <div className="settings-list-inset space-y-3 py-3">
+              <p className="text-[13px] text-muted-foreground">{t("settings.models.requestOverridesHint")}</p>
+              <ProviderParameterFields
+                inherit
+                draft={creating}
+                disabled={saving || (!creating && dirty)}
+                onSave={creating ? undefined : onSaveRequestSettings}
+                fields={(selectedProvider ?? settings.providers.find(
+                  (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
+                ))?.advanced_fields ?? []}
+                form={form}
+                onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
+              />
+            </div>
           </div>
           <AnimatedPresencePanel open={Boolean(error)}>
             <p role="alert" className="settings-list-inset pb-4 text-[13px] text-destructive">{error}</p>

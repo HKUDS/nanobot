@@ -361,7 +361,7 @@ function PairingCodeSlots({
     const slotClassName = cn(
       "relative grid h-10 w-7 place-items-center rounded-xl border",
       "bg-background/80 font-mono text-[16px] font-semibold uppercase",
-      "text-foreground shadow-[0_1px_1px_rgba(15,23,42,0.04)] transition-colors duration-150",
+      "text-foreground transition-colors duration-150",
       matched
         ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
         : invalid

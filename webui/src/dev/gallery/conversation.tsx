@@ -20,7 +20,8 @@ import { ThreadHistoryStatus } from "@/components/thread/ThreadHistoryStatus";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/ThreadViewport";
 import { WorkspaceAccessMenu, WorkspaceProjectPicker } from "@/components/thread/WorkspaceControls";
-import { WebSearchRun } from "@/components/thread/activity/WebSearchRun";
+import { WebActivityRow } from "@/components/thread/activity/WebActivityRow";
+import { WebSearchActionRow } from "@/components/thread/activity/WebSearchRun";
 import { ThreadToastViewport } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import type { StreamError } from "@/lib/nanobot-client";
@@ -353,10 +354,14 @@ function SearchActivityPreview() {
   const { t } = useGalleryTranslation();
   const [status, setStatus] = useState<"running" | "done" | "error">("done");
   const [target, setTarget] = useState<"web" | "x">("web");
+  const turnActive = status === "running";
+  const sources = status === "done" && target === "web"
+    ? [{ title: "React · Passing props to a component", href: "https://react.dev/learn/passing-props-to-a-component", host: "react.dev", displayUrl: "react.dev/learn/passing-props-to-a-component" }]
+    : [];
   return <><StatePicker label={t("previews.search.state")} value={status} options={["running", "done", "error"]} onChange={setStatus} />
     <StatePicker label={t("previews.search.source")} value={target} options={["web", "x"]} onChange={setTarget} />
-    <WebSearchRun turnActive={status === "running"} run={{ key: "gallery-search", query: "React component composition", target, status,
-      sources: status === "done" && target === "web" ? [{ title: "React · Passing props to a component", href: "https://react.dev/learn/passing-props-to-a-component", host: "react.dev", displayUrl: "react.dev/learn/passing-props-to-a-component" }] : [] }} /></>;
+    <WebSearchActionRow turnActive={turnActive} run={{ key: "gallery-search", query: "React component composition", target, status, sources }} />
+    {sources.map((source) => <WebActivityRow key={source.href} {...source} animateEnter={turnActive} />)}</>;
 }
 
 function ResponseSourcesPreview() {
@@ -421,7 +426,7 @@ export const conversationExamples: ComponentExample[] = [
     code: '<AgentActivityCluster messages={activityMessages} isTurnStreaming={running} hasBodyBelow={false} expanded={expanded} onExpandedChange={setExpanded} />' },
   { title: "previews.search.title", files: ["thread/activity/WebSearchRun", "thread/activity/WebActivityRow"], Preview: SearchActivityPreview,
     description: "previews.search.description", options: "previews.search.options",
-    code: '<WebSearchRun run={searchRun} turnActive={running} />' },
+    code: '<WebSearchActionRow run={searchRun} turnActive={running} />\n<WebActivityRow title={source.title} href={source.href} host={source.host} displayUrl={source.displayUrl} />' },
   { title: "previews.responseSources.title", files: ["ResponseSourceBadge"], Preview: ResponseSourcesPreview,
     description: "previews.responseSources.description", options: "previews.responseSources.options",
     code: '<FallbackResponseSources sources={[{ provider: "openai", model: "gpt-4.1", preset: "Daily", fallback: true }]} />' },

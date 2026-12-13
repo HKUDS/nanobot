@@ -307,15 +307,6 @@
     "cancelled": "Troca de host de exemplo cancelada.",
     "selected": "Host da prévia: {{name}}"
   },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · Tamanho da barra lateral",
-    "description": "Redimensione, recolha e expanda a barra lateral com o mouse ou teclado.",
-    "options": "width e open são controlados. onResize atualiza o tamanho e a expansão; onDraggingChange informa o arraste.",
-    "content": "Conteúdo da barra lateral",
-    "hint": "Arraste a divisória, ou foque nela e use as setas, Home, End e Enter.",
-    "collapsed": "Recolhida",
-    "dragging": "Arrastando"
-  },
   "language": {
     "title": "LanguageSwitcher · Idioma da interface",
     "description": "Mude o idioma da galeria e dos componentes de produção.",

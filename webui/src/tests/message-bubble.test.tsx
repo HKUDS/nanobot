@@ -881,11 +881,14 @@ describe("MessageBubble", () => {
     expect(screen.getByRole("button", { name: "Copy" })).toBeVisible();
     cleanup();
 
-    const intermediate: UIMessage = { id: "a-intermediate", role: "assistant", content: "I will keep working.", createdAt: Date.now() };
+    const intermediate: UIMessage = { ...stableMessage, answerClosed: true };
     const turnView = render(<ThreadMessages messages={[intermediate]} isStreaming />);
-    expect(screen.getByText(intermediate.content)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    const continuation = { ...stableMessage, id: "next", content: "More text" };
+    turnView.rerender(<ThreadMessages messages={[intermediate, continuation]} isStreaming />);
+    expect(screen.getByText(continuation.content)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
-    turnView.rerender(<ThreadMessages messages={[intermediate]} />);
+    turnView.rerender(<ThreadMessages messages={[intermediate, { ...continuation, answerClosed: true }]} isStreaming />);
     expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
   });
 

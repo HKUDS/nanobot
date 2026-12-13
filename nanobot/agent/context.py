@@ -22,17 +22,8 @@ from nanobot.runtime_context import (
 from nanobot.security.workspace_access import WorkspaceScopeResolver
 from nanobot.session.manager import Session
 from nanobot.session.summary import RecoveredToolBatch, SessionSummary, is_empty_summary
-from nanobot.utils.helpers import detect_image_mime, load_bundled_template
+from nanobot.utils.helpers import detect_image_mime, load_bundled_template, message_content_blocks
 from nanobot.utils.prompt_templates import render_template
-
-
-def message_content_blocks(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return [] if value is None else [{"type": "text", "text": str(value)}]
-    return [
-        cast(dict[str, Any], item) if isinstance(item, dict) else {"type": "text", "text": str(item)}
-        for item in cast(list[Any], value)
-    ]
 
 
 def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -73,6 +64,7 @@ class TranscriptInput:
     input_metadata: Mapping[str, Any] | None = None
     expand_explicit_skills: bool = True
     recovered_batch: RecoveredToolBatch | None = None
+    history_positions: tuple[int, ...] = ()
 
     @property
     def message_count(self) -> int:

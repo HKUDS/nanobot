@@ -21,7 +21,7 @@ import { DiffPair } from "./DiffPair";
 import { ExecSessionCommandsContext } from "./exec-session-context";
 import { describeExecSession, extractTerminalOutput, toolEventArguments } from "./exec-session-model";
 import { FileDiffBody, useFileDiffDisclosure } from "./FileDiffDisclosure";
-import { isCancelledNoNetEdit, type FileEditSummary } from "./FileEditRow";
+import { fileEditAction, isCancelledNoNetEdit, type FileEditSummary } from "./FileEditRow";
 import { describeGenericToolRun, type GenericToolRunItem } from "./generic-tool-model";
 import { McpActivityIcon } from "./McpActivityIcon";
 import { describeMcpActivity } from "./mcp-activity-model";
@@ -1577,17 +1577,7 @@ function TrajectoryFileEditRow({
 
   const hasStats = !edit.netUnavailable && !edit.binary && (successful || editing) && (edit.added > 0 || edit.deleted > 0);
   const { directory, name } = splitFilePath(edit.path);
-  const opBadge = edit.status === "error"
-    ? t("message.agentActivity.editFileFailedShort")
-    : editing
-      ? t("message.agentActivity.editingFileShort")
-      : edit.operation === "create"
-        ? t("message.agentActivity.createdFile")
-        : edit.operation === "delete"
-          ? t("message.agentActivity.deletedFile")
-          : edit.netUnavailable
-            ? t("message.agentActivity.editedFileShort")
-            : undefined;
+  const action = fileEditAction(edit, t);
 
   return (
     <div className="min-w-0">
@@ -1648,24 +1638,19 @@ function TrajectoryFileEditRow({
             )}
           </span>
         </HoverHint>
-        {opBadge ? (
-          <span
-            className={cn(
-              "shrink-0 rounded-full px-1.5 py-px text-[11px] font-normal leading-4",
-              edit.status === "error"
-                ? "bg-destructive/10 text-destructive/85"
-                : edit.operation === "create"
-                  ? "bg-diff-added text-diff-added-foreground"
-                  : edit.operation === "delete"
-                    ? "bg-diff-deleted text-diff-deleted-foreground"
-                    : "bg-foreground/[0.06] text-muted-foreground",
-            )}
-          >
-            {opBadge}
+        {edit.status === "done" ? (
+          <HoverHint content={action}>
+            <span role="img" aria-label={action} className="shrink-0 font-mono text-[11px] text-muted-foreground">
+              {edit.operation === "create" ? "A" : edit.operation === "delete" ? "D" : "M"}
+            </span>
+          </HoverHint>
+        ) : (
+          <span className={cn("shrink-0 text-[11px]", editing ? "text-muted-foreground" : "text-destructive/85")}>
+            {action}
           </span>
-        ) : null}
+        )}
         {hasStats ? (
-          <span className="shrink-0 text-[11px] font-normal tabular-nums">
+          <span className="min-w-10 shrink-0 text-right text-[11px] font-normal tabular-nums">
             <DiffPair added={edit.added} deleted={edit.deleted} live={edit.live} />
           </span>
         ) : null}

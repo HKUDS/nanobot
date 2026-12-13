@@ -286,9 +286,7 @@ async def test_archive_stream_failure_and_retry_budget(make_provider, chat_sdk, 
         calls = []
         provider.set_llm_call_observer(calls.append)
         store = MemoryStore(case_dir)
-        archiver = MemoryArchiver(
-            store=store, build_messages=lambda **kwargs: [], get_tool_definitions=lambda: [],
-        )
+        archiver = MemoryArchiver(store)
         messages = [{"role": "user", "content": "Mandatory constraint: PRESERVE_AUDIT_LOGS."}]
 
         with pytest.raises(RuntimeError):
@@ -317,7 +315,7 @@ async def test_archive_stream_failure_and_retry_budget(make_provider, chat_sdk, 
     fallback = Mock()
     chain = FallbackProvider(primary, [ModelPresetConfig(model="backup")], fallback)
     store = MemoryStore(active_dir)
-    archiver = MemoryArchiver(store, lambda **_: [], lambda: [])
+    archiver = MemoryArchiver(store)
     messages = [{"role": "user", "content": "Keep the receipts."}]
 
     with pytest.raises(ArchiveError, match="did not complete"):

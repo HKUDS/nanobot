@@ -2,64 +2,96 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 
-import { ModelOptionsControl } from "@/components/thread/ModelOptionsControl";
+import { ModelPresetBadge } from "@/components/thread/ModelPresetBadge";
 import type { SessionModelOptions } from "@/lib/types";
 
-function Control({ fast = true, defaultEffort = "medium", onChange }: {
+function Control({ fast = true, defaultEffort = "medium", efforts = ["low", "medium", "high", "ultra", "persistent"], onChange }: {
   fast?: boolean;
+  efforts?: string[];
   defaultEffort?: string | null;
   onChange?: (value: SessionModelOptions) => void;
 }) {
   const [value, setValue] = useState<SessionModelOptions>({ reasoning_effort: null, codex_fast_mode: null });
-  const efforts = ["low", "medium", "high"];
-  return <ModelOptionsControl data={{ value, efforts, effortsPending: false, capability: {
-    reasoning_effort: { default: defaultEffort, values: efforts },
-    ...(fast ? { codex_fast_mode: { default: true } } : {}),
-  } }} onChange={(next) => { setValue(next); onChange?.(next); }} />;
+  return <ModelPresetBadge label="Model" modelPreset="Model" isHero modelOptionsControl={{
+    data: { value, efforts, effortsPending: false, capability: {
+      reasoning_effort: { default: defaultEffort, values: efforts },
+      ...(fast ? { codex_fast_mode: { default: true } } : {}),
+    } },
+    onChange(next) { setValue(next); onChange?.(next); },
+  }} />;
 }
 
-it("preselects the actual preset values without writing them and saves a reselected value explicitly", () => {
+function select(name: string) {
+  fireEvent.click(screen.getByRole("option", { selected: true }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name }));
+}
+
+it("shows preset values without writing them and saves a reselected value explicitly", () => {
   const onChange = vi.fn();
   render(<Control onChange={onChange} />);
-  const effort = screen.getByRole("slider", { name: "Reasoning effort" });
-  const fast = screen.getByRole("button", { name: "Fast" });
-  expect(effort).toHaveAttribute("aria-valuetext", "medium");
-  expect(fast).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  expect(screen.getByRole("option")).toHaveTextContent("Balanced");
+  expect(screen.getByRole("button", { name: "Fast" })).toHaveAttribute("aria-pressed", "true");
   expect(onChange).not.toHaveBeenCalled();
-  fireEvent.change(effort, { target: { value: "0" } });
-  expect(effort).toHaveAttribute("aria-valuetext", "low");
+  select("Low (Light)");
+  expect(screen.getByRole("option")).toHaveTextContent("Light");
+  const fast = screen.getByRole("button", { name: "Fast" });
   fireEvent.click(fast);
   expect(fast).toHaveAttribute("aria-pressed", "false");
-  fireEvent.change(effort, { target: { value: "1" } });
+  select("Med (Balanced)");
   expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: "medium", codex_fast_mode: false });
 });
 
 it("lets the model choose the effort when no concrete preset value is known", () => {
   const onChange = vi.fn();
-  render(<Control defaultEffort={null} onChange={onChange} />);
-  const effort = screen.getByRole("slider", { name: "Reasoning effort" });
-  expect(effort).toHaveAttribute("aria-valuetext", "Auto");
-  fireEvent.change(effort, { target: { value: "3" } });
-  expect(effort).toHaveAttribute("aria-valuetext", "high");
-  fireEvent.change(effort, { target: { value: "0" } });
+  render(<Control defaultEffort={null} fast={false} onChange={onChange} />);
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  expect(screen.queryByRole("button", { name: "Fast" })).not.toBeInTheDocument();
+  expect(screen.getByRole("option")).toHaveTextContent("Auto");
+  select("High (Deep)");
+  expect(screen.getByRole("option")).toHaveTextContent("Deep");
+  select("Auto");
   expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: null, codex_fast_mode: null });
 });
 
-it("keeps a custom preset effort selectable without giving it a position on the scale", () => {
+it("keeps provider modes and custom values alongside the scale, not on it", () => {
   const onChange = vi.fn();
   render(<Control defaultEffort="extended" onChange={onChange} />);
-  const effort = screen.getByRole("combobox", { name: "Reasoning effort" });
-  expect(effort).toHaveTextContent("extended");
-  fireEvent.keyDown(effort, { key: "Enter" });
-  fireEvent.click(screen.getByRole("option", { name: "medium" }));
-  expect(effort).toHaveTextContent("medium");
-  fireEvent.keyDown(effort, { key: "Enter" });
-  fireEvent.click(screen.getByRole("option", { name: "extended" }));
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  fireEvent.click(screen.getByRole("option"));
+  expect(screen.getByRole("menuitemradio", { checked: true })).toHaveTextContent("extended");
+  for (const name of ["extended", "Persistent", "Ultra"]) {
+    expect(screen.getByRole("menuitemradio", { name })).not.toHaveClass("thinking-level");
+  }
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Med (Balanced)" }));
+  expect(screen.getByRole("option")).toHaveTextContent("Balanced");
+  select("extended");
   expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: "extended", codex_fast_mode: null });
 });
 
-it("uses the capability description rather than the provider name to expose Fast mode", () => {
-  render(<Control fast={false} />);
-  expect(screen.getByRole("slider", { name: "Reasoning effort" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Fast" })).not.toBeInTheDocument();
+it("keeps a descending Grok catalog in increasing effort order without adding missing levels", () => {
+  render(<Control efforts={["xhigh", "high", "low"]} defaultEffort="high" />);
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  fireEvent.click(screen.getByRole("option"));
+  expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual(["Low", "High", "Extra"]);
+});
+
+it("distinguishes a provider's explicit auto value from inheriting the preset", () => {
+  const onChange = vi.fn();
+  render(<Control efforts={["auto", "low"]} defaultEffort={null} onChange={onChange} />);
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  expect(screen.getByRole("option")).toHaveTextContent("Default");
+  select("Auto");
+  expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: "auto", codex_fast_mode: null });
+  select("Default");
+  expect(onChange).toHaveBeenLastCalledWith({ reasoning_effort: null, codex_fast_mode: null });
+});
+
+it("keeps an out-of-catalog preset selectable without claiming thinking is off", () => {
+  render(<Control defaultEffort="none" />);
+  fireEvent.click(screen.getByRole("button", { name: "Model" }));
+  expect(screen.getByRole("option")).toHaveTextContent("none");
+  fireEvent.click(screen.getByRole("option"));
+  expect(screen.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName("none");
+  expect(screen.queryByText("Answers without extra thinking")).not.toBeInTheDocument();
 });

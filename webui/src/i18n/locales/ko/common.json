@@ -413,7 +413,6 @@
     "disconnectedPlaceholder": "연결이 끊어졌습니다. 필요한 내용을 복사하거나 이 임시 채팅을 닫으세요."
   },
   "sidebar": {
-    "resize": "사이드바 너비 조절",
     "newChat": "새 주제",
     "searchAria": "검색",
     "searchPlaceholder": "불러온 내용 검색",
@@ -1977,6 +1976,40 @@
         "removeContext": "명령을 실행하기 전에 첨부 파일과 인용문을 제거하세요."
       },
       "modelOptions": {
+        "thinking": {
+          "title": "생각 모드",
+          "short": {
+            "none": "끄기",
+            "minimal": "최소",
+            "low": "낮음",
+            "medium": "보통",
+            "high": "높음",
+            "xhigh": "강화",
+            "max": "최대"
+          },
+          "name": {
+            "none": "끄기",
+            "minimal": "최소",
+            "low": "가볍게",
+            "medium": "균형 있게",
+            "high": "깊게",
+            "xhigh": "더 깊게",
+            "max": "최대",
+            "ultra": "울트라",
+            "persistent": "지속 모드",
+            "auto": "자동"
+          },
+          "help": {
+            "none": "추가로 생각하지 않고 바로 답합니다",
+            "minimal": "간단한 지시에는 잠깐만 생각합니다",
+            "low": "간단한 질문에는 보통 더 빨리 답합니다",
+            "medium": "일상 작업에서 속도와 깊이의 균형을 잡습니다",
+            "high": "복잡한 문제 분석은 시간이 더 걸릴 수 있습니다",
+            "xhigh": "여러 단계에 걸쳐 더 깊이 추론합니다",
+            "max": "시간이 오래 걸릴 수 있는 난제에 적합합니다",
+            "auto": "모델이 추가로 생각할지 결정합니다"
+          }
+        },
         "codexFast": "Fast",
         "ultrafast": "초고속"
       },

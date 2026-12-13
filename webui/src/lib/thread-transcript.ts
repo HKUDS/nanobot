@@ -1,4 +1,5 @@
 import {
+  closeThreadProjectionAnswer,
   projectThreadEvent,
   type ThreadProjectionEffects,
   type ThreadProjectionState,
@@ -60,7 +61,6 @@ export interface ThreadPaging {
   lineage: number;
   hasPendingToolCalls: boolean;
   completedTurnIds: string[];
-  completionIdsProvided: boolean;
   activeTurnId: string | null;
   historyGeneration: string | null;
 }
@@ -142,7 +142,7 @@ function emptyPaging(): ThreadPaging {
   return { loading: false, loadingOlder: false, error: null, olderError: null,
     beforeCursor: null, hasMoreBefore: null, userMessageOffset: 0,
     forkBoundaryMessageCount: null, truncated: false, version: 0, lineage: 0,
-    hasPendingToolCalls: false, completedTurnIds: [], completionIdsProvided: false, activeTurnId: null, historyGeneration: null };
+    hasPendingToolCalls: false, completedTurnIds: [], activeTurnId: null, historyGeneration: null };
 }
 function textKey(text: TextSource): string {
   const afterKey = text.phase === "answer" && text.stream ? "w" : (text.after === null ? "n" : String(text.after));
@@ -639,11 +639,14 @@ export class ThreadTranscript {
       const remaining = this.live.filter(({ event }) => event.turn_id && event.turn_seq !== undefined
         && turns.has(event.turn_id) && !candidate.represented(event));
       if (remaining.length) {
+        // Recovery appends unsequenced answers just before turn_end. Keep unconfirmed live text before them.
+        const isRecoveredAnswer = (event: ThreadProjectionEvent) => joined.body.page?.recovered_answers
+          && event.event === "message" && !event.kind && event.turn_seq === undefined;
         const replay: Array<{ event: ThreadProjectionEvent; live?: LiveContribution }> = body.events.map((event) => ({ event }));
         for (const entry of remaining) {
           const { event } = entry;
           let position = replay.findIndex((item) => item.event.turn_id === event.turn_id
-            && item.event.turn_seq !== undefined && item.event.turn_seq > event.turn_seq!);
+            && (isRecoveredAnswer(item.event) || (item.event.turn_seq !== undefined && item.event.turn_seq > event.turn_seq!)));
           if (position < 0) {
             position = replay.findIndex((item) => item.event.event === "user_message"
               && (this.bySource.get(this.describe(item.event).source)?.introduced ?? 0) > entry.revision);
@@ -652,10 +655,13 @@ export class ThreadTranscript {
           replay.splice(position, 0, { event, live: entry });
         }
         candidate = new ThreadTranscript();
-        for (const [index, item] of replay.entries()) candidate.project(item.event, item.live
-          ? { createId: () => `live-${item.live!.revision}-${index}`, now: item.live.now,
-              startSeq: item.live.startSeq, sideChannel: item.live.sideChannel, sourceRevision: item.live.revision }
-          : { createId: () => `history-${index}`, now: 0, persisted: true });
+        for (const [index, item] of replay.entries()) {
+          if (isRecoveredAnswer(item.event)) candidate.projection = closeThreadProjectionAnswer(candidate.projection);
+          candidate.project(item.event, item.live
+            ? { createId: () => `live-${item.live!.revision}-${index}`, now: item.live.now,
+                startSeq: item.live.startSeq, sideChannel: item.live.sideChannel, sourceRevision: item.live.revision }
+            : { createId: () => `history-${index}`, now: 0, persisted: true });
+        }
         for (const unit of candidate.units) mergeMembers(candidate.installed, unit.members);
         candidate.textCoverage = Array.from(durableText.values());
       }
@@ -1008,7 +1014,6 @@ export class ThreadTranscript {
       ...(read.kind === "older" ? {} : {
         hasPendingToolCalls: body?.has_pending_tool_calls ?? hasPendingAgentActivity(nextMessages),
         completedTurnIds: canonical?.completedTurnIds ?? [],
-        completionIdsProvided: Array.isArray(body?.completed_turn_ids),
         activeTurnId: body?.active_turn_id ?? null,
       }),
     };

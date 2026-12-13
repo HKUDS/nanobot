@@ -307,15 +307,6 @@
     "cancelled": "예제 호스트 전환을 취소했습니다.",
     "selected": "미리보기 호스트: {{name}}"
   },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · 사이드바 크기",
-    "description": "마우스나 키보드로 사이드바 크기를 바꾸고 접거나 펼칩니다.",
-    "options": "width와 open은 제어 상태입니다. onResize는 크기와 펼침 상태를 갱신하며 onDraggingChange는 끌기 상태를 알립니다.",
-    "content": "사이드바 내용",
-    "hint": "구분선을 끌거나 초점을 두고 방향키, Home, End, Enter를 사용하세요.",
-    "collapsed": "접힘",
-    "dragging": "끌기 중"
-  },
   "language": {
     "title": "LanguageSwitcher · 인터페이스 언어",
     "description": "갤러리와 실제 컴포넌트의 표시 언어를 바꿉니다.",

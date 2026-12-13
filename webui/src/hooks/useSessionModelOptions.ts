@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useProviderModelCatalog } from "@/hooks/useProviderModelCatalog";
 import { codexUltrafastSupported, reasoningEffortValues } from "@/lib/provider-model-catalog";
@@ -85,10 +85,16 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
     revision: provider ?? NO_PROVIDER, token, provider: provider?.name ?? "",
     enabled: canLoadCatalog && open,
   });
-  const currentCapability = speed && payload?.provider === "openai_codex" ? {
-    ...capability, codex_fast_mode: { ...speed, ultrafast_supported: codexUltrafastSupported(payload, model, speed.ultrafast_supported) },
-  } : capability;
-  const efforts = allowsEffortOverride ? reasoningEffortValues(payload, model, savedEfforts) : [];
+  const currentCapability = useMemo(
+    () => speed && payload?.provider === "openai_codex"
+      ? { ...capability, codex_fast_mode: { ...speed, ultrafast_supported: codexUltrafastSupported(payload, model, speed.ultrafast_supported) } }
+      : capability,
+    [capability, model, payload, speed],
+  );
+  const efforts = useMemo(
+    () => allowsEffortOverride ? reasoningEffortValues(payload, model, savedEfforts) : [],
+    [allowsEffortOverride, model, payload, savedEfforts],
+  );
   // The popover renders its contents before it starts the lazy catalog request.
   const effortsPending = canLoadCatalog && allowsEffortOverride && (loading || (!payload && !failed));
   const select = useCallback((options: SessionModelOptions) => {
@@ -109,8 +115,12 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
 
   // The Gateway owns persisted options. Omission preserves them; null fields explicitly clear them.
   const sendValue = useCallback(() => enabled ? localOptions : undefined, [enabled, localOptions]);
+  const data = useMemo(
+    () => enabled && currentCapability ? { value, capability: currentCapability, efforts, effortsPending } : null,
+    [currentCapability, efforts, effortsPending, enabled, value],
+  );
   return {
-    data: enabled && currentCapability ? { value, capability: currentCapability, efforts, effortsPending } : null,
+    data,
     select, reset, moveToSession, sendValue,
   };
 }

@@ -100,6 +100,11 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
   const graceCleanupRef = React.useRef<(() => void) | null>(null);
   const hoverable = !group?.disableHoverableContent;
 
+  const syncTriggerAttr = React.useCallback((eligible: boolean) => {
+    if (!shouldOpen) return;
+    triggerElRef.current?.toggleAttribute("data-hover-hint-trigger", eligible || openRef.current);
+  }, [shouldOpen]);
+
   const clearGrace = React.useCallback(() => {
     graceCleanupRef.current?.();
     graceCleanupRef.current = null;
@@ -107,6 +112,7 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
 
   const closeNow = React.useCallback(() => {
     deferNextCloseRef.current = false;
+    eligibleRef.current = null;
     clearGrace();
     if (openRef.current) {
       openRef.current = false;
@@ -114,7 +120,8 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
       setInstantOpen(false);
       group?.markHintClosed(id);
     }
-  }, [clearGrace, group, id]);
+    syncTriggerAttr(false);
+  }, [clearGrace, group, id, syncTriggerAttr]);
 
   const openNow = React.useCallback((instant: boolean) => {
     clearGrace();
@@ -162,13 +169,17 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
   }, [clearGrace, group, id]);
 
   const checkCanOpen = React.useCallback((refresh = false) => {
-    if (!enabled) return false;
+    if (!enabled) {
+      syncTriggerAttr(false);
+      return false;
+    }
     if (!shouldOpen) return true;
     if (refresh || eligibleRef.current === null) {
       eligibleRef.current = shouldOpen();
     }
+    syncTriggerAttr(eligibleRef.current);
     return eligibleRef.current;
-  }, [enabled, shouldOpen]);
+  }, [enabled, shouldOpen, syncTriggerAttr]);
 
   const handleOpenChange = React.useCallback((next: boolean) => {
     if (!enabled) {
@@ -192,8 +203,10 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
   }, [enabled, checkCanOpen, closeNow, openNow]);
 
   const handleTriggerPointerEnter = React.useCallback(() => {
-    eligibleRef.current = enabled ? (shouldOpen ? shouldOpen() : true) : false;
-  }, [enabled, shouldOpen]);
+    const eligible = enabled ? (shouldOpen ? shouldOpen() : true) : false;
+    eligibleRef.current = eligible;
+    syncTriggerAttr(eligible);
+  }, [enabled, shouldOpen, syncTriggerAttr]);
 
   const handleTriggerPointerMove = React.useCallback((event: React.PointerEvent<HTMLElement>) => {
     if (!checkCanOpen(false)) {
@@ -218,6 +231,7 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
 
   const handleTriggerPointerLeave = React.useCallback((event: React.PointerEvent<HTMLElement>) => {
     eligibleRef.current = null;
+    syncTriggerAttr(false);
     if (!hoverable || !openRef.current || event.pointerType === "touch") return;
     if (isOtherHintTrigger(event.relatedTarget, triggerElRef.current)) return;
     const triggerEl = triggerElRef.current;
@@ -263,13 +277,14 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
     // HoverHint manages its own hoverable grace area and yields immediately to another trigger.
     <Tooltip open={visible} onOpenChange={handleOpenChange} disableHoverableContent>
       <TooltipTrigger asChild ref={setTriggerNode}
-        data-hover-hint-trigger={enabled && !shouldOpen ? "" : undefined}
+        data-hover-hint-trigger={enabled && (!shouldOpen || visible) ? "" : undefined}
         {...stateOverride}
         onFocus={(event) => {
           if (!checkCanOpen(true)) event.preventDefault();
         }}
         onBlur={() => {
           eligibleRef.current = null;
+          syncTriggerAttr(false);
         }}
         onPointerEnter={handleTriggerPointerEnter}
         onPointerMove={handleTriggerPointerMove}

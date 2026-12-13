@@ -191,13 +191,6 @@ interface PendingChatRequest extends PendingRequest<string> {
 }
 
 const SYSTEM_COMMAND_TURN_PREFIX = "webui-system:";
-const TURN_REJECTION_DETAILS = new Set([
-  "access_denied",
-  "attachment_rejected",
-  "message_rejected",
-  "missing content",
-  "workspace_scope_rejected",
-]);
 
 export function isSystemCommandTurnId(value: string | null | undefined): value is string {
   return typeof value === "string" && value.startsWith(SYSTEM_COMMAND_TURN_PREFIX);
@@ -550,19 +543,6 @@ export class NanobotClient {
   /** Last ``goal_state`` payload for *chatId*, if any frame has arrived this connection. */
   getGoalState(chatId: string): GoalStateWsPayload | undefined {
     return this.goalStateByChatId.get(chatId);
-  }
-
-  private legacyRejectionTarget(ev: Extract<InboundEvent, { event: "error" }>): {
-    chatId: string;
-    turnId: string;
-  } | null {
-    if (!ev.detail || !TURN_REJECTION_DETAILS.has(ev.detail)) return null;
-    if (
-      ev.detail === "workspace_scope_rejected"
-      && ev.chat_id === undefined
-      && this.pendingChatRequest
-    ) return null;
-    return this.runs.soleSentTurn(this.lastSocketMessageSend, ev.chat_id);
   }
 
   private applyRunEffects(effects: readonly RunEffect[]): void {
@@ -1164,26 +1144,6 @@ export class NanobotClient {
         }
       }
       return;
-    }
-
-    if (parsed.event === "error" && !parsed.turn_id) {
-      const fallback = this.legacyRejectionTarget(parsed);
-      if (fallback) {
-        parsed = {
-          ...parsed,
-          chat_id: parsed.chat_id ?? fallback.chatId,
-          turn_id: fallback.turnId,
-        };
-      }
-    }
-    if (
-      (parsed.event === "goal_status" || parsed.event === "turn_end")
-      && !parsed.turn_id
-      // An external turn is anonymous, not a legacy report about a WebUI send.
-      && !isChannelChatAlias(parsed.chat_id)
-    ) {
-      const fallbackTurnId = this.runs.soleUnsettledTurn(parsed.chat_id);
-      if (fallbackTurnId) parsed = { ...parsed, turn_id: fallbackTurnId };
     }
 
     this.receipts.event(parsed);

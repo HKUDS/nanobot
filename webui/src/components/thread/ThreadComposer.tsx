@@ -14,6 +14,7 @@ import {
   X,
 } from "@/icons";
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -442,7 +443,7 @@ function autosizeTextarea(input: HTMLTextAreaElement) {
   }
 }
 
-export function ThreadComposer({
+export const ThreadComposer = memo(function ThreadComposer({
   onSend,
   disabled,
   autoFocus = true,
@@ -1155,6 +1156,12 @@ export function ThreadComposer({
       quotedContext,
     }, persistDraft);
   }, [activeSessionMentions, anchors, draftAttachmentsReady, draftKey, draftStore, images, persistDraft, quotedContext, draftText]);
+  useEffect(() => {
+    if (!draftKey || !draftStore || !persistDraft) return;
+    return () => {
+      draftStore.flush(draftKey);
+    };
+  }, [draftKey, draftStore, persistDraft]);
   const insertableSessionMentions = useMemo(() => availableSessionMentions.filter((mention) => {
     const bound = activeSessionMentions.find(
       (active) => active.name.toLowerCase() === mention.name.toLowerCase(),
@@ -2393,7 +2400,7 @@ export function ThreadComposer({
       ) : null}
     </form>
   );
-}
+});
 
 function QueuedPromptPreview({
   prompt,

@@ -787,7 +787,7 @@ async def test_injected_message_merging_and_marker_preservation():
         },
     ])
     assert len(marker_messages) == 2
-    merged = ContextGovernor._merge_adjacent_user_messages_for_model(marker_messages)[0]
+    merged = ContextGovernor.merge_adjacent_users(marker_messages)[0]
     assert len(marker_messages) == 2
     assert "private first" in str(merged["content"])
     assert "private second" in str(merged["content"])

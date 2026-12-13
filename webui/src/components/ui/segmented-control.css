@@ -1,4 +1,19 @@
 @layer components {
+  .segmented-control { background-color: var(--control-fill); }
+  .segmented-control-indicator { background-color: var(--control-active-fill); }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .segmented-control { background-color: hsl(var(--muted)); }
+    .segmented-control-indicator { background-color: hsl(var(--background)); }
+  }
+
+  @media (prefers-contrast: more), (forced-colors: active) {
+    .segmented-control, .segmented-control-indicator {
+      outline: 1px solid currentColor;
+      outline-offset: -1px;
+    }
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     .segmented-control-indicator[data-animate="true"] {
       transition-property: translate, scale;

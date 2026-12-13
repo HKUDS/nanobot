@@ -9,6 +9,9 @@ session history list in place.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
+import math
 from collections.abc import Awaitable, Callable
 from contextvars import copy_context
 from copy import deepcopy
@@ -20,12 +23,12 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.context import TranscriptInput, message_content_blocks
 from nanobot.agent.tools.tool_search import is_discovery_search
 from nanobot.context_sources import drain_system_sources
 from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
 from nanobot.providers.base import (
     CONTEXT_SAFETY_BUFFER,
+    SYNTHETIC_USER_CONTENT,
     LLMResponse,
     LLMUsage,
     ProviderCallContext,
@@ -51,21 +54,24 @@ from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.helpers import (
     estimate_prompt_tokens_chain,
     maybe_persist_tool_result,
+    message_content_blocks,
     truncate_text,
 )
 from nanobot.utils.runtime import ensure_nonempty_tool_result
 
 if TYPE_CHECKING:
+    from nanobot.agent.context import TranscriptInput
     from nanobot.agent.tools.registry import ToolRegistry
     from nanobot.providers.base import LLMProvider
+    from nanobot.utils.llm_runtime import LLMRuntime
 
-TranscriptBuilder = Callable[[TranscriptInput], list[dict[str, Any]]]
+TranscriptBuilder = Callable[["TranscriptInput"], list[dict[str, Any]]]
 SummaryTranscriptBuilder = Callable[[str], list[dict[str, Any]]]
 
 
 @dataclass(frozen=True, slots=True)
 class MeasuredArchivePrefix:
-    """The last independent request in this run, borrowed only while archiving."""
+    """One independent request, excluding the assistant's reply."""
 
     provider: LLMProvider
     model: str
@@ -73,10 +79,37 @@ class MeasuredArchivePrefix:
     tools: list[dict[str, Any]] | None
     input_tokens: int
 
+    def matches(self, runtime: LLMRuntime, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> bool:
+        return (
+            self.provider is runtime.provider and self.model == runtime.model and self.tools == tools
+            and _request_extends_measured(self.messages, messages)
+        )
+
+    def digest(self, runtime: LLMRuntime) -> str:
+        # Delivery metadata is not part of the provider input.
+        request = (
+            type(self.provider).__qualname__, self.model, runtime.model_preset, runtime.snapshot_signature,
+            self.tools, [{k: v for k, v in m.items() if k != "_meta"} for m in self.messages],
+        )
+        return hashlib.sha256(json.dumps(request, sort_keys=True, default=str).encode()).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class HistorySummary:
+    text: str
+    retained: int = 0  # Unmerged rows left at the end of the supplied history.
+    scale: float = 1.0
+
+
+def with_replay_opener(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if rows and rows[0].get("role") == "assistant":
+        return [{"role": "user", "content": SYNTHETIC_USER_CONTENT}, *rows]
+    return rows
+
 
 HistoryConsolidator = Callable[
     [list[dict[str, Any]], MeasuredArchivePrefix | None],
-    Awaitable[str | None],
+    Awaitable[str | HistorySummary | None],
 ]
 ProviderCompactionConsolidator = Callable[
     [ProviderConversationState, list[dict[str, Any]]],
@@ -196,7 +229,7 @@ class ContextCompactionState:
             return transcript_builder(
                 replace(
                     transcript_input,
-                    history=[],
+                    history=[], history_positions=(),
                     current_message=None,
                     media=None,
                     session_summary={
@@ -207,9 +240,12 @@ class ContextCompactionState:
                 )
             )
 
+        accepted = deepcopy(messages[:accepted_history_boundary])
+        if transcript_input.session_summary:
+            accepted[1:] = with_replay_opener(accepted[1:])
         return messages, cls(
             raw_messages=messages,
-            accepted_messages=deepcopy(messages[:accepted_history_boundary]),
+            accepted_messages=accepted,
             raw_accepted_boundary=accepted_history_boundary,
             recovered_batch=recovered,
             recovered_prefix_summary=(
@@ -297,14 +333,26 @@ class ModelRequestState:
     # Reported usage per runner round; recovery requests update the same slot.
     recent_round_usages: list[LLMUsage | None] = field(default_factory=list)
 
+    def measured_prefix(self) -> MeasuredArchivePrefix | None:
+        if (
+            self.messages is None or self.usage is None or self.usage.source != "reported"
+            or self.usage.request_count != 1 or self.usage.input_tokens <= 0
+            or self.request_is_resumed or self.provider_compaction_applied
+        ):
+            return None
+        return MeasuredArchivePrefix(
+            self.config.provider, self.config.model, self.messages, self.tool_definitions, self.usage.input_tokens,
+        )
+
     async def commit_summary(self, text: str, boundary: int, replacements: dict[str, str] | None = None) -> None:
         recovered = self.compaction.recovered_batch
-        if recovered is not None and recovered.transcript_boundary != boundary:
+        if recovered is not None and recovered.transcript_boundary < boundary:
             recovered = None
         summary = SessionSummaryCheckpoint(text, boundary, recovered, replacements if recovered else None)
         if self.checkpoint_summary is not None:
             await shield_and_drain(self.checkpoint_summary(summary))
         self.compaction.summary_checkpoint = summary
+        self.compaction.recovered_batch = None
 
 
 class ContextGovernor:
@@ -359,7 +407,7 @@ class ContextGovernor:
         return message_content_blocks(left) + message_content_blocks(right)
 
     @classmethod
-    def _merge_adjacent_user_messages_for_model(
+    def merge_adjacent_users(
         cls,
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
@@ -417,7 +465,7 @@ class ContextGovernor:
     ) -> list[dict[str, Any]]:
         """Build the normalized model-facing copy of a raw transcript."""
         governed = self.prepare_for_model(config, messages)
-        return self._merge_adjacent_user_messages_for_model(governed)
+        return self.merge_adjacent_users(governed)
 
     def prepare_for_model(
         self,
@@ -436,6 +484,7 @@ class ContextGovernor:
         messages: list[dict[str, Any]],
         *,
         tool_definitions: list[dict[str, Any]] | None,
+        token_scale: float = 1.0,
     ) -> list[dict[str, Any]]:
         """Validate an exact model request without dropping any messages."""
         if not config.context_window_tokens:
@@ -447,6 +496,7 @@ class ContextGovernor:
             messages,
             tool_definitions,
         )
+        estimated = math.ceil(estimated * token_scale)
         if budget > 0 and estimated <= budget:
             return messages
         raise ContextWindowExceededError(
@@ -463,6 +513,7 @@ class ContextGovernor:
         delta_messages: list[dict[str, Any]],
         *,
         tool_definitions: list[dict[str, Any]] | None,
+        token_scale: float = 1.0,
     ) -> tuple[list[dict[str, Any]], dict[str, str]]:
         notice = (
             "Error: read_file result was not sent because the combined request exceeds "
@@ -491,7 +542,7 @@ class ContextGovernor:
         while True:
             try:
                 fitted = self.ensure_request_fits(
-                    config, prepared, tool_definitions=tool_definitions,
+                    config, prepared, tool_definitions=tool_definitions, token_scale=token_scale,
                 )
                 return fitted, replacements
             except ContextWindowExceededError:
@@ -615,6 +666,25 @@ class ContextGovernor:
             return
         await state.commit_summary(summary, transcript_boundary)
 
+    def _archive_rows(self, state: ModelRequestState) -> tuple[list[dict[str, Any]], list[int]]:
+        """Restore user boundaries only if they reproduce the accepted provider input."""
+        compaction = state.compaction
+        accepted = self.prepare_messages_for_model(state.config, compaction.accepted_messages)
+        checkpoint = compaction.summary_checkpoint
+        start = checkpoint.transcript_boundary if checkpoint else 0
+        end = compaction.raw_accepted_boundary
+        while start < end and compaction.raw_messages[start].get("role") in ("system", "developer"):
+            start += 1
+        rows = self.prepare_for_model(state.config, [
+            dict(row, _source_index=i) for i, row in enumerate(compaction.raw_messages[start:end], start)
+        ])
+        # Normalization drops placeholders and inserts missing tool results.
+        positions = [row.pop("_source_index", -1) for row in rows]
+        merged = self.merge_adjacent_users(rows)
+        if merged and accepted[-len(merged):] == merged:
+            return [*accepted[:-len(merged)], *rows], positions
+        return accepted, []
+
     async def _compact_request_history(
         self,
         state: ModelRequestState,
@@ -633,27 +703,11 @@ class ContextGovernor:
             delta_messages = await self.prepare_in_background(
                 compaction.delta_after_accepted, messages,
             )
-            consolidation_prefix = await self.prepare_in_background(
-                self.prepare_messages_for_model, state.config,
-                compaction.accepted_messages,
-            )
-            prefix = None
-            usage = state.usage
-            if (
-                state.messages is not None and usage is not None and usage.source == "reported"
-                and usage.request_count == 1 and usage.input_tokens > 0
-                and not state.request_is_resumed and not state.provider_compaction_applied
-            ):
-                prefix = MeasuredArchivePrefix(
-                    state.config.provider, state.config.model, state.messages, state.tool_definitions, usage.input_tokens,
-                )
+            rows, positions = await self.prepare_in_background(self._archive_rows, state)
             # A previous checkpoint may already cover everything before the
             # recovered batch. Its system prefix alone needs no archive call.
             summary = (compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None)
-            summary = summary or await compaction.consolidate_history(
-                await self.prepare_in_background(deepcopy, consolidation_prefix),
-                prefix,
-            )
+            summary = summary or await compaction.consolidate_history(rows, state.measured_prefix())
             if not summary:
                 raise ContextWindowExceededError(
                     session_key=state.config.session_key,
@@ -668,8 +722,16 @@ class ContextGovernor:
                 [{"role": "user", "content": SUMMARY_CONTINUATION_TEXT}]
                 if needs_opener or not any(m.get("role") == "user" for m in delta_messages) else []
             )
+            if isinstance(summary, str):
+                summary = HistorySummary(summary)
+            boundary = compaction.raw_accepted_boundary
+            if summary.retained:
+                if summary.retained > len(positions) or positions[-summary.retained] <= 0:
+                    raise ValueError("Cannot map the retained history to the original transcript")
+                boundary = positions[-summary.retained]
+                continuation = with_replay_opener(rows[-summary.retained:])
             summary_transcript = await self.prepare_in_background(
-                self._summary_transcript, compaction, summary,
+                self._summary_transcript, compaction, summary.text,
             )
             prepared = await self.prepare_in_background(
                 self.prepare_messages_for_model, state.config,
@@ -683,7 +745,7 @@ class ContextGovernor:
                 self._fit_pending_file_reads, state.config,
                 prepared,
                 delta_messages,
-                tool_definitions=tool_definitions,
+                tool_definitions=tool_definitions, token_scale=summary.scale,
             )
             # Commit only after the complete request fits, on the owning loop.
             # Source files remain available for a narrower read. Previously
@@ -696,7 +758,7 @@ class ContextGovernor:
             # establish a new provider-owned state at the rewritten boundary.
             state.conversation.replace_transcript(compaction.raw_messages)
             state.usage = None
-            await state.commit_summary(summary, compaction.raw_accepted_boundary, replacements)
+            await state.commit_summary(summary.text, boundary, replacements)
         except (Exception, asyncio.CancelledError) as exc:
             await state.events.emit(
                 ContextCompactionEvent(

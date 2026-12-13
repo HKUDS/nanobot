@@ -10,7 +10,7 @@ for (const width of [360, 1024]) {
     for (let index = 0; index < 4; index++) {
       const row = page.getByTestId("activity-step").nth(index);
       const stats = row.getByTestId("activity-diff-pair");
-      await expect(stats).toHaveText(index === 1 ? "+33-0" : "+12345-6789");
+      await expect(stats).toHaveText(index === 1 ? "+33" : "+12345-6789");
       const geometry = await row.evaluate((element) => {
         const path = element.querySelector('[data-testid="activity-file-reference"]')!.getBoundingClientRect();
         const stats = element.querySelector('[data-testid="activity-diff-pair"]')!.getBoundingClientRect();

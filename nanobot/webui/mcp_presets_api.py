@@ -33,7 +33,7 @@ from nanobot.config.schema import Config, MCPServerConfig
 from nanobot.utils.helpers import ensure_dir
 from nanobot.webui.mcp_presets import MCP_PRESETS, McpPreset, McpPresetField
 from nanobot.webui.mentions import MENTION_NAME, mention_rows
-from nanobot.webui.settings_contracts import QueryParams, parameter_value
+from nanobot.webui.settings_contracts import MutationParams, QueryParams, parameter_value
 from nanobot.webui.settings_contracts import query_first as _query_first
 
 if TYPE_CHECKING:
@@ -255,12 +255,16 @@ def _resolve_field_value(
 
 
 def _proxy_enabled(query: QueryParams, current: bool = False) -> bool:
-    raw = _query_first(query, "use_proxy")
+    raw = parameter_value(query, "use_proxy")
     if raw is None:
+        if isinstance(query, MutationParams) and "use_proxy" in query:
+            raise McpPresetError("use_proxy must be true or false")
         return current
-    if raw.lower() not in {"true", "false"}:
-        raise McpPresetError("use_proxy must be true or false")
-    return raw.lower() == "true"
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str) and raw.lower() in {"true", "false"}:
+        return raw.lower() == "true"
+    raise McpPresetError("use_proxy must be true or false")
 
 
 def _validate_proxy(cfg: MCPServerConfig, network: NetworkConfig) -> None:
@@ -1030,13 +1034,22 @@ def _custom_server_from_query(query: QueryParams) -> tuple[str, MCPServerConfig]
     command = (_query_first(query, "command") or "").strip()
     url = (_query_first(query, "url") or "").strip()
     headers = _parse_string_map(parameter_value(query, "headers"))
-    raw_timeout = (_query_first(query, "tool_timeout") or "").strip()
+    raw_timeout = parameter_value(query, "tool_timeout")
     tool_timeout = _DEFAULT_CUSTOM_TIMEOUT
-    if raw_timeout:
-        try:
-            tool_timeout = max(5, min(int(raw_timeout), 600))
-        except ValueError as exc:
-            raise McpPresetError("tool_timeout must be an integer") from exc
+    if raw_timeout is not None and raw_timeout != "":
+        if isinstance(raw_timeout, bool):
+            raise McpPresetError("tool_timeout must be an integer")
+        if isinstance(raw_timeout, int):
+            tool_timeout = max(5, min(raw_timeout, 600))
+        elif isinstance(raw_timeout, str):
+            stripped_timeout = raw_timeout.strip()
+            if stripped_timeout:
+                try:
+                    tool_timeout = max(5, min(int(stripped_timeout), 600))
+                except ValueError as exc:
+                    raise McpPresetError("tool_timeout must be an integer") from exc
+        else:
+            raise McpPresetError("tool_timeout must be an integer")
     cfg = _build_mcp_server_config(
         transport_raw=_query_first(query, "transport"),
         command=command,

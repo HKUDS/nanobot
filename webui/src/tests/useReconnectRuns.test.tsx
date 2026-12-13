@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { useNanobotStream } from "@/hooks/useNanobotStream";
-import { useSessionHistory } from "@/hooks/useSessionHistory";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import type { WebuiThreadPersistedPayload } from "@/lib/types";
@@ -25,10 +24,18 @@ class TestSocket {
   }
 }
 
+function useHistoryOnly(key: string | null) {
+  const { messages, messagesKey, messagesReady, history, refreshHistory, loadOlder } = useNanobotStream(
+    null, undefined, false, undefined, undefined, undefined, { key },
+  );
+  return { messages, messagesKey, messagesReady, ...history, refresh: refreshHistory, loadOlder };
+}
+
 function completedThread(chatId = "inactive", turnId = "turn-old"): WebuiThreadPersistedPayload {
   return {
-    schemaVersion: 1,
+    schemaVersion: 3,
     projection: "events",
+    completed_turn_ids: [turnId],
     has_pending_tool_calls: false,
     events: [
       { event: "user_message", chat_id: chatId, turn_id: turnId, text: "Take your time", starts_turn: true },
@@ -574,6 +581,7 @@ describe("durable run recovery", () => {
     const cached = completedThread();
     cached.events = cached.events.slice(0, 2);
     cached.events[1] = { event: "message", chat_id: "inactive", turn_id: "turn-old", text: "Partial" };
+    cached.completed_turn_ids = [];
     cached.has_pending_tool_calls = true;
     cached.active_turn_id = "turn-old";
     cached.revision = "active-page";
@@ -588,7 +596,7 @@ describe("durable run recovery", () => {
       <ClientProvider client={shared.client} token="renewed-token">{children}</ClientProvider>
     );
     const sharedMounted = renderHook(() => {
-      const history = useSessionHistory("websocket:inactive");
+      const history = useHistoryOnly("websocket:inactive");
       useEffect(() => {
         let refreshOnOpen = false;
         return shared.client.onStatus((status) => {
@@ -635,7 +643,7 @@ describe("durable run recovery", () => {
         <ClientProvider client={client} token="renewed-token">{children}</ClientProvider>
       );
       const mounted = renderHook(() => {
-        const history = useSessionHistory("websocket:inactive");
+        const history = useHistoryOnly("websocket:inactive");
         const stream = useNanobotStream(
           "inactive", history.messages, history.hasPendingToolCalls,
           undefined, undefined, history.completedTurnIds,
@@ -699,6 +707,7 @@ describe("durable run recovery", () => {
     for (const timing of ["before", "during"] as const) {
       const stale = completedThread();
       stale.events = stale.events.slice(0, 1);
+      stale.completed_turn_ids = [];
       stale.has_pending_tool_calls = true;
       stale.active_turn_id = "turn-old";
       const reads: Array<(response: Response) => void> = [];
@@ -714,7 +723,7 @@ describe("durable run recovery", () => {
       const wrapper = ({ children }: { children: ReactNode }) => (
         <ClientProvider client={client} token="renewed-token">{children}</ClientProvider>
       );
-      const mounted = renderHook(() => useSessionHistory("websocket:inactive"), { wrapper });
+      const mounted = renderHook(() => useHistoryOnly("websocket:inactive"), { wrapper });
       expect(fetchMock, timing).toHaveBeenCalledTimes(1);
       if (timing === "before") await reopen();
       else await act(async () => { sockets.at(-1)!.open(); });
@@ -730,8 +739,7 @@ describe("durable run recovery", () => {
     }
   });
 
-  it("settles completed chats across inactive, mixed running, and older metadata-less hosts", async () => {
-    // The oldest protocol-1 host need not supply active_turn_id or completed_turn_ids.
+  it("settles completed chats across inactive and mixed running chats", async () => {
     const body = completedThread();
     const firstFetch = vi.fn().mockResolvedValue(response(body));
     vi.stubGlobal("fetch", firstFetch);
@@ -759,6 +767,7 @@ describe("durable run recovery", () => {
 
     const runningBody = completedThread("running", "turn-running");
     runningBody.events = runningBody.events.slice(0, 1);
+    runningBody.completed_turn_ids = [];
     runningBody.has_pending_tool_calls = true;
     runningBody.active_turn_id = "turn-running";
     const secondFetch = vi.fn().mockImplementation((url: string) => Promise.resolve(response(
@@ -778,25 +787,13 @@ describe("durable run recovery", () => {
     expect(second.client.hasUnsettledRun("running")).toBe(true);
     expect(runStatus).toHaveBeenCalledTimes(3);
     second.close();
-    resetScenario();
-
-    const olderHostBody = completedThread();
-    Reflect.deleteProperty(olderHostBody, "has_pending_tool_calls");
-    olderHostBody.completed_turn_ids = ["turn-old"];
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(olderHostBody)));
-    const third = setup();
-    third.running();
-    await third.reopen();
-    expect(third.client.getRunState("inactive").startedAt).toBeNull();
-    expect(third.client.hasUnsettledRun("inactive")).toBe(false);
-    expect(webuiThreadCache.get("websocket:inactive")).toEqual(olderHostBody);
-    third.close();
   });
 
   it("keeps runs unresolved on failed reads, missing metadata, stale snapshots, ACK-lost sends, and non-terminal pages", async () => {
     for (const failure of ["failed read", "missing activity state"] as const) {
       const body = completedThread();
       Reflect.deleteProperty(body, "has_pending_tool_calls");
+      body.completed_turn_ids = [];
       body.events = body.events.slice(0, 2);
       const fetchMock = failure === "failed read"
         ? vi.fn().mockRejectedValue(new Error("offline"))

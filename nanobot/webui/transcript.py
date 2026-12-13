@@ -725,19 +725,37 @@ def _user_recovery_signature(event: dict[str, Any]) -> str:
     return json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _index_recoverable_session_turns(
+    session_turns: Sequence[_SessionBackfillTurn],
+) -> dict[str, _SessionBackfillTurn | None]:
+    by_signature: dict[str, _SessionBackfillTurn | None] = {}
+    for turn in session_turns:
+        signature = _user_recovery_signature(turn.user_event)
+        if signature in by_signature:
+            by_signature[signature] = None
+        else:
+            by_signature[signature] = turn if turn.assistant_records else None
+    return by_signature
+
+
 def _find_recoverable_session_turn(
     session_turns: list[_SessionBackfillTurn],
     user_events: list[dict[str, Any]],
+    *,
+    recoverable_by_signature: Mapping[str, _SessionBackfillTurn | None] | None = None,
 ) -> _SessionBackfillTurn | None:
-    if len(user_events) != 1:
+    if len(user_events) != 1 or not session_turns:
         return None
     signature = _user_recovery_signature(user_events[0])
-    matches = [
-        turn
-        for turn in session_turns
-        if _user_recovery_signature(turn.user_event) == signature
-    ]
-    return matches[0] if len(matches) == 1 and matches[0].assistant_records else None
+    if recoverable_by_signature is not None:
+        return recoverable_by_signature.get(signature)
+    matched: _SessionBackfillTurn | None = None
+    for turn in session_turns:
+        if _user_recovery_signature(turn.user_event) == signature:
+            if matched is not None:
+                return None
+            matched = turn
+    return matched if matched is not None and matched.assistant_records else None
 
 
 def _is_recoverable_answer_record(record: dict[str, Any]) -> bool:
@@ -787,6 +805,7 @@ def _recover_incomplete_turns(
     session_turns: list[_SessionBackfillTurn],
 ) -> list[dict[str, Any]]:
     recovered: list[dict[str, Any]] = []
+    recoverable_by_signature: dict[str, _SessionBackfillTurn | None] | None = None
     for turn in split_transcript_turns(lines):
         turn_end = turn[-1] if turn else None
         if (
@@ -798,7 +817,16 @@ def _recover_incomplete_turns(
             continue
 
         user_events = [record for record in turn if record.get("event") == "user"]
-        session_turn = _find_recoverable_session_turn(session_turns, user_events)
+        if len(user_events) != 1 or not session_turns:
+            recovered.extend(turn)
+            continue
+        if recoverable_by_signature is None:
+            recoverable_by_signature = _index_recoverable_session_turns(session_turns)
+        session_turn = _find_recoverable_session_turn(
+            session_turns,
+            user_events,
+            recoverable_by_signature=recoverable_by_signature,
+        )
         if session_turn is None:
             recovered.extend(turn)
             continue

@@ -6,7 +6,13 @@ import { historyContentSnapshot, projectWebuiThreadMessages, sameHistoryContent 
 import { joinThreadFragments } from "@/lib/thread-page-fragments";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
 import type { PromptIndex, ThreadProjectionEvent, UIMessage, WebuiThreadPersistedPayload } from "@/lib/types";
-import { type PromptAnchor, userPromptAnchors } from "@/components/thread/promptNavigation";
+import {
+  cachedUserPromptAnchors,
+  samePromptUserMessage,
+  type PromptAnchor,
+  type PromptAnchorCache,
+  userPromptAnchors,
+} from "@/components/thread/promptNavigation";
 
 interface HistoryPage {
   messages: UIMessage[];
@@ -198,9 +204,10 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     }
     return { ids, inputIds, turns };
   }, [index]);
+  const disabledCache = useRef<PromptAnchorCache | null>(null);
   const localCache = useRef<{ index: typeof index; users: UIMessage[]; responses: string; prompts: PromptAnchor[] }>();
   const prompts = useMemo(() => {
-    if (!enabled) return userPromptAnchors(messages);
+    if (!enabled) return cachedUserPromptAnchors(disabledCache, messages);
     if (!currentScope || index?.key !== key) return [];
     // Live rows can still have optimistic render ids after admission. Match the
     // host's unambiguous original transport id and content, not text alone.
@@ -220,7 +227,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     }
     const cached = localCache.current;
     if (cached?.index === index && cached.responses === responses && users.length === cached.users.length
-      && users.every((user, position) => user === cached.users[position])) return cached.prompts;
+      && users.every((user, position) => samePromptUserMessage(user, cached.users[position]))) return cached.prompts;
     const localIds = new Set(users.map((message) => message.id));
     const local = userPromptAnchors(messages).filter((prompt) => localIds.has(prompt.id));
     // Directory order is logical admission order. Unknown legacy times are zero,
