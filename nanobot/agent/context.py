@@ -375,7 +375,7 @@ class ContextBuilder:
             if not raw and not has_references:
                 continue
             mime = detect_image_mime(raw) or mimetypes.guess_type(path)[0]
-            if not mime or not mime.startswith("image/"):
+            if not mime or not mime.startswith("image/") or mime == "image/svg+xml":
                 continue
             if has_references:
                 slots.append((f"[Image #{len(slots) + 1}: {p.name}]", bool(raw)))
