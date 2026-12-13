@@ -149,13 +149,17 @@ class GitStore:
     def auto_commit(self, message: str) -> str | None:
         """Stage tracked memory files and commit if there are changes.
 
-        Returns the short commit SHA, or None if nothing to commit.
+        Return the short commit SHA, or None if skipped or nothing changed.
         """
         if not self.is_initialized():
             return None
 
         try:
             from dulwich import porcelain
+
+            if any(porcelain.get_tree_changes(str(self._workspace)).values()):
+                logger.warning("Skipping memory auto-commit: the Git index has staged changes")
+                return None
 
             # Stage first so Dulwich refreshes the content hashes.  A status
             # check can miss rapid same-size rewrites when the filesystem also

@@ -75,6 +75,25 @@ class TestBuildGitignore:
 
 
 class TestAutoCommit:
+    @pytest.mark.parametrize("staged_path", ["draft.txt", "SOUL.md"])
+    def test_auto_commit_preserves_user_index(self, tmp_path, git, staged_path):
+        from dulwich import porcelain
+
+        porcelain.init(str(tmp_path)).close()
+        soul = tmp_path / "SOUL.md"
+        soul.write_text("initial")
+        assert git.auto_commit("initial")
+        draft = tmp_path / staged_path
+        draft.write_text("user draft")
+        porcelain.add(str(tmp_path), paths=[str(draft)])
+        index = tmp_path / ".git" / "index"
+        staged = index.read_bytes()
+        soul.write_text("dream update")
+
+        assert git.auto_commit("dream: update") is None
+        assert index.read_bytes() == staged
+        assert len(git.log()) == 1
+
     def test_auto_commit_noop_and_change_logging(self, tmp_path):
         uninit = GitStore(tmp_path / "uninit", tracked_files=TRACKED)
         assert uninit.auto_commit("test") is None
