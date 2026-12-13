@@ -1243,6 +1243,29 @@ describe("NanobotTui session navigation", () => {
       const postLoadFrame = s.captureCharFrame()
       expect(postLoadFrame).toContain("◆ Live WS override wins")
       expect(postLoadFrame).toContain("Added during initial load")
+
+      // Switching sessions while a refreshSessionMenu fetch is in flight does not clobber the new session's metadata
+      holdNextSessionsFetch = true
+      app.accept({ event: "sessions_changed" })
+      await waitUntil(() => releaseHeldSessionsFetch !== undefined)
+      ;(app as unknown as { switchSession(session: {
+        chatId: string
+        title: string
+        preview: string
+        pinned: boolean
+        modelPreset: string
+      }): void }).switchSession({
+        chatId: "other",
+        title: "Release checklist",
+        preview: "Ship it",
+        pinned: false,
+        modelPreset: "pro",
+      })
+      releaseHeldSessionsFetch!()
+      releaseHeldSessionsFetch = undefined
+      await s.flush()
+      expect((app as unknown as { sessionTitle: string }).sessionTitle).toBe("Release checklist")
+      expect((app as unknown as { modelPreset: string | null }).modelPreset).toBe("pro")
     } finally {
       globalThis.fetch = original
     }
