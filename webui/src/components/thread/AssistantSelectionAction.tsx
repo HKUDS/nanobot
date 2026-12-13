@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
+import { selectionInk } from "./SelectionInk";
 
 const MAX_QUOTED_CONTEXT_CHARS = 4_000;
 
@@ -37,34 +38,6 @@ function selectedRangeRect(range: Range): DOMRect | null {
   const rect = range.getBoundingClientRect();
   if (rect.width > 0 || rect.height > 0) return rect;
   return range.getClientRects()[0] ?? null;
-}
-
-function selectionInk(range: Range, selectable: HTMLElement) {
-  const node = range.commonAncestorContainer;
-  const block = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
-    "p, h1, h2, h3, h4, h5, h6, li, .whitespace-pre-wrap",
-  );
-  if (!block || !selectable.contains(block) || block.closest("pre, table") ||
-      block.querySelector("pre, ul, ol, p, img, svg:not(.selection-ink), .katex")) return null;
-
-  const bounds = block.getBoundingClientRect();
-  const fragments = Array.from(range.getClientRects()).filter(r => r.width && r.height)
-    .sort((a, b) => a.top - b.top || a.left - b.left);
-  const lines: DOMRect[] = [];
-  for (const r of fragments) {
-    const last = lines.at(-1);
-    // Adjacent inline elements can contribute overlapping boxes on the same line.
-    if (last && r.top < last.bottom - Math.min(r.height, last.height) / 2 &&
-        r.left <= last.right + 1 && r.right >= last.left - 1) {
-      const left = Math.min(last.left, r.left);
-      last.width = Math.max(last.right, r.right) - left;
-      last.x = left;
-      last.height = Math.max(last.bottom, r.bottom) - last.top;
-    } else {
-      lines.push(new DOMRect(r.left, r.top, r.width, r.height));
-    }
-  }
-  return lines.length ? { block, bounds, lines } : null;
 }
 
 function normalizedSelectionText(selection: Selection): string {
@@ -109,16 +82,12 @@ export function AssistantSelectionAction({
     element.style.translate = `${shiftX}px ${shiftY}px`;
     const ink = action.ink;
     if (!ink) return;
-    ink.block.dataset.selectionInkHost = "";
     const observer = new ResizeObserver(() => {
       const { width, height } = ink.block.getBoundingClientRect();
       if (width !== ink.bounds.width || height !== ink.bounds.height) setAction(null);
     });
     observer.observe(ink.block);
-    return () => {
-      observer.disconnect();
-      delete ink.block.dataset.selectionInkHost;
-    };
+    return () => observer.disconnect();
   }, [action]);
 
   useEffect(() => {
@@ -153,7 +122,7 @@ export function AssistantSelectionAction({
           left: rect.left + rect.width / 2,
           top: above ? rect.top - 8 : rect.bottom + 8,
           above,
-          ink: selection.rangeCount === 1 ? selectionInk(range, start) : null,
+          ink: selection.rangeCount === 1 ? selectionInk(range, "selection") : null,
         });
       });
     };
@@ -203,12 +172,7 @@ export function AssistantSelectionAction({
     setAction(null);
   };
   return createPortal(<>
-    {ink && createPortal(
-      <svg aria-hidden="true" className="selection-ink pointer-events-none absolute inset-0 h-full w-full select-none fill-primary opacity-[0.15]">
-        {ink.lines.map((r, i) => <rect key={i} x={r.left - ink.bounds.left} y={r.top - ink.bounds.top}
-          width={r.width} height={r.height} rx={4} />)}
-      </svg>, ink.block,
-    )}
+    {ink?.overlay}
     <div
       className="fixed z-[80]"
       style={{

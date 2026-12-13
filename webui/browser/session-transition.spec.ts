@@ -40,6 +40,8 @@ test("collects passages in reading order without losing the draft or the source 
   };
   await input.fill("Compare these");
   await pick(1);
+  const firstInk = lines.nth(1).locator(".selection-ink rect");
+  await expect(firstInk).toHaveAttribute("rx", "4");
   await expect(input).not.toBeFocused();
   await pick(1);
   await pick(24, true);
@@ -51,9 +53,12 @@ test("collects passages in reading order without losing the draft or the source 
   await expect(input).toHaveValue("Compare these");
   await quotes.getByRole("button", { name: /A long conversation/ }).first().click();
   await expect(lines.nth(1)).toBeInViewport();
-  await expect.poll(() => page.evaluate(() => CSS.highlights.get("draft-quote")?.size)).toBe(2);
+  await expect(firstInk).toBeVisible();
+  await lines.nth(1).evaluate(p => { p.style.maxWidth = "20ch"; });
+  await expect(firstInk.nth(1)).toHaveAttribute("rx", "4");
   await page.getByRole("button", { name: "Remove quote 1" }).click();
-  await expect.poll(() => page.evaluate(() => CSS.highlights.get("draft-quote")?.size)).toBe(1);
+  await expect(firstInk).toHaveCount(0);
+  await expect(lines.nth(24).locator(".selection-ink rect")).toHaveAttribute("rx", "4");
   await quotes.getByRole("button", { name: /A long conversation/ }).click();
   await expect(lines.nth(24)).toBeInViewport();
 });

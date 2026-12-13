@@ -26,7 +26,7 @@ import { latestSubagentInputKey } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
 import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
 import type { QuoteSelection } from "./AssistantSelectionAction";
-import { revealQuote, useQuoteHighlights } from "./quote-ranges";
+import { QuoteHighlights, revealQuote } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -712,7 +712,6 @@ function ThreadShellContent({
     }
   }, [messageCache, temporaryChatIds]);
 
-  useQuoteHighlights(shellRef, quotedContext);
   const quotedUnits = useMemo(() => Array.isArray(quotedContext)
     ? new Set(quotedContext.map(item => item.source?.unit).filter((unit): unit is string => !!unit))
     : undefined, [quotedContext]);
@@ -1656,6 +1655,7 @@ function ThreadShellContent({
           </div>
         ) : null}
         {headerPortalTarget === undefined ? threadHeader : null}
+        {conversationElement && Array.isArray(quotedContext) && <QuoteHighlights root={conversationElement} quotes={quotedContext} />}
         <FilePreviewAvailabilityProvider
           resolve={previewSessionKey ? resolveFilePreviewAvailability : undefined}
         >
