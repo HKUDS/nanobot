@@ -4,6 +4,7 @@ from typing import Annotated
 from unittest.mock import AsyncMock
 
 import pytest
+from loguru import logger
 from mcp import types
 from mcp.server import Server
 from mcp.server.fastmcp import FastMCP
@@ -54,8 +55,14 @@ async def test_fastmcp_decimal_and_unicode_constraints(tool_name, valid, invalid
         assert calls == [valid, valid]
 
 
-@pytest.mark.parametrize("read_only, value", [(False, "private-value"), (True, "connection closed")])
-async def test_invalid_tool_output_is_not_a_disconnect(read_only, value):
+@pytest.mark.parametrize("read_only, id_schema, output", [
+    (False, {"type": "integer"}, {"id": "private-value"}),
+    (True, {"type": "integer"}, {"id": "connection closed: private-value"}),
+    (True, {"type": "session terminated: private-value"}, {"id": 1}),
+    (True, {"$ref": "#/connection closed: private-value"}, {"id": 1}),
+    (True, {"type": "integer"}, None),
+])
+async def test_invalid_tool_output_is_not_a_disconnect(read_only, id_schema, output):
     server = Server("orders")
     calls = []
 
@@ -64,24 +71,30 @@ async def test_invalid_tool_output_is_not_a_disconnect(read_only, value):
         return [types.Tool(
             name="order", inputSchema={"type": "object"},
             annotations=types.ToolAnnotations(readOnlyHint=read_only),
-            outputSchema={"type": "object", "properties": {"id": {"type": "integer"}}},
+            outputSchema={"type": "object", "properties": {"id": id_schema}},
         )]
 
     @server.call_tool()
     async def order(name, arguments):
         calls.append(name)
-        return types.CallToolResult(content=[], structuredContent={"id": value})
+        return types.CallToolResult(content=[], structuredContent=output)
 
     async with create_connected_server_and_client_session(server) as client:
         definition = (await client.list_tools()).tools[0]
         wrapper = MCPToolWrapper(client, "orders", definition, server_info=MCPServerInfo("orders"))
         reconnect = AsyncMock(return_value=wrapper)
         wrapper.set_reconnect_handler(reconnect)
-        result = await wrapper.execute()
+        logs = []
+        sink = logger.add(logs.append)
+        try:
+            result = await wrapper.execute()
+        finally:
+            logger.remove(sink)
 
     reconnect.assert_not_awaited()
     assert calls == ["order"]
     assert is_tool_error_result(result)
     assert "output schema" in result
     assert "outcome is unknown" in result
-    assert value not in result
+    assert "private-value" not in result
+    assert all("private-value" not in message for message in logs)
