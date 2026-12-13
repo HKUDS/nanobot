@@ -41,14 +41,15 @@ def _make_config(**overrides) -> EmailConfig:
 
 def _make_raw_email(
     from_addr: str = "alice@example.com",
-    subject: str = "Hello",
+    subject: str | None = "Hello",
     body: str = "This is the body.",
     auth_results: str | list[str] | None = None,
 ) -> bytes:
     msg = EmailMessage()
     msg["From"] = from_addr
     msg["To"] = "bot@example.com"
-    msg["Subject"] = subject
+    if subject is not None:
+        msg["Subject"] = subject
     msg["Message-ID"] = "<m1@example.com>"
     if isinstance(auth_results, str):
         msg["Authentication-Results"] = auth_results
@@ -676,6 +677,25 @@ async def test_start_consent_and_post_action_delivery_gating(monkeypatch) -> Non
         mp.setattr(partial_ch, "_apply_post_actions_batch", partial_actions.extend)
         await partial_ch.start()
     assert partial_actions == ["123"]
+
+
+@pytest.mark.asyncio
+async def test_subjectless_mail_respects_disabled_auto_reply(monkeypatch) -> None:
+    channel = EmailChannel(_make_config(auto_reply_enabled=False, mark_seen=False), MessageBus())
+    imap = _make_fake_imap(_make_raw_email(subject=None))
+    sent = []
+
+    async def accept(**kwargs):
+        await channel.stop()
+        return True
+
+    monkeypatch.setattr(channel, "_open_imap_client", lambda **_: imap)
+    monkeypatch.setattr(channel, "_handle_message", accept)
+    monkeypatch.setattr(channel, "_smtp_send", sent.append)
+    await asyncio.wait_for(channel.start(), timeout=3)
+    with pytest.raises(DeliveryRejectedError, match="auto_reply_enabled"):
+        await channel.send(OutboundMessage(channel="email", chat_id="alice@example.com", content="reply"))
+    assert not sent
 
 
 @pytest.mark.asyncio
