@@ -158,6 +158,26 @@ def test_added_columns_allow_all_session_write_paths(tmp_path, monkeypatch):
             assert rows and all(row == (None, 1) for row in rows)
 
 
+def test_checkpoint_preserves_newer_session_edits_and_queued_input(tmp_path):
+    store = SqliteSessionStore(tmp_path)
+    store.initialize()
+    draft = _session()
+    store.save(draft)
+    followup = dict(draft.metadata["pending_user_followups"][0], id="later", content="correction")
+    assert store.update_metadata(draft.key, {"title": "Renamed", "pending_user_followups": [followup]})
+    draft.metadata["runtime_checkpoint"]["iteration"] = 2
+    with store.transaction() as db:
+        db.execute("""CREATE TEMP TRIGGER keep_queue BEFORE DELETE ON pending_inputs
+                      BEGIN SELECT RAISE(ABORT, 'checkpoint rewrote queued input'); END""")
+        store.save_runtime_checkpoint(draft)
+
+    stored = store.load(draft.key)
+    assert stored is not None
+    assert stored.metadata["title"] == "Renamed"
+    assert stored.metadata["pending_user_followups"] == [followup]
+    assert stored.metadata["runtime_checkpoint"]["iteration"] == 2
+
+
 def test_future_schema_is_rejected_without_modifying_database(tmp_path):
     store = SqliteSessionStore(tmp_path)
     store.initialize()

@@ -396,9 +396,7 @@ class SqliteSessionStore:
             return False
 
     @staticmethod
-    def _write_metadata(db: sqlite3.Connection, key: str, values: dict[str, Any], *, bump_revision: bool = True) -> None:
-        metadata = dict(values)
-        checkpoint = metadata.pop(_CHECKPOINT, None)
+    def _write_checkpoint(db: sqlite3.Connection, key: str, checkpoint: object) -> None:
         if checkpoint is None:
             db.execute("DELETE FROM checkpoints WHERE session_key=?", (key,))
         else:
@@ -406,6 +404,11 @@ class SqliteSessionStore:
                 "INSERT INTO checkpoints (session_key, record) VALUES (?, ?) ON CONFLICT(session_key) DO UPDATE SET record=excluded.record",
                 (key, _encode(checkpoint)),
             )
+
+    @classmethod
+    def _write_metadata(cls, db: sqlite3.Connection, key: str, values: dict[str, Any], *, bump_revision: bool = True) -> None:
+        metadata = dict(values)
+        cls._write_checkpoint(db, key, metadata.pop(_CHECKPOINT, None))
         for kind in _INPUTS:
             inputs = metadata.pop(kind, [])
             if not isinstance(inputs, list):
@@ -512,22 +515,16 @@ class SqliteSessionStore:
 
     def save_runtime_checkpoint(self, session: Session) -> None:
         with self.transaction() as db:
-            row = db.execute("SELECT generation FROM sessions WHERE key=?", (session.key,)).fetchone()
-            if row is None or row[0] != session.generation:
+            # Only the recovery record and provider state belong to this step.
+            updated = db.execute(
+                "UPDATE sessions SET provider_state=?, revision=revision+1 WHERE key=? AND generation=?",
+                (_encode(session.provider_state.to_private_record()) if session.provider_state else None,
+                 session.key, session.generation),
+            )
+            if not updated.rowcount:
                 raise SessionConflictError("checkpoint belongs to a replaced session")
-            metadata = self.read_metadata(session.key)
-            assert metadata is not None
-            values = metadata["metadata"]
-            if _CHECKPOINT in session.metadata:
-                values[_CHECKPOINT] = session.metadata[_CHECKPOINT]
-            else:
-                values.pop(_CHECKPOINT, None)
-            self._write_metadata(db, session.key, values)
+            self._write_checkpoint(db, session.key, session.metadata.get(_CHECKPOINT))
             session.revision += 1
-            db.execute("UPDATE sessions SET provider_state=? WHERE key=?", (
-                _encode(session.provider_state.to_private_record()) if session.provider_state else None,
-                session.key,
-            ))
 
     def update_metadata(self, key: str, updates: dict[str, Any]) -> bool:
         with self.transaction() as db:
