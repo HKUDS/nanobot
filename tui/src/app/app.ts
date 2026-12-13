@@ -2743,6 +2743,7 @@ export class NanobotTui {
     if (this.sessionRefreshInFlight || !this.sessionMenu.visible || this.quitting) return
     this.sessionRefreshInFlight = true
     const loadId = this.sessionLoadId
+    const metadataId = this.sessionMetadataId
     const sidebarVersion = this.sidebarStateVersion
     try {
       const catalog = await fetchSessionCatalog(
@@ -2753,13 +2754,15 @@ export class NanobotTui {
       )
       if (this.quitting) return
       const sessions = this.adoptSessionCatalog(catalog, sidebarVersion)
-      const current = sessions.find((session) => session.chatId === this.client.activeChatId)
-      if (current) {
-        this.activeSessionMetadataPending = false
-        this.sessionTitle = sessionLabel(current)
-        this.applySessionModel(current)
-        this.applySessionScope(current)
-        this.updateTitle()
+      if (metadataId === this.sessionMetadataId) {
+        const current = sessions.find((session) => session.chatId === this.client.activeChatId)
+        if (current) {
+          this.activeSessionMetadataPending = false
+          this.sessionTitle = sessionLabel(current)
+          this.applySessionModel(current)
+          this.applySessionScope(current)
+          this.updateTitle()
+        }
       }
       if (loadId !== this.sessionLoadId || !this.sessionMenu.visible) return
       this.sessionMenu.replace(
