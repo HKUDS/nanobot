@@ -114,10 +114,28 @@ export function ThreadWelcomeMark() {
     const resizeObserver = typeof ResizeObserver === "function"
       ? new ResizeObserver(invalidateBounds)
       : null;
-    if (resizeObserver) {
-      for (let node: HTMLElement | null = mark; node; node = node.parentElement) {
-        resizeObserver.observe(node);
+    // A sibling can move the mark without resizing its fixed-height parent.
+    const mutationObserver = typeof MutationObserver === "function"
+      ? new MutationObserver((records) => {
+        invalidateBounds();
+        for (const record of records) {
+          for (const removed of record.removedNodes) {
+            if (removed instanceof Element) resizeObserver?.unobserve(removed);
+          }
+          for (const added of record.addedNodes) {
+            if (added instanceof Element) resizeObserver?.observe(added);
+          }
+        }
+      })
+      : null;
+    for (let node: HTMLElement | null = mark; node; node = node.parentElement) {
+      resizeObserver?.observe(node);
+      const parent: HTMLElement | null = node.parentElement;
+      if (!parent || parent === document.body || parent === document.documentElement) continue;
+      for (const sibling of parent.children) {
+        if (sibling !== node) resizeObserver?.observe(sibling);
       }
+      mutationObserver?.observe(parent, { childList: true });
     }
     const visualViewport = window.visualViewport;
 
@@ -134,6 +152,7 @@ export function ThreadWelcomeMark() {
     visualViewport?.addEventListener("scroll", invalidateBounds, { passive: true });
     return () => {
       resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerout", onPointerOut);
       window.removeEventListener("blur", hideFocus);
