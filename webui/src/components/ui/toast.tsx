@@ -115,7 +115,10 @@ export function ToastViewport({ children, surface = "global" }: { children: Reac
       const right = Math.max(12, vw - Math.max(left, Math.min(vw - 12, Math.round(rect.right - 12))));
       const top = surface === "catalog" ? undefined
         : doc.documentElement.classList.contains("native-host") && rect.top >= 0 && rect.top < 36
-          ? Math.max(Math.round(rect.top + 12), 48) : Math.round(rect.top + 12);
+          ? Math.max(Math.round(rect.top + 12), 48)
+          : rect.top <= 0
+            ? undefined
+            : `max(${Math.round(rect.top + 12)}px, calc(0.75rem + env(safe-area-inset-top)))`;
       setFrame((prev) => (prev?.left === left && prev?.right === right && prev?.top === top ? prev : { left, right, ...(top !== undefined ? { top } : {}) }));
     };
     update();
