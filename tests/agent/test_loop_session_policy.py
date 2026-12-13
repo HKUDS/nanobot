@@ -300,7 +300,7 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
                 await loop.sessions.state.set_policy(key, policy)
                 assert loop.sessions.state.peek_identity(key).policy == policy
             secret = "synthetic-private-query-测试"
-            text = "synthetic-private-result-" * 1000
+            text = "synthetic-private-result-" * 1000 + "\nlast diagnostic"
             image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,c3ludGhldGlj"}}
             result = [{"type": "text", "text": text}, image] if structured else text
             loop.tools.prepare_call = MagicMock(return_value=(None, {"query": secret}, None))
@@ -328,8 +328,10 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
                 assert content[1] == image
             if privacy == "temporary":
                 assert not offload_root.exists()
-                assert preview.endswith("... (truncated)")
-                assert len(preview) < len(text)
+                assert preview.startswith("synthetic-private-result-")
+                assert preview.endswith("last diagnostic")
+                assert "truncated; not saved" in preview
+                assert len(preview) <= 2048
                 await loop.discard_session(key)
                 assert loop.sessions.get_cached(key) is None
                 assert loop.sessions.read_session_file(key) is None

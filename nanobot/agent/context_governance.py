@@ -55,7 +55,6 @@ from nanobot.utils.helpers import (
     estimate_prompt_tokens_chain,
     maybe_persist_tool_result,
     message_content_blocks,
-    truncate_text,
 )
 from nanobot.utils.runtime import ensure_nonempty_tool_result
 from nanobot.utils.token_encoding import PromptPrefix
@@ -914,47 +913,38 @@ class ContextGovernor:
         if tool_name in TOOL_RESULT_OFFLOAD_EXEMPT_TOOLS or is_discovery_search(config.tools, tool_name):
             return result
 
-        def persist_text(text: str, call_id: str) -> str:
-            content = maybe_persist_tool_result(
+        def normalize_text(text: str, call_id: str) -> str:
+            return maybe_persist_tool_result(
                 config.workspace,
                 config.session_key,
                 call_id,
                 text,
                 max_chars=config.max_tool_result_chars,
             )
-            # Persisted references must retain their complete paths.
-            return truncate_text(content, config.max_tool_result_chars) if config.workspace is None else content
 
-        original_result: object = result
-        try:
-            if isinstance(result, str):
-                return persist_text(result, tool_call_id)
-            if isinstance(result, list):
-                result = cast(list[object], result)
-                blocks: list[dict[str, Any]] = []
-                for raw_block in result:
-                    if not isinstance(raw_block, dict):
-                        return result
-                    block = cast(dict[str, Any], raw_block)
-                    if not isinstance(block.get("type"), str):
-                        return result
-                    if block["type"] == "text" and not isinstance(block.get("text"), str):
-                        return result
-                    blocks.append(block)
-                # Image redaction must not change how neighboring text is normalized.
-                return [
-                    {**block, "text": persist_text(block["text"], f"{tool_call_id}_text_{index}")}
-                    if block["type"] == "text" else block
-                    for index, block in enumerate(blocks)
-                ]
-        except Exception:
-            logger.exception(
-                "Tool result persist failed for {} in {}; using raw result",
-                tool_call_id,
-                config.session_key or "default",
-            )
-            return truncate_text(result, config.max_tool_result_chars) if isinstance(result, str) else original_result
-        return result
+        if isinstance(result, str):
+            return normalize_text(result, tool_call_id)
+        if not isinstance(result, list):
+            return result
+
+        # Validate the whole list before writing any block.
+        result = cast(list[object], result)
+        blocks: list[dict[str, Any]] = []
+        for raw_block in result:
+            if not isinstance(raw_block, dict):
+                return result
+            block = cast(dict[str, Any], raw_block)
+            if not isinstance(block.get("type"), str):
+                return result
+            if block["type"] == "text" and not isinstance(block.get("text"), str):
+                return result
+            blocks.append(block)
+        # Image redaction must not change how neighboring text is normalized.
+        return [
+            {**block, "text": normalize_text(block["text"], f"{tool_call_id}_text_{index}")}
+            if block["type"] == "text" else block
+            for index, block in enumerate(blocks)
+        ]
 
     @staticmethod
     def strip_placeholder_assistant_messages(

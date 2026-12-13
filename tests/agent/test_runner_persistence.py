@@ -63,6 +63,15 @@ async def test_tool_result_offload_normalization_and_preview_budgets(tmp_path):
     assert ContextGovernor.normalize_tool_result(config, call_id, "exec", reference) == reference
     assert (tiny_dir / path).read_text(encoding="utf-8") == raw
 
+    config.workspace = None
+    for budget in (1, 2, 3, 16, 64):
+        config.max_tool_result_chars = budget
+        preview = ContextGovernor.normalize_tool_result(config, call_id, "exec", content)
+        assert 0 < len(preview) <= budget
+        if budget >= 3:
+            assert preview.startswith(content[0]) and preview.endswith(content[-1])
+        assert ContextGovernor.normalize_tool_result(config, call_id, "exec", preview) == preview
+
     # 4. Grep page survives default result normalization without offloading
     grep_dir = tmp_path / "grep"
     grep_dir.mkdir()
@@ -297,23 +306,24 @@ async def test_runner_persists_large_results_skips_read_file_and_handles_failure
     fail_provider.chat_stream_with_retry = fail_chat
     fail_tools = MagicMock()
     fail_tools.get_definitions.return_value = []
-    fail_tools.execute = AsyncMock(return_value="tool result")
+    fail_tools.execute = AsyncMock(return_value=raw_result)
 
-    with patch(
-        "nanobot.agent.context_governance.maybe_persist_tool_result",
-        side_effect=RuntimeError("disk full"),
-    ):
+    with patch("nanobot.utils.helpers._write_text_atomic", side_effect=OSError("disk full")) as write:
         fail_result = await AgentRunner().run(make_run_spec(
             fail_provider,
             initial_messages=[{"role": "user", "content": "do task"}],
             tools=fail_tools,
             model="test-model",
             max_iterations=2,
+            workspace=tmp_path,
             max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
         ))
     assert fail_result.final_content == "done"
-    fail_tool_msg = next(msg for msg in captured_fail_call if msg.get("role") == "tool")
-    assert fail_tool_msg["content"] == "tool result"
+    preview = next(msg["content"] for msg in captured_fail_call if msg.get("role") == "tool")
+    assert preview.startswith("start-") and preview.endswith("-end-marker")
+    assert "truncated; save failed" in preview and "disk full" not in preview
+    assert len(preview) <= _MAX_TOOL_RESULT_CHARS
+    write.assert_called_once()
 
 
 async def test_mixed_content_and_workspace_switch_reference_isolation(tmp_path):
@@ -363,6 +373,16 @@ async def test_mixed_content_and_workspace_switch_reference_isolation(tmp_path):
     readback = await reader.execute(path=".nanobot/tool-results/mixed/mixed_text_0.txt")
     assert raw in readback
     assert messages[-1]["content"][0]["text"] == raw
+
+    # A failed write must not undo an earlier reference or expose raw neighboring text.
+    blocks = [*messages[-1]["content"], {"type": "text", "text": raw}, {"type": "text", "text": "ok"}]
+    with patch("nanobot.utils.helpers._write_text_atomic", side_effect=OSError("disk full")):
+        partial = governor.normalize_tool_result(config, "mixed", "custom_image_tool", blocks)
+    assert partial[0]["text"] == reference and partial[1] == image
+    preview = partial[2]["text"]
+    assert preview.startswith("start-") and preview.endswith("-end")
+    assert "truncated; save failed" in preview and len(preview) <= 2048
+    assert partial[3]["text"] == "ok" and blocks[2]["text"] == raw
 
     # 2. Result reference survives workspace switch without bypassing restricted mode
     first = tmp_path / "first"
