@@ -950,6 +950,35 @@ def test_proxy_settings_across_presets_oauth_custom_and_import(
             }})]})
             assert load_config().tools.mcp_servers["company-docs"].use_proxy is use_proxy
 
+    # 4b. Import preserves oauthClientMetadataUrl and rejects invalid values
+    with monkeypatch.context() as mp:
+        _use_config(tmp_path / "import_oauth_metadata_url", mp)
+        metadata_url = "https://example.com/oauth/client.json"
+        custom_mcp_action("import", {"config": [json.dumps({"mcpServers": {
+            "oauth-docs": {
+                "url": "https://docs.example.com/mcp",
+                "auth": "oauth",
+                "oauthClientMetadataUrl": metadata_url,
+            },
+        }})]})
+        assert load_config().tools.mcp_servers["oauth-docs"].oauth_client_metadata_url == metadata_url
+        with pytest.raises(McpPresetError, match="oauthClientMetadataUrl must be a string"):
+            custom_mcp_action("import", {"config": [json.dumps({"mcpServers": {
+                "bad-type": {
+                    "url": "https://docs.example.com/mcp",
+                    "auth": "oauth",
+                    "oauthClientMetadataUrl": 123,
+                },
+            }})]})
+        with pytest.raises(McpPresetError, match="https"):
+            custom_mcp_action("import", {"config": [json.dumps({"mcpServers": {
+                "bad-scheme": {
+                    "url": "https://docs.example.com/mcp",
+                    "auth": "oauth",
+                    "oauthClientMetadataUrl": "http://example.com/oauth/client.json",
+                },
+            }})]})
+
     # 5. Re-enabling a preset preserves existing proxy choice unless overridden
     with monkeypatch.context() as mp:
         _configure_shared_proxy(tmp_path / "enable_preserves_proxy", mp)
