@@ -646,6 +646,14 @@ class _MCPWrapperBase(Tool):
                 logger.warning("MCP {} '{}' was cancelled by server/SDK", capability_kind, self._name)
                 return ToolResult.error(f"(MCP {operation} was cancelled)")
             except Exception as exc:
+                if capability_kind == "tool" and request_started and isinstance(exc, RuntimeError):
+                    # The SDK wraps invalid output after dispatch. Its exception includes the payload.
+                    from jsonschema import ValidationError
+
+                    if isinstance(exc.__cause__ or exc.__context__, ValidationError):
+                        return self._unknown_tool_outcome(
+                            "the response did not match the tool's output schema"
+                        )
                 if request_started and not replay_safe and (
                     _is_session_terminated(exc) or isinstance(exc, httpx.TransportError)
                 ):
