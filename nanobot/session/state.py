@@ -40,6 +40,21 @@ InputLocator = Callable[[Session, HistoryReader], tuple[int, int, int, HistoryFa
 HistoryScope = bool | Literal["replay"]
 
 
+def _copy_checkpoint_value(value: object) -> object:
+    """Copy the recovery tree without dispatching deepcopy for every message key and string."""
+    if type(value) is str or value is None:
+        return value
+    if type(value) is dict:
+        return _copy_checkpoint(cast("dict[str, object]", value))
+    if type(value) is list:
+        return [_copy_checkpoint_value(item) for item in cast("list[object]", value)]
+    return deepcopy(value)
+
+
+def _copy_checkpoint(payload: Mapping[str, object]) -> dict[str, object]:
+    return {key: _copy_checkpoint_value(value) for key, value in payload.items()}
+
+
 @dataclass(slots=True)
 class _CachedSession:
     session: Session
@@ -813,7 +828,7 @@ class SessionState:
         baseline = draft._baseline  # pyright: ignore[reportPrivateUsage]
         generation = baseline.generation if baseline is not None else None
         def commit() -> Session:
-            request = deepcopy(dict(payload))
+            request = _copy_checkpoint(payload)
 
             def write() -> Session:
                 # A checkpoint replaces the previous recovery record. Avoid reading and
@@ -851,7 +866,7 @@ class SessionState:
             return current
         committed = await self._execute(draft.key, commit)
         # Only the checkpoint fields have committed; preserve other local changes.
-        draft.metadata[_CHECKPOINT_KEY] = deepcopy(committed.metadata[_CHECKPOINT_KEY])
+        draft.metadata[_CHECKPOINT_KEY] = _copy_checkpoint(committed.metadata[_CHECKPOINT_KEY])
         if baseline is not None:
             metadata = {**baseline.metadata, _CHECKPOINT_KEY: committed.metadata[_CHECKPOINT_KEY]}
             next_revision = (
