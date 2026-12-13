@@ -94,6 +94,21 @@ describe("Token usage card", () => {
     expect(within(tabs).getByRole("tab", { name: "Daily" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("scrolls the daily heatmap viewport toward the latest week in RTL direction", () => {
+    const scrollWidthSpy = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(600);
+    const getComputedStyleSpy = vi.spyOn(window, "getComputedStyle").mockReturnValue({ direction: "rtl" } as CSSStyleDeclaration);
+    try {
+      const { container } = render(
+        <TokenUsageCard timeZone="UTC" usage={usage([day("2026-09-09", 300)])} />,
+      );
+      const viewport = container.querySelector<HTMLDivElement>(".token-heatmap-viewport");
+      expect(viewport?.scrollLeft).toBe(-600);
+    } finally {
+      scrollWidthSpy.mockRestore();
+      getComputedStyleSpy.mockRestore();
+    }
+  });
+
   it("renders 30-day cache partitions, read-only legacy breakdown, and dynamic legend entries in daily composition", () => {
     const today = {
       ...day("2026-09-09", 300),
