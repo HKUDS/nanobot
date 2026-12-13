@@ -385,6 +385,7 @@ export function SettingsSidebarSearch({
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={(event) => event.preventDefault()}
+        onMouseDown={(event) => event.preventDefault()}
         className="w-60 overflow-hidden p-0"
       >
         {resultsList}
