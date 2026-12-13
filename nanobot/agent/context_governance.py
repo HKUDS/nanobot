@@ -58,6 +58,7 @@ from nanobot.utils.helpers import (
     truncate_text,
 )
 from nanobot.utils.runtime import ensure_nonempty_tool_result
+from nanobot.utils.token_encoding import PromptPrefix
 
 if TYPE_CHECKING:
     from nanobot.agent.context import TranscriptInput
@@ -196,6 +197,7 @@ class ContextGovernanceConfig:
     max_tool_result_chars: int
     context_window_tokens: int | None = None
     max_tokens: int | None = None
+    token_prefix: PromptPrefix = field(default_factory=PromptPrefix, init=False, repr=False, compare=False)
 
 
 @dataclass(slots=True)
@@ -299,10 +301,8 @@ class ContextCompactionState:
         self,
         raw_messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        return [
-            *deepcopy(self.accepted_messages),
-            *deepcopy(raw_messages[self.raw_accepted_boundary:]),
-        ]
+        # Preparation reads these rows and detaches the provider-facing copy.
+        return self.accepted_messages + raw_messages[self.raw_accepted_boundary:]
 
     def delta_after_accepted(
         self,
@@ -389,15 +389,6 @@ class ContextGovernor:
         future.add_done_callback(finished)
         # The caller can stop immediately; its worker holds the slot until it exits.
         return await asyncio.shield(future)
-
-    async def accept_request(
-        self, state: ModelRequestState, model_messages: list[dict[str, Any]],
-        *, raw_boundary: int,
-    ) -> None:
-        """Advance accepted history on the loop after copying its payload."""
-        accepted = await self.prepare_in_background(deepcopy, model_messages)
-        state.compaction.accepted_messages = accepted
-        state.compaction.raw_accepted_boundary = raw_boundary
 
     @staticmethod
     def _merge_message_content(left: Any, right: Any) -> str | list[dict[str, Any]]:
@@ -585,6 +576,7 @@ class ContextGovernor:
                 config.model,
                 messages,
                 tool_definitions,
+                prefix=config.token_prefix,
             )
             if (
                 usage_prefixes_messages
@@ -869,8 +861,15 @@ class ContextGovernor:
                 provider_context or ProviderCallContext(), events=state.events,
             )
         state.request_is_resumed = provider_context is not None and provider_context.conversation_state is not None
+        # Prior snapshots are already detached from model and hook mutations.
+        # Compaction rewrites the prefix, so always snapshot its result in full.
+        prefix = state.messages if (
+            usage_prefixes_messages and pressure is None and state.messages is not None
+            and len(messages) >= len(state.messages)
+            and all(messages[i] is row for i, row in enumerate(state.messages))
+        ) else None
         state.messages, state.tool_definitions = await self.prepare_in_background(
-            self._request_snapshot, prepared, tool_definitions,
+            self._request_snapshot, prepared, tool_definitions, prefix,
         )
         return prepared, provider_context
 
@@ -878,8 +877,10 @@ class ContextGovernor:
     def _request_snapshot(
         messages: list[dict[str, Any]],
         tool_definitions: list[dict[str, Any]] | None,
+        prefix: list[dict[str, Any]] | None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None]:
-        return deepcopy(messages), deepcopy(tool_definitions)
+        snapshot = prefix + deepcopy(messages[len(prefix):]) if prefix else deepcopy(messages)
+        return snapshot, deepcopy(tool_definitions)
 
     @staticmethod
     def input_budget(config: ContextGovernanceConfig) -> int:
