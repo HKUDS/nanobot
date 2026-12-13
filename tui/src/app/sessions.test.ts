@@ -1266,6 +1266,18 @@ describe("NanobotTui session navigation", () => {
       await s.flush()
       expect((app as unknown as { sessionTitle: string }).sessionTitle).toBe("Release checklist")
       expect((app as unknown as { modelPreset: string | null }).modelPreset).toBe("pro")
+
+      // Renaming a newly attached session not in the stale loadedSessions list still updates sessionTitle
+      ;(app as unknown as { client: { activeChatId: string } }).client.activeChatId = "brand-new-chat"
+      app.accept({ event: "attached", chat_id: "brand-new-chat" })
+      app.accept({
+        event: "sidebar_state_updated",
+        state: {
+          pinned_keys: [],
+          title_overrides: { "websocket:brand-new-chat": "Renamed from WebUI" },
+        },
+      })
+      expect((app as unknown as { sessionTitle: string }).sessionTitle).toBe("Renamed from WebUI")
     } finally {
       globalThis.fetch = original
     }
