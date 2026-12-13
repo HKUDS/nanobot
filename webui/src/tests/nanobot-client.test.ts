@@ -369,12 +369,23 @@ describe("NanobotClient", () => {
       const seen: string[] = [];
       client.onStatus((s) => seen.push(s));
       client.onChat("chat-z", () => {});
-      client.onTranscript("mounted", () => {});
+      const unmount = client.onTranscript("mounted", () => {});
       client.connect();
       lastSocket().fakeOpen();
       const resume = JSON.stringify({ type: "attach", chat_id: "mounted", include_streams: true });
       expect(lastSocket().sent).toContain(resume);
       expect(lastSocket().sent).toContain(JSON.stringify({ type: "attach", chat_id: "chat-z" }));
+
+      // Live observers and session list refreshes must not request the prefix again.
+      client.onChat("mounted", () => {});
+      client.attach("mounted");
+      expect(lastSocket().sent.filter(frame => frame === resume)).toHaveLength(1);
+      expect(lastSocket().sent).toContain(JSON.stringify({ type: "attach", chat_id: "mounted" }));
+      unmount();
+      client.onTranscript("mounted", () => {});
+      expect(lastSocket().sent.filter(frame => frame === resume)).toHaveLength(2);
+      const leaveChatZ = client.onTranscript("chat-z", () => {});
+      leaveChatZ();
       lastSocket().close();
       await vi.advanceTimersByTimeAsync(50);
       expect(seen).toContain("reconnecting");
@@ -382,7 +393,7 @@ describe("NanobotClient", () => {
       expect(reconnected).not.toBe(FakeSocket.instances[0]);
       reconnected.fakeOpen();
       expect(reconnected.sent).toContain(JSON.stringify({ type: "attach", chat_id: "chat-z" }));
-      expect(reconnected.sent).toContain(resume);
+      expect(reconnected.sent.filter(frame => frame === resume)).toHaveLength(1);
       client.close();
     }
   });
