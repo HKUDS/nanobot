@@ -569,7 +569,7 @@
         },
         "tools_cli_apps_enable": {
           "label": "CLI 应用",
-          "help": "允许安装、管理和运行 CLI 应用"
+          "help": "允许智能体运行已安装的 CLI 应用"
         },
         "tools_exec_timeout": {
           "label": "运行上限",
@@ -631,17 +631,9 @@
           "label": "远程安装",
           "help": "包和技能可远程安装，仅网关设备可设\n\n允许从其他设备上的 WebUI 安装可选软件包和技能。此开关只能在运行网关的设备上修改。"
         },
-        "tools_cli_apps_install_timeout": {
-          "label": "安装超时",
-          "help": "CLI 应用安装的最长等待秒数"
-        },
         "tools_cli_apps_run_timeout": {
           "label": "运行超时",
           "help": "CLI 命令运行的最长秒数"
-        },
-        "tools_cli_apps_catalog_ttl_seconds": {
-          "label": "缓存时长",
-          "help": "CLI 应用列表的缓存有效秒数"
         },
         "gateway_host": {
           "label": "网关地址",
@@ -707,7 +699,7 @@
         },
         "cli": {
           "title": "CLI 限制",
-          "help": "设置安装、运行超时和列表缓存\n\n设置安装和运行超时，以及应用列表的缓存时长。"
+          "help": "设置 CLI 命令的运行时限"
         },
         "gateway": {
           "title": "网关",
@@ -973,15 +965,14 @@
     "cliApps": {
       "statusInstalled": "应用已就绪",
       "test": "测试应用",
-      "update": "更新应用",
-      "uninstall": "卸载应用",
-      "install": "安装应用",
+      "removeFromNanobot": "从 nanobot 移除",
+      "addToPath": "将 {{command}} 加入 nanobot 的 PATH。",
+      "checkInstallation": "检查 nanobot 主机上的 CLI 安装情况。",
       "readyStatus": "就绪",
       "readyTry": "试试 @{{name}}",
       "readyCopied": "已复制",
       "readyPrompt": "让 nanobot 在这个任务中使用 @{{name}}。",
-      "openChat": "返回聊天",
-      "unavailable": "不可用"
+      "openChat": "返回聊天"
     },
     "about": {
       "updateNotice": "有可用更新",

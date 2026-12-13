@@ -28,6 +28,7 @@ import type { NanobotClient } from "@/lib/nanobot-client";
 import type {
   AutomationUpdatePayload,
   AutomationChatUpdate,
+  CliAppAction,
   McpOAuthFlowPayload,
   McpPresetsPayload,
   NanobotFeatureInfo,
@@ -159,7 +160,7 @@ export function createSystemSettingsActions({
   };
 
   const handleCliAppAction = async (
-    action: "install" | "update" | "uninstall" | "test",
+    action: CliAppAction,
     name: string,
   ) => {
     const key = `${action}:${name}`;
@@ -169,12 +170,12 @@ export function createSystemSettingsActions({
     try {
       const payload = await runCliAppAction(client, action, name);
       setCliApps(payload);
-      if (action !== "test") {
+      if (action === "detach") {
         notifyCliAppsChanged(payload);
         state.toolsCatalog.invalidateMcpPresets();
       }
       setCliAppsMessage(payload.last_action?.message ?? null);
-      setCliAppsFocusName(action === "uninstall" ? null : name);
+      setCliAppsFocusName(action === "test" ? name : null);
     } catch (err) {
       setCliAppsError(catalogRequestErrorMessage(err, t));
     } finally {

@@ -528,7 +528,7 @@ class SystemSettingsHandler:
                 payload, decorate_restart=True,
             )
         if action == "cli-list":
-            return await self._cli_apps(request, operations)
+            return await self._cli_apps(operations)
         if action.startswith("cli-"):
             return await self._cli_apps_action(
                 request,
@@ -687,17 +687,9 @@ class SystemSettingsHandler:
             "execution_available": review.execution_blocked_reason is None,
         })
 
-    async def _cli_apps(
-        self,
-        request: SettingsRequest,
-        operations: SystemSettingsOperations,
-    ) -> SettingsRouteResult:
-        installed_only = flag_param(request.query, "installed_only")
+    async def _cli_apps(self, operations: SystemSettingsOperations) -> SettingsRouteResult:
         try:
-            payload = await operations.cli_apps_payload(
-                installed_only=installed_only,
-                config_path=self.settings.config.path,
-            )
+            payload = await operations.cli_apps_payload(config_path=self.settings.config.path)
         except Exception:
             self.logger.exception("failed to load CLI Apps payload")
             return SettingsRouteResult.failure(500, "failed to load CLI Apps")

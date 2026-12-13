@@ -569,7 +569,7 @@
         },
         "tools_cli_apps_enable": {
           "label": "Apps CLI",
-          "help": "Permite instalar, gestionar y ejecutar apps CLI.\n\nPermite al agente gestionar y ejecutar aplicaciones de línea de comandos."
+          "help": "Permite al agente ejecutar aplicaciones CLI ya instaladas."
         },
         "tools_exec_timeout": {
           "label": "Duración de los comandos",
@@ -631,17 +631,9 @@
           "label": "Instalación remota",
           "help": "Permite instalar paquetes y habilidades a distancia; ajústalo en el equipo de la puerta de enlace.\n\nPermite instalar paquetes y habilidades desde una WebUI remota. Este ajuste debe modificarse en el equipo que ejecuta la pasarela."
         },
-        "tools_cli_apps_install_timeout": {
-          "label": "Tiempo límite de instalación",
-          "help": "Segundos máximos para instalar una app CLI.\n\nDuración máxima de instalación de aplicaciones CLI."
-        },
         "tools_cli_apps_run_timeout": {
           "label": "Tiempo límite de ejecución",
           "help": "Segundos máximos para un comando CLI.\n\nDuración máxima de los comandos de aplicaciones CLI."
-        },
-        "tools_cli_apps_catalog_ttl_seconds": {
-          "label": "Duración de caché",
-          "help": "Segundos de caché de la lista de apps CLI.\n\nTiempo que se conserva en caché el catálogo de aplicaciones CLI."
         },
         "gateway_host": {
           "label": "Dirección de la puerta de enlace",
@@ -1226,10 +1218,9 @@
       "readyCopied": "Copiado",
       "openChat": "Abrir chat",
       "test": "Probar CLI",
-      "update": "Actualizar CLI",
-      "uninstall": "Desinstalar CLI",
-      "install": "Instalar CLI",
-      "unavailable": "No disponible"
+      "removeFromNanobot": "Quitar de nanobot",
+      "addToPath": "Añade {{command}} al PATH de nanobot.",
+      "checkInstallation": "Comprueba la instalación de la CLI en el equipo que ejecuta nanobot."
     },
     "about": {
       "updateNotice": "Actualización disponible",

@@ -985,13 +985,13 @@ describe("webui API helpers", () => {
 
     resetMocks();
     requestMutation.mockRejectedValueOnce(
-      Object.assign(new Error("npm error ENOTEMPTY"), { status: 500 }),
+      Object.assign(new Error("CLI test failed"), { status: 500 }),
     );
     await expect(
-      runCliAppAction(mutationTransport, "install", "hyperframes"),
+      runCliAppAction(mutationTransport, "test", "gimp"),
     ).rejects.toMatchObject({
       status: 500,
-      message: "npm error ENOTEMPTY",
+      message: "CLI test failed",
     });
 
     resetMocks();
@@ -1205,12 +1205,12 @@ describe("webui API helpers", () => {
   });
 
   it("serializes CLI app actions and optional feature toggles", async () => {
-    await runCliAppAction(mutationTransport, "install", "gimp");
-    expect(requestMutation).toHaveBeenCalledWith(
-      "settings.cli_app.install",
-      { name: "gimp" },
-      150_000,
-    );
+    await runCliAppAction(mutationTransport, "test", "gimp");
+    await runCliAppAction(mutationTransport, "detach", "gimp");
+    expect(requestMutation.mock.calls).toEqual([
+      ["settings.cli_app.test", { name: "gimp" }, 20_000],
+      ["settings.cli_app.detach", { name: "gimp" }, 20_000],
+    ]);
 
     resetMocks();
     await enableNanobotFeature(mutationTransport, "matrix");

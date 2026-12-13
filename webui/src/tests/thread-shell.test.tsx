@@ -4745,25 +4745,24 @@ describe("ThreadShell", () => {
     expect(screen.getByRole("option", { name: /Other project/i })).toBeInTheDocument();
   });
 
-  it("updates @ CLI app suggestions from install broadcasts, ignores stale catalog races, and preserves apps across transient refresh failures", async () => {
-    const gimpPayload = (catalogUpdatedAt: string): CliAppsPayload => ({
+  it("updates @ CLI app suggestions after detach, ignores stale reads, and preserves apps across transient refresh failures", async () => {
+    const gimpPayload: CliAppsPayload = {
       apps: [{
         name: "gimp", display_name: "GIMP", category: "image", description: "Image editing",
-        requires: "", source: "harness", entry_point: "cli-anything-gimp",
-        install_supported: true, installed: true, available: true, status: "installed",
+        requires: "", source: "local", entry_point: "cli-anything-gimp",
+        install_supported: false, installed: true, available: true, status: "installed",
         logo_url: null, brand_color: "#5C5543", skill_installed: true,
       }],
       installed_count: 1,
-      catalog_updated_at: catalogUpdatedAt,
-    });
+    };
 
-    // Updates @ CLI app suggestions when settings broadcasts an install.
+    // Settings broadcasts the apps that remain connected.
     {
       render(wrap(makeClient(), <ThreadShell session={session("chat-cli-apps")} title="Chat chat-cli-apps" onToggleSidebar={() => {}} />));
       const input = await screen.findByLabelText("Message input");
       expect(screen.queryByRole("listbox", { name: "Mentions" })).not.toBeInTheDocument();
       await act(async () => {
-        window.dispatchEvent(new CustomEvent(CLI_APPS_CHANGED_EVENT, { detail: gimpPayload("2026-04-18") }));
+        window.dispatchEvent(new CustomEvent(CLI_APPS_CHANGED_EVENT, { detail: gimpPayload }));
       });
       fireEvent.change(input, { target: { value: "@", selectionStart: 1 } });
       expect(screen.getByRole("listbox", { name: "Mentions" })).toBeInTheDocument();
@@ -4771,7 +4770,7 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
     }
 
-    // Does not let an older catalog request overwrite a newer install event.
+    // An older list request must not restore a detached app.
     {
       let resolveCatalog!: (response: Response) => void;
       const pendingCatalog = new Promise<Response>((resolve) => { resolveCatalog = resolve; });
@@ -4784,12 +4783,12 @@ describe("ThreadShell", () => {
       fireEvent.change(input, { target: { value: "@", selectionStart: 1 } });
       await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/settings/cli-apps?installed_only=1", expect.anything()));
       await act(async () => {
-        window.dispatchEvent(new CustomEvent(CLI_APPS_CHANGED_EVENT, { detail: gimpPayload("2026-07-30") }));
-        resolveCatalog(httpJson({ apps: [], installed_count: 0 }));
+        window.dispatchEvent(new CustomEvent(CLI_APPS_CHANGED_EVENT, { detail: { apps: [], installed_count: 0 } }));
+        resolveCatalog(httpJson(gimpPayload));
         await pendingCatalog;
       });
       fireEvent.change(input, { target: { value: "@", selectionStart: 1 } });
-      expect(screen.getByRole("option", { name: /@gimp/i })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /@gimp/i })).not.toBeInTheDocument();
       await resetThreadSubtest();
     }
 
@@ -4797,12 +4796,11 @@ describe("ThreadShell", () => {
     const obsidianPayload: CliAppsPayload = {
       apps: [{
         name: "obsidian-agent-cli", display_name: "Obsidian", category: "productivity",
-        description: "Obsidian automation", requires: "", source: "harness",
-        entry_point: "cli-anything-obsidian", install_supported: true, installed: true,
+        description: "Obsidian automation", requires: "", source: "local",
+        entry_point: "cli-anything-obsidian", install_supported: false, installed: true,
         available: true, status: "installed", logo_url: null, brand_color: "#7C3AED", skill_installed: true,
       }],
       installed_count: 1,
-      catalog_updated_at: "2026-07-14",
     };
     vi.mocked(fetch).mockImplementation(async (input) => {
       if (String(input).includes("/api/settings/cli-apps?installed_only=1")) throw new Error("temporary catalog failure");

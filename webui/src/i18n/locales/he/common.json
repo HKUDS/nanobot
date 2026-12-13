@@ -569,7 +569,7 @@
         },
         "tools_cli_apps_enable": {
           "label": "יישומי CLI",
-          "help": "אפשר התקנה, ניהול והרצה של אפליקציות CLI.\n\nAאפשר לסוכן לנהל ולהפעיל אפליקציות CLI."
+          "help": "אפשר לסוכן להפעיל יישומי CLI שכבר מותקנים."
         },
         "tools_exec_timeout": {
           "label": "זמן ריצה של הפקודה",
@@ -631,17 +631,9 @@
           "label": "התקנות מרחוק",
           "help": "מתן הרשאה להתקנת חבילות ומיומנויות מרחוק. השינוי אפשרי רק במחשב שבו פועל שער החיבור.\n\nדפדפנים במכשירים אחרים יוכלו להתקין חבילות ומיומנויות אופציונליות דרך ה־WebUI. אפשר לשנות את ההגדרה רק במחשב שבו פועל שער החיבור."
         },
-        "tools_cli_apps_install_timeout": {
-          "label": "מגבלת זמן להתקנה",
-          "help": "שניות מקסימליות להתקנת אפליקציית CLI.\n\nTime מותר להתקנת אפליקציית CLI."
-        },
         "tools_cli_apps_run_timeout": {
           "label": "מגבלת זמן להרצה",
           "help": "שניות מקסימום עבור פקודת CLI.\n\nTime מותר עבור פקודת אפליקציה CLI."
-        },
-        "tools_cli_apps_catalog_ttl_seconds": {
-          "label": "משך השמירה במטמון",
-          "help": "שניות לאחסון במטמון של רשימת האפליקציות CLI.\n\nכמה זמן נשאר קטלוג האפליקציות CLI שמור."
         },
         "gateway_host": {
           "label": "כתובת שער החיבור",
@@ -973,15 +965,14 @@
     "cliApps": {
       "statusInstalled": "היישום מוכן",
       "test": "בדיקת היישום",
-      "update": "עדכון היישום",
-      "uninstall": "הסרת היישום",
-      "install": "התקנת היישום",
+      "removeFromNanobot": "הסרה מ־nanobot",
+      "addToPath": "יש להוסיף את {{command}} ל־PATH של nanobot.",
+      "checkInstallation": "יש לבדוק את התקנת ה־CLI במחשב שבו פועל nanobot.",
       "readyStatus": "מוכן",
       "readyTry": "התנסות עם @{{name}}",
       "readyCopied": "הועתק",
       "readyPrompt": "בקש מ־nanobot להשתמש ב-@{{name}} עבור משימה זו.",
-      "openChat": "פתיחת שיחה",
-      "unavailable": "לא זמין"
+      "openChat": "פתיחת שיחה"
     },
     "about": {
       "updateNotice": "עדכון זמין",

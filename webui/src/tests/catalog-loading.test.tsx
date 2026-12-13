@@ -1,10 +1,9 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { CliAppInfo, McpPresetInfo, NanobotFeatureInfo } from "@/lib/types";
+import type { LocalCliAppInfo, McpPresetInfo, NanobotFeatureInfo } from "@/lib/types";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import { invalidateToolsCatalog, TOOLS_CATALOG_TTL_MS } from "@/lib/tools-catalog-cache";
-import { CLI_APPS_REFRESH_RETRY_MS } from "@/components/settings/system/AppsSettings";
 import {
   installSettingsViewTestHooks,
   jsonResponse,
@@ -20,10 +19,10 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-const app: CliAppInfo = {
+const app: LocalCliAppInfo = {
   name: "anygen", display_name: "AnyGen", category: "generation",
-  description: "Generate documents.", requires: "ANYGEN_API_KEY", source: "harness",
-  entry_point: "cli-anything-anygen", install_supported: true, installed: true,
+  description: "Generate documents.", requires: "ANYGEN_API_KEY", source: "local",
+  entry_point: "cli-anything-anygen", install_supported: false, installed: true,
   available: true, status: "installed", skill_installed: true,
 };
 const plugin: McpPresetInfo = {
@@ -110,7 +109,7 @@ describe("catalog loading", () => {
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
   });
 
-  it("resumes a pending CLI catalog refresh after remount", async () => {
+  it("reuses installed CLI entries without polling after remount or cache expiry", async () => {
     vi.useFakeTimers();
     const client = { status: "open", onStatus: () => () => {} } as unknown as NanobotClient;
     let reads = 0;
@@ -118,7 +117,7 @@ describe("catalog loading", () => {
       if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
       if (String(input) === "/api/settings/cli-apps") {
         reads++;
-        return jsonResponse({ apps: [{ ...app, display_name: reads === 1 ? "AnyGen" : "Refreshed app" }], installed_count: 1, catalog_refresh_pending: reads === 1 });
+        return jsonResponse({ apps: [app], installed_count: 1 });
       }
       return jsonResponse({ presets: [], installed_count: 0 });
     }));
@@ -128,9 +127,9 @@ describe("catalog loading", () => {
     renderSettingsView({ client, initialSettings: settingsPayload() });
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
     expect(reads).toBe(1);
-    await act(async () => { await vi.advanceTimersByTimeAsync(CLI_APPS_REFRESH_RETRY_MS); });
-    expect(reads).toBe(2);
-    expect(screen.getByRole("heading", { name: "Refreshed app" })).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOOLS_CATALOG_TTL_MS + 1); });
+    expect(reads).toBe(1);
+    expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
   });
 
   it("replaces the initial placeholders with ready MCP tools before CLI apps arrive", async () => {

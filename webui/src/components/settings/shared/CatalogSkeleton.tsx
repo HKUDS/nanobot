@@ -53,7 +53,12 @@ export function CatalogSkeleton({ label, layout, appActionLabel }: {
             {appActionLabel ? <div className={cn(block, "flex h-8 items-center gap-1.5 rounded-full ps-3 pe-3.5 text-[12px] font-semibold")}>
               <span className="h-4 w-4 shrink-0" />
               <span className="invisible">{appActionLabel}</span>
-            </div> : channels ? <ToggleButtonSkeleton /> : <div className={cn(block, skills ? "h-3 w-20" : "h-9 w-9 rounded-full")} />}
+            </div> : channels ? <ToggleButtonSkeleton /> : skills ? <div className={cn(block, "h-3 w-20")} /> : (
+              <div className="flex gap-1">
+                <div className={cn(block, "h-9 w-9 rounded-full")} />
+                <div className={cn(block, "h-9 w-9 rounded-full")} />
+              </div>
+            )}
           </div>
         </div>;
       })}

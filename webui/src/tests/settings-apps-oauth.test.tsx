@@ -61,7 +61,7 @@ describe("SettingsView Apps catalog", () => {
       };
       const cliApp = {
         name: "figma-cli", display_name: "Figma CLI", category: "design", description: "Figma tools",
-        requires: "", source: "catalog", entry_point: "figma", install_supported: true,
+        requires: "", source: "local", entry_point: "figma", install_supported: false,
         installed: true, available: true, status: "installed", skill_installed: false,
       };
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
@@ -70,10 +70,10 @@ describe("SettingsView Apps catalog", () => {
         if (url === "/api/settings/cli-apps") return jsonResponse({
           apps: [
             cliApp,
-            { ...cliApp, name: "figma-pending", display_name: "Figma pending", installed: false },
+            { ...cliApp, name: "figma-missing", display_name: "Figma missing", available: false, status: "missing" },
             { ...cliApp, name: "photoshop-cli", display_name: "Photoshop CLI", description: "Photo tools", entry_point: "photoshop" },
           ],
-          installed_count: 2,
+          installed_count: 3,
         });
         if (url === "/api/settings/mcp-presets") return jsonResponse({
           presets: [figmaLocal, figmaConnected], installed_count: 1,
@@ -87,7 +87,7 @@ describe("SettingsView Apps catalog", () => {
       expect(await screen.findByRole("heading", { name: "Figma connected" })).toBeInTheDocument();
       expect(screen.getByRole("heading", { name: "Figma CLI" })).toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Figma local" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("heading", { name: "Figma pending" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Figma missing" })).not.toBeInTheDocument();
       await waitFor(() => expect(screen.queryByRole("heading", { name: "Photoshop CLI" })).not.toBeInTheDocument());
 
       await selectToolType("MCP");
@@ -99,7 +99,7 @@ describe("SettingsView Apps catalog", () => {
       expect(screen.getByRole("heading", { name: "Figma connected" })).toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Figma CLI" })).not.toBeInTheDocument();
       await selectToolType("CLI Apps");
-      expect(screen.getByRole("heading", { name: "Figma pending" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Figma missing" })).toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Figma local" })).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Photoshop CLI" })).not.toBeInTheDocument();
       fireEvent.change(screen.getByPlaceholderText("Search tools"), { target: { value: "" } });

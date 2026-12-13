@@ -14,10 +14,8 @@ import {
   McpIcon,
   PauseCircle,
   PlayCircle,
-  Plus,
   Trash2,
   TriangleAlert,
-  UpdateIcon,
 } from "@/icons";
 import {
   forwardRef,
@@ -66,8 +64,9 @@ import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { isGenericRepositoryLogoUrl, logoFallbackUrls } from "@/lib/provider-brand";
 import type {
-  CliAppInfo,
+  CliAppAction,
   CliAppsPayload,
+  LocalCliAppInfo,
   McpOAuthFlowPayload,
   McpPresetInfo,
   McpPresetsPayload,
@@ -79,15 +78,13 @@ export type AppsCatalogFilter = {
   status: "all" | "ready";
 };
 type AppsCatalogItem =
-  | { id: string; kind: "cli"; app: CliAppInfo }
+  | { id: string; kind: "cli"; app: LocalCliAppInfo }
   | { id: string; kind: "mcp"; preset: McpPresetInfo };
 type CustomMcpTransport = "stdio" | "streamableHttp" | "sse";
 type CustomMcpAuth = "none" | "oauth" | "headers";
 const EMPTY_MCP_FIELDS: Record<string, string> = {};
 // Load the first screen immediately, even in the two-column catalog.
 const INITIAL_CATALOG_LOGOS = 32;
-export const CLI_APPS_REFRESH_RETRY_MS = 2_000;
-export const CLI_APPS_REFRESH_MAX_RETRIES = 30;
 
 export interface CustomMcpForm {
   name: string;
@@ -118,13 +115,14 @@ export const DEFAULT_CUSTOM_MCP_FORM: CustomMcpForm = {
 export function AppsCatalogPage(props: Omit<ComponentProps<typeof AppsCatalogSettings>, "filter" | "onFilterChange">) {
   const [selection, setSelection] = useState<AppsCatalogFilter | null>(() => props.setupName ? { kind: "mcp", status: "all" } : null);
   const hasReady = Boolean(
-    props.cliApps?.apps.some((app) => app.installed) || props.mcpPresets?.presets.some(mcpPresetReady),
+    props.cliApps?.apps.some(cliAppReady) || standaloneMcpPresets(props.cliApps, props.mcpPresets).some(mcpPresetReady),
   );
   const waiting = (props.cliAppsLoading && !props.cliApps) || (props.mcpPresetsLoading && !props.mcpPresets);
   const filter: AppsCatalogFilter = selection ?? { kind: "all", status: hasReady || waiting ? "ready" : "all" };
 
   useEffect(() => {
-    if (selection === null && (hasReady || (props.cliApps && props.mcpPresets))) {
+    // A ready plugin may be grouped under a missing CLI once both catalogs arrive.
+    if (selection === null && props.cliApps && props.mcpPresets) {
       setSelection({ kind: "all", status: hasReady ? "ready" : "all" });
     }
   }, [selection, hasReady, props.cliApps, props.mcpPresets]);
@@ -211,7 +209,7 @@ export function AppsCatalogSettings({
   requiresRestartPending: boolean;
   onQueryChange: (value: string) => void;
   onFilterChange: (value: AppsCatalogFilter) => void;
-  onCliAction: (action: "install" | "update" | "uninstall" | "test", name: string) => void;
+  onCliAction: (action: CliAppAction, name: string) => void;
   onMcpAction: (action: "enable" | "disable" | "remove" | "test" | "reconnect" | "proxy", name: string, values?: Record<string, string>) => void;
   onMcpOAuthConnect: (name: string, reset?: boolean, values?: Record<string, string>) => void;
   onMcpOAuthCancel: () => void;
@@ -242,7 +240,6 @@ export function AppsCatalogSettings({
   const localSearchRef = useRef<HTMLInputElement>(null);
   const input = searchRef ?? localSearchRef;
   const normalizedQuery = (showSearch ? localSearch.query : query).trim().toLowerCase();
-  const installedCliNames = new Set((cliApps?.apps ?? []).filter((app) => app.installed).map((app) => app.name));
   const managedPlugins = new Map(
     (mcpPresets?.presets ?? [])
       .filter((preset) => preset.source === "agent-plugin" && preset.managed_by_cli)
@@ -250,8 +247,7 @@ export function AppsCatalogSettings({
   );
   const catalogItems: AppsCatalogItem[] = [
     ...(cliApps?.apps ?? []).map((app) => ({ id: `cli:${app.name}`, kind: "cli" as const, app })),
-    ...(mcpPresets?.presets ?? [])
-      .filter((preset) => !preset.managed_by_cli || !installedCliNames.has(preset.managed_by_cli))
+    ...standaloneMcpPresets(cliApps, mcpPresets)
       .map((preset) => ({ id: `mcp:${preset.name}`, kind: "mcp" as const, preset })),
   ];
   const matches = catalogItems.filter((item) => {
@@ -269,7 +265,7 @@ export function AppsCatalogSettings({
   });
   const hiddenByReadyFilter = matches.length > items.length;
   const focusedApp = cliFocusName
-    ? (cliApps?.apps ?? []).find((app) => app.name === cliFocusName && app.installed)
+    ? (cliApps?.apps ?? []).find((app) => app.name === cliFocusName && cliAppReady(app))
     : null;
   const loading = (mcpPresetsLoading && !mcpPresets)
     || (filter.kind !== "mcp" && cliAppsLoading && !cliApps);
@@ -362,7 +358,7 @@ export function AppsCatalogSettings({
                     key={item.id}
                     app={item.app}
                     deferLogo={index >= INITIAL_CATALOG_LOGOS}
-                    plugin={item.app.installed ? managedPlugins.get(item.app.name) : undefined}
+                    plugin={managedPlugins.get(item.app.name)}
                     actionKey={cliActionKey}
                     pluginActionKey={mcpActionKey}
                     showBrandLogos={showBrandLogos}
@@ -450,23 +446,28 @@ function CliAppsCatalogRow({
 }: {
   t: TFunction;
   searchQuery: string;
-  app: CliAppInfo;
+  app: LocalCliAppInfo;
   plugin?: McpPresetInfo;
   deferLogo: boolean;
   actionKey: string | null;
   pluginActionKey: string | null;
   showBrandLogos: boolean;
-  onAction: (action: "install" | "update" | "uninstall" | "test", name: string) => void;
+  onAction: (action: CliAppAction, name: string) => void;
   onPluginAction: (action: "enable" | "disable", name: string) => void;
 }) {
   const [pluginOpen, setPluginOpen] = useState(false);
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
-  const installBusy = actionKey === `install:${app.name}`;
-  const updateBusy = actionKey === `update:${app.name}`;
-  const uninstallBusy = actionKey === `uninstall:${app.name}`;
+  const removeApp = () => onAction("detach", app.name);
+  const detachBusy = actionKey === `detach:${app.name}`;
   const testBusy = actionKey === `test:${app.name}`;
-  const busy = installBusy || updateBusy || uninstallBusy || testBusy;
-  const description = app.description || app.requires || app.entry_point || app.name;
+  const busy = detachBusy || testBusy;
+  const missingCommand = !cliAppReady(app);
+  const description = missingCommand
+    ? app.entry_point
+      ? t("settings.cliApps.addToPath", { command: app.entry_point })
+      : t("settings.cliApps.checkInstallation")
+    : app.description || app.requires || app.entry_point || app.name;
+  const removeLabel = t("settings.cliApps.removeFromNanobot");
 
   return (
     <article className="apps-catalog-row flex min-w-0 items-center gap-3 px-3 py-3">
@@ -476,7 +477,9 @@ function CliAppsCatalogRow({
           <h3 className="truncate text-[14px] font-semibold leading-5 text-foreground"><SearchMark text={app.display_name} query={searchQuery} /></h3>
           <AppsTypeBadge>{tx("settings.apps.cliLabel", "App")}</AppsTypeBadge>
         </div>
-        <p className="mt-0.5 truncate text-[12.5px] leading-5 text-muted-foreground"><SearchMark text={description} query={searchQuery} /></p>
+        <p className={cn("mt-0.5 text-[12.5px] leading-5 text-muted-foreground", missingCommand ? "break-words" : "truncate")}>
+          <SearchMark text={description} query={searchQuery} />
+        </p>
         {plugin?.enabled === false ? (
           <button type="button" onClick={() => setPluginOpen(true)} className="text-left text-[12px] font-medium text-destructive underline">
             {tx("settings.apps.pluginDisabled", "Agent Plugin disabled")}
@@ -484,67 +487,45 @@ function CliAppsCatalogRow({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        {app.installed ? (
-          <>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <AppsActionButton
-                  ariaLabel={tx("settings.cliApps.statusInstalled", "CLI installed")}
-                  busy={testBusy || updateBusy}
-                  disabled={busy}
-                  tone="installed"
-                >
-                  <AppActionsIcon className="h-4 w-4" aria-hidden />
-                </AppsActionButton>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {plugin ? (
-                  <DropdownMenuItem disabled={busy} onClick={() => setPluginOpen(true)}>
-                    <AppActionsIcon aria-hidden />
-                    {tx("settings.apps.pluginDetails", "Agent Plugin")}
-                  </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem disabled={busy} onClick={() => onAction("test", app.name)}>
-                  <PlayCircle aria-hidden />
-                  {tx("settings.cliApps.test", "Test CLI")}
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={busy} onClick={() => onAction("update", app.name)}>
-                  <UpdateIcon aria-hidden />
-                  {tx("settings.cliApps.update", "Update CLI")}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  tone="destructive"
-                  disabled={busy}
-                  onClick={() => onAction("uninstall", app.name)}
-                >
-                  <Trash2 aria-hidden />
-                  {tx("settings.cliApps.uninstall", "Uninstall CLI")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
             <AppsActionButton
-              ariaLabel={tx("settings.cliApps.uninstall", "Uninstall CLI")}
-              busy={uninstallBusy}
-              disabled={busy && !uninstallBusy}
-              tone="danger"
-              onClick={() => onAction("uninstall", app.name)}
+              ariaLabel={missingCommand ? t("common.moreActions") : t("settings.cliApps.statusInstalled")}
+              busy={testBusy}
+              disabled={detachBusy}
+              tone="installed"
             >
-              <Trash2 className="h-4 w-4" aria-hidden />
+              <AppActionsIcon className="h-4 w-4" aria-hidden />
             </AppsActionButton>
-          </>
-        ) : app.install_supported ? (
-          <AppsActionButton
-            ariaLabel={tx("settings.cliApps.install", "Install CLI")}
-            busy={installBusy}
-            onClick={() => onAction("install", app.name)}
-          >
-            <Plus className="h-4 w-4" aria-hidden />
-          </AppsActionButton>
-        ) : (
-          <AppsActionButton ariaLabel={tx("settings.cliApps.unavailable", "Unavailable")} disabled>
-            <Plus className="h-4 w-4" aria-hidden />
-          </AppsActionButton>
-        )}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {plugin ? (
+              <DropdownMenuItem disabled={busy} onClick={() => setPluginOpen(true)}>
+                <AppActionsIcon aria-hidden />
+                {tx("settings.apps.pluginDetails", "Agent Plugin")}
+              </DropdownMenuItem>
+            ) : null}
+            {!missingCommand ? (
+              <DropdownMenuItem disabled={busy} onClick={() => onAction("test", app.name)}>
+                <PlayCircle aria-hidden />
+                {t("settings.cliApps.test")}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem tone="destructive" disabled={busy} onClick={removeApp}>
+              <Trash2 aria-hidden />
+              {removeLabel}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <AppsActionButton
+          ariaLabel={removeLabel}
+          busy={detachBusy}
+          disabled={testBusy}
+          tone="danger"
+          onClick={removeApp}
+        >
+          <Trash2 className="h-4 w-4" aria-hidden />
+        </AppsActionButton>
       </div>
       {plugin && pluginOpen ? (
         <AgentPluginDialog
@@ -1055,13 +1036,24 @@ function mcpConnectionStatus(preset: McpPresetInfo) {
   return preset.runtime_status;
 }
 
+function standaloneMcpPresets(cliApps: CliAppsPayload | null, mcpPresets: McpPresetsPayload | null) {
+  const installedCliNames = new Set(cliApps?.apps.map((app) => app.name));
+  const presets = mcpPresets?.presets ?? [];
+  if (!installedCliNames.size) return presets;
+  return presets.filter((preset) => !preset.managed_by_cli || !installedCliNames.has(preset.managed_by_cli));
+}
+
 function mcpPresetReady(preset: McpPresetInfo): boolean {
   if (preset.enabled !== undefined) return preset.enabled;
   return preset.installed && preset.configured && mcpConnectionStatus(preset) === "connected";
 }
 
+function cliAppReady(app: LocalCliAppInfo): boolean {
+  return app.available && Boolean(app.entry_point);
+}
+
 function appsReady(item: AppsCatalogItem): boolean {
-  return item.kind === "cli" ? item.app.installed : mcpPresetReady(item.preset);
+  return item.kind === "cli" ? cliAppReady(item.app) : mcpPresetReady(item.preset);
 }
 
 function appsSearchText(item: AppsCatalogItem): string {
@@ -1524,7 +1516,7 @@ function CliAppReadyPanel({
   showBrandLogos,
   onBackToChat,
 }: {
-  app: CliAppInfo;
+  app: LocalCliAppInfo;
   showBrandLogos: boolean;
   onBackToChat: () => void;
 }) {
@@ -1585,7 +1577,7 @@ function CliAppReadyPanel({
   );
 }
 
-function CliAppLogo({ app, showBrandLogos, defer }: { app: CliAppInfo; showBrandLogos: boolean; defer?: boolean }) {
+function CliAppLogo({ app, showBrandLogos, defer }: { app: LocalCliAppInfo; showBrandLogos: boolean; defer?: boolean }) {
   const logoUrls = useMemo(
     () => (isGenericRepositoryLogoUrl(app.logo_url) ? [] : logoFallbackUrls(app.logo_url)),
     [app.logo_url],

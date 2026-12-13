@@ -30,6 +30,7 @@ def test_runtime_config_contract_patch_persistence_and_policies(tmp_path):
     config = Config.model_validate({
         "providers": {"openai": {"apiKey": "${PRIVATE_API_KEY}"}},
         "channels": {"telegram": {"token": "keep-me", "streaming": False}},
+        "tools": {"cliApps": {"installTimeout": 105, "catalogTtlSeconds": 600}},
     })
     save_config(config, path)
     payload = update_runtime_config_settings({
@@ -42,6 +43,8 @@ def test_runtime_config_contract_patch_persistence_and_policies(tmp_path):
     }, local_browser=True, config_path=path)
     saved = load_config(path)
     assert saved.agents.defaults.max_tool_iterations == 71
+    assert saved.tools.cli_apps.install_timeout == 105 and saved.tools.cli_apps.catalog_ttl_seconds == 600
+    assert "tools.cli_apps.install_timeout" not in paths and "tools.cli_apps.catalog_ttl_seconds" not in paths
     assert saved.agents.defaults.timezone == "Asia/Shanghai"
     assert saved.tools.exec.timeout == 0
     assert saved.tools.exec.allowed_env_keys == ["MY_TOKEN"]

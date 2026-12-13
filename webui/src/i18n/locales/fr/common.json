@@ -569,7 +569,7 @@
         },
         "tools_cli_apps_enable": {
           "label": "Applications CLI",
-          "help": "Autorisez l’installation, la gestion et l’exécution d’applications CLI.\n\nAutorise l’agent à gérer et à exécuter ces applications."
+          "help": "Autorise l’agent à exécuter les applications CLI déjà installées."
         },
         "tools_exec_timeout": {
           "label": "Durée des commandes",
@@ -631,17 +631,9 @@
           "label": "Installations à distance",
           "help": "Autorisez l’installation distante de paquets et de compétences ; réglez ceci sur l’hôte de la passerelle.\n\nAutorise l’installation de paquets et de compétences depuis une WebUI distante. Ce réglage doit être modifié sur la machine qui exécute la passerelle."
         },
-        "tools_cli_apps_install_timeout": {
-          "label": "Délai d’installation",
-          "help": "Nombre maximal de secondes pour installer une application CLI.\n\nDurée maximale d’installation d’une application en ligne de commande."
-        },
         "tools_cli_apps_run_timeout": {
           "label": "Délai d’exécution",
           "help": "Nombre maximal de secondes pour une commande CLI.\n\nDurée maximale d’exécution d’une commande d’application."
-        },
-        "tools_cli_apps_catalog_ttl_seconds": {
-          "label": "Durée du cache",
-          "help": "Secondes de mise en cache de la liste d’applications CLI.\n\nDurée de conservation du catalogue des applications en cache."
         },
         "gateway_host": {
           "label": "Adresse de la passerelle",
@@ -1226,10 +1218,9 @@
       "readyCopied": "Copié",
       "openChat": "Ouvrir le chat",
       "test": "Tester l’outil CLI",
-      "update": "Mettre à jour l’outil CLI",
-      "uninstall": "Désinstaller l’outil CLI",
-      "install": "Installer l’outil CLI",
-      "unavailable": "Indisponible"
+      "removeFromNanobot": "Retirer de nanobot",
+      "addToPath": "Ajoutez {{command}} au PATH de nanobot.",
+      "checkInstallation": "Vérifiez l’installation de l’outil CLI sur l’hôte de nanobot."
     },
     "about": {
       "updateNotice": "Mise à jour disponible",
