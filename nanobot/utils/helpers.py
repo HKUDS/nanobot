@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 _TOOLS_TOKEN_CACHE_MAX_ENTRIES = 64
 _TOOLS_TOKEN_CACHE: dict[int, tuple[tuple[int, ...], dict[bool, int]]] = {}
 _TOOLS_TOKEN_CACHE_LOCK = Lock()
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
 _T = TypeVar("_T")
 
 
@@ -51,15 +52,8 @@ def sanitize_surrogates(text: Any) -> Any:
     Non-string inputs are returned unchanged so this helper is safe to call
     on arbitrary message payload leaves.
     """
-    if not isinstance(text, str):
-        return text
-    # Fast path: no surrogate code points → return the original object so
-    # callers can rely on identity to detect an actual mutation.
-    for ch in text:
-        cp = ord(ch)
-        if 0xD800 <= cp <= 0xDFFF:
-            break
-    else:
+    # Preserve clean strings by identity. ASCII needs no scan at all.
+    if not isinstance(text, str) or text.isascii() or not _SURROGATE.search(text):
         return text
     return text.encode("utf-16-le", errors="surrogatepass").decode(
         "utf-16-le", errors="replace"
@@ -74,8 +68,7 @@ def sanitize_surrogates_deep(value: Any) -> Any:
     without allocations.
     """
     if isinstance(value, str):
-        cleaned = sanitize_surrogates(value)
-        return cleaned
+        return sanitize_surrogates(value)
     if isinstance(value, list):
         result_list: list[Any] = []
         mutated = False
