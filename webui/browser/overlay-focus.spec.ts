@@ -218,8 +218,13 @@ test("prompt search shortcut, prompt search button, and workspace picker restore
     await input.fill("budget");
     const row = dialog.locator(".session-search-input");
     await expect(row).toHaveText("");
-    const [field, icon] = await Promise.all([input.boundingBox(), row.locator("svg").first().boundingBox()]);
-    expect(Math.abs((field!.y + field!.height / 2) - (icon!.y + icon!.height / 2))).toBeLessThan(1);
+    // Measure both centers in one frame while the dialog is animating in.
+    const centerOffset = await row.evaluate(node => {
+      const field = node.querySelector("input")!.getBoundingClientRect();
+      const icon = node.querySelector("svg")!.getBoundingClientRect();
+      return Math.abs((field.y + field.height / 2) - (icon.y + icon.height / 2));
+    });
+    expect(centerOffset).toBeLessThan(1);
     await expect(row.getByRole("button", { name: "Clear search" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
     await input.press("Tab");
