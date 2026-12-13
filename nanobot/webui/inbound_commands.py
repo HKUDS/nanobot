@@ -500,6 +500,8 @@ class WebUICommandRouter:
                     return
                 key = webui_session_key(chat_id)
             self._transport.webui_attach(connection, chat_id)
+            if connection in self._webui_connections and envelope.get("include_streams") is True:
+                await self._outbound.resume_streams(connection, chat_id)
             fields = await self._session_projection.attach_fields(key)
             if channel_key is not None:
                 fields.pop("recovery_state", None)

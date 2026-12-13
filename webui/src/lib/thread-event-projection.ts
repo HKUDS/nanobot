@@ -548,7 +548,7 @@ function appendAnswerText(
   const target = state.messages[targetIndex];
   const merged: UIMessage = {
     ...target,
-    content: target.content + event.text,
+    content: event.text_from_seq !== undefined ? event.text : target.content + event.text,
     isStreaming: true,
     ...positionedTurnFields(target, turn, options),
     ...(event.stream_id ? { streamId: event.stream_id } : {}),
@@ -583,7 +583,8 @@ function attachProjectedReasoning(
     const separator = target.reasoning && !target.reasoningStreaming ? "\n\n" : "";
     state.messages = replaceMessageAt(state.messages, streamIndex, {
       ...target,
-      reasoning: event.event === "reasoning_end" ? text : (target.reasoning ?? "") + separator + text,
+      reasoning: event.event === "reasoning_end" || event.text_from_seq !== undefined
+        ? text : (target.reasoning ?? "") + separator + text,
       reasoningStreaming: event.event === "reasoning_delta" || target.reasoningStreaming,
       ...(!target.content ? positionedTurnFields(target, turn, options) : {}),
     });
@@ -625,7 +626,7 @@ function attachProjectedReasoning(
         ?? ensureProjectionActivitySegment(state);
       state.messages = replaceMessageAt(state.messages, index, {
         ...candidate,
-        reasoning: (candidate.reasoning ?? "") + text,
+        reasoning: event.text_from_seq !== undefined ? text : (candidate.reasoning ?? "") + text,
         reasoningStreaming: true,
         activitySegmentId,
         ...positionedTurnFields(candidate, turn, options),

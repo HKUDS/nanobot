@@ -1690,6 +1690,8 @@ export type InboundEvent =
       event: "delta";
       chat_id: string;
       text: string;
+      /** On attach, cumulative text from this sequence through turn_seq. */
+      text_from_seq?: number;
       stream_id?: string;
       /** Lightweight provenance for proactive streamed assistant messages. */
       source?: UIMessageSource;
@@ -1716,6 +1718,7 @@ export type InboundEvent =
       event: "reasoning_delta";
       chat_id: string;
       text: string;
+      text_from_seq?: number;
       stream_id?: string;
     } & InboundTurnMetadata)
   | ({
@@ -1943,7 +1946,7 @@ export type Outbound =
       payload: Record<string, unknown>;
     }
   | { type: "fork_chat"; source_chat_id: string; before_user_index: number; title?: string; request_id?: string }
-  | { type: "attach"; chat_id: string }
+  | { type: "attach"; chat_id: string; include_streams?: true }
   | { type: "set_sidebar_state"; state: SidebarStatePayload }
   | { type: "get_active_dialogues" }
   | ({ type: "update_active_dialogue"; key: string } & ActiveDialogueIntent)
