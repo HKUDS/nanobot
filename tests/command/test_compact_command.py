@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from agent.session_helpers import make_agent_loop, run_session
 
-from nanobot.agent.memory import _HISTORY_ENTRY_HARD_CAP
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import CommandResultEvent, ContextCompactionEvent
 from nanobot.bus.queue import MessageBus
@@ -244,8 +243,8 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
 
 
 @pytest.mark.parametrize("trigger", ["pressure", "manual", "idle", "sdk", "sdk_idle"])
-@pytest.mark.parametrize(("adjacent", "oversized_output"), [(False, False), (True, False), (True, True)])
-async def test_same_archive_cut_and_replay_after_restart(tmp_path, trigger, adjacent, oversized_output):
+@pytest.mark.parametrize("adjacent", [False, True])
+async def test_same_archive_cut_and_replay_after_restart(tmp_path, trigger, adjacent):
     key = "cli:prefix"
     calls = [ToolCallRequest(i, "list_dir", {}).to_openai_tool_call() for i in ("a", "b")]
     async with _make_loop(tmp_path) as loop:
@@ -264,18 +263,8 @@ async def test_same_archive_cut_and_replay_after_restart(tmp_path, trigger, adja
 
         def estimate(messages, _tools, _model):
             too_long = "listing b" in str(messages) or "second input" in str(messages)
-            if oversized_output:
-                too_long = "resume listings" in str(messages[-1])
             return (130_000 if "first checkpoint" in str(messages[0]) and too_long else 100), "test"
 
-        if oversized_output:
-            part = "- [durable] " + "x" * (_HISTORY_ENTRY_HARD_CAP // 2) + ".\n"
-            loop.provider.chat_stream_with_retry.side_effect = [
-                LLMResponse(content=part, finish_reason="length"),
-                LLMResponse(content=part, finish_reason="length"),
-                LLMResponse(content="Portable checkpoint."),
-                LLMResponse(content="Done."),
-            ]
         loop.provider.estimate_prompt_tokens.side_effect = estimate
         if trigger == "idle":
             loop.settings_store.update(session_ttl_minutes=15)
@@ -288,15 +277,14 @@ async def test_same_archive_cut_and_replay_after_restart(tmp_path, trigger, adja
         elif trigger == "sdk_idle":
             await RuntimeClient(loop).compact_idle_session(key)
         else:
-            await loop.process_direct("/compact" if trigger == "manual" else "resume listings", session_key=key)
+            await loop.process_direct("/compact" if trigger == "manual" else "continue", session_key=key)
         requests = loop.provider.chat_stream_with_retry.await_args_list
-        index = 2 if oversized_output else 0
-        assert len(requests) == index + (2 if trigger == "pressure" else 1)
-        assert requests[index].kwargs["provider_context"].session_id == key
-        archive = requests[index].kwargs["messages"]
+        assert len(requests) == (2 if trigger == "pressure" else 1)
+        assert requests[0].kwargs["provider_context"].session_id == key
+        archive = requests[0].kwargs["messages"]
         assert "first checkpoint" in archive[0]["content"]
         assert [m["content"] for m in archive[1:-1]] == ["inspect"]
-        assert [e["content"] for e in loop.context.memory.read_unprocessed_history(0)] == ["Portable checkpoint."]
+        assert len(loop.context.memory.read_unprocessed_history(0)) == 1
 
     async with _make_loop(tmp_path) as loop:
         assert (await loop.sessions.state.get(key)).last_archived == 4

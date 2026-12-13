@@ -373,6 +373,30 @@ class TestConsolidatorSummarize:
             await _archive(consolidator, [{"role": "user", "content": "hi"}], runtime)
         assert store.read_unprocessed_history(0) == []
 
+    @pytest.mark.parametrize("overflow", ["stop", "length", "continued"])
+    async def test_oversized_checkpoint_rewrites_original_history(self, consolidator, mock_provider, runtime, overflow):
+        rows = [{"role": "user", "content": "Move the deadline to Friday."}, *_tool_round("calendar")]
+        tools = [{"type": "function", "function": {"name": "x"}}]
+        history = [{"role": "system", "content": "[Archived Context Summary]\nPrevious deadline."}, *rows]
+        recovered = "- [correction] The deadline is Friday."
+        part = "- [durable] " + "x" * (_HISTORY_ENTRY_HARD_CAP // 2) + ".\n"
+        if overflow == "continued":
+            attempts = [LLMResponse(content=part, finish_reason="length")] * 2
+        else:
+            attempts = [LLMResponse(content=part * 2, finish_reason=overflow)]
+        send = mock_provider.chat_stream_with_retry
+        send.side_effect = [*attempts, LLMResponse(content=recovered)]
+        result = await consolidator.archiver.archive(
+            rows, runtime=runtime, session_key="cli:rewrite", history=history, request_tools=tools,
+        )
+        assert result == recovered
+        retry = send.await_args_list[-1].kwargs
+        assert retry["messages"][:-1] == history
+        assert retry["messages"][-1] != send.await_args_list[0].kwargs["messages"][-1]
+        assert retry["tools"] == tools
+        assert retry["provider_context"].session_id == "cli:rewrite"
+        assert [row["content"] for row in consolidator.store.read_unprocessed_history(0)] == [recovered]
+
     async def test_estimate_prompt_tokens_tail_and_archived_exclusion(self, consolidator, runtime):
         # 1. Uses full unarchived tail
         full_session = Session(key="test:full-tail")
@@ -801,22 +825,21 @@ class TestCompactIdleSession:
             context_window_tokens=128_000,
         )
 
-    async def test_oversized_retries_leave_previous_checkpoint_intact(self, tmp_path, mock_provider, runtime):
+    async def test_oversized_rewrite_keeps_previous_checkpoint(self, tmp_path, mock_provider, runtime):
         rc, store = _make_real_consolidator(tmp_path)
         session = rc.sessions.get_or_create("cli:oversized")
         session.add_message("user", "old")
         session.commit_summary_checkpoint("Previous checkpoint.")
-        for i in range(8):
-            session.add_message("user", f"question {i}")
-            session.add_message("assistant", f"answer {i}")
+        session.add_message("user", "Move the deadline to Friday.")
         rc.sessions.save(session)
         send = mock_provider.chat_stream_with_retry
         send.return_value = LLMResponse(content="x" * (_HISTORY_ENTRY_HARD_CAP + 1))
         try:
             with pytest.raises(ArchiveError, match="character limit"):
                 await rc.compact_idle_session(session.key, runtime=runtime)
-            assert [len(c.kwargs["messages"]) - 2 for c in send.await_args_list] == [16, 8, 4]
+            assert send.await_count == 2
             reloaded = await rc.sessions.state.get(session.key)
+            assert reloaded.metadata["_last_summary"]["text"] == "Previous checkpoint."
             assert reloaded.last_archived == session.last_archived
             assert reloaded.messages == session.messages
             assert store.read_unprocessed_history(0) == []
