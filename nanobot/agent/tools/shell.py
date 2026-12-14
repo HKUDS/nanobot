@@ -421,6 +421,10 @@ class ExecTool(Tool):
             else:
                 command = self._wrap_path_export(command, env)
 
+        shell_program, shell_error = self._resolve_shell(shell)
+        if shell_error:
+            return shell_error
+
         # Bash's fallback PATH may include "." and isn't exported to child processes.
         if isinstance(command, str) and not _IS_WINDOWS and not login and "PATH" not in env:
             if self.sandbox:
@@ -428,10 +432,6 @@ class ExecTool(Tool):
                 command = f"export PATH={_UNIX_EXEC_PATH}; {command}"
             else:
                 env["PATH"] = _UNIX_EXEC_PATH
-
-        shell_program, shell_error = self._resolve_shell(shell)
-        if shell_error:
-            return shell_error
 
         if self.sandbox:
             if _IS_WINDOWS:
