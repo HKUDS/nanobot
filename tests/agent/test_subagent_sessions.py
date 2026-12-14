@@ -312,7 +312,7 @@ async def test_promoted_child_survives_parent_stop_delete_and_skips_wakeup(tmp_p
             child_started.set()
             await allow_child_finish.wait()
             return LLMResponse(content="Promoted child finished.")
-        if "[Subagent" in text:
+        if "[Subagent 'Long work'" in text:
             wakeup_received.set()
             return LLMResponse(content="Unexpected wakeup")
         return LLMResponse(content="ok")

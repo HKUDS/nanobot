@@ -556,7 +556,6 @@ class SubagentService:
             status_text=status_text,
             result_chars=result_chars,
             stop_reason=stop_reason,
-            partial_result=state == "incomplete",
         )
         metadata: dict[str, Any] = {
             "injected_event": "subagent_result",
