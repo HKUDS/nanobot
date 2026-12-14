@@ -17,8 +17,7 @@
         padding 240ms cubic-bezier(0.22, 1, 0.36, 1),
         color 180ms ease-out,
         border-color 180ms ease-out,
-        background-color 180ms ease-out,
-        box-shadow 220ms ease-out;
+        background-color 180ms ease-out;
     }
     .user-message-pull-label-wrap {
       transition:
@@ -101,7 +100,6 @@
   border-inline: 1px solid var(--user-message-sheet-border-1);
   border-bottom: 1px solid var(--user-message-sheet-border-1);
   background-color: var(--user-message-sheet-bg-1);
-  box-shadow: 0 2px 6px -2px hsl(var(--composer-shadow-color) / 0.12);
   transform-origin: top center;
 }
 
@@ -110,6 +108,7 @@
   margin-inline: 0.875rem;
   border-bottom-left-radius: 0.6875rem;
   border-bottom-right-radius: 0.6875rem;
+  box-shadow: 0 2px 6px -2px hsl(var(--composer-shadow-color) / 0.12);
 }
 
 .user-message-stack-sheet-second {
@@ -119,55 +118,64 @@
   border-bottom-right-radius: 0.5625rem;
   border-color: var(--user-message-sheet-border-2);
   background-color: var(--user-message-sheet-bg-2);
-  box-shadow: 0 3px 8px -3px hsl(var(--composer-shadow-color) / 0.1);
 }
 
 .user-message-stack[data-state="hidden"] .user-message-stack-sheet {
   transform: translateY(-6px);
 }
 
-.user-message-stack[data-temporary="true"] .user-message-stack-sheet {
-  background-color: transparent;
+.user-message-toggle[data-temporary="true"] {
+  --user-message-sheet-bg-1: transparent;
+  --user-message-sheet-bg-2: hsl(var(--background));
+  --user-message-sheet-border-1: hsl(var(--muted-foreground) / 0.36);
+  --user-message-sheet-border-2: hsl(var(--muted-foreground) / 0.24);
+}
+
+.user-message-toggle[data-temporary="true"] :is(.user-message-stack-sheet, .user-message-pull-tab) {
   border-style: dashed;
-  border-color: hsl(var(--muted-foreground) / 0.36);
   box-shadow: none;
 }
 
-.user-message-stack[data-temporary="true"] .user-message-stack-sheet-second {
-  border-color: hsl(var(--muted-foreground) / 0.24);
+/* Cast one shadow around the paper and its tab, not across their join. */
+.user-message-toggle[aria-expanded="false"]:not([data-temporary="true"]) {
+  filter: drop-shadow(0 2px 3px hsl(var(--composer-shadow-color) / 0.1));
 }
 
-/* Integrated die-cut pull-tab welded seamlessly onto the bottom sheet (or expanded bubble seam). */
+/* With the paper stack hidden, the tab joins the message surface itself. */
+.user-message-toggle[aria-expanded="true"] {
+  z-index: 2;
+}
+
+.user-message-toggle[aria-expanded="true"] .user-message-pull-tab {
+  background-color: color-mix(in srgb, hsl(var(--secondary)) 70%, hsl(var(--background)));
+  border-color: hsl(var(--border) / 0.75);
+}
+
 .user-message-pull-tab {
   position: relative;
   z-index: 2;
   height: 1.25rem;
   margin-top: -1px;
   padding-inline: 0.75rem;
-  border-inline: 1px solid hsl(var(--foreground) / 0.14);
-  border-bottom: 1px solid hsl(var(--foreground) / 0.16);
+  border-inline: 1px solid var(--user-message-sheet-border-2);
+  border-bottom: 1px solid var(--user-message-sheet-border-2);
   border-bottom-left-radius: 0.625rem;
   border-bottom-right-radius: 0.625rem;
-  background-color: hsl(var(--background));
+  background-color: var(--user-message-sheet-bg-2);
   color: hsl(var(--foreground) / 0.72);
-  box-shadow:
-    0 2px 6px -2px hsl(var(--composer-shadow-color) / 0.14),
-    0 1px 2px hsl(var(--composer-shadow-color) / 0.06);
+}
+
+/* Cover the paper edge even at fractional zoom and mid-transition. */
+.user-message-pull-tab::before {
+  content: "";
+  position: absolute;
+  inset: -2px 0 auto;
+  height: 3px;
+  background-color: inherit;
 }
 
 .dark .user-message-pull-tab {
-  border-inline-color: hsl(0 0% 100% / 0.15);
-  border-bottom-color: hsl(0 0% 100% / 0.18);
-  background-color: hsl(0 0% 24%);
   color: hsl(var(--foreground) / 0.8);
-  box-shadow:
-    0 2px 8px -2px rgb(0 0 0 / 0.42),
-    0 1px 2px rgb(0 0 0 / 0.24);
-}
-
-.user-message-toggle[data-temporary="true"] .user-message-pull-tab {
-  border-style: dashed;
-  border-color: hsl(var(--muted-foreground) / 0.4);
 }
 
 .user-message-pull-label-wrap {
@@ -203,10 +211,9 @@
     box-shadow: 0 4px 10px -3px hsl(var(--composer-shadow-color) / 0.16);
   }
 
-  .user-message-toggle:hover .user-message-stack-sheet-second {
-    border-color: hsl(var(--foreground) / 0.16);
-    background-color: color-mix(in srgb, hsl(var(--secondary)) 68%, hsl(var(--background)));
-    box-shadow: 0 6px 14px -4px hsl(var(--composer-shadow-color) / 0.16);
+  .user-message-toggle:hover {
+    --user-message-sheet-border-2: hsl(var(--foreground) / 0.16);
+    --user-message-sheet-bg-2: color-mix(in srgb, hsl(var(--secondary)) 68%, hsl(var(--background)));
   }
 
   .dark .user-message-toggle:hover .user-message-stack-sheet-first {
@@ -215,31 +222,14 @@
     box-shadow: 0 4px 12px -3px rgb(0 0 0 / 0.45);
   }
 
-  .dark .user-message-toggle:hover .user-message-stack-sheet-second {
-    border-color: hsl(0 0% 100% / 0.18);
-    background-color: hsl(0 0% 23.5%);
-    box-shadow: 0 6px 16px -4px rgb(0 0 0 / 0.5);
+  .dark .user-message-toggle:hover {
+    --user-message-sheet-border-2: hsl(0 0% 100% / 0.18);
+    --user-message-sheet-bg-2: hsl(0 0% 23.5%);
   }
 
   .user-message-toggle:hover .user-message-pull-tab {
     padding-inline: 0.625rem 0.5rem;
-    border-inline-color: hsl(var(--foreground) / 0.24);
-    border-bottom-color: hsl(var(--foreground) / 0.28);
-    background-color: hsl(var(--background));
     color: hsl(var(--foreground));
-    box-shadow:
-      0 4px 12px -3px hsl(var(--composer-shadow-color) / 0.2),
-      0 1px 3px hsl(var(--composer-shadow-color) / 0.08);
-  }
-
-  .dark .user-message-toggle:hover .user-message-pull-tab {
-    border-inline-color: hsl(0 0% 100% / 0.26);
-    border-bottom-color: hsl(0 0% 100% / 0.3);
-    background-color: hsl(0 0% 28%);
-    color: hsl(var(--foreground));
-    box-shadow:
-      0 4px 12px -3px rgb(0 0 0 / 0.55),
-      0 1px 3px rgb(0 0 0 / 0.34);
   }
 
   .user-message-toggle:hover .user-message-pull-label-wrap {
@@ -314,6 +304,10 @@
   }
 }
 
+.user-message-toggle[aria-expanded="true"]::before {
+  top: 0;
+}
+
 @media (forced-colors: active) {
   .user-message-surface-dashed { outline-style: dashed; }
   .user-message-collapsible-masked {
@@ -336,15 +330,8 @@ html[data-custom-background] .user-message-stack:not([data-temporary="true"]) .u
   backdrop-filter: blur(10px);
 }
 
-html[data-custom-background] .user-message-stack:not([data-temporary="true"]) .user-message-stack-sheet-second {
-  background-color: hsl(var(--settings-surface) / 0.48);
-  backdrop-filter: blur(10px);
-}
-
-html[data-custom-background] .user-message-pull-tab {
-  background-color: hsl(var(--popover) / 0.86);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+html[data-custom-background] .user-message-toggle:not([data-temporary="true"]) {
+  --user-message-sheet-bg-2: hsl(var(--settings-surface));
 }
 
 .user-message-sending-indicator {

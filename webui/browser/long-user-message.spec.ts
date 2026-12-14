@@ -58,6 +58,10 @@ for (const theme of ["light", "dark"] as const) {
           maskImage: clipStyle.maskImage || clipStyle.webkitMaskImage,
           toggleBelowPill: toggleRect.top >= pillRect.bottom - 1,
           pullTabHeight: pullTabRect.height,
+          tabTop: pullTabRect.top,
+          tabBottom: pullTabRect.bottom,
+          tabFill: getComputedStyle(pullTabEl).backgroundColor,
+          sheetFill: getComputedStyle(sheet2El).backgroundColor,
           clearsMobileActions: mobileActionsEl
             ? toggleRect.bottom <= mobileActionsEl.getBoundingClientRect().top + 1
             : true,
@@ -74,6 +78,9 @@ for (const theme of ["light", "dark"] as const) {
       expect(collapsedMetrics.maskImage).toContain("linear-gradient");
       expect(collapsedMetrics.toggleBelowPill).toBe(true);
       expect(collapsedMetrics.pullTabHeight).toBeLessThanOrEqual(22);
+      expect(collapsedMetrics.tabTop).toBeLessThan(collapsedMetrics.sheet2Bottom);
+      expect(collapsedMetrics.tabBottom).toBeGreaterThan(collapsedMetrics.sheet2Bottom + 16);
+      expect(collapsedMetrics.tabFill).toBe(collapsedMetrics.sheetFill);
       expect(collapsedMetrics.clearsMobileActions).toBe(true);
       await expect(toggle.locator("svg")).toBeVisible();
 
@@ -83,8 +90,12 @@ for (const theme of ["light", "dark"] as const) {
           return longBubble.evaluate((el, baselineBottom) => {
             const sheet2El = el.querySelector<HTMLElement>(".user-message-stack-sheet-second")!;
             const labelWrap = el.querySelector<HTMLElement>(".user-message-pull-label-wrap")!;
+            const tab = el.querySelector<HTMLElement>("[data-user-message-pull-tab]")!;
+            const sheetBottom = sheet2El.getBoundingClientRect().bottom;
             return (
-              sheet2El.getBoundingClientRect().bottom > baselineBottom + 4
+              sheetBottom > baselineBottom + 4
+              && tab.getBoundingClientRect().top < sheetBottom
+              && getComputedStyle(tab).backgroundColor === getComputedStyle(sheet2El).backgroundColor
               && (Number.parseFloat(getComputedStyle(labelWrap).opacity) || 0) > 0.95
               && labelWrap.getBoundingClientRect().width > 20
             );
