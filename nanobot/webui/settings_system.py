@@ -75,6 +75,7 @@ SettingsOperation = Callable[..., Any]
 @dataclass(frozen=True)
 class SystemSettingsOperations:
     update_runtime_config: SettingsOperation
+    apps_payload: SettingsOperation
     cli_apps_payload: SettingsOperation
     cli_apps_action: SettingsOperation
     nanobot_features_payload: SettingsOperation
@@ -527,6 +528,17 @@ class SystemSettingsHandler:
             return SettingsRouteResult.success(
                 payload, decorate_restart=True,
             )
+        if action == "apps-list":
+            try:
+                payload = await asyncio.to_thread(
+                    operations.apps_payload,
+                    config_path=self.settings.config.path,
+                    runtime_snapshot=operations.mcp_runtime_snapshot() if operations.mcp_runtime_snapshot else None,
+                )
+            except Exception:
+                self.logger.exception("failed to load Apps payload")
+                return SettingsRouteResult.failure(500, "failed to load Apps")
+            return SettingsRouteResult.success(payload)
         if action == "cli-list":
             return await self._cli_apps(operations)
         if action.startswith("cli-"):

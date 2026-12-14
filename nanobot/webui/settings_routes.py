@@ -34,6 +34,7 @@ from nanobot.webui.http_utils import http_response as _http_response
 from nanobot.webui.http_utils import is_local_browser_request as _is_local_browser_request
 from nanobot.webui.mcp_oauth_api import McpOAuthManager
 from nanobot.webui.mcp_presets_api import (
+    apps_payload,
     ensure_mcp_oauth_server,
     mcp_presets_settings_action,
 )
@@ -129,6 +130,7 @@ _SETTINGS_ROUTES = {
     "/api/settings/network-safety/update": _SettingsRoute("capabilities", "network-update", "settings.network_safety.update"),
     "/api/settings/sandbox/check": _SettingsRoute("system", "sandbox-check", "settings.sandbox.check"),
     "/api/settings/runtime-config/update": _SettingsRoute("system", "runtime-config-update", "settings.runtime_config.update"),
+    "/api/settings/apps": _SettingsRoute("system", "apps-list"),
     "/api/settings/cli-apps": _SettingsRoute("system", "cli-list"),
     "/api/settings/cli-apps/detach": _SettingsRoute("system", "cli-detach", "settings.cli_app.detach"),
     "/api/settings/cli-apps/test": _SettingsRoute("system", "cli-test", "settings.cli_app.test"),
@@ -483,6 +485,7 @@ class WebUISettingsRouter:
     def _system_operations(self) -> system_domain.SystemSettingsOperations:
         return system_domain.SystemSettingsOperations(
             update_runtime_config=update_runtime_config_settings,
+            apps_payload=apps_payload,
             cli_apps_payload=cli_apps_payload,
             cli_apps_action=cli_apps_action,
             nanobot_features_payload=nanobot_features_payload,

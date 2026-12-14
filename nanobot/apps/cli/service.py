@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -162,10 +163,10 @@ class CliAppManager:
         """Return names explicitly installed through CLI Apps."""
         return sorted(str(name) for name in self._load_installed())
 
-    def managed_plugin_owners(self) -> dict[Path, str]:
+    def managed_plugin_owners(self, names: Iterable[str] | None = None) -> dict[Path, str]:
         """Group only wrappers that would be safe to detach with their CLI."""
         owners: dict[Path, str] = {}
-        for name in self.installed_names():
+        for name in self.installed_names() if names is None else names:
             if wrapper := self._generated_wrapper(name):
                 _, manifest = wrapper
                 owners[manifest.parent.resolve()] = name
