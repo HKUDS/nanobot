@@ -13,6 +13,7 @@ from nanobot.bus.events import (
 from nanobot.bus.queue import MessageBus
 from nanobot.command.application import register_builtin_commands
 from nanobot.command.router import CommandRouter
+from nanobot.runtime_admission import RuntimeMaintenanceError
 from nanobot.security.workspace_access import WorkspaceScope
 from nanobot.session.manager import SessionManager
 from nanobot.webui.session_identity import webui_session_key
@@ -184,17 +185,20 @@ class WebUITemporaryChats:
         self._discard_media(chat_id)
         if self._sessions is not None:
             await self._sessions.state.discard(session_key)
-        await self._bus.publish_inbound(
-            InboundMessage(
-                channel="websocket",
-                sender_id="webui",
-                chat_id=chat_id,
-                content="",
-                metadata={
-                    INBOUND_META_RUNTIME_CONTROL: RUNTIME_CONTROL_SESSION_DISCARD,
-                },
+        try:
+            await self._bus.publish_inbound(
+                InboundMessage(
+                    channel="websocket",
+                    sender_id="webui",
+                    chat_id=chat_id,
+                    content="",
+                    metadata={
+                        INBOUND_META_RUNTIME_CONTROL: RUNTIME_CONTROL_SESSION_DISCARD,
+                    },
+                )
             )
-        )
+        except RuntimeMaintenanceError:
+            self._logger.debug("Skipping temporary chat discard bus notice during maintenance")
 
     def close(self) -> None:
         """Release process-local resources during gateway shutdown."""

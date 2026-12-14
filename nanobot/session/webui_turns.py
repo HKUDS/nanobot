@@ -512,19 +512,27 @@ class WebuiTurnCoordinator:
                 return
         elif event.status != "idle" or not clear_websocket_turn_if_current(chat_id, owner):
             return
+        else:
+            header = await self.sessions.state.read_header(ctx.session_key)
+            if header is None or header.generation != ctx.session_generation:
+                return
         # Mirror lifecycle only. External text still goes to the actual channel,
         # and the WebUI reads the durable result when that turn finishes.
         await publish_turn_run_status(
             self.bus,
             InboundMessage(
                 channel="websocket", sender_id="runtime", chat_id=chat_id, content="",
-                metadata={WEBSOCKET_TURN_OWNER_METADATA_KEY: owner},
+                metadata={
+                    WEBSOCKET_TURN_OWNER_METADATA_KEY: owner,
+                    HISTORY_GENERATION_METADATA_KEY: ctx.session_generation,
+                },
             ),
             event.status, started_at=event.started_at,
         )
         await self.bus.publish_event(
             SessionUpdatedEvent(scope="metadata" if event.status == "running" else "thread"),
             channel="websocket", chat_id=chat_id,
+            metadata={HISTORY_GENERATION_METADATA_KEY: ctx.session_generation},
         )
 
     async def _handle_turn_runtime_admitted(self, event: TurnRuntimeAdmitted) -> None:

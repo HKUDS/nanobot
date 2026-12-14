@@ -687,6 +687,7 @@ class WebSocketChannel(BaseChannel):
         ) -> WsResponse:
             # Stay synchronous: websockets sends immediately after this hook returns.
             if connection.state is not CONNECTING:
+                self.gateway.endpoint.discard_connection(connection)
                 exc = connection.protocol.handshake_exc
                 if exc is not None:
                     connection.logger.error(
@@ -694,6 +695,8 @@ class WebSocketChannel(BaseChannel):
                     )
                 # The request callback finished; cancel only this connection's handshake.
                 raise asyncio.CancelledError("Peer disconnected before handshake response")
+            if response.status_code != 101:
+                self.gateway.endpoint.discard_connection(connection)
             return response
 
         async def handler(connection: ServerConnection) -> None:
@@ -825,15 +828,27 @@ class WebSocketChannel(BaseChannel):
         try:
             await task
         finally:
-            disconnect_pairing()
-            prune_task.cancel()
-            await asyncio.gather(prune_task, return_exceptions=True)
-            self._uploads.store.clear()
-            self._running = False
-            if self._server_task is task:
-                self._server_task = None
+            stop_event.set()
+            try:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+            finally:
+                disconnect_pairing()
+                prune_task.cancel()
+                await asyncio.gather(prune_task, return_exceptions=True)
+                try:
+                    self._uploads.store.clear()
+                except RuntimeError as exc:
+                    self.logger.warning(
+                        "Skipping attachment store clear while uploads remain active: {}", exc,
+                    )
+                self._running = False
+                if self._server_task is task:
+                    self._server_task = None
 
     async def _connection_loop(self, connection: ServerConnection) -> None:
+        self.gateway.endpoint.mark_connection_active(connection)
         self._retired_connections.discard(connection)
         request = connection.request
         path_part = request.path if request else "/"
@@ -924,12 +939,16 @@ class WebSocketChannel(BaseChannel):
             and not self._connection_outbound
             and not self._outbound_retire_tasks
         ):
+            self.gateway.endpoint.clear()
             return
         self._running = False
         if self._stop_event:
             self._stop_event.set()
         for connection in tuple(self._connection_outbound):
-            await self._cleanup_connection(connection)
+            try:
+                await self._cleanup_connection(connection)
+            except Exception as e:
+                self.logger.warning("connection cleanup error during shutdown: {}", e)
         if server_task:
             try:
                 await server_task
@@ -946,6 +965,7 @@ class WebSocketChannel(BaseChannel):
         if retire_tasks:
             await asyncio.gather(*retire_tasks, return_exceptions=True)
         await self._commands.close()
+        self.gateway.endpoint.clear()
         self._subs.clear()
         self._conn_chats.clear()
         self._conn_default.clear()

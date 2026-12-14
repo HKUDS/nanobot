@@ -420,12 +420,24 @@ class TurnDelivery:
         await shield_and_drain(publish())
 
     async def idle(self) -> None:
-        await self.runtime_event_publisher.run_status_changed(
-            self.lifecycle_message,
-            self.session_key,
-            "idle",
-        )
-        self.runtime_event_publisher.clear_turn(self.session_key, run_id=self.run_id)
+        msg = self.lifecycle_message
+        if (
+            msg.channel == "websocket"
+            and msg.session_generation is not None
+            and HISTORY_GENERATION_METADATA_KEY not in msg.metadata
+        ):
+            msg = dataclasses.replace(
+                msg,
+                metadata={**msg.metadata, HISTORY_GENERATION_METADATA_KEY: msg.session_generation},
+            )
+        try:
+            await self.runtime_event_publisher.run_status_changed(
+                msg,
+                self.session_key,
+                "idle",
+            )
+        finally:
+            self.runtime_event_publisher.clear_turn(self.session_key, run_id=self.run_id)
 
     def _stream_id(self) -> str:
         assert self._stream_base_id is not None

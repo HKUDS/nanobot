@@ -305,7 +305,8 @@ class _ExecSession:
         except Exception as exc:
             self._output_incomplete = True
             self._execution_error = str(exc)
-            await self._begin_stop("execution_error")
+            with suppress(Exception):
+                await self._begin_stop("execution_error")
 
     async def write(self, chars: str) -> str | None:
         if self.process.returncode is not None:

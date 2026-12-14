@@ -284,6 +284,7 @@ class ModelRuntimeResolver:
 
         self._resolved_presets.clear()
         snapshot = self._provider_snapshot_loader()
+        self._providers.add(snapshot.provider)
         default_selection = preset_helpers.default_selection_signature(
             snapshot.signature,
             snapshot.model_preset,

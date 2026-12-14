@@ -1,8 +1,9 @@
 from dataclasses import FrozenInstanceError
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from nanobot.agent.model_presets import UnknownModelPresetError
 from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.config.schema import ModelPresetConfig
 from nanobot.providers.base import GenerationSettings
@@ -315,3 +316,75 @@ def test_resolver_admission_generation_refresh_and_invalidation() -> None:
     forced_resolver = ModelRuntimeResolver(_runtime(), provider_snapshot_loader=forced_loader)
     assert forced_resolver.current(refresh=True).model == "refreshed-model"
     forced_loader.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_resolver_refresh_tracks_discarded_default_provider_for_aclose() -> None:
+    # 1. Retained active preset closes the discarded default provider on aclose().
+    initial_provider = _provider()
+    initial_provider.aclose = AsyncMock()
+    default_provider = _provider()
+    default_provider.aclose = AsyncMock()
+    preset_provider = _provider()
+    preset_provider.aclose = AsyncMock()
+
+    resolver = ModelRuntimeResolver(
+        _runtime(initial_provider),
+        model_presets={"fast": ModelPresetConfig(model="fast-model")},
+        provider_snapshot_loader=lambda: ProviderSnapshot(
+            provider=default_provider,
+            model="base-model",
+            context_window_tokens=10_000,
+            signature=("base-model", "auto", "reloaded"),
+        ),
+        preset_snapshot_loader=lambda _name: ProviderSnapshot(
+            provider=preset_provider,
+            model="fast-model",
+            context_window_tokens=20_000,
+            signature=("fast-model", "auto"),
+        ),
+    )
+    resolver.select_preset("fast")
+    assert resolver.refresh() is None
+    await resolver.aclose()
+
+    initial_provider.aclose.assert_awaited_once()
+    preset_provider.aclose.assert_awaited_once()
+    default_provider.aclose.assert_awaited_once()
+
+    # 2. Failed resolve_preset() during refresh (removed preset) still closes the loaded default provider.
+    initial_provider2 = _provider()
+    initial_provider2.aclose = AsyncMock()
+    default_provider2 = _provider()
+    default_provider2.aclose = AsyncMock()
+    preset_provider2 = _provider()
+    preset_provider2.aclose = AsyncMock()
+    catalog: dict[str, ModelPresetConfig] = {"fast": ModelPresetConfig(model="fast-model")}
+
+    resolver2 = ModelRuntimeResolver(
+        _runtime(initial_provider2),
+        model_presets=catalog,
+        preset_catalog_loader=lambda: catalog,
+        provider_snapshot_loader=lambda: ProviderSnapshot(
+            provider=default_provider2,
+            model="base-model",
+            context_window_tokens=10_000,
+            signature=("base-model", "auto", "reloaded"),
+        ),
+        preset_snapshot_loader=lambda _name: ProviderSnapshot(
+            provider=preset_provider2,
+            model="fast-model",
+            context_window_tokens=20_000,
+            signature=("fast-model", "auto"),
+        ),
+    )
+    resolver2.select_preset("fast")
+    del catalog["fast"]
+    resolver2.invalidate()
+    with pytest.raises(UnknownModelPresetError):
+        resolver2.refresh()
+    await resolver2.aclose()
+
+    initial_provider2.aclose.assert_awaited_once()
+    preset_provider2.aclose.assert_awaited_once()
+    default_provider2.aclose.assert_awaited_once()

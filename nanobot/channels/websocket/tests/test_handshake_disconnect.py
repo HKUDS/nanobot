@@ -176,3 +176,70 @@ async def test_http_callback_failure_remains_visible(
     records = [r for r in caplog.records if r.name == "websockets.eof-regression"]
     assert any(r.exc_info and r.exc_info[1] is failure for r in records), caplog.text
     assert not any(r.getMessage() == "unexpected internal error" for r in records), caplog.text
+
+
+@pytest.mark.asyncio
+async def test_aborted_and_rejected_webui_handshakes_do_not_leak_webui_connections(
+    listener_path, monkeypatch, caplog,
+):
+    # 1. Authorized WebUI upgrade rejected by protocol.accept() (missing Sec-WebSocket-Key -> HTTP 400).
+    async def noop_process_request(connection, request):
+        return connection.respond(200, "ok\n")
+
+    async with _listener(listener_path, monkeypatch, caplog, False, noop_process_request) as (channel, address):
+        token = channel.gateway.tokens.issue_token(60, audience="webui")
+        async with _stream(address) as (reader, writer):
+            writer.write(
+                (
+                    f"GET /ws?token={token} HTTP/1.1\r\n"
+                    "Host: localhost\r\n"
+                    "Upgrade: websocket\r\n"
+                    "Connection: Upgrade\r\n"
+                    "\r\n"
+                ).encode()
+            )
+            await writer.drain()
+            response = await asyncio.wait_for(reader.read(4096), timeout=2)
+            assert response.startswith(b"HTTP/1.1 400 ")
+        await asyncio.sleep(0.05)
+        assert channel.gateway.endpoint.webui_connections == set()
+
+    # 2. Authorized WebUI upgrade where peer disconnects mid-process_request (process_response cancels).
+    arrived = asyncio.get_running_loop().create_future()
+    release = asyncio.Event()
+
+    async with _listener(listener_path, monkeypatch, caplog, False, noop_process_request) as (channel, address):
+        orig_dispatch = channel._dispatch_http
+
+        async def slow_ws_dispatch(connection, request):
+            result = await orig_dispatch(connection, request)
+            if request.path.startswith("/ws?token=") and not arrived.done():
+                arrived.set_result(connection)
+                await release.wait()
+            return result
+
+        monkeypatch.setattr(channel, "_dispatch_http", slow_ws_dispatch)
+        token = channel.gateway.tokens.issue_token(60, audience="webui")
+        try:
+            async with _stream(address) as (_reader, writer):
+                writer.write(
+                    (
+                        f"GET /ws?token={token} HTTP/1.1\r\n"
+                        "Host: localhost\r\n"
+                        "Upgrade: websocket\r\n"
+                        "Connection: Upgrade\r\n"
+                        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                        "Sec-WebSocket-Version: 13\r\n"
+                        "\r\n"
+                    ).encode()
+                )
+                await writer.drain()
+                connection = await asyncio.wait_for(arrived, timeout=2)
+                writer.close()
+                await writer.wait_closed()
+                await asyncio.wait_for(connection.wait_closed(), timeout=2)
+                release.set()
+            await asyncio.sleep(0.05)
+            assert channel.gateway.endpoint.webui_connections == set()
+        finally:
+            release.set()

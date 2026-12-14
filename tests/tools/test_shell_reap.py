@@ -487,3 +487,47 @@ async def test_unix_timeout_kills_background_process_tree_without_zombies(tmp_pa
             break
         reaped.append((pid, status))
     assert reaped == [], f"unreaped children left as zombies: {reaped}"
+
+
+@pytest.mark.asyncio
+async def test_stream_read_error_termination_failure_allows_kill_retry(monkeypatch):
+    process = _MockProcess(pid=2042, returncode=None)
+    tree = _fake_tree(process)
+    session = _ExecSession(
+        session_id="stream-retry",
+        command="cat",
+        cwd=".",
+        process_tree=tree,
+        timeout=60,
+        idle_timeout=0,
+        idle_action="warn",
+        owner_session_key="owner",
+    )
+    orig_kill = session._kill
+    kill_calls = 0
+
+    async def flaky_kill() -> None:
+        nonlocal kill_calls
+        kill_calls += 1
+        if kill_calls == 1:
+            raise OSError("cleanup unconfirmed")
+        await orig_kill()
+
+    monkeypatch.setattr(session, "_kill", flaky_kill)
+    try:
+        process.stdout.set_exception(OSError("pipe broken"))
+        async with asyncio.timeout(2):
+            while session.cleanup_error is None:
+                await asyncio.sleep(0.01)
+        assert "cleanup unconfirmed" in session.cleanup_error
+        assert session.finished_at is None
+        assert session.has_pending_work is True
+
+        await asyncio.wait_for(session.kill(), timeout=2)
+        assert kill_calls == 2
+        assert session.finished_at is not None
+        assert session.finish_reason == "execution_error"
+        assert session.has_pending_work is False
+    finally:
+        monkeypatch.undo()
+        await _cleanup_session(session)

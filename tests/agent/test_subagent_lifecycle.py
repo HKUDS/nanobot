@@ -498,3 +498,121 @@ class TestRunningCounts:
         block.set()
         await _drain_subagent_tasks(sm)
         assert sm.get_running_count() == 0
+
+
+@pytest.mark.asyncio
+async def test_cancel_during_finish_and_failing_cleanup_persists_terminal_status(tmp_path, monkeypatch):
+    from nanobot.session.manager import SessionManager
+
+    # 1. _cancel_task() resuming while _run_subagent() is inside _finish() must not strand state='stopping'.
+    c1 = tmp_path / "cancel_in_finish"
+    c1.mkdir()
+    sessions1 = SessionManager(c1)
+    owner = "websocket:owner"
+    await sessions1.state.get(owner)
+    sm1 = _manager(c1, session_manager=sessions1)
+    run_entered = asyncio.Event()
+    stopping_saving = asyncio.Event()
+    release_stopping_save = asyncio.Event()
+    in_save_transcript = asyncio.Event()
+    release_save_transcript = asyncio.Event()
+
+    async def run_and_observe_stopping(spec):
+        run_entered.set()
+        await stopping_saving.wait()
+        # Triggers record.raise_if_stopping() while _cancel_task() is suspended in _save_status().
+        await spec.checkpoint_callback({"phase": "thinking", "iteration": 1})
+        return AgentRunResult(final_content="done", messages=[], stop_reason="completed")
+
+    orig_save_status = sm1._save_status
+    orig_save_transcript = sm1._save_transcript
+
+    async def gated_save_status(status):
+        is_stopping = status.state == "stopping" and not stopping_saving.is_set()
+        await orig_save_status(status)
+        if is_stopping:
+            stopping_saving.set()
+            await release_stopping_save.wait()
+
+    async def gated_save_transcript(record):
+        in_save_transcript.set()
+        release_stopping_save.set()
+        await release_save_transcript.wait()
+        await orig_save_transcript(record)
+
+    sm1.runner.run = run_and_observe_stopping
+    with monkeypatch.context() as mp:
+        mp.setattr(sm1, "_save_status", gated_save_status)
+        mp.setattr(sm1, "_save_transcript", gated_save_transcript)
+        try:
+            await sm1.spawn("task", runtime=_runtime(), session_key=owner)
+            task_id = next(iter(sm1._tasks))
+            await asyncio.wait_for(run_entered.wait(), timeout=2)
+
+            cancel_call = asyncio.create_task(sm1.cancel(task_id, owner))
+            await asyncio.wait_for(in_save_transcript.wait(), timeout=2)
+            # Let _cancel_task() resume and reach line 435 while _run_subagent() is in _save_transcript().
+            await asyncio.sleep(0.05)
+            release_save_transcript.set()
+            status = await asyncio.wait_for(cancel_call, timeout=3)
+            await _drain_subagent_tasks(sm1)
+
+            assert status.state == "cancelled"
+            assert sm1.check(task_id, owner).state == "cancelled"
+            assert task_id in sm1._terminal_statuses
+            persisted = sm1.sessions.status(task_id, owner)
+            assert persisted is not None and persisted.state == "cancelled"
+        finally:
+            release_stopping_save.set()
+            release_save_transcript.set()
+            await sm1.close()
+            await sessions1.state.aclose()
+
+    # 2. External cancellation during slow failing exec cleanup waits for cleanup and records state='error'.
+    c2 = tmp_path / "cancel_in_cleanup"
+    c2.mkdir()
+    sessions2 = SessionManager(c2)
+    await sessions2.state.get(owner)
+    sm2 = _manager(c2, session_manager=sessions2)
+    cleanup_entered = asyncio.Event()
+    release_cleanup = asyncio.Event()
+    cleanup_calls = 0
+
+    async def slow_failing_cleanup(_owner_key: str) -> int:
+        nonlocal cleanup_calls
+        cleanup_calls += 1
+        if cleanup_calls == 1:
+            cleanup_entered.set()
+            await release_cleanup.wait()
+            raise RuntimeError("process tree refused to die")
+        return 0
+
+    sm2.runner.run = AsyncMock(
+        return_value=AgentRunResult(final_content="done", messages=[], stop_reason="completed"),
+    )
+    with monkeypatch.context() as mp:
+        mp.setattr(sm2._exec_session_manager, "terminate_by_owner", slow_failing_cleanup)
+        try:
+            await sm2.spawn("task", runtime=_runtime(), session_key=owner)
+            task_id = next(iter(sm2._tasks))
+            running_task = sm2._running_tasks[task_id]
+            await asyncio.wait_for(cleanup_entered.wait(), timeout=2)
+
+            # Cancel the running task while it is awaiting cleanup_task.
+            running_task.cancel()
+            cancel_call = asyncio.create_task(sm2.cancel(task_id, owner))
+            await asyncio.sleep(0.05)
+            assert not cancel_call.done(), "cancel() must wait for failing cleanup to finish"
+            release_cleanup.set()
+            status = await asyncio.wait_for(cancel_call, timeout=3)
+            await _drain_subagent_tasks(sm2)
+
+            assert status.state == "error"
+            assert status.error and "process tree refused to die" in status.error
+            assert sm2.check(task_id, owner).state == "error"
+            persisted = sm2.sessions.status(task_id, owner)
+            assert persisted is not None and persisted.state == "error"
+        finally:
+            release_cleanup.set()
+            await sm2.close()
+            await sessions2.state.aclose()

@@ -792,3 +792,98 @@ class TestSubagentAnnounceSessionKey:
         await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
         msg = await bus.consume_inbound()
         assert msg.session_key_override == "telegram:444:topic:5"
+
+
+class TestUserShellShutdown:
+    @pytest.mark.asyncio
+    async def test_aclose_cancels_mid_turn_user_shell_and_interrupted_background_tasks(
+        self, tmp_path: Path,
+    ) -> None:
+        import os
+        import shlex
+
+        from nanobot.bus.events import INBOUND_META_USER_SHELL, InboundMessage
+        from nanobot.bus.queue import MessageBus
+        from nanobot.providers.base import LLMResponse
+
+        # 1. Mid-turn `!` user shell command must be cancelled by aclose() instead of deadlocking.
+        c1 = tmp_path / "user_shell"
+        c1.mkdir()
+        bus = MessageBus()
+        provider = MagicMock(aclose=AsyncMock())
+        provider.get_default_model.return_value = "test-model"
+        provider.generation = GenerationSettings()
+        provider.can_resume_conversation_state.return_value = False
+        provider.estimate_prompt_tokens.return_value = (10, "test")
+        turn_started = asyncio.Event()
+
+        async def block_turn(**_kwargs):
+            turn_started.set()
+            await asyncio.Event().wait()
+            return LLMResponse(content="unused")
+
+        provider.chat_stream_with_retry = block_turn
+        loop = make_agent_loop(bus=bus, provider=provider, workspace=c1, model="test-model")
+        snippet = "import time; time.sleep(60)"
+        command = (
+            f'& "{sys.executable}" -I -c "{snippet}"'
+            if os.name == "nt"
+            else f"{shlex.quote(sys.executable)} -I -c {shlex.quote(snippet)}"
+        )
+        key = "websocket:shell-chat"
+        try:
+            await loop._dispatch_inbound(InboundMessage(
+                channel="websocket", sender_id="u1", chat_id="shell-chat", content="busy turn",
+                metadata={"webui": True},
+            ))
+            await asyncio.wait_for(turn_started.wait(), timeout=5)
+            assert key in loop._pending_queues
+
+            await loop._dispatch_inbound(InboundMessage(
+                channel="websocket", sender_id="u1", chat_id="shell-chat",
+                content=f"/__shell {command}",
+                metadata={"webui": True, INBOUND_META_USER_SHELL: True},
+            ))
+            async with asyncio.timeout(5):
+                while not loop._exec_session_manager._foreground:
+                    await asyncio.sleep(0.02)
+
+            await asyncio.wait_for(loop.aclose(), timeout=5)
+            assert not loop._active_tasks
+            assert not loop._background_tasks
+            assert not loop._exec_session_manager.has_pending_work
+        finally:
+            await loop._exec_session_manager.close_all()
+
+        # 2. Cancelling aclose() while draining _background_tasks cancels and joins them before cleanup.
+        loop2, _bus2 = _make_loop()
+        bg_started = asyncio.Event()
+        bg_finished = False
+        events: list[str] = []
+
+        async def slow_background() -> None:
+            nonlocal bg_finished
+            bg_started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)
+                bg_finished = True
+                events.append("bg_joined")
+
+        async def observe_subagents_close() -> None:
+            events.append("subagents_close")
+
+        loop2.subagents.close = observe_subagents_close
+        loop2._exec_session_manager.close_all = AsyncMock()
+        loop2.schedule_background(slow_background())
+        await asyncio.wait_for(bg_started.wait(), timeout=2)
+
+        closing = asyncio.create_task(loop2.aclose())
+        await asyncio.sleep(0)
+        closing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(closing, timeout=2)
+        assert bg_finished is True
+        assert events == ["bg_joined", "subagents_close"]
+        assert not loop2._background_tasks
