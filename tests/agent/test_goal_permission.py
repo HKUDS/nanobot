@@ -22,7 +22,6 @@ def goal_message(**overrides):
 
 @pytest.mark.parametrize("overrides", [
     {"channel": "system", "input_role": "user"},
-    {"sender_id": "subagent"},
     {"input_role": "system"},
     {"metadata": {"goal_requested": True, "_internal_continuation": True}},
     {"metadata": {"goal_requested": True, "_cron_trigger": {"job_id": "job"}}},

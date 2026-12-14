@@ -4,7 +4,7 @@ import os
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -49,9 +49,7 @@ def loop_factory(tmp_path: Path):
             provider=provider if provider is not None else make_provider(), session_ttl_minutes=session_ttl_minutes,
         )
         if patch_deps:
-            with patch("nanobot.agent.loop.SubagentManager") as subagents:
-                subagents.return_value.cancel_by_session = AsyncMock(return_value=0)
-                return build(context_builder=MagicMock(workspace=tmp_path))
+            return build(context_builder=MagicMock(workspace=tmp_path))
         return build()
 
     return create

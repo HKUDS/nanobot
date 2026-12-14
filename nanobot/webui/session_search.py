@@ -18,7 +18,6 @@ from aiohttp import web
 
 from nanobot.session.display_history import HistoryFact, HistoryKind, HistoryReader
 from nanobot.session.state import SessionOperationQueueFullError
-from nanobot.utils.subagent_channel_display import scrub_subagent_announce_body
 from nanobot.webui.channel_history import (
     channel_message_record,
     channel_replay_identity,
@@ -83,9 +82,6 @@ def _visible_body(fact: HistoryFact, position: _Position) -> _Body | None:
     if not isinstance(text, str) or not text or (fact.turn_id or '').startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX):
         return None
     is_input = fact.kind == HistoryKind.INPUT
-    if (not is_input and '[Subagent' in text
-            and fact.content.get('render_as') != 'text' and fact.content.get('side_channel') is not True):
-        text = scrub_subagent_announce_body(text)
     input_id = fact.content.get('input_id') if is_input else None
     return _Body(text, text.lower(), position, is_input, input_id if isinstance(input_id, str) else None)
 
@@ -99,8 +95,6 @@ def _channel_bodies(history: HistoryReader, chat_id: str, generation: str,
         if row and (text := row['text']) and not (row.get('turn_id') or '').startswith(WEBUI_SYSTEM_COMMAND_TURN_PREFIX):
             is_input = row['event'] == 'user'
             if not is_input:
-                if '[Subagent' in text:
-                    text = scrub_subagent_announce_body(text)
                 text = markdown_image_labels(text)
             body = _Body(text, text.lower(), (index, 0), is_input, row.get('input_id'))
         yield index, position, body

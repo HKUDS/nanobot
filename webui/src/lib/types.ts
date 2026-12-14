@@ -72,13 +72,6 @@ interface TurnUsage {
 
 export type RoundUsage = TurnUsage;
 
-export type SubagentTaskSnapshot = import("../../../packages/client-core/subagent-tasks").SubagentTaskSnapshot;
-export type { SubagentTaskState } from "../../../packages/client-core/subagent-tasks";
-
-export interface SubagentTasksPayload {
-  tasks: SubagentTaskSnapshot[];
-}
-
 export interface ResponseSource {
   provider: string;
   model: string;
@@ -1535,7 +1528,6 @@ interface InboundTurnMetadata {
 
 export type InboundEvent =
   | { event: "history_invalidated"; chat_id: string }
-  | { event: "subagent_task"; chat_id: string; task: SubagentTaskSnapshot }
   | { event: "ready"; chat_id: string; client_id: string; upload?: unknown }
   | {
       event: "attached";

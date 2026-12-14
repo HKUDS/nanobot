@@ -12,12 +12,6 @@ async function installPreview(page: Page) {
       { event: "message", chat_id: topic, projection_id: `${topic}-answer`, turn_id: "fixture-turn", text: `Answer for ${topic}\n\n` + "A long conversation stays at its reading position.\n\n".repeat(25) },
     ] } });
   });
-  await page.route("**/api/sessions/*/subagents?*", route => route.fulfill({ json: { tasks: /tasks|together|blocked/.test(route.request().url()) ? [{
-    task_id: "preview-task", revision: 1, label: "Check navigation", task_description: "Synthetic preview task",
-    origin_turn_id: "fixture-turn", origin_message_id: "tasks-prompt", created_at: Date.now() / 1000, completed_at: null,
-    state: "running", phase: "awaiting_model", elapsed_seconds: 12, iteration: 1, tool_events: [],
-    usage: null, receipts: {}, result: null, partial: false, stop_reason: null, error: null,
-  }] : [] } }));
 }
 
 async function select(page: Page, topic: string) {
@@ -196,7 +190,6 @@ for (const dark of [false, true]) {
         await select(page, "goal");
         await expect(page.getByRole("status", { name: "Goal: Keep the composer stable", exact: true })).toBeVisible();
         await select(page, "tasks");
-        await expect(page.getByTestId("subagent-task-dock")).toBeVisible();
         await select(page, "plain");
         await page.getByRole("textbox").fill("Plain draft");
         const composer = await page.locator(".thread-composer-surface").boundingBox();
@@ -260,7 +253,6 @@ for (const dark of [false, true]) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 
         await select(page, "together");
-        await expect(page.getByTestId("subagent-task-dock")).toBeVisible();
         await page.getByRole("textbox").fill("Draft beside a running task");
         const beforeOpen = await page.locator(".thread-composer-surface").boundingBox();
         const goalTrigger = page.getByRole("button", { name: "Show full goal" });

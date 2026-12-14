@@ -234,7 +234,7 @@ it("filters silent preset switches, loads bounded windows, and respects host cap
   expect(api.fetchWebuiThread).not.toHaveBeenCalled();
 });
 
-it("reprojects long turns, shows subagent-create fragments, and scans past telemetry-only fragments", async () => {
+it("reprojects long turns, shows tool-progress fragments, and scans past telemetry-only fragments", async () => {
   const events = [
     { event: "user_message" as const, chat_id: "a", projection_id: "u10", turn_id: "long", turn_seq: 1, text: "question", starts_turn: true },
     { event: "stream_end" as const, chat_id: "a", projection_id: "answer-1", turn_id: "long", turn_seq: 2, stream_id: "wire", text: "First", resuming: true, merge_next: true },
@@ -298,12 +298,12 @@ it("reprojects long turns, shows subagent-create fragments, and scans past telem
   const initial = page(10);
   initial.events = [{ event: "user_message", chat_id: "a", projection_id: "u10", turn_id: "long", turn_seq: 1, text: "question", starts_turn: true }];
   initial.page = { ...initial.page, record_range: { turn: 0, start: 0, end: 1 } };
-  const subagentCreate: WebuiThreadPersistedPayload = {
+  const toolProgress: WebuiThreadPersistedPayload = {
     ...page(11),
     events: [{
-      event: "message", chat_id: "a", projection_id: "create", turn_id: "long", turn_seq: 2,
-      kind: "progress", text: 'subagent({"action":"create"})',
-      tool_events: [{ call_id: "create", name: "subagent", phase: "end", arguments: { action: "create" } }],
+      event: "message", chat_id: "a", projection_id: "read-1", turn_id: "long", turn_seq: 2,
+      kind: "progress", text: 'read_file({"path":"notes.md"})',
+      tool_events: [{ call_id: "read-1", name: "read_file", phase: "end", arguments: { path: "notes.md" } }],
     }],
     page: { ...page(11).page, record_range: { turn: 0, start: 1, end: 2 } },
   };
@@ -318,32 +318,32 @@ it("reprojects long turns, shows subagent-create fragments, and scans past telem
   let finish!: (body: WebuiThreadPersistedPayload) => void;
   vi.mocked(api.fetchWebuiThread)
     .mockResolvedValueOnce(initial)
-    .mockResolvedValueOnce(subagentCreate)
+    .mockResolvedValueOnce(toolProgress)
     .mockResolvedValueOnce(hidden)
     .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-  const taskCreate = renderHook(() => usePromptHistory("a", 1, latest), { wrapper: wrapper() });
-  await waitFor(() => expect(taskCreate.result.current.prompts).toHaveLength(2000));
-  await act(async () => taskCreate.result.current.jump("u10"));
-  const list = render(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
-  await act(async () => taskCreate.result.current.newer());
-  list.rerender(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
-  expect(list.getByRole("button", { name: /^Worked/ })).toHaveTextContent(/1 subtask/);
-  expect(taskCreate.result.current.loading).toBe(false);
+  const progressTurn = renderHook(() => usePromptHistory("a", 1, latest), { wrapper: wrapper() });
+  await waitFor(() => expect(progressTurn.result.current.prompts).toHaveLength(2000));
+  await act(async () => progressTurn.result.current.jump("u10"));
+  const list = render(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
+  await act(async () => progressTurn.result.current.newer());
+  list.rerender(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
+  expect(list.getByRole("button", { name: /^Worked/ })).toHaveTextContent(/1 lookup/);
+  expect(progressTurn.result.current.loading).toBe(false);
   expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("test", "a", expect.objectContaining({ after: "11" }));
-  const textWithCreate = list.container.textContent;
-  await act(async () => taskCreate.result.current.newer());
-  list.rerender(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
-  expect(list.container.textContent).toBe(textWithCreate);
-  expect(taskCreate.result.current.loading).toBe(true);
+  const textWithProgress = list.container.textContent;
+  await act(async () => progressTurn.result.current.newer());
+  list.rerender(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
+  expect(list.container.textContent).toBe(textWithProgress);
+  expect(progressTurn.result.current.loading).toBe(true);
   expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("test", "a", expect.objectContaining({ after: "13" }));
   await act(async () => finish({
     ...page(13),
     events: [{ event: "message", chat_id: "a", projection_id: "answer", turn_id: "long", turn_seq: 4, text: "Visible answer" }],
     page: { has_more_after: false, record_range: { turn: 0, start: 3, end: 4 } },
   }));
-  list.rerender(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
+  list.rerender(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
   expect(list.getByText("Visible answer")).toBeVisible();
-  expect(taskCreate.result.current.loading).toBe(false);
+  expect(progressTurn.result.current.loading).toBe(false);
 });
 
 it("retains completion metadata across forward and backward bookkeeping scans", async () => {

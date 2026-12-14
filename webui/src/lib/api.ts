@@ -49,8 +49,6 @@ import type {
   SkillsTrendingPayload,
   SlashCommand,
   SlashCommandLifecycle,
-  SubagentTaskSnapshot,
-  SubagentTasksPayload,
   TranscriptionSettingsUpdate,
   ThreadProjectionEvent,
   WebSearchSettingsUpdate,
@@ -64,7 +62,6 @@ import { fetchWithTimeout, RequestTimeoutError } from "./http";
 import { normalizeSessionHandle } from "./session-handle";
 import { collectHistoryMatches, type HistorySearchHit, type HistorySearchPage } from "./history-search";
 import { isChannelChatAlias, isSessionKey } from "./session-identity";
-import { isSubagentTask } from "./subagent-tasks";
 
 const API_MUTATION_TIMEOUT_MS = 20_000;
 const PACKAGE_MUTATION_TIMEOUT_MS = 150_000;
@@ -740,70 +737,6 @@ export async function updateAutomation(
   values: AutomationUpdatePayload,
 ): Promise<AutomationsPayload> {
   return mutation<AutomationsPayload>(transport, "automation.update", { id, values });
-}
-
-export type SubagentTaskWindow = import("../../../packages/client-core/client-subagent-tasks").SubagentTaskWindow;
-
-export async function fetchSubagentTasks(
-  token: string, sessionKey: string, window: SubagentTaskWindow,
-): Promise<SubagentTasksPayload> {
-  const path = `/api/sessions/${encodeURIComponent(sessionKey)}/subagents`;
-  const queries: URLSearchParams[] = [];
-  let query = new URLSearchParams({ scope: "window" });
-  // Track the encoded length as it grows; re-serializing the whole target per id would be quadratic.
-  let length = query.toString().length;
-  let count = 0;
-  for (const [key, values] of [
-    ["turn_id", window.turnIds], ["track", window.trackedIds],
-  ] as const) {
-    for (const value of values) {
-      const pair = new URLSearchParams({ [key]: value }).toString();
-      // Keep request targets bounded, including percent-encoded identifiers.
-      if (count && (length + 1 + pair.length > 5000 || count >= 400)) {
-        queries.push(query);
-        query = new URLSearchParams({ scope: "window" });
-        length = query.toString().length;
-        count = 0;
-      }
-      query.append(key, value);
-      length += 1 + pair.length;
-      count += 1;
-    }
-  }
-  queries.push(query);
-  const tasks = new Map<string, SubagentTasksPayload["tasks"][number]>();
-  for (const query of queries) {
-    const payload = await request<unknown>(`${path}?${query}`, token);
-    if (!isRecord(payload) || !Array.isArray(payload.tasks) || !payload.tasks.every(isSubagentTask)
-      || new Set(payload.tasks.map((task) => task.task_id)).size !== payload.tasks.length) {
-      throw new Error("Invalid subagent tasks response");
-    }
-    for (const task of payload.tasks) {
-      const previous = tasks.get(task.task_id);
-      if (!previous || (task.revision ?? 0) > (previous.revision ?? 0)) tasks.set(task.task_id, task);
-    }
-  }
-  return { tasks: [...tasks.values()] };
-}
-
-export async function fetchSubagentThread(
-  token: string, sessionKey: string, taskId: string, signal?: AbortSignal,
-): Promise<WebuiThreadPersistedPayload> {
-  const payload = await request<unknown>(
-    `/api/sessions/${encodeURIComponent(sessionKey)}/subagents/${encodeURIComponent(taskId)}/webui-thread`,
-    token, { signal, cache: "no-store" },
-  );
-  return parseWebuiThreadPayload(payload);
-}
-
-export async function cancelSubagentTask(
-  transport: WebUIMutationTransport, sessionKey: string, taskId: string,
-): Promise<SubagentTaskSnapshot> {
-  const result = await mutation<unknown>(transport, "subagent.cancel", {
-    session_key: sessionKey, task_id: taskId,
-  });
-  if (!isSubagentTask(result) || result.task_id !== taskId) throw new Error("Invalid subagent cancellation response");
-  return result;
 }
 
 export const fetchSkills = readEndpoint<SkillsPayload>("/api/webui/skills");

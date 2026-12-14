@@ -31,7 +31,6 @@ import { GenericToolRun } from "@/components/thread/activity/GenericToolRun";
 import { LatestActivityWheel } from "@/components/thread/activity/LatestActivityWheel";
 import { McpActivityIcon } from "@/components/thread/activity/McpActivityIcon";
 import { describeMcpActivity } from "@/components/thread/activity/mcp-activity-model";
-import { NanoSubagentIcon } from "@/components/thread/activity/NanoSubagentIcon";
 import { compactReasoningPreview } from "@/components/thread/activity/reasoning-preview";
 import {
   ThinkingReasoningShell,
@@ -596,7 +595,7 @@ function buildTrajectorySummary(
   hasPinnedEditsBelow: boolean,
   t: ReturnType<typeof useTranslation>["t"],
 ): ReactNode {
-  const { commands, inspects, subagents, edits, totalAdded, totalDeleted, other } = graph.stats;
+  const { commands, inspects, edits, totalAdded, totalDeleted, other } = graph.stats;
   const parts: ReactNode[] = [];
   if (commands > 0) {
     parts.push(
@@ -609,20 +608,6 @@ function buildTrajectorySummary(
     parts.push(
       <span key="inspect">
         {t("message.activitySummaryInspect", { count: inspects, defaultValue: "{{count}} lookups" })}
-      </span>,
-    );
-  }
-  if (subagents > 0) {
-    parts.push(
-      <span
-        key="subagents"
-        className="inline-flex items-baseline gap-1 tabular-nums"
-      >
-        <NanoSubagentIcon className="h-3.5 w-3.5 self-center text-muted-foreground/80" />
-        <span aria-hidden="true">{subagents}</span>
-        <span className="sr-only">
-          {t("message.activitySummarySubagents", { count: subagents, defaultValue: "{{count}} subtasks" })}
-        </span>
       </span>,
     );
   }

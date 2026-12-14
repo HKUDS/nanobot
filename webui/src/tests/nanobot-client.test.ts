@@ -1860,7 +1860,7 @@ describe("NanobotClient", () => {
       resetScenario();
     }
 
-    // Clears run cache and fences delayed frames after canonical completion while still delivering subagent_task.
+    // Clears run cache and fences delayed frames after canonical completion while still delivering non-turn chat events.
     {
       const client = createClient();
       const chatHandler = vi.fn();
@@ -1888,13 +1888,12 @@ describe("NanobotClient", () => {
 
       const otherChat = vi.fn();
       client.onChat("other-chat", otherChat);
-      const taskUpdate = {
-        event: "subagent_task",
+      const chatEvent = {
+        event: "history_invalidated",
         chat_id: "chat-canonical",
-        task: { task_id: "child", origin_turn_id: "turn-canonical", state: "done", revision: 4 },
       };
-      socket.fakeMessage(taskUpdate);
-      expect(chatHandler).toHaveBeenLastCalledWith(taskUpdate);
+      socket.fakeMessage(chatEvent);
+      expect(chatHandler).toHaveBeenLastCalledWith(chatEvent);
       expect(chatHandler).toHaveBeenCalledTimes(deliveredBeforeLateFrames + 1);
       expect(otherChat).not.toHaveBeenCalled();
       expect(client.hasUnsettledRun("chat-canonical")).toBe(false);

@@ -757,8 +757,8 @@ async def test_agent_loop_shutdown_cleanup_and_error_propagation(tmp_path, monke
     loop_ok = _make_shutdown_loop(ws_ok)
     with monkeypatch.context() as mp:
         manager = loop_ok._exec_session_manager
-        close_subagents = AsyncMock(wraps=loop_ok.subagents.close)
-        mp.setattr(loop_ok.subagents, "close", close_subagents)
+        close_runtime = AsyncMock(wraps=loop_ok.runtime_resolver.aclose)
+        mp.setattr(loop_ok.runtime_resolver, "aclose", close_runtime)
         tool = ExecTool(working_dir=str(ws_ok), timeout=30, session_manager=manager)
         initial = await tool.execute(command=_waiting_shell_command("ready"), yield_time_ms=100)
         sid = _session_id(initial)
@@ -769,23 +769,23 @@ async def test_agent_loop_shutdown_cleanup_and_error_propagation(tmp_path, monke
 
         assert process.returncode is not None
         assert manager._sessions == {}
-        assert close_subagents.await_count == 2
+        assert close_runtime.await_count == 2
 
     # Attempts all cleanup and aggregates multiple errors into BaseExceptionGroup.
     ws_multi = tmp_path / "multi"
     ws_multi.mkdir()
     loop_multi = _make_shutdown_loop(ws_multi)
     with monkeypatch.context() as mp:
-        close_subagents = AsyncMock(side_effect=RuntimeError("subagent cleanup failed"))
+        close_runtime = AsyncMock(side_effect=RuntimeError("runtime cleanup failed"))
         close_exec_sessions = AsyncMock(side_effect=OSError("exec cleanup failed"))
-        mp.setattr(loop_multi.subagents, "close", close_subagents)
+        mp.setattr(loop_multi.runtime_resolver, "aclose", close_runtime)
         mp.setattr(loop_multi._exec_session_manager, "close_all", close_exec_sessions)
 
         with pytest.raises(BaseExceptionGroup) as exc_info:
             await loop_multi.aclose()
 
         assert len(exc_info.value.exceptions) == 2
-        close_subagents.assert_awaited_once()
+        close_runtime.assert_awaited_once()
         close_exec_sessions.assert_awaited_once()
 
     # Single cleanup error is preserved directly while remaining cleanups still run.
@@ -793,12 +793,12 @@ async def test_agent_loop_shutdown_cleanup_and_error_propagation(tmp_path, monke
     ws_single.mkdir()
     loop_single = _make_shutdown_loop(ws_single)
     with monkeypatch.context() as mp:
-        close_subagents = AsyncMock(side_effect=RuntimeError("subagent cleanup failed"))
+        close_runtime = AsyncMock(side_effect=RuntimeError("runtime cleanup failed"))
         close_exec_sessions = AsyncMock(wraps=loop_single._exec_session_manager.close_all)
-        mp.setattr(loop_single.subagents, "close", close_subagents)
+        mp.setattr(loop_single.runtime_resolver, "aclose", close_runtime)
         mp.setattr(loop_single._exec_session_manager, "close_all", close_exec_sessions)
 
-        with pytest.raises(RuntimeError, match="subagent cleanup failed"):
+        with pytest.raises(RuntimeError, match="runtime cleanup failed"):
             await loop_single.aclose()
 
         close_exec_sessions.assert_awaited_once()

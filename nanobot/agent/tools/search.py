@@ -280,7 +280,7 @@ class _SearchTool(_FsTool):
 }).to_json_schema())
 class FindFilesTool(_SearchTool):
     """Find files by path fragment, glob, or type."""
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
 
     @property
     def name(self) -> str:
@@ -542,7 +542,7 @@ class FindFilesTool(_SearchTool):
 }, required=["pattern"]).to_json_schema())
 class GrepTool(_SearchTool):
     """Search text and document contents using a regex-like pattern."""
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
 
     _MAX_RENDERED_LINE_CHARS = 2_000
     _MAX_FILE_BYTES = 2_000_000

@@ -30,7 +30,6 @@ from nanobot.webui.ws_http import GatewayHTTPHandler
 if TYPE_CHECKING:
     from aiohttp import web
 
-    from nanobot.agent.subagent import SubagentManager
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.cron.service import CronService
@@ -101,7 +100,6 @@ def build_gateway_services(
     skill_state_action: Callable[[set[str]], None] | None = None,
     recovery_action: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
     request_gateway_stop: Callable[[], None] | None = None,
-    subagent_manager: SubagentManager | None = None,
     discard_session: Callable[[str], Awaitable[None]] | None = None,
     enqueue_if_idle: EnqueueIfIdle | None = None,
     logger: Any = default_logger,
@@ -150,7 +148,7 @@ def build_gateway_services(
         workspaces=workspaces,
         logger=logger,
     )
-    session_projection = WebUISessionProjection(session_manager, subagent_manager=subagent_manager, log=logger)
+    session_projection = WebUISessionProjection(session_manager, log=logger)
     http = GatewayHTTPHandler(
         config=config,
         session_manager=session_manager,
@@ -184,7 +182,6 @@ def build_gateway_services(
         skill_state_action=skill_state_action,
         recovery_action=recovery_action,
         request_gateway_stop=request_gateway_stop,
-        subagent_manager=subagent_manager,
         discard_session=discard_session,
         log=logger,
     )

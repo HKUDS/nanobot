@@ -25,7 +25,6 @@ import type {
   CliAppsPayload,
   ConnectionStatus,
   SettingsPayload,
-  SubagentTaskSnapshot,
   ThreadProjectionEvent,
   UIMessage,
   WebuiThreadPersistedPayload,
@@ -714,7 +713,7 @@ describe("ThreadShell", () => {
     }
   });
 
-  it("keeps closed answer segments in order across callbacks/cached returns and queries task history for rendered windows", async () => {
+  it("keeps closed answer segments in order across callbacks and cached returns", async () => {
     for (const path of ["callback", "cached return"] as const) {
       const client = makeClient();
       const messageCache = new ThreadMessageCache(() => false);
@@ -751,152 +750,6 @@ describe("ThreadShell", () => {
       expect(screen.getByRole("button", { name: "Stop response" }), path).toBeInTheDocument();
       await resetThreadSubtest();
     }
-
-    const client = makeClient();
-    const chatId = "task-window-pages";
-    const rows = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => ({
-      id: `${prefix}${index}`, role: "user" as const, content: `${prefix} prompt ${index}`, turnId: `${prefix}t${index}`,
-    }));
-    let resolveInitial!: (response: Response) => void;
-    const seen: URL[] = [];
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
-      const url = new URL(String(input), "http://localhost");
-      if (url.pathname.endsWith("/subagents")) {
-        seen.push(url);
-        return Promise.resolve(httpJson({ tasks: [] }));
-      }
-      if (url.pathname.endsWith("/prompts")) return Promise.resolve(httpJson({ prompts: [{
-        id: "nav2", preview: "nav prompt 2", answerPreview: "", createdAt: 1,
-        cursor: "nav", turnId: "navt2",
-      }] }));
-      if (url.pathname.endsWith("/webui-thread")) {
-        if (url.searchParams.get("before") === "older") return Promise.resolve(httpJson({
-          ...transcriptFromSimpleMessages(rows("old", 5)),
-          page: { has_more_before: false, user_message_offset: 0 },
-        }));
-        if (url.searchParams.get("after") === "nav") return Promise.resolve(httpJson({
-          ...transcriptFromSimpleMessages(rows("nav", 3)),
-          page: { has_more_before: false, has_more_after: true },
-        }));
-        return new Promise<Response>((resolve) => { resolveInitial = resolve; });
-      }
-      return Promise.resolve(new Response(null, { status: 404 }));
-    }));
-    const { container } = render(<StrictMode>{wrap(client, <ThreadShell session={session(chatId)} title="Task pages"
-      onToggleSidebar={() => {}} />, null, "tok", ["webui.prompt-navigation.v1", "webui.subagents.v1", "webui.subagents.events.v1"])}</StrictMode>);
-    await waitFor(() => expect(resolveInitial).toBeTypeOf("function"));
-    expect(seen).toHaveLength(0);
-    act(() => client._emitChat(chatId, { event: "subagent_task", chat_id: chatId, task: {
-      task_id: "live-during-load", revision: 1, label: "Live during load", task_description: "Background work",
-      origin_turn_id: "elsewhere", origin_message_id: null, created_at: 100, completed_at: null,
-      state: "running", phase: "awaiting_model", elapsed_seconds: 2, iteration: 1, tool_events: [],
-      usage: null, receipts: {}, result: null, partial: false, stop_reason: null, error: null,
-    } }));
-    expect(await screen.findByTestId("subagent-task-dock-trigger")).toHaveTextContent("Running: 1");
-    await act(async () => resolveInitial(httpJson({ ...transcriptFromSimpleMessages(rows("new", 5)),
-      page: { before_cursor: "older", has_more_before: true, user_message_offset: 5 },
-    })));
-    await screen.findByText("new prompt 4");
-    await waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0].searchParams.getAll("turn_id")).toEqual(rows("new", 5).map(row => row.turnId));
-    expect(seen[0].searchParams.getAll("track")).toEqual(["live-during-load"]);
-
-    const scroller = container.querySelector(".thread-message-viewport") as HTMLElement;
-    Object.defineProperties(scroller, {
-      scrollHeight: { configurable: true, value: 2400 }, clientHeight: { configurable: true, value: 600 },
-      scrollTop: { configurable: true, writable: true, value: 0 },
-    });
-    fireEvent.keyDown(scroller, { key: "Home" });
-    await screen.findByText("old prompt 0");
-    await waitFor(() => expect(seen).toHaveLength(2));
-    expect(seen[1].searchParams.getAll("turn_id")).toEqual(rows("old", 5).map(row => row.turnId));
-
-    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
-    const navDialog = await screen.findByRole("dialog");
-    fireEvent.click(within(navDialog).getByRole("button", { name: "Jump to message: nav prompt 2" }));
-    await screen.findByText("nav prompt 2");
-    await waitFor(() => expect(seen).toHaveLength(3));
-    expect(seen[2].searchParams.getAll("turn_id")).toEqual(rows("nav", 3).map(row => row.turnId));
-    fireEvent.click(screen.getByRole("button", { name: "Scroll to bottom" }));
-    await screen.findByText("new prompt 4");
-    await act(async () => { await Promise.resolve(); });
-    expect(seen).toHaveLength(3);
-    fireEvent(window, new Event("focus"));
-    await waitFor(() => expect(seen).toHaveLength(4));
-    const latest = [...rows("old", 5), ...rows("new", 5)];
-    expect(seen[3].searchParams.getAll("turn_id")).toEqual(latest.map(row => row.turnId));
-  });
-
-  it("keeps subagent dock and events alive after parent completion and renders persisted task entries at initiating prompt", async () => {
-    {
-      const client = makeClient();
-      const snapshot: SubagentTaskSnapshot = {
-        task_id: "background-task", revision: 1, label: "Background inspection", task_description: "Inspect settings",
-        origin_turn_id: "parent-turn", origin_message_id: null, created_at: 100, completed_at: null,
-        state: "running", phase: "awaiting_model", elapsed_seconds: 2, iteration: 1, tool_events: [],
-        usage: null, receipts: {}, result: null, partial: false, stop_reason: null, error: null,
-      };
-      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-        if (new URL(String(input), "http://localhost").pathname.endsWith("/subagents")) return httpJson({ tasks: [snapshot] });
-        if (String(input).includes("/webui-thread")) return httpJson(transcriptFromSimpleMessages([
-          { role: "user", content: "Delegate inspection", turnId: "parent-turn" },
-        ]));
-        return Response.json({}, { status: 404 });
-      }));
-      render(wrap(client, <ThreadShell session={session("background-work")} title="Background work" onToggleSidebar={() => {}} />,
-        null, "tok", ["webui.core.v1", "webui.subagents.v1", "webui.subagents.events.v1"]));
-      const trigger = await screen.findByTestId("subagent-task-dock-trigger");
-      act(() => client._emitChat("background-work", { event: "goal_status", chat_id: "background-work", turn_id: "parent-turn", status: "running", started_at: 100 }));
-      expect(screen.getByRole("button", { name: "Stop response" })).toBeVisible();
-      act(() => client._emitChat("background-work", { event: "turn_end", chat_id: "background-work", turn_id: "parent-turn" }));
-      expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
-      expect(trigger).toHaveTextContent("Running: 1");
-      act(() => client._emitChat("background-work", { event: "user_message", chat_id: "background-work", turn_id: "next-turn", turn_seq: 1, starts_turn: true, text: "Continue with the next request" }));
-      expect(trigger).toHaveTextContent("Running: 1");
-      fireEvent.click(trigger);
-      const list = screen.getByTestId("subagent-task-tree");
-      expect(within(list).getByRole("button", { name: /Background inspection Running/ })).toBeVisible();
-      act(() => client._emitChat("background-work", { event: "subagent_task", chat_id: "background-work", task: {
-        ...snapshot, revision: 2, state: "done", completed_at: 103, result: "Inspection finished after the parent reply",
-      } }));
-      expect(trigger).toHaveTextContent("Completed: 1");
-      expect(await within(list).findByText("Inspection finished after the parent reply")).toBeVisible();
-      expect(list).toBeVisible();
-      await resetThreadSubtest();
-    }
-
-    const client = makeClient();
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (new URL(String(input), "http://localhost").pathname.endsWith("/subagents")) return httpJson({ tasks: [{
-        task_id: "completed-task", label: "Inspect settings", task_description: "Inspect settings",
-        origin_turn_id: "delegation-turn", origin_message_id: null, created_at: 100, completed_at: 102,
-        state: "done", phase: "done", elapsed_seconds: 2, iteration: 1, tool_events: [],
-        usage: null, receipts: {}, result: "Verified", partial: false, stop_reason: "completed", error: null,
-      }] });
-      if (String(input).includes("/webui-thread")) return httpJson(transcriptFromSimpleMessages([
-        { role: "user", content: "Delegate inspection", turnId: "delegation-turn" },
-        { role: "assistant", content: "Parent conclusion", turnId: "delegation-turn" },
-      ]));
-      return { ok: false, status: 404, json: async () => ({}) };
-    }));
-    const shell = () => wrap(client, <ThreadShell session={session("persisted-tasks")} title="Task history"
-      onToggleSidebar={() => {}} />, null, "tok", ["webui.core.v1", "webui.subagents.v1"]);
-    const view = render(shell());
-    await screen.findByText("Delegate inspection");
-    fireEvent.click(await screen.findByRole("button", { name: /Subtasks Completed: 1/ }));
-    const task = await screen.findByRole("button", { name: /Inspect settings Completed/ });
-    expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
-    await screen.findByText("Delegate inspection");
-    expect(screen.getAllByRole("button", { name: /Inspect settings/ })).toHaveLength(1);
-    expect(screen.getByTestId("thread-message-region")).toContainElement(task);
-    expect(within(screen.getByTestId("thread-composer-motion")).queryByText("Inspect settings")).not.toBeInTheDocument();
-    view.unmount();
-    render(shell());
-    await screen.findByText("Delegate inspection");
-    fireEvent.click(await screen.findByRole("button", { name: /Subtasks Completed: 1/ }));
-    await screen.findByRole("button", { name: /Inspect settings Completed/ });
-    expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
-    expect(client.sendMessage).not.toHaveBeenCalled();
   });
 
   it("restores failed landing attachment drafts and clears welcome drafts after delayed new-chat sends", async () => {

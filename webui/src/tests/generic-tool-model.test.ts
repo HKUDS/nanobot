@@ -38,13 +38,6 @@ describe("generic tool activity semantics", () => {
       ['read_file({"path":"docs/guide.md"})', "Read", "docs/guide.md"],
       ['memory_search({"query":"launch date"})', "Searched memory", "“launch date”"],
       ['generate_image({"prompt":"private launch art"})', "Generated image", ""],
-      ['spawn({"label":"Research competitors","task":"private task"})', "Subtask", "Research competitors"],
-      ['subagent("create")', "Subtask", ""],
-      ['subagent({"action":"create","label":"Research competitors","task":"private task"})', "Subtask", "Research competitors"],
-      ['subagent({"action":"create","task":"Check Beijing weather"})', "Subtask", "Check Beijing weather"],
-      ['subagent("check")', "Subtask done", ""],
-      ['subagent("send")', "Synced to subtask", ""],
-      ['subagent("cancel")', "Stopped subtask", ""],
       ['message({"channel":"telegram","content":"private message"})', "Sent message", "telegram"],
       ['learn_about_runtime({})', "Inspected runtime", ""],
       ['learn_about_runtime({"key":"context_window_tokens"})', "Inspected runtime", "context_window_tokens"],
@@ -91,7 +84,7 @@ describe("generic tool activity semantics", () => {
     }
   });
 
-  it("groups collected source searches and repeated subtask checks while separating distinct actions", () => {
+  it("groups collected source searches and repeated actions while separating distinct actions", () => {
     const first = parseGenericToolTrace(
       'grep({"pattern":"July","path":"/Users/test/.nanobot/tool-results/session/call_first.txt"})',
     )!;
@@ -107,10 +100,6 @@ describe("generic tool activity semantics", () => {
     expect(JSON.stringify(presentation)).not.toContain("/Users/test");
 
     const groupKey = (line: string) => parseGenericToolTrace(line)!.groupKey;
-    expect(groupKey('subagent("create")')).not.toBe(groupKey('subagent("check")'));
-    expect(groupKey('subagent("send")')).not.toBe(groupKey('subagent("cancel")'));
-    expect(groupKey('subagent("check")')).toBe(groupKey('subagent("check")'));
-
     const triggerKey = (action: string) => groupKey(`local_trigger({"action":"${action}","name":"Watcher"})`);
     expect(triggerKey("create")).not.toBe(triggerKey("remove"));
     expect(triggerKey("enable")).not.toBe(triggerKey("disable"));

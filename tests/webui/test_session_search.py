@@ -58,7 +58,6 @@ async def test_cold_visible_body_and_fragment_locator(search_api, monkeypatch):
         {'event': 'stream_end', 'text': 'Multilingual old 匹配 body.'}, {'event': 'turn_end'},
         {'event': 'user', 'text': 'new unrelated prompt'},
         {'event': 'message', 'text': 'private command', 'turn_id': 'webui-system:test'},
-        {'event': 'message', 'text': '[Subagent X]\nTask: private assignment\nResult:\nPublic output\nSummarize this naturally'},
     ]
     manager.append_history(key, [fact_from_record(row) for row in rows])
     identify = Mock(wraps=projection_event_id)
@@ -66,7 +65,7 @@ async def test_cold_visible_body_and_fragment_locator(search_api, monkeypatch):
     assert (await post('private', ['cold'])) == (200, {'matches': []})
     identify.assert_not_called()
     monkeypatch.setattr('nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_RECORDS', 3)
-    for query, excerpt in [('匹配', 'Multilingual old 匹配 body.'), ('PUBLIC', '[Subagent X] Public output'),
+    for query, excerpt in [('匹配', 'Multilingual old 匹配 body.'),
                            ('starting', 'Starting prompt')]:
         status, data = await post(query, ['cold'])
         assert status == 200
@@ -91,8 +90,6 @@ async def test_cold_channel_body_search_returns_only_visible_text_and_replay_loc
     session.add_message('tool', 'private tool result', tool_call_id='call-1')
     session.add_message('user', 'private command', _command=True)
     session.add_message('assistant', 'private hidden', _hidden_history=True)
-    session.add_message('user', 'private injection', injected_event='subagent_result')
-    session.add_message('assistant', '[Subagent X]\nTask: private task\nResult:\nPublished result\nSummarize this naturally')
     session.add_message('assistant', '![Map](/private/map.png)')
     session.add_message('assistant', '![Chart](https://example.org/fig(1)/chart.png?key=private)')
     session.add_message('assistant', 'Example:\n```markdown\n![logo](docs-example.svg)\n```')
@@ -104,8 +101,7 @@ async def test_cold_channel_body_search_returns_only_visible_text_and_replay_loc
     assert await post('private', [alias]) == (200, {'matches': []})
     for query, preview in [('蓝鲸灯塔', '地点代号是 蓝鲸灯塔。'), ('Opening', 'Opening prompt'),
                            ('diagram-v2.svg', 'Please fix ![logo](diagram-v2.svg)'),
-                           ('docs-example.svg', 'Example: ```markdown ![logo](docs-example.svg) ```'),
-                           ('Published', '[Subagent X] Published result')]:
+                           ('docs-example.svg', 'Example: ```markdown ![logo](docs-example.svg) ```')]:
         status, data = await post(query, [alias])
         assert status == 200
         match, = data['matches']

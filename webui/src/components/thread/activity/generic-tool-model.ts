@@ -17,7 +17,6 @@ interface ToolField {
     | "action"
     | "key"
     | "label"
-    | "task"
     | "name"
     | "channel"
     | "chat_id"
@@ -92,9 +91,7 @@ export function parseGenericToolTrace(line: string): GenericToolTrace | null {
   const call = parseCall(line);
   if (!call || isExcludedTool(call.name)) return null;
   const family = toolFamily(call.name);
-  const fields: ToolField[] = call.name === "subagent" && typeof call.args === "string"
-    ? [{ key: "action", value: call.args.trim() }]
-    : safeFields(call.args);
+  const fields: ToolField[] = safeFields(call.args);
   if (call.name === "rg" && call.args && typeof call.args === "object") {
     const argv = (call.args as Record<string, unknown>).args;
     if (Array.isArray(argv) && argv.every((arg) => typeof arg === "string")) {
@@ -107,7 +104,7 @@ export function parseGenericToolTrace(line: string): GenericToolTrace | null {
   let groupKey = family === "generic"
     ? `${family}:${call.name}`
     : `${family}:${collectedSource ? "collected" : "workspace"}`;
-  if (call.name === "subagent" || call.name === "local_trigger") {
+  if (call.name === "local_trigger") {
     groupKey += `:${fields.find((field) => field.key === "action")?.value.toLowerCase() ?? ""}`;
   }
   return {
@@ -187,7 +184,6 @@ function safeFields(args: unknown): ToolField[] {
     "action",
     "key",
     "label",
-    "task",
     "name",
     "channel",
     "chat_id",
@@ -265,14 +261,6 @@ function activityLabel(
   switch (name) {
     case "generate_image":
       return activityStatus(t, status, "generatingImage", "generatedImage", "generateImageFailed");
-    case "spawn":
-      return activityStatus(t, status, "delegatingTask", "delegatedTask", "delegateTaskFailed");
-    case "subagent":
-      if (action === "create") return activityStatus(t, status, "delegatingTask", "delegatedTask", "delegateTaskFailed");
-      if (action === "check") return activityStatus(t, status, "checkingSubtask", "checkedSubtask", "checkSubtaskFailed");
-      if (action === "send") return activityStatus(t, status, "messagingSubtask", "queuedSubtaskMessage", "messageSubtaskFailed");
-      if (action === "cancel") return activityStatus(t, status, "stoppingSubtask", "requestedSubtaskStop", "stopSubtaskFailed");
-      return activityStatus(t, status, "managingSubtasks", "managedSubtasks", "manageSubtasksFailed");
     case "message":
       return activityStatus(t, status, "sendingMessage", "sentMessage", "sendMessageFailed");
     case "learn_about_runtime":
@@ -350,9 +338,6 @@ function activityDetail(items: GenericToolRunItem[], family: ToolFamily, name: s
   if (family === "memory") return quote(fieldValue(trace, "query"));
 
   switch (name) {
-    case "spawn":
-    case "subagent":
-      return safeText(fieldValue(trace, "label") || compactDetail(fieldValue(trace, "task")));
     case "message":
       return safeText(fieldValue(trace, "channel"));
     case "learn_about_runtime":

@@ -717,7 +717,7 @@ async def test_stop_and_queue_cancellation_handoff_do_not_strand_automation(tmp_
             release = asyncio.Event()
             cleanup_at_dispatch = []
             dispatch_one = loop._dispatch_one
-            cancel_by_session = loop.subagents.cancel_by_session
+            terminate_by_owner = loop._exec_session_manager.terminate_by_owner
 
             async def chat(**_kwargs):
                 if not started.is_set():
@@ -733,11 +733,11 @@ async def test_stop_and_queue_cancellation_handoff_do_not_strand_automation(tmp_
             async def blocked_cleanup(key):
                 cleaning.set()
                 await release.wait()
-                return await cancel_by_session(key)
+                return await terminate_by_owner(key)
 
             loop.provider.chat_stream_with_retry = chat
             mp.setattr(loop, "_dispatch_one", observe_dispatch)
-            mp.setattr(loop.subagents, "cancel_by_session", blocked_cleanup)
+            mp.setattr(loop._exec_session_manager, "terminate_by_owner", blocked_cleanup)
             dispatcher = asyncio.create_task(loop.run())
             submitted = None
             try:
@@ -809,7 +809,7 @@ async def test_shutdown_coordination_and_pre_execution_automation_cancellation(t
             cancelling = asyncio.Event()
             release = asyncio.Event()
             closing_resources = asyncio.Event()
-            close_subagents = loop.subagents.close
+            close_exec_sessions = loop._exec_session_manager.close_all
 
             async def chat_cancel(**_kwargs):
                 started.set()
@@ -821,10 +821,10 @@ async def test_shutdown_coordination_and_pre_execution_automation_cancellation(t
 
             async def observe_close():
                 closing_resources.set()
-                await close_subagents()
+                await close_exec_sessions()
 
             loop.provider.chat_stream_with_retry = chat_cancel
-            mp.setattr(loop.subagents, "close", observe_close)
+            mp.setattr(loop._exec_session_manager, "close_all", observe_close)
             dispatcher = asyncio.create_task(loop.run())
             close = None
             try:
@@ -856,21 +856,21 @@ async def test_shutdown_coordination_and_pre_execution_automation_cancellation(t
             release = asyncio.Event()
             closing_resources = asyncio.Event()
             seen_released = []
-            cancel_by_session = loop.subagents.cancel_by_session
-            close_subagents = loop.subagents.close
+            terminate_by_owner = loop._exec_session_manager.terminate_by_owner
+            close_exec_sessions = loop._exec_session_manager.close_all
 
             async def blocked_cleanup(key):
                 cleaning.set()
                 await release.wait()
-                return await cancel_by_session(key)
+                return await terminate_by_owner(key)
 
             async def observe_close_ctrl():
                 seen_released.append(release.is_set())
                 closing_resources.set()
-                await close_subagents()
+                await close_exec_sessions()
 
-            mp.setattr(loop.subagents, "cancel_by_session", blocked_cleanup)
-            mp.setattr(loop.subagents, "close", observe_close_ctrl)
+            mp.setattr(loop._exec_session_manager, "terminate_by_owner", blocked_cleanup)
+            mp.setattr(loop._exec_session_manager, "close_all", observe_close_ctrl)
             dispatcher = asyncio.create_task(loop.run())
             close = None
             try:

@@ -78,7 +78,6 @@ class AutoCompact:
             if (
                 not key
                 or is_dream_session(key)
-                or key.startswith("subagent:")
                 or key in self._archiving
             ):
                 continue

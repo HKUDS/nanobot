@@ -7,15 +7,12 @@ import re
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 from zipfile import ZipFile
 
 import pytest
 from agent.session_helpers import make_agent_loop
 
-from nanobot.agent.memory import Consolidator
-from nanobot.agent.subagent import SubagentManager
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
 from nanobot.agent.tools.search import FindFilesTool, GrepTool
 from nanobot.agent.tools.web import WebSearchTool
@@ -23,14 +20,12 @@ from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import WebSearchConfig
 from nanobot.execution import files as file_execution
 from nanobot.execution.files import FileSearch, WorkspaceFiles
-from nanobot.providers.base import GenerationSettings
 from nanobot.security.workspace_access import (
     bind_workspace_scope,
     default_workspace_scope,
     reset_workspace_scope,
 )
 from nanobot.utils.document import extract_text
-from nanobot.utils.llm_runtime import LLMRuntime
 
 
 def _case_dir(tmp_path: Path, name: str) -> Path:
@@ -1139,7 +1134,7 @@ async def test_grep_uses_document_link_name_for_format(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_agent_loop_and_subagent_search_registration_and_skills(
+async def test_agent_loop_search_registration(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1156,57 +1151,3 @@ async def test_agent_loop_and_subagent_search_registration_and_skills(
             assert ("rg" in loop.tools.tool_names) == use_rg
             assert ("find_files" in loop.tools.tool_names) == (not use_rg)
             assert ("grep" in loop.tools.tool_names) == (not use_rg)
-
-        # SubagentManager registers matching search backend
-        sub_dir = _case_dir(tmp_path, f"subagent_rg_{use_rg}")
-        with monkeypatch.context() as mp:
-            mp.setattr("nanobot.agent.tools.rg.RgTool.enabled", lambda ctx, _flag=use_rg: _flag)
-            provider = MagicMock()
-            provider.get_default_model.return_value = "test-model"
-            provider.generation = GenerationSettings()
-            mgr = SubagentManager(
-                consolidator=MagicMock(spec=Consolidator),
-                workspace=sub_dir,
-                bus=MessageBus(),
-                max_tool_result_chars=4096,
-            )
-            captured: dict[str, list[str]] = {}
-
-            async def fake_run(spec, _captured=captured):
-                _captured["tool_names"] = spec.tools.tool_names
-                return SimpleNamespace(
-                    stop_reason="ok", final_content="done", tool_events=[], error=None,
-                )
-
-            mgr.runner.run = fake_run
-            mgr._announce_result = AsyncMock()
-            await mgr.spawn(
-                task="search task",
-                label="label",
-                origin_channel="cli",
-                origin_chat_id="direct",
-                runtime=LLMRuntime.capture(provider, "test-model", context_window_tokens=128_000),
-            )
-            await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
-
-        assert ("rg" in captured["tool_names"]) == use_rg
-        assert ("find_files" in captured["tool_names"]) == (not use_rg)
-        assert ("grep" in captured["tool_names"]) == (not use_rg)
-
-    # Subagent prompt respects disabled skills
-    skills_root = _case_dir(tmp_path, "disabled_skills")
-    skills_dir = skills_root / "skills"
-    (skills_dir / "alpha").mkdir(parents=True)
-    (skills_dir / "alpha" / "SKILL.md").write_text("# Alpha\n\nhidden\n", encoding="utf-8")
-    (skills_dir / "beta").mkdir(parents=True)
-    (skills_dir / "beta" / "SKILL.md").write_text("# Beta\n\nshown\n", encoding="utf-8")
-    mgr = SubagentManager(
-        consolidator=MagicMock(spec=Consolidator),
-        workspace=skills_root,
-        bus=MessageBus(),
-        max_tool_result_chars=4096,
-        disabled_skills=["alpha"],
-    )
-    prompt = mgr._build_subagent_prompt()
-    assert "alpha" not in prompt
-    assert "beta" in prompt

@@ -7,8 +7,6 @@ from loguru import logger
 from agent.session_helpers import make_agent_loop, run_session
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop
-from nanobot.agent.runner import AgentRunResult
-from nanobot.agent.subagent_sessions import SubagentSessions
 from nanobot.agent.tools.context import current_request_context
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.bus.events import (
@@ -106,8 +104,8 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         assert "Project cron procedure" in ordinary_messages[-1]["content"]
         tool_names = {item["function"]["name"] for item in calls[0].kwargs["tools"]}
         assert "read_session" in tool_names
-        assert {"create_goal", "update_goal", "subagent", "cron", "local_trigger"}.isdisjoint(tool_names)
-        assert {"subagent", "local_trigger"} <= {item["function"]["name"] for item in calls[2].kwargs["tools"]}
+        assert {"create_goal", "update_goal", "cron", "local_trigger"}.isdisjoint(tool_names)
+        assert {"local_trigger"} <= {item["function"]["name"] for item in calls[2].kwargs["tools"]}
         assert "first answer" in str(calls[1].kwargs["messages"])
         session = loop.sessions.get_cached(key)
         assert session is not None
@@ -119,8 +117,8 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         temporary_chats.close()
         await loop.aclose()
 
-    # Case 2: Temporary chat rejects unadvertised subagent tool call
-    case2 = tmp_path / "case_unadvertised_subagent"
+    # Case 2: Temporary chat rejects unadvertised disabled tool call
+    case2 = tmp_path / "case_unadvertised_cron"
     case2.mkdir()
     loop2 = _loop(case2, [])
     chats = WebUITemporaryChats(
@@ -132,9 +130,9 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
     )
     loop2.provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content=None, finish_reason="tool_calls", tool_calls=[ToolCallRequest(
-            id="delegate", name="subagent", arguments={"action": "create", "task": "Synthetic task", "wait": True},
+            id="schedule", name="cron", arguments={"action": "list"},
         )]),
-        LLMResponse(content="Done without delegating."),
+        LLMResponse(content="Done without scheduling."),
     ])
     try:
         key2 = f"websocket:{await chats.create(object(), trusted_webui=True)}"
@@ -142,8 +140,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         calls2 = loop2.provider.chat_stream_with_retry.await_args_list
         assert len(calls2) == 2
         tool_result = next(message for message in calls2[1].kwargs["messages"] if message["role"] == "tool")
-        assert "Tool 'subagent' not found" in tool_result["content"]
-        assert not loop2.subagents.statuses_for_session(key2)
+        assert "Tool 'cron' not found" in tool_result["content"]
     finally:
         chats.close()
         await loop2.aclose()
@@ -451,31 +448,6 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
     finally:
         await loop2.aclose()
 
-    # Deleted child cannot notify a recreated parent
-    c3 = tmp_path / "case_deleted_child"
-    c3.mkdir()
-    loop3 = _loop(c3, [])
-    key3 = "websocket:recreated-parent"
-    loop3.subagents.runner.run = AsyncMock(return_value=AgentRunResult(messages=[], final_content="old result"))
-    try:
-        await loop3.subagents.spawn("old task", session_key=key3, runtime=loop3.llm_runtime())
-        await asyncio.gather(*loop3.subagents._running_tasks.values())
-        task_id, = loop3.subagents.statuses_for_session(key3)
-        notice = await asyncio.wait_for(loop3.bus.consume_inbound(), timeout=2)
-        assert notice.require_existing_session
-        assert await loop3.sessions.state.delete(key3)
-        assert loop3.sessions.read_session_file(SubagentSessions.key(task_id)) is None
-        await loop3.sessions.state.get(key3)
-
-        assert loop3.subagents.statuses_for_session(key3) == {}
-        await loop3._enqueue_session_message(notice)
-        assert key3 not in loop3._pending_queues
-        assert await loop3._process_message(notice) is None
-        loop3.provider.chat_stream_with_retry.assert_not_awaited()
-        assert loop3.sessions.read_session_file(key3)["messages"] == []
-    finally:
-        await loop3.aclose()
-
     # Session discard control cancels active turn and cleans up state/exec sessions
     c4 = tmp_path / "case_discard_control"
     c4.mkdir()
@@ -496,7 +468,7 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
         previous_file_state = loop4._file_state_store.for_session(key4)
         await loop4.sessions.state.register_transient(
             key4,
-            disabled_tools={"create_goal", "update_goal", "subagent", "cron"},
+            disabled_tools={"create_goal", "update_goal", "cron"},
         )
         run_task = asyncio.create_task(loop4.run())
         await loop4.bus.publish_inbound(_message(key4, "private"))

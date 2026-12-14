@@ -60,11 +60,6 @@ async function loadFixture() {
       const { LoadedSessionSearchFixture } = await import("./loaded-session-search-fixture");
       return <LoadedSessionSearchFixture />;
     }
-    case "subagent-dock": {
-      const { installSubagentDockApi, SubagentDockFixture } = await import("./subagent-dock-fixture");
-      installSubagentDockApi();
-      return <SubagentDockFixture parameters={parameters} />;
-    }
     case "attachments": {
       const { AttachmentLayoutFixture } = await import("./attachment-layout-fixture");
       return <AttachmentLayoutFixture />;
@@ -172,7 +167,7 @@ async function loadFixture() {
         const { installHistoryBoundaryPreviewApi } = await import("./history-boundary-preview");
         installHistoryBoundaryPreviewApi(historyPreview);
       }
-      return withClient(<HistoryBoundaryFixture local={parameters.has("local")} navigate={parameters.has("navigate")} tasks={parameters.has("tasks")} />, ["webui.prompt-navigation.v1"]);
+      return withClient(<HistoryBoundaryFixture local={parameters.has("local")} navigate={parameters.has("navigate")} />, ["webui.prompt-navigation.v1"]);
     }
     case "diagrams": {
       const { DiagramFixture } = await import("./diagram-fixture");

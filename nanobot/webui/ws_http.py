@@ -28,8 +28,6 @@ from websockets.datastructures import Headers, MultipleValuesError
 from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
 
-from nanobot.agent.subagent import SubagentControlError
-from nanobot.agent.subagent_status import SubagentSessionError
 from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
 from nanobot.command.application import builtin_command_palette
 from nanobot.context_graph import ContextGraph
@@ -147,7 +145,6 @@ from nanobot.webui.star_prompt import update_star_prompt
 from nanobot.webui.title_context import WEBUI_TITLE_MAX_CHARS, normalize_webui_title
 from nanobot.webui.transcript import (
     TranscriptReplayStats,
-    build_session_thread_response,
     build_webui_thread_response,
     build_webui_trace_detail_response,
     webui_transcript_revision,
@@ -214,7 +211,6 @@ for _ext, _ctype in _MIME_FIXES.items():
 
 
 if TYPE_CHECKING:
-    from nanobot.agent.subagent import SubagentManager
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.webui.settings_services import WebUISettingsServices
@@ -227,8 +223,6 @@ _SESSION_WEBUI_THREAD_RE = re.compile(r"^/api/sessions/([^/]+)/webui-thread$")
 _SESSION_CONTEXT_RE = re.compile(r"^/api/sessions/([^/]+)/context$")
 _SESSION_FILE_PREVIEW_RE = re.compile(r"^/api/sessions/([^/]+)/file-preview$")
 _SESSION_AUTOMATIONS_RE = re.compile(r"^/api/sessions/([^/]+)/automations$")
-_SESSION_SUBAGENT_THREAD_RE = re.compile(r"/api/sessions/([^/]+)/subagents/([^/]+)/webui-thread")
-_SESSION_SUBAGENTS_RE = re.compile(r"/api/sessions/([^/]+)/subagents")
 _SESSION_DELETE_RE = re.compile(r"^/api/sessions/([^/]+)/delete$")
 _MEDIA_ROUTE_RE = re.compile(r"^/api/media/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)$")
 _SKILL_DETAIL_RE = re.compile(r"^/api/webui/skills/([^/]+)$")
@@ -414,7 +408,6 @@ class GatewayHTTPHandler:
         recovery_action: (
             Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None
         ) = None,
-        subagent_manager: SubagentManager | None = None,
         discard_session: Callable[[str], Awaitable[None]] | None = None,
         log: Any = logger,
     ) -> None:
@@ -441,7 +434,6 @@ class GatewayHTTPHandler:
         self.skill_state_action = skill_state_action
         self.recovery_action = recovery_action
         self.request_gateway_stop = request_gateway_stop
-        self.subagent_manager = subagent_manager
         self.discard_session = discard_session
         self._skill_install_lock = asyncio.Lock()
         self.automation_routes = automation_routes
@@ -861,14 +853,6 @@ class GatewayHTTPHandler:
         if m:
             return await asyncio.to_thread(self._handle_session_automations, request, m.group(1))
 
-        m = _SESSION_SUBAGENT_THREAD_RE.fullmatch(got)
-        if m:
-            return await asyncio.to_thread(self._handle_subagent_thread_get, request, m.group(1), m.group(2))
-
-        m = _SESSION_SUBAGENTS_RE.fullmatch(got)
-        if m:
-            return await self._handle_subagents_get(request, m.group(1))
-
         return None
 
     async def _mutate_recovery(self, action: str, payload: dict[str, Any]) -> MutationResult:
@@ -879,84 +863,6 @@ class GatewayHTTPHandler:
         except RecoveryActionError as exc:
             return MutationResult.failure(exc.status, str(exc))
         return MutationResult.success(result)
-
-    async def _handle_subagents_get(self, request: WsRequest, key: str) -> Response:
-        session_key = self._authorize_websocket_session(request, key)
-        if isinstance(session_key, Response):
-            return session_key
-        if self.subagent_manager is None:
-            return _http_error(503, "subagent manager unavailable")
-        query = _parse_query(request.path)
-        scope = query.get("scope")
-        if scope is not None and scope != ["window"]:
-            return _http_error(400, "invalid task scope")
-        turns = query.get("turn_id", [])
-        tracked = query.get("track", [])
-        if scope == ["window"] and (len(turns) + len(tracked) > 512
-                or any(not value or len(value) > 512 for value in (*turns, *tracked))):
-            return _http_error(400, "invalid task window")
-        try:
-            if scope == ["window"]:
-                statuses = await self.subagent_manager.read_statuses_for_session(
-                    session_key, turns=turns, tracked=tracked,
-                )
-            else:
-                statuses = await self.subagent_manager.read_statuses_for_session(session_key)
-        except (OSError, SubagentSessionError):
-            return _http_error(503, "task history unavailable")
-        return _http_json_response({
-            "tasks": [status.as_dict() for status in statuses.values()],
-        }, extra_headers=_NO_STORE_HEADERS)
-
-    async def _handle_subagent_cancel(self, payload: dict[str, Any]) -> MutationResult:
-        if self.subagent_manager is None:
-            return MutationResult.failure(503, "subagent manager unavailable")
-        session_key, task_id = payload.get("session_key"), payload.get("task_id")
-        if not isinstance(session_key, str) or not is_webui_session_key(session_key):
-            return MutationResult.failure(400, "invalid session key")
-        if not isinstance(task_id, str) or not task_id.strip():
-            return MutationResult.failure(400, "missing task id")
-        try:
-            status = await self.subagent_manager.cancel(task_id, session_key)
-        except SubagentControlError:
-            return MutationResult.failure(404, "task unavailable")
-        except (OSError, SubagentSessionError):
-            return MutationResult.failure(503, "task history unavailable")
-        return MutationResult.success(status.as_dict())
-
-    def _handle_subagent_thread_get(self, request: WsRequest, key: str, task_id: str) -> Response:
-        if not self.check_api_token(request):
-            return _http_error(401, "Unauthorized")
-        session_key, decoded_task_id = _decode_api_key(key), _decode_api_key(task_id)
-        if session_key is None or decoded_task_id is None:
-            return _http_error(400, "invalid task key")
-        if not is_webui_session_key(session_key):
-            return _http_error(404, "task unavailable")
-        if self.subagent_manager is None:
-            return _http_error(503, "task history unavailable")
-        try:
-            status, child = self.subagent_manager.read_session(decoded_task_id, session_key)
-        except SubagentControlError:
-            return _http_error(404, "task unavailable")
-        except (OSError, SubagentSessionError):
-            return _http_error(503, "task history unavailable")
-        scope = self.workspaces.scope_for_session_key(session_key)
-        data = build_session_thread_response(
-            child,
-            active=status.state in {"queued", "running", "stopping"},
-            latency_ms=(int(max(0.0, status.finished_at - status.started_at) * 1000)
-                        if status.finished_at is not None else None),
-            augment_user_media=lambda paths, local: self.media.augment_transcript_user_media(paths, local, session_key=session_key),
-            augment_assistant_media=self.media.augment_transcript_media,
-            augment_assistant_text=lambda text: self.media.rewrite_local_markdown_images(
-                text, workspace_path=scope.project_path,
-            ),
-        )
-        return _http_json_response(
-            data,
-            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
-            extra_headers=_NO_STORE_HEADERS,
-        )
 
     async def _handle_session_context_get(self, request: WsRequest, key: str) -> Response:
         decoded_key = self._authorize_websocket_session(request, key)
@@ -1501,8 +1407,6 @@ class GatewayHTTPHandler:
         draft_deleted = self.workspaces.discard_draft_scope(decoded_key)
         if self.discard_session is not None:
             await self.discard_session(decoded_key)
-        elif self.subagent_manager is not None:
-            await self.subagent_manager.cancel_by_session(decoded_key)
         session_deleted = await self.session_manager.state.delete(decoded_key)
         return MutationResult.success({"deleted": bool(draft_deleted or session_deleted)})
 
@@ -1937,10 +1841,6 @@ class GatewayHTTPHandler:
             lambda self, _conn, _hdrs, payload, _params: asyncio.to_thread(
                 self._handle_workspace_resolve_project, payload,
             ),
-        ),
-        "subagent.cancel": _WebUIDirectMutation(
-            "/api/webui/subagents/cancel",
-            lambda self, _conn, _hdrs, payload, _params: self._handle_subagent_cancel(payload),
         ),
     }
     _STATIC_MUTATION_PATHS: ClassVar[frozenset[str]] = frozenset({

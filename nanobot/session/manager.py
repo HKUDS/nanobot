@@ -35,7 +35,6 @@ from nanobot.utils.helpers import (
     recent_message_start_index,
     strip_think,
 )
-from nanobot.utils.subagent_channel_display import scrub_subagent_announce_body
 
 if TYPE_CHECKING:
     from nanobot.session.state import SessionState
@@ -61,12 +60,9 @@ def _text_preview(content: object) -> str:
 
 
 def message_preview_text(message: dict[str, Any]) -> str:
-    """Session list preview text; subagent inject blobs are shortened for display."""
+    """Session list preview text."""
     message = public_history_message(message)
-    content = cast(object, message.get("content"))
-    if message.get("injected_event") == "subagent_result" and isinstance(content, str):
-        content = scrub_subagent_announce_body(content)
-    return _text_preview(content)
+    return _text_preview(cast(object, message.get("content")))
 
 
 def metadata_title(metadata: object) -> str:
@@ -577,12 +573,6 @@ class SessionManager:
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
         """Read persisted child headers without transcripts, checkpoints, or pending inputs."""
         return self._store.list_child_session_metadata(parent_key)
-
-    def list_subagent_session_metadata(
-        self, parent_key: str, *, turn_ids: Sequence[str],
-    ) -> list[SessionMetadataPayload]:
-        """Read persisted subagent headers attributed to the requested parent turns."""
-        return self._store.list_subagent_session_metadata(parent_key, turn_ids=turn_ids)
 
     def read_child_session_metadata(
         self, parent_key: str, child_keys: Sequence[str],

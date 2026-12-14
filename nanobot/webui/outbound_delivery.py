@@ -37,7 +37,6 @@ from nanobot.bus.outbound_events import (
     UserInputEvent,
 )
 from nanobot.bus.queue import MessageBus
-from nanobot.bus.runtime_events import SubagentTaskChanged
 from nanobot.command.results import message_text
 from nanobot.context_graph import ContextGraph, ContextGraphParts, ContextSnapshot, graph_from_parts
 from nanobot.context_sources import PromptSourcesEvent
@@ -78,7 +77,6 @@ from nanobot.webui.outbound_wire import (
 from nanobot.webui.session_identity import (
     channel_session_key,
     webui_display_session_key,
-    webui_session_key,
 )
 from nanobot.webui.session_projection import WebUISessionProjection
 from nanobot.webui.temporary_chats import WebUITemporaryChats
@@ -438,7 +436,7 @@ class WebUIOutboundDelivery:
         if not recipients:
             quiet_events = (
                 ModelRequestEvent, ProgressEvent, RetryStatusEvent, UserInputEvent, TurnEndEvent, SessionUpdatedEvent,
-                GoalStatusEvent, GoalStateSyncEvent, SubagentTaskChanged, ContextCompactionEvent,
+                GoalStatusEvent, GoalStateSyncEvent, ContextCompactionEvent,
             )
             log = logger.debug if isinstance(event, quiet_events) else logger.warning
             log("no active subscribers for chat_id={}", msg.chat_id)
@@ -500,15 +498,6 @@ class WebUIOutboundDelivery:
                 turn_owner=turn_owner if isinstance(turn_owner, str) else None,
             )
             await self.session_updated(msg.chat_id, scope=scope)
-            return
-        if isinstance(event, SubagentTaskChanged):
-            if recipients:
-                task = self._session_projection.subagent_task(webui_session_key(msg.chat_id), event.task_id)
-                if task is not None:
-                    await self._send_payload(
-                        msg.chat_id, {"event": "subagent_task", "chat_id": msg.chat_id, "task": task},
-                        persistence="transient",
-                    )
             return
         if isinstance(event, SessionUpdatedEvent):
             if recipients or channel_session_key(msg.chat_id) is not None:

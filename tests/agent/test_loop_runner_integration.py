@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -29,7 +28,6 @@ from nanobot.runtime_context import (
     webui_quote_runtime_context,
 )
 from nanobot.session.goal_state import GOAL_STATE_KEY
-from nanobot.utils.llm_runtime import LLMRuntime
 from nanobot.utils.progress_events import output_events
 
 _MAX_TOOL_RESULT_CHARS = AgentDefaults().max_tool_result_chars
@@ -42,12 +40,10 @@ def _make_loop(tmp_path):
     provider.get_default_model.return_value = "test-model"
     provider.generation = GenerationSettings()
 
-    with patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr:
-        mock_sub_mgr.return_value.cancel_by_session = AsyncMock(return_value=0)
-        loop = make_agent_loop(
-            bus=bus, provider=provider, workspace=tmp_path,
-            context_builder=MagicMock(workspace=tmp_path), session_manager=mock_session_manager(),
-        )
+    loop = make_agent_loop(
+        bus=bus, provider=provider, workspace=tmp_path,
+        context_builder=MagicMock(workspace=tmp_path), session_manager=mock_session_manager(),
+    )
     return loop
 
 
@@ -524,48 +520,3 @@ async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
     assert _PERSISTED_MODEL_ERROR_PLACEHOLDER in non_system[1]["content"]
     assert non_system[2]["role"] == "user"
     assert "second question" in non_system[2]["content"]
-
-
-@pytest.mark.asyncio
-async def test_subagent_max_iterations_announces_partial_incomplete_result(tmp_path, monkeypatch):
-    from nanobot.agent.subagent import SubagentManager
-
-    bus = MessageBus()
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
-        content="working",
-        tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={"path": "."})],
-    ))
-    mgr = SubagentManager(
-        workspace=tmp_path,
-        bus=bus,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-        consolidator=MagicMock(),
-        max_iterations=2,
-    )
-
-    async def fake_execute(self, **kwargs):
-        return "tool result"
-
-    monkeypatch.setattr("nanobot.agent.tools.filesystem.ListDirTool.execute", fake_execute)
-
-    await mgr.spawn(
-        task="do task",
-        label="label",
-        origin_channel="test",
-        origin_chat_id="c1",
-        runtime=LLMRuntime.capture(provider, "test-model", context_window_tokens=128_000),
-    )
-    await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
-
-    status = next(iter(mgr.statuses_for_session("test:c1").values()))
-    assert status.state == "incomplete"
-    assert status.stop_reason == "max_iterations"
-    assert status.partial is True
-    assert status.result == "working"
-    notice = await asyncio.wait_for(bus.consume_inbound(), timeout=1)
-    assert notice.metadata["subagent_state"] == "incomplete"
-    assert notice.metadata["subagent_partial"] is True
-    assert "working" in notice.content
-    await mgr.close()

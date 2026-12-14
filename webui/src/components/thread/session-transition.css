@@ -24,9 +24,6 @@
 :root[data-session-transition] .goal-island {
   view-transition-name: session-goal;
 }
-:root[data-session-transition] [data-active-composer] .subagent-task-dock {
-  view-transition-name: session-tasks;
-}
 
 :root[data-session-transition]::view-transition {
   pointer-events: none;

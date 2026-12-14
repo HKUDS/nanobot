@@ -20,9 +20,6 @@ import { ModelFallbackNotice } from "@/components/thread/ModelFallbackNotice";
 import { SandboxNotice } from "@/components/thread/SandboxNotice";
 import { useSandboxNotice } from "@/components/thread/useSandboxNotice";
 import { RecoveryNotice } from "@/components/thread/RecoveryNotice";
-import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
-import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
-import { latestSubagentInputKey } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
 import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
 import type { QuoteSelection } from "./AssistantSelectionAction";
@@ -433,17 +430,6 @@ function ThreadShellContent({
   const channelSession = session?.kind === "channel";
   // Only native deep links can infer their stream ID before catalog hydration.
   const streamChatId = chatId ?? (openingHistoryKey?.startsWith("websocket:") ? openingHistoryKey.slice("websocket:".length) : null);
-  const [visibleWindow, setVisibleWindow] = useState<{ key: string | null; turnIds: string[]; hasMessages: boolean } | null>(null);
-  const reportVisibleMessages = useCallback((messages: UIMessage[]) => {
-    // Saved results attach to turns, so only the rendered user turns matter here.
-    const turnIds = [...new Set(messages.flatMap((message) => (
-      message.role === "user" && message.turnId ? [message.turnId] : []
-    )))];
-    setVisibleWindow((current) => current?.key === historyKey && current.hasMessages === (messages.length > 0)
-      && current.turnIds.length === turnIds.length
-      && current.turnIds.every((turnId, index) => turnId === turnIds[index])
-      ? current : { key: historyKey, turnIds, hasMessages: messages.length > 0 });
-  }, [historyKey]);
   const previewSessionKey = channelSession ? null : session?.key ?? null;
   const mentionSessions = useMemo(
     () => sessions.filter((candidate) => candidate.key !== historyKey).map((candidate) => {
@@ -1409,10 +1395,6 @@ function ThreadShellContent({
     () => ({ data: modelOptionsData, onChange: selectModelOptions }),
     [modelOptionsData, selectModelOptions],
   );
-  const subagentInputKey = useMemo(
-    () => latestSubagentInputKey(displayMessages),
-    [displayMessages],
-  );
   const handleRevealQuote = useCallback((item: DraftQuote) => {
     viewportRef.current?.cancelAutoScroll();
     if (!shellRef.current || !revealQuote(shellRef.current, item)) {
@@ -1439,7 +1421,6 @@ function ThreadShellContent({
       trigger={restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}
       className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}
     >
-      <SubagentTaskDock inputKey={subagentInputKey} />
       <ThreadComposer
         key={session ? `${draftKey}:${restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}` : draftKey}
         draftKey={draftKey}
@@ -1623,20 +1604,8 @@ function ThreadShellContent({
     () => (inlineComposer ? <div ref={setLocalComposerHost} /> : null),
     [inlineComposer],
   );
-  const subagentTurnIds = useMemo(
-    () => (visibleWindow?.key === historyKey ? visibleWindow.turnIds : []),
-    [historyKey, visibleWindow],
-  );
 
   return (
-    <SubagentTasksProvider client={client} token={token}
-      sessionKey={session?.key ?? null}
-      liveEvents={webuiCapabilities.includes("webui.subagents.events.v1")}
-      historyEnabled={webuiCapabilities.includes("webui.subagents.history.v1")}
-      turnIds={subagentTurnIds}
-      windowReady={messagesReady && visibleWindow?.key === historyKey && (!initialHistoryLoading || visibleWindow.hasMessages)}
-      active={composerActive}
-      enabled={!temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1")}>
     <section ref={setSidebarHost} data-preview-open={sidebarOpen || undefined} data-temporary-readonly={temporaryReadOnly || undefined} className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
       <div ref={setConversationElement} className={cn(
         "thread-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden",
@@ -1727,7 +1696,6 @@ function ThreadShellContent({
             submittedPromptTurnId={submittedViewportTurnId}
             conversationKey={historyKey}
             conversationReady={messagesReady}
-            onVisibleMessagesChange={reportVisibleMessages}
             showScrollToBottomButton={!!session}
             cliApps={cliApps}
             mcpPresets={mcpPresets}
@@ -1815,6 +1783,5 @@ function ThreadShellContent({
         </ToastProvider>
       ) : null}
     </section>
-    </SubagentTasksProvider>
   );
 }

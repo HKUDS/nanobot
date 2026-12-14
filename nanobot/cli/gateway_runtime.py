@@ -772,7 +772,6 @@ def _run_claimed_gateway(
     def _webui_skill_state_action(disabled_skills: set[str]) -> None:
         config.agents.defaults.disabled_skills = sorted(disabled_skills)
         agent.context.skills.disabled_skills = set(disabled_skills)
-        agent.subagents.disabled_skills = set(disabled_skills)
 
     async def _webui_image_generation_reload() -> dict[str, Any]:
         return await reload_image_generation_tool(
@@ -813,7 +812,6 @@ def _run_claimed_gateway(
         webui_skill_state_action=_webui_skill_state_action,
         webui_recovery_action=recovery.handle_action,
         webui_request_gateway_stop=shutdown_event.set,
-        webui_subagent_manager=agent.subagents,
         webui_discard_session=agent.discard_session,
         enqueue_if_idle=agent.enqueue_if_idle,
         config_path=Path(config_path),
@@ -1012,7 +1010,6 @@ def _run_claimed_gateway(
                 from nanobot.webui.mcp import register_nanobot_op_tools
 
                 register_nanobot_op_tools(tools, session_manager, bus)
-            await agent.subagents.recover_interrupted()
             # Re-read once on first admission to close the watcher subscription window.
             agent.runtime_resolver.invalidate()
             # Recovery must finish before WebSocket and other channels begin

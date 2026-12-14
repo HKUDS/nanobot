@@ -15,7 +15,7 @@ from nanobot.webui.settings_apply import SettingsApplyState
 
 
 @pytest.mark.asyncio
-async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_limits(loop_factory):
+async def test_gateway_settings_reach_main_runs_without_retroactive_limits(loop_factory):
     agent = loop_factory()
     saved = Config()
     settings = SettingsApplyState(saved, agent.settings_store.apply_config)
@@ -23,12 +23,13 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
     runtime = agent.llm_runtime()
     result = AgentRunResult(messages=[], final_content="completed work")
     started, release = asyncio.Event(), asyncio.Event()
-    child_specs = []
+    specs = []
 
-    async def child_run(spec):
-        child_specs.append(spec)
-        started.set()
-        await release.wait()
+    async def controlled_run(spec):
+        specs.append(spec)
+        if len(specs) == 1:
+            started.set()
+            await release.wait()
         return result
 
     # A runtime-only override and an unrelated persisted save have separate lifetimes.
@@ -38,9 +39,10 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
     agent.settings_store.update(max_tool_iterations=17)
     saved.agents.defaults.tool_hint_max_length = 12
     await apply()
-    agent.subagents.runner.run = AsyncMock(side_effect=child_run)
-    agent.runner.run = AsyncMock(return_value=result)
-    child = asyncio.create_task(agent.subagents.run_inline("first", runtime=runtime))
+    agent.runner.run = AsyncMock(side_effect=controlled_run)
+    first_run = asyncio.create_task(
+        agent._run_agent_loop(TranscriptInput(history=[], current_message=None), runtime=runtime)
+    )
     try:
         await asyncio.wait_for(started.wait(), timeout=10)
         saved.agents.defaults.max_tool_iterations = 3
@@ -50,17 +52,13 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
         await apply()
         assert settings.reasons() == ["gateway.port"]
         release.set()
-        await child
-        await agent.subagents.run_inline("second", runtime=runtime)
+        await first_run
         await agent._run_agent_loop(TranscriptInput(history=[], current_message=None), runtime=runtime)
-        old, new = child_specs
+        old, new = specs
         assert old.max_iterations == 17
         assert other.settings_store.current.max_tool_iterations == original_limit
         assert old.provider_retry_mode == "standard"
-        for spec in (new, agent.runner.run.call_args.args[0]):
-            assert (spec.max_iterations, spec.max_tool_result_chars, spec.provider_retry_mode) == (3, 8, "persistent")
-        statuses = agent.subagents.statuses_for_session("cli:direct").values()
-        assert {status.result for status in statuses} == {"completed work", "complete"}
+        assert (new.max_iterations, new.max_tool_result_chars, new.provider_retry_mode) == (3, 8, "persistent")
     finally:
         release.set()
         await agent.aclose()
@@ -68,7 +66,7 @@ async def test_gateway_settings_reach_main_and_child_runs_without_retroactive_li
 
 
 @pytest.mark.asyncio
-async def test_web_changes_replace_selected_tools_and_keep_pending_proxy_out_of_children(loop_factory, tmp_path, monkeypatch):
+async def test_web_changes_replace_selected_tools_and_defer_pending_proxy(loop_factory, tmp_path, monkeypatch):
     agent = loop_factory()
     path = tmp_path / "custom.json"
     active = Config(tools=agent.tools_config, network=agent.network_config)
@@ -97,12 +95,11 @@ async def test_web_changes_replace_selected_tools_and_keep_pending_proxy_out_of_
     saved.network.proxy = active.network.proxy
     await apply()
     assert settings.reasons() == []
-    child_tools = agent.subagents._build_tools()
-    await child_tools.execute("web_search", {"query": "child"})
-    assert observed == [("old", 5, None), ("current", 2, None), ("child", 2, "http://active.invalid:2345")]
+    await agent.tools.execute("web_search", {"query": "synced"})
+    assert observed == [("old", 5, None), ("current", 2, None), ("synced", 2, "http://active.invalid:2345")]
     assert agent.tools.get("web_fetch").proxy == "http://active.invalid:2345"
     saved.tools.web.enable = False
     await apply()
-    assert not agent.tools.has("web_search") and not agent.subagents._build_tools().has("web_fetch")
+    assert not agent.tools.has("web_search") and not agent.tools.has("web_fetch")
     assert agent.tools.get("read_file") is file_tool
     await agent.aclose()

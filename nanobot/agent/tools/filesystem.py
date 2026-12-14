@@ -244,7 +244,7 @@ def _decode_error_message(error: UnicodeDecodeError, offset: int) -> str:
 )
 class ReadFileTool(_FsTool):
     """Read file contents with optional line-based pagination."""
-    _scopes = {"core", "subagent", "memory"}
+    _scopes = {"core", "memory"}
 
     _MAX_CHARS = 128_000
     _MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024
@@ -585,7 +585,7 @@ class ReadFileTool(_FsTool):
 )
 class WriteFileTool(_WritableFsTool):
     """Write content to a file."""
-    _scopes = {"core", "subagent", "memory"}
+    _scopes = {"core", "memory"}
 
     @property
     def name(self) -> str:
@@ -628,7 +628,7 @@ class WriteFileTool(_WritableFsTool):
 )
 class ListDirTool(_FsTool):
     """List directory contents with optional recursion."""
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
 
     _DEFAULT_MAX = 200
     _IGNORE_DIRS = {

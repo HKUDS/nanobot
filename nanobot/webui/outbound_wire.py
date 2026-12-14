@@ -129,11 +129,6 @@ class ContextCompactionWirePayload(_ChatWirePayload):
     reason: NotRequired[CompactionReason]
 
 
-class SubagentTaskWirePayload(_ChatWirePayload):
-    event: Literal["subagent_task"]
-    task: dict[str, object]
-
-
 class MessageWirePayload(_ChatWirePayload):
     event: Literal["message"]
     text: str
@@ -210,7 +205,7 @@ class TurnModelWirePayload(_ChatWirePayload):
 WebUIWirePayload: TypeAlias = (
     ModelRequestWirePayload |
     RetryStatusWirePayload | ContextCompactionWirePayload | RecoveryStateWirePayload | TurnEndWirePayload
-    | SubagentTaskWirePayload | MessageWirePayload | StreamWirePayload | FileEditWirePayload
+    | MessageWirePayload | StreamWirePayload | FileEditWirePayload
     | GoalStateWirePayload | GoalStatusWirePayload | SessionUpdatedWirePayload | UserInputWirePayload
     | PairingChangedWirePayload | RuntimeModelWirePayload | TurnModelWirePayload | TurnFailureNoticeWirePayload
 )

@@ -18,7 +18,7 @@ import { useMessageEditing } from "@/components/thread/MessageEditing";
 import { PromptRail } from "@/components/thread/PromptRail";
 import { matchHistoryRow, type HistoryRowIdentity } from "@/components/thread/history-row-identity";
 import type { QuoteSelection } from "./AssistantSelectionAction";
-import { SubagentThreadMessages } from "@/components/thread/SubagentTaskResults";
+import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { DiagramScope } from "@/components/markdown-diagrams/context";
 import { DiffViewportContext } from "./activity/DiffViewportContext";
 import { ThreadHistoryStatus } from "@/components/thread/ThreadHistoryStatus";
@@ -71,7 +71,6 @@ interface ThreadViewportProps {
   /** Override when message ownership changes after the selected conversation. */
   messagesKey?: string | null;
   conversationReady?: boolean;
-  onVisibleMessagesChange?: (messages: UIMessage[]) => void;
   showScrollToBottomButton?: boolean;
   cliApps?: CliAppInfo[];
   mcpPresets?: McpPresetInfo[];
@@ -321,7 +320,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   conversationKey = null,
   messagesKey = conversationKey,
   conversationReady = true,
-  onVisibleMessagesChange,
   showScrollToBottomButton = true,
   cliApps = [],
   mcpPresets = [],
@@ -539,9 +537,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     () => windowMessages(messages, visibleMessageCount),
     [messages, visibleMessageCount],
   );
-  useLayoutEffect(() => {
-    if (conversationReady) onVisibleMessagesChange?.(visibleMessages);
-  }, [conversationReady, onVisibleMessagesChange, visibleMessages]);
   const hiddenMessageCount = messages.length - visibleMessages.length;
   const historyUnknown = hasMoreBefore === null;
   const historyExhausted = hasMoreBefore === false && hiddenMessageCount === 0;
@@ -1445,7 +1440,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
               <div ref={messageContentRef} className="w-full shrink-0">
                 <DiffViewportContext.Provider value={diffViewport}>
                 <DiagramScope identity={conversationKey}>
-                <SubagentThreadMessages
+                <ThreadMessages
                   editScope={messagesKey}
                   historyComplete={historyExhausted && !historyWindow?.hasMoreAfter}
                   historyRows={historyRows}
@@ -1474,7 +1469,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                   onForkFromMessage={onForkFromMessage}
                   quotedUnits={quotedUnits}
                   onQuoteSelection={onQuoteSelection}
-                  onActivityToggle={yieldCameraToUser}
                 />
                 </DiagramScope>
                 </DiffViewportContext.Provider>

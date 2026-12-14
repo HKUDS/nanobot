@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, Callable, Protocol, runtime_checkable
 from nanobot.config.network import NetworkConfig
 
 if TYPE_CHECKING:
-    from nanobot.agent.subagent import SubagentManager
     from nanobot.agent.tools.exec_session import ExecSessionManager
     from nanobot.agent.tools.file_state import FileStates
     from nanobot.agent.tools.runtime_control import RuntimeControl
@@ -96,7 +95,6 @@ class ToolContext:
     workspace: str
     network: NetworkConfig = field(default_factory=NetworkConfig)
     bus: MessageBus | None = None
-    subagent_manager: SubagentManager | None = None
     cron_service: CronService | None = None
     exec_session_manager: ExecSessionManager | None = None
     sessions: SessionManager | None = None
@@ -106,5 +104,4 @@ class ToolContext:
     timezone: str = "UTC"
     workspace_sandbox: WorkspaceSandboxStatus | None = None
     runtime_control: RuntimeControl | None = None
-    exec_owner_key: Callable[[], str] | None = None
     local_trigger_store: LocalTriggerStore | None = None

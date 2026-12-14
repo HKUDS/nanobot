@@ -53,9 +53,7 @@ def _make_loop(workspace, *, hooks=None):
     if hooks is not None:
         kwargs["hooks"] = hooks
 
-    with patch("nanobot.agent.loop.SubagentManager") as mock_sub:
-        mock_sub.return_value.cancel_by_session = AsyncMock(return_value=0)
-        loop = make_agent_loop(**kwargs)
+    loop = make_agent_loop(**kwargs)
 
     return loop, store
 

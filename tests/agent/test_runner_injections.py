@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -37,16 +37,13 @@ def _make_loop(tmp_path, *, recovery_admission=None):
     provider = MagicMock(aclose=AsyncMock())
     provider.get_default_model.return_value = "test-model"
 
-    with patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr:
-        mock_sub_mgr.return_value.cancel_by_session = AsyncMock(return_value=0)
-        mock_sub_mgr.return_value.close = AsyncMock()
-        loop = make_agent_loop(
-            context_builder=MagicMock(workspace=tmp_path),
-            bus=bus,
-            provider=provider,
-            workspace=tmp_path,
-            recovery_admission=recovery_admission,
-        )
+    loop = make_agent_loop(
+        context_builder=MagicMock(workspace=tmp_path),
+        bus=bus,
+        provider=provider,
+        workspace=tmp_path,
+        recovery_admission=recovery_admission,
+    )
     return loop
 
 
@@ -454,7 +451,7 @@ async def test_length_recovery_chain_and_truncated_followup_iteration_budget():
 
 
 @pytest.mark.asyncio
-async def test_loop_injected_followups_preserve_media_runtime_context_and_hidden_subagent(tmp_path):
+async def test_loop_injected_followups_preserve_media_and_runtime_context(tmp_path):
     from nanobot.bus.events import InboundMessage
     from nanobot.bus.queue import MessageBus
     from nanobot.runtime_context import (
@@ -463,7 +460,6 @@ async def test_loop_injected_followups_preserve_media_runtime_context_and_hidden
         public_history_message,
         wrap_runtime_context_lines,
     )
-    from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 
     # 1. Image media preserved on injected follow-up
     media_dir = tmp_path / "media"
@@ -614,66 +610,6 @@ async def test_loop_injected_followups_preserve_media_runtime_context_and_hidden
     finally:
         await ctx_loop.aclose()
 
-    # 3. Subagent pending injection stays hidden history and is not merged with visible follow-up
-    sub_dir = tmp_path / "subagent_hidden"
-    sub_dir.mkdir()
-    sub_provider = MagicMock(aclose=AsyncMock())
-    sub_provider.get_default_model.return_value = "test-model"
-    sub_calls = {"n": 0}
-    payload = (
-        "[Subagent 'x' completed successfully]\n\n"
-        "Task: t\n\n"
-        "Result:\nr\n\n"
-        "Summarize this naturally for the user."
-    )
-    sub_queue: asyncio.Queue = asyncio.Queue()
-
-    async def sub_chat(*, messages, **kwargs):
-        sub_calls["n"] += 1
-        if sub_calls["n"] == 1:
-            await sub_queue.put(InboundMessage(
-                channel="cli", sender_id="user", chat_id="c", content="visible follow-up",
-            ))
-            await sub_queue.put(InboundMessage(
-                channel="system",
-                sender_id="subagent",
-                chat_id="cli:c",
-                content=payload,
-                metadata={"injected_event": "subagent_result", "subagent_task_id": "sub-1"},
-            ))
-            return LLMResponse(content="first answer", tool_calls=[], usage=None)
-        return LLMResponse(content="second answer", tool_calls=[], usage=None)
-
-    sub_provider.chat_stream_with_retry = sub_chat
-    sub_loop = make_agent_loop(
-        bus=MessageBus(), provider=sub_provider, workspace=sub_dir, model="test-model",
-    )
-    sub_loop.tools.get_definitions = MagicMock(return_value=[])
-    try:
-        sub_runtime = sub_loop.llm_runtime()
-        sub_result = await sub_loop._run_agent_loop(
-            TranscriptInput(history=[{"role": "user", "content": "hello"}], current_message=None),
-            runtime=sub_runtime,
-            request_context=RequestContext(channel="cli", chat_id="c", runtime=sub_runtime),
-            pending_queue=sub_queue,
-        )
-        assert sub_result.final_content == "second answer"
-        assert sub_result.had_injections is True
-        assert sub_calls["n"] == 2
-        injected_users = [
-            message for message in sub_result.messages if message.get("role") == "user"
-        ][-2:]
-        assert [visible_message(message)["content"] for message in injected_users] == [
-            "visible follow-up", payload,
-        ]
-        assert injected_users[1][HIDDEN_HISTORY_META] == {
-            "kind": "subagent_result",
-            "subagent_task_id": "sub-1",
-        }
-        assert injected_users[1]["injected_event"] == "subagent_result"
-    finally:
-        await sub_loop.aclose()
-
 
 @pytest.mark.asyncio
 async def test_injected_message_merging_and_marker_preservation():
@@ -803,7 +739,7 @@ async def test_injected_message_merging_and_marker_preservation():
 
 
 @pytest.mark.asyncio
-async def test_inbound_routing_to_pending_queue_admission_and_subagent_route(tmp_path):
+async def test_inbound_routing_to_pending_queue_admission_and_system_route(tmp_path):
     from nanobot.bus.events import InboundMessage
 
     # 1. Follow-up routed to pending queue for active session
@@ -849,32 +785,31 @@ async def test_inbound_routing_to_pending_queue_admission_and_subagent_route(tmp
     finally:
         await loop2.aclose()
 
-    # 3. Mid-turn subagent result routes directly to pending queue without invoking route_policy
-    dir_sub = tmp_path / "subagent"
-    dir_sub.mkdir()
-    loop3 = _make_loop(dir_sub)
+    # 3. Mid-turn system message routes directly to pending queue without invoking route_policy
+    dir_sys = tmp_path / "system_midturn"
+    dir_sys.mkdir()
+    loop3 = _make_loop(dir_sys)
     route_policy = MagicMock(side_effect=lambda _msg, _key, route: route)
     loop3.turn_delivery_factory.route_policy = route_policy
     session_key = "websocket:chat-1"
     pending3 = SessionInbox(maxsize=20)
     loop3._pending_queues.install(session_key, pending3)
     run_task3 = asyncio.create_task(loop3.run())
-    sub_msg = InboundMessage(
+    sys_msg = InboundMessage(
         channel="system",
-        sender_id="subagent",
+        sender_id="system",
         chat_id=session_key,
         content="background result",
-        metadata={"injected_event": "subagent_result", "subagent_task_id": "sub-1"},
         session_key_override=session_key,
     )
     try:
-        await loop3.bus.publish_inbound(sub_msg)
-        queued_sub = await asyncio.wait_for(pending3.get(), timeout=2)
+        await loop3.bus.publish_inbound(sys_msg)
+        queued_sys = await asyncio.wait_for(pending3.get(), timeout=2)
     finally:
         loop3.stop()
         await asyncio.wait_for(run_task3, timeout=2)
         await loop3.aclose()
-    assert queued_sub is sub_msg
+    assert queued_sys is sys_msg
     assert loop3._active_tasks == {}
     route_policy.assert_not_called()
 

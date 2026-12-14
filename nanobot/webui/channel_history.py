@@ -255,8 +255,6 @@ def channel_message_record(
     role = message.get("role")
     if role not in ("user", "assistant") or message.get("_command") or is_hidden_history_message(message):
         return None
-    if message.get("injected_event") == "subagent_result":
-        return None
     if role == "assistant" and (calls := message.get("tool_calls")):
         if not (tools := _recorded_tool_events(calls, finished_tools)):
             return None

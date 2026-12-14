@@ -1,6 +1,5 @@
 import { projectActivityTimeline } from "@/lib/activity-timeline";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
-import { scrubSubagentUiMessages } from "@/lib/subagent-channel-display";
 import type { UIMessage } from "@/lib/types";
 
 interface PreparedMessage {
@@ -14,10 +13,9 @@ const completionMessages = new WeakMap<UIMessage, { completedAt: number; message
 function prepareMessage(original: UIMessage): PreparedMessage {
   const cached = preparedMessages.get(original);
   if (cached) return cached;
-  const message = scrubSubagentUiMessages([original])[0];
   const prepared = {
-    message,
-    hidden: isSystemCommandTurnId(message.turnId),
+    message: original,
+    hidden: isSystemCommandTurnId(original.turnId),
   };
   preparedMessages.set(original, prepared);
   return prepared;

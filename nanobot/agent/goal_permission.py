@@ -51,7 +51,6 @@ class GoalInputScope(ExitStack):
         if (
             not message.is_user_input
             or message.channel == "system"
-            or message.sender_id == "subagent"
             or internal_continuation_inbound(message.metadata)
             or message.metadata.get("goal_requested") is not True
         ):

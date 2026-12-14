@@ -21,7 +21,6 @@ from nanobot.webui.workspaces import WebUIWorkspaceController
 _TEMPORARY_CHAT_DISABLED_TOOLS = frozenset({
     "create_goal",
     "update_goal",
-    "subagent",
     "cron",
     "local_trigger",
 })

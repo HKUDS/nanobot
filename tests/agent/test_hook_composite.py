@@ -37,9 +37,7 @@ def _make_loop(tmp_path, hooks=None, hook_factories=None):
     provider.get_default_model.return_value = "test-model"
     provider.generation.max_tokens = 4096
 
-    with patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr, \
-         patch("nanobot.agent.loop.Consolidator"):
-        mock_sub_mgr.return_value.cancel_by_session = AsyncMock(return_value=0)
+    with patch("nanobot.agent.loop.Consolidator"):
         loop = make_agent_loop(
             context_builder=MagicMock(workspace=tmp_path),
             session_manager=mock_session_manager(),

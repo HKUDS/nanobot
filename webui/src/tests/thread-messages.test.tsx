@@ -448,7 +448,7 @@ describe("ThreadMessages", () => {
     }
   });
 
-  it("keeps live turn progress for empty answer frames, automation turns, and subagent creates", () => {
+  it("keeps live turn progress for empty answer frames and automation turns", () => {
     {
       render(
         <ThreadMessages
@@ -489,34 +489,6 @@ describe("ThreadMessages", () => {
       ]} isStreaming activeTurnId="automation" runStartedAt={(now - 3_000) / 1000} />);
       expect(screen.getByRole("button", { name: "Searching web 3s" })).toHaveAttribute("aria-expanded", "false");
       expect(screen.getByTestId("latest-activity-wheel")).toBeInTheDocument();
-      expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
-      expect(screen.queryByTestId("trajectory-reasoning-row")).not.toBeInTheDocument();
-    }
-
-    resetScenario();
-
-    {
-      render(
-        <ThreadMessages
-          messages={[
-            { id: "user", role: "user", content: "check", turnId: "turn", createdAt: 1 },
-            { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "turn", createdAt: 2 },
-            {
-              id: "create",
-              role: "tool",
-              kind: "trace",
-              content: 'subagent({"action":"create"})',
-              traces: ['subagent({"action":"create"})'],
-              turnId: "turn",
-              createdAt: 3,
-              toolEvents: [{ call_id: "call-1", name: "subagent", phase: "end", arguments: { action: "create" } }],
-            },
-          ]}
-          isStreaming
-          activeTurnId="turn"
-        />,
-      );
-      expect(screen.getByRole("button", { name: /^Running subtask / })).toHaveAttribute("aria-expanded", "false");
       expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
       expect(screen.queryByTestId("trajectory-reasoning-row")).not.toBeInTheDocument();
     }
@@ -1159,7 +1131,7 @@ describe("ThreadMessages", () => {
     }
   });
 
-  it("replays tool outcomes in trace order and renders subagent trajectory steps", async () => {
+  it("replays tool outcomes in trace order and renders command trajectory steps", async () => {
     {
       const cliArgs = { name: "github", args: ["repo", "view"] };
       const mcpArgs = { url: "https://example.com/" };
@@ -1194,9 +1166,7 @@ describe("ThreadMessages", () => {
           kind: "progress",
           text: "Tools",
           tool_events: [
-            { call_id: "create", name: "subagent", phase: "end", arguments: { action: "create" } },
-            { call_id: "failed", name: "subagent", phase: "error", arguments: { action: "create" }, error: "Creation failed" },
-            { call_id: "check", name: "subagent", phase: "end", arguments: { action: "check" } },
+            { call_id: "read", name: "read_file", phase: "end", arguments: { path: "README.md" } },
             { call_id: "exec", name: "exec", phase: "end", arguments: { command: "pwd" } },
           ],
         },
@@ -1205,9 +1175,7 @@ describe("ThreadMessages", () => {
       render(<ThreadMessages messages={messages} />);
       fireEvent.click(await screen.findByRole("button", { name: /^Worked/ }));
       const content = within(screen.getByTestId("agent-activity-content"));
-      expect(content.getByText("Subtask")).toBeVisible();
-      expect(content.getByText("Subtask failed")).toBeVisible();
-      expect(content.getByText("Subtask done")).toBeVisible();
+      expect(content.getByText("README.md")).toBeVisible();
       const command = content.getByText("pwd");
       expect(command.closest("[data-trajectory-command]")).toHaveTextContent(/^\$\s*pwd$/);
     }
@@ -1633,19 +1601,18 @@ describe("ThreadMessages", () => {
       render(<ThreadMessages messages={[
         { id: "original", role: "user", content: "original", createdAt: 1 },
         {
-          id: "created",
+          id: "read",
           role: "tool",
           kind: "trace",
-          content: 'subagent({"action":"create"})',
-          traces: ['subagent({"action":"create"})'],
+          content: 'read_file({"path":"notes.md"})',
+          traces: ['read_file({"path":"notes.md"})'],
           createdAt: 2,
-          toolEvents: [{ call_id: "call-1", name: "subagent", phase: "end", arguments: { action: "create" } }],
+          toolEvents: [{ call_id: "call-1", name: "read_file", phase: "end", arguments: { path: "notes.md" } }],
         },
         { id: "branch", role: "user", content: "branch prompt", createdAt: 3 },
       ]} forkBoundaryMessageCount={2} />);
       const divider = screen.getByText("Forked from history");
       expect(divider.compareDocumentPosition(screen.getByText("branch prompt")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(screen.queryByText(/subtask created/i)).not.toBeInTheDocument();
     }
 
     resetScenario();

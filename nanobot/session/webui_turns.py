@@ -27,7 +27,6 @@ from nanobot.bus.runtime_events import (
     RuntimeEventContext,
     RuntimeModelChanged,
     SessionTurnStarted,
-    SubagentTaskChanged,
     TurnCompleted,
     TurnRunStatusChanged,
     TurnRuntimeAdmitted,
@@ -54,7 +53,6 @@ from nanobot.webui.session_identity import (
     channel_session_chat_id,
     is_webui_session_key,
     webui_display_session_key,
-    webui_session_key,
 )
 from nanobot.webui.star_prompt import update_star_prompt
 from nanobot.webui.transcript import WebUITranscriptRecorder
@@ -265,25 +263,14 @@ class WebuiTurnRoutePolicy:
         """Make an independently dispatched agent turn visible in WebUI."""
         routed = route
         internal_user_input = msg.channel == "system" and msg.is_user_input
-        if (
-            (
-                (
-                    msg.channel == "system"
-                    and msg.sender_id == "subagent"
-                    and msg.metadata.get("injected_event") == "subagent_result"
-                )
-                or internal_user_input
-            )
-            and route.channel == "websocket"
-        ):
+        if internal_user_input and route.channel == "websocket":
             metadata_snapshot = self.sessions.state.peek_metadata(session_key)
             if metadata_snapshot is not None and metadata_snapshot.get(WEBUI_SESSION_METADATA_KEY) is True:
                 metadata = dict(route.metadata)
-                turn_prefix = "session-input" if internal_user_input else "subagent"
                 metadata.update({
                     WEBUI_SESSION_METADATA_KEY: True,
                     "_wants_stream": True,
-                    WEBUI_TURN_METADATA_KEY: f"{turn_prefix}:{uuid4().hex}",
+                    WEBUI_TURN_METADATA_KEY: f"session-input:{uuid4().hex}",
                 })
                 routed = replace(route, metadata=metadata, publish_lifecycle=True)
 
@@ -404,7 +391,6 @@ class WebuiTurnCoordinator:
                 self._handle_goal_state_changed,
                 GoalStateChanged,
             ),
-            self.bus.subscribe(self._handle_subagent_task_changed, SubagentTaskChanged),
             self.bus.subscribe(
                 self._handle_runtime_model_changed,
                 RuntimeModelChanged,
@@ -600,12 +586,6 @@ class WebuiTurnCoordinator:
                 metadata=event.context.metadata,
             ),
         )
-
-    async def _handle_subagent_task_changed(self, event: SubagentTaskChanged) -> None:
-        ctx = event.context
-        if not self._is_websocket_event(ctx) or ctx.session_key != webui_session_key(ctx.chat_id):
-            return
-        await self.bus.publish_event(event, channel=ctx.channel, chat_id=ctx.chat_id)
 
     async def _handle_runtime_model_changed(self, event: RuntimeModelChanged) -> None:
         await self.bus.publish_outbound(

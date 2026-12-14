@@ -4,8 +4,7 @@ import { AutomationDeletionProvider } from "@/components/AutomationDeletion";
 import { ToastProvider } from "@/components/ui/toast";
 import { FilePreviewPanelView, type FilePreviewPanelState } from "@/components/FilePreviewPanelView";
 import { SessionInfoPopoverView } from "@/components/thread/SessionInfoPopoverView";
-import { SubagentThreadView } from "@/components/thread/SubagentThreadView";
-import type { AutomationUpdatePayload, SessionAutomationJob, UIMessage } from "@/lib/types";
+import type { AutomationUpdatePayload, SessionAutomationJob } from "@/lib/types";
 import { StatePicker, type ComponentExample } from "./example";
 import { useGalleryTranslation } from "./i18n";
 
@@ -80,28 +79,6 @@ function SessionPreview() {
   </div>;
 }
 
-function SubagentPreview() {
-  const { t } = useGalleryTranslation();
-  const [mode, setMode] = useState<"ready" | "running" | "loading" | "error">("ready");
-  const [startedAt] = useState(Date.now);
-  const [retries, setRetries] = useState(0);
-  const messages: UIMessage[] = mode === "loading" || mode === "error" ? [] : [
-    { id: "gallery-child-prompt", role: "user", content: "检查配置文件的字段和默认值。", turnId: "gallery-child-turn", createdAt: startedAt },
-    { id: "gallery-child-thinking", role: "assistant", content: "", reasoning: "先定位配置定义，再核对默认值。",
-      reasoningStreaming: mode === "running", isStreaming: mode === "running", turnId: "gallery-child-turn", createdAt: startedAt + 200 },
-    ...(mode === "ready" ? [{ id: "gallery-child-answer", role: "assistant" as const, content: "已核对配置：\n\n- **字段类型** 与默认值一致\n- **目录权限** 由 gateway 执行\n- UI 显示已有配置和保存结果", turnId: "gallery-child-turn", latencyMs: 4_200, createdAt: startedAt + 4_200 }] : []),
-  ];
-  return <div className="space-y-4">
-    <StatePicker label={t("previews.subagent.state")} value={mode} options={["ready", "running", "loading", "error"]} onChange={setMode} />
-    <div className="max-h-96 overflow-y-auto rounded-control border py-4">
-      <SubagentThreadView messages={messages} loading={mode === "loading"} error={mode === "error" ? t("previews.history.error") : null} isStreaming={mode === "running"}
-        activeTurnId={mode === "running" ? "gallery-child-turn" : null} runStartedAt={startedAt / 1000}
-        onRetry={() => { setRetries((value) => value + 1); setMode("ready"); }} />
-    </div>
-    <p role="status" className="text-xs text-muted-foreground">{t("previews.history.retries", { amount: retries })}</p>
-  </div>;
-}
-
 export const contentExamples: ComponentExample[] = [
   { title: "previews.filePreview.title", files: ["webui/src/components/FilePreviewPanelView.tsx"], Preview: FilePreview,
     description: "previews.filePreview.description", options: "previews.filePreview.options",
@@ -109,7 +86,4 @@ export const contentExamples: ComponentExample[] = [
   { title: "previews.session.title", files: ["webui/src/components/thread/SessionInfoPopoverView.tsx"], Preview: SessionPreview,
     description: "previews.session.description", options: "previews.session.options",
     code: '<SessionInfoPopoverView jobs={jobs} loading={loading} loadFailed={failed} now={now} onAction={act} onEdit={edit} onOpenCalendar={openCalendar} />' },
-  { title: "previews.subagent.title", files: ["webui/src/components/thread/SubagentThreadView.tsx"], Preview: SubagentPreview,
-    description: "previews.subagent.description", options: "previews.subagent.options",
-    code: '<SubagentThreadView messages={messages} loading={loading} error={error} isStreaming={running} runStartedAt={startedAt} onRetry={retry} />' },
 ];
