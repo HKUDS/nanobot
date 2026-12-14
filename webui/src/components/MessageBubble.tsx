@@ -709,39 +709,36 @@ function UserTextBubble({
           aria-controls={contentId}
           onClick={toggleCollapsed}
           className={cn(
-            "user-message-toggle touch-target group/stack relative z-[1] flex w-full flex-col items-center",
+            "user-message-toggle touch-target relative z-[1] flex w-full flex-col",
             "cursor-pointer select-none focus-visible:outline-none",
           )}
         >
-          <span
-            data-user-message-stack
-            data-state={isCollapsed ? "visible" : "hidden"}
-            data-temporary={temporary ? "true" : undefined}
-            aria-hidden="true"
-            className="user-message-stack flex w-full flex-col"
-          >
-            <span className="user-message-stack-sheet user-message-stack-sheet-first" />
-            <span className="user-message-stack-sheet user-message-stack-sheet-second" />
-          </span>
-          <span
-            data-user-message-pull-tab
-            className="user-message-pull-tab inline-flex items-center justify-center text-ui-label"
-          >
-            <span className="user-message-pull-label-wrap">
-              <span className="user-message-pull-label">
-                <BlurMorph contentKey={isCollapsed ? "expand" : "collapse"}>
-                  {isCollapsed ? t("message.expandUserMessage") : t("message.collapseUserMessage")}
-                </BlurMorph>
+          <span className="user-message-stack flex w-full flex-col">
+            <span
+              data-user-message-stack
+              data-state={isCollapsed ? "visible" : "hidden"}
+              aria-hidden="true"
+              className="user-message-stack-sheet user-message-stack-sheet-first"
+            />
+            <span className="user-message-stack-sheet user-message-stack-sheet-second flex items-center justify-center">
+              <span data-user-message-pull-tab className="user-message-pull-tab inline-flex items-center text-ui-label">
+                <span className="user-message-pull-label-wrap">
+                  <span className="user-message-pull-label">
+                    <BlurMorph contentKey={isCollapsed ? "expand" : "collapse"}>
+                      {isCollapsed ? t("message.expandUserMessage") : t("message.collapseUserMessage")}
+                    </BlurMorph>
+                  </span>
+                </span>
+                <ChevronDown
+                  className={cn(
+                    "h-3 w-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+                    !isCollapsed && "rotate-180",
+                  )}
+                  strokeWidth={2}
+                  aria-hidden
+                />
               </span>
             </span>
-            <ChevronDown
-              className={cn(
-                "user-message-toggle-chevron h-3 w-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
-                !isCollapsed && "rotate-180",
-              )}
-              strokeWidth={2}
-              aria-hidden
-            />
           </span>
         </button>
       ) : null}

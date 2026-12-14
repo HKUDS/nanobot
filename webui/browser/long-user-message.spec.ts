@@ -32,7 +32,7 @@ for (const theme of ["light", "dark"] as const) {
         const pill = longRow.querySelector<HTMLElement>(":scope > [data-user-message-body]")!;
         const clip = pill.querySelector<HTMLElement>("[data-user-message-clip]")!;
         const stackEl = longRow.querySelector<HTMLElement>("[data-user-message-stack]")!;
-        const sheet2El = stackEl.querySelector<HTMLElement>(".user-message-stack-sheet-second")!;
+        const sheet2El = longRow.querySelector<HTMLElement>(".user-message-stack-sheet-second")!;
         const toggleEl = longRow.querySelector<HTMLElement>("[data-user-message-toggle]")!;
         const pullTabEl = toggleEl.querySelector<HTMLElement>("[data-user-message-pull-tab]")!;
         const mobileActionsEl = longRow
@@ -58,6 +58,7 @@ for (const theme of ["light", "dark"] as const) {
           maskImage: clipStyle.maskImage || clipStyle.webkitMaskImage,
           toggleBelowPill: toggleRect.top >= pillRect.bottom - 1,
           pullTabHeight: pullTabRect.height,
+          pullTabBottom: pullTabRect.bottom,
           clearsMobileActions: mobileActionsEl
             ? toggleRect.bottom <= mobileActionsEl.getBoundingClientRect().top + 1
             : true,
@@ -74,6 +75,7 @@ for (const theme of ["light", "dark"] as const) {
       expect(collapsedMetrics.maskImage).toContain("linear-gradient");
       expect(collapsedMetrics.toggleBelowPill).toBe(true);
       expect(collapsedMetrics.pullTabHeight).toBeLessThanOrEqual(22);
+      expect(collapsedMetrics.pullTabBottom).toBeLessThan(collapsedMetrics.sheet2Bottom);
       expect(collapsedMetrics.clearsMobileActions).toBe(true);
       await expect(toggle.locator("svg")).toBeVisible();
 
@@ -81,10 +83,11 @@ for (const theme of ["light", "dark"] as const) {
         await toggle.hover();
         await expect.poll(async () => {
           return longBubble.evaluate((el, baselineBottom) => {
-            const sheet2El = el.querySelector<HTMLElement>(".user-message-stack-sheet-second")!;
+            const sheetBottom = el.querySelector<HTMLElement>(".user-message-stack-sheet-second")!.getBoundingClientRect().bottom;
             const labelWrap = el.querySelector<HTMLElement>(".user-message-pull-label-wrap")!;
             return (
-              sheet2El.getBoundingClientRect().bottom > baselineBottom + 4
+              sheetBottom > baselineBottom + 4
+              && labelWrap.getBoundingClientRect().bottom < sheetBottom
               && (Number.parseFloat(getComputedStyle(labelWrap).opacity) || 0) > 0.95
               && labelWrap.getBoundingClientRect().width > 20
             );
