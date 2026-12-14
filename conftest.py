@@ -61,7 +61,7 @@ def _isolate_runtime_stores(
     import nanobot.llm_usage.service as llm_usage
     import nanobot.pairing.store as pairing_store
     import nanobot.session.location as session_location
-    from nanobot.webui import sidebar_state, star_prompt
+    from nanobot.webui import sidebar_state, star_prompt, workspaces
 
     # Keep lazy per-test stores outside the test workspace.
     data_root = tmp_path_factory.getbasetemp() / "runtime-data" / uuid4().hex
@@ -78,7 +78,7 @@ def _isolate_runtime_stores(
     original_get_data_dir = config_paths.get_data_dir
     default_data_dir = config_paths.resolve_data_dir()
 
-    def sidebar_webui_dir() -> Path:
+    def webui_dir() -> Path:
         if config_paths.get_data_dir is original_get_data_dir and config_paths.resolve_data_dir() == default_data_dir:
             return runtime_subdir("webui")
         return config_paths.get_webui_dir()
@@ -87,7 +87,8 @@ def _isolate_runtime_stores(
     monkeypatch.setattr(session_location, "get_runtime_subdir", runtime_subdir)
     monkeypatch.setattr("nanobot.utils.image_dimensions._index_path", lambda: data_root / "image-dimensions.sqlite3")
     monkeypatch.setattr("nanobot.session.image_attachments.get_data_dir", data_dir)
-    monkeypatch.setattr(sidebar_state, "get_webui_dir", sidebar_webui_dir)
+    monkeypatch.setattr(sidebar_state, "get_webui_dir", webui_dir)
+    monkeypatch.setattr(workspaces, "get_webui_dir", webui_dir)
     monkeypatch.setattr(star_prompt, "get_webui_dir", lambda: runtime_subdir("webui"))
     monkeypatch.setattr(pairing_store, "_store_path", lambda: data_dir() / "pairing.json")
     monkeypatch.setattr(llm_usage, "get_data_dir", data_dir)

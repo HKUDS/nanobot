@@ -216,7 +216,7 @@ def workspaces_payload(
         ],
         "recent_projects": [
             {"name": Path(path).name or path, "path": path}
-            for path in state["recent_projects"]
+            for path in state["recent_projects"] if os.path.isdir(path)
         ],
         "controls": {
             "can_change_project": can_change_project,

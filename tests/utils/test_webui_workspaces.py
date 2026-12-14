@@ -351,6 +351,14 @@ async def test_recent_and_favorite_projects_persistence(tmp_path, monkeypatch) -
         assert payload["default_scope"]["access_mode"] == "restricted"
         assert payload["controls"]["can_change_project"] is True
 
+        other = recent_dir / "other" / "project"
+        other.mkdir(parents=True)
+        restarted.resolve_project(str(other))
+        recent = restarted.payload(can_change_project=True)["recent_projects"]
+        assert [item["path"] for item in recent] == [str(other), str(r_project)]
+        other.rmdir()
+        assert restarted.payload(can_change_project=True)["recent_projects"] == payload["recent_projects"]
+
     # Favorites keep pin order across restart and allow removing deleted folder.
     fav_dir = tmp_path / "favorites"
     fav_dir.mkdir()
