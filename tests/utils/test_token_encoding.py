@@ -1,22 +1,42 @@
-import hashlib
-import os
-import subprocess
-import sys
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from pathlib import Path
 from threading import Barrier, Event
 
 import pytest
 import tiktoken.load
 
 from nanobot.utils import token_encoding
+from nanobot.utils.helpers import estimate_message_tokens, truncate_text_to_tokens
 
 
 @pytest.fixture(autouse=True)
-def cold_tokenizer(monkeypatch, tmp_path, byte_encoding):
+def cold_tokenizer(monkeypatch):
     monkeypatch.setattr(token_encoding, "_encoding", None)
-    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.setattr(token_encoding, "_build_encoding", lambda: byte_encoding)
+
+
+def test_cold_count_and_reload_without_network_or_cache(monkeypatch, tmp_path):
+    def offline(url):
+        raise OSError(f"offline: {url}")
+
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(cache))
+    monkeypatch.setattr(tiktoken.load, "read_file", offline)
+    assert estimate_message_tokens({"content": "hello world"}) == 6
+    enc = token_encoding.get_token_encoding()
+    assert enc.encode_ordinary("I'm 12345\n你好") == [40, 2846, 220, 4513, 1774, 198, 57668, 53901]
+    assert enc.encode_single_token("<|endoftext|>") == 100257
+
+    token_encoding.release_token_encoding()
+    assert not token_encoding.token_encoding_loaded()
+    assert truncate_text_to_tokens("hello world", 1) == "hello"
+    assert token_encoding.get_token_encoding() is not enc
+    assert not cache.exists()
+
+
+def test_corrupt_vocabulary_fails_before_counting(monkeypatch):
+    monkeypatch.setattr(token_encoding, "_CL100K_SHA256", "0" * 64)
+    with pytest.raises(RuntimeError, match="cl100k_base vocabulary checksum mismatch"):
+        estimate_message_tokens({"content": "hello"})
+    assert not token_encoding.token_encoding_loaded()
 
 
 def test_prompt_prefix_uses_the_current_transcript_after_edits():
@@ -60,106 +80,3 @@ def test_concurrent_consumers_wait_for_one_load(monkeypatch, byte_encoding):
         assert all(task.result(timeout=5) is byte_encoding for task in pending)
     assert token_encoding.get_token_encoding() is byte_encoding
     assert len(builds) == 1
-
-
-def test_load_error_is_shared_without_retrying_each_estimate(monkeypatch):
-    calls = []
-
-    def fail():
-        calls.append(1)
-        raise OSError("offline")
-
-    monkeypatch.setattr(token_encoding, "_build_encoding", fail)
-    for _ in range(2):
-        with pytest.raises(RuntimeError, match="^Failed to load tiktoken tokenizer: offline$"):
-            token_encoding.get_token_encoding()
-    assert len(calls) == 1
-
-
-@pytest.mark.parametrize("variable,value", [
-    (None, None), ("TIKTOKEN_CACHE_DIR", "custom-cache"),
-    ("DATA_GYM_CACHE_DIR", "legacy-cache"), ("TIKTOKEN_CACHE_DIR", ""),
-])
-def test_cache_location_respects_configuration(monkeypatch, tmp_path, variable, value):
-    monkeypatch.delenv("TIKTOKEN_CACHE_DIR", raising=False)
-    monkeypatch.delenv("DATA_GYM_CACHE_DIR", raising=False)
-    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
-    if variable:
-        monkeypatch.setenv(variable, value)
-    token_encoding.get_token_encoding()
-    if variable:
-        assert os.environ[variable] == value
-        if variable == "DATA_GYM_CACHE_DIR":
-            assert "TIKTOKEN_CACHE_DIR" not in os.environ
-    else:
-        assert os.environ["TIKTOKEN_CACHE_DIR"] == str(tmp_path / "cache" / "tiktoken")
-
-
-def test_completed_download_is_reused_after_reinitialization(monkeypatch, byte_encoding):
-    downloads = []
-    payload = b"test vocabulary"
-    checksum = hashlib.sha256(payload).hexdigest()
-
-    def download(url):
-        downloads.append(url)
-        return payload
-
-    def load():
-        assert tiktoken.load.read_file_cached("https://example.test/vocabulary", checksum) == payload
-        return byte_encoding
-
-    monkeypatch.setattr(tiktoken.load, "read_file", download)
-    monkeypatch.setattr(token_encoding, "_build_encoding", load)
-    for _ in range(2):
-        assert token_encoding.get_token_encoding() is byte_encoding
-        token_encoding.release_token_encoding()
-        assert not token_encoding.token_encoding_loaded()
-    assert downloads == ["https://example.test/vocabulary"]
-
-
-def test_timed_out_consumer_can_reuse_the_pending_load(monkeypatch, byte_encoding):
-    release = Event()
-    builds = []
-
-    def slow_load():
-        builds.append(1)
-        assert release.wait(5)
-        return byte_encoding
-
-    monkeypatch.setattr(token_encoding, "_build_encoding", slow_load)
-    monkeypatch.setattr(token_encoding, "_LOAD_TIMEOUT_SECONDS", 0)
-    try:
-        with pytest.raises(RuntimeError, match="^Timed out waiting for tiktoken tokenizer$"):
-            token_encoding.get_token_encoding()
-    finally:
-        release.set()
-    monkeypatch.setattr(token_encoding, "_LOAD_TIMEOUT_SECONDS", 5)
-    assert token_encoding.get_token_encoding() is byte_encoding
-    assert len(builds) == 1
-
-
-def test_timed_out_download_does_not_hold_up_process_exit(tmp_path):
-    code = """
-from threading import Event
-from nanobot.utils import token_encoding
-from nanobot.utils.helpers import estimate_message_tokens
-started = Event()
-def blocked():
-    started.set()
-    Event().wait()
-token_encoding._build_encoding = blocked
-token_encoding._LOAD_TIMEOUT_SECONDS = 0.05
-try:
-    estimate_message_tokens({"content": "hello"})
-except RuntimeError as exc:
-    assert str(exc) == "Timed out waiting for tiktoken tokenizer", exc
-else:
-    raise AssertionError("unexpected estimate while the tokenizer is stalled")
-assert started.wait(2)
-"""
-    result = subprocess.run(
-        [sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2],
-        env={**os.environ, "TIKTOKEN_CACHE_DIR": str(tmp_path)},
-        capture_output=True, text=True, timeout=10,
-    )
-    assert result.returncode == 0, result.stderr

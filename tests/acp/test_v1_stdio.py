@@ -11,19 +11,10 @@ from aiohttp.test_utils import TestServer
 
 
 def _child_env(tmp_path: Path) -> dict[str, str]:
-    # The subprocess doesn't inherit conftest's offline tokenizer fixture. Supply
-    # the same byte vocabulary instead of fetching cl100k_base on its first turn.
-    (tmp_path / "sitecustomize.py").write_text(
-        "from tiktoken import Encoding\n"
-        "from nanobot.utils import token_encoding\n"
-        "token_encoding._encoding = Encoding(name='test-bytes', pat_str=r'(?s).', "
-        "mergeable_ranks={bytes([i]): i for i in range(256)}, special_tokens={})\n",
-        encoding="utf-8",
-    )
     # Allow OS necessities, not the developer's provider credentials or launch selectors.
     env = {k: v for k, v in os.environ.items() if k.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "LANG"}}
     env.update(dict.fromkeys(("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR"), str(tmp_path)))
-    env.update(PYTHONPATH=os.pathsep.join((str(tmp_path), str(Path(__file__).resolve().parents[2]))),
+    env.update(PYTHONPATH=str(Path(__file__).resolve().parents[2]),
                PYTHONUTF8="1", NO_PROXY="127.0.0.1", HTTPS_PROXY="http://127.0.0.1:1", HTTP_PROXY="http://127.0.0.1:1")
     return env
 
