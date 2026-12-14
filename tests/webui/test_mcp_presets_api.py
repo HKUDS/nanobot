@@ -17,6 +17,7 @@ from nanobot.config.loader import load_config, resolve_config_env_vars, save_con
 from nanobot.config.schema import Config
 from nanobot.webui.mcp_presets_api import (
     McpPresetError,
+    apps_payload,
     custom_mcp_action,
     ensure_mcp_oauth_server,
     mcp_presets_action,
@@ -240,6 +241,17 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         }
         assert plugin_rows["plugin-cli-app-example"]["managed_by_cli"] == "example"
         assert plugin_rows["plugin-cli-app-unrelated"]["managed_by_cli"] is None
+
+        # The settings read must use the receipts it already loaded, not a second snapshot.
+        with mp.context() as read:
+            read.setattr(CliAppManager, "installed_names", lambda self: pytest.fail("re-read CLI receipts"))
+            catalog = apps_payload(config_path=cli_case / "config.json", runtime_snapshot=None)
+        cards = {card["id"]: card for card in catalog["items"]}
+        assert cards["cli:example"]["ready"] is True
+        assert cards["cli:example"]["plugin"]["name"] == "plugin-cli-app-example"
+        assert "plugin:plugin-cli-app-example" not in cards
+        assert cards["plugin:plugin-cli-app-unrelated"]["preset"]["enabled"] is False
+        assert "managed_by_cli" not in str(catalog)
 
         manager.detach("example")
         names = {item["name"] for item in mcp_presets_payload()["presets"] if item["source"] == "agent-plugin"}

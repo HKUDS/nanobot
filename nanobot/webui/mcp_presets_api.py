@@ -23,6 +23,7 @@ from nanobot.agent.plugins import (
 )
 from nanobot.agent.tools.mcp_metadata import MCPIcon, MCPRuntimeSnapshot, mcp_connection_target
 from nanobot.agent.tools.registry import ToolRegistry
+from nanobot.apps.catalog import app_cards
 from nanobot.apps.cli import CliAppManager
 from nanobot.apps.protocol import app_manifest, compact_dict
 from nanobot.config.errors import ConfigLoadError
@@ -558,6 +559,19 @@ def _agent_plugin_payload(plugin: AgentPlugin, configured: Mapping[str, MCPServe
     }
 
 
+def apps_payload(*, config_path: Path | None, runtime_snapshot: MCPRuntimeSnapshot | None) -> dict[str, Any]:
+    """Use a single config and receipt read for both local entries and wrapper ownership."""
+    config = load_config(config_path)
+    cli = CliAppManager(workspace=config.workspace_path)
+    apps = cli.payload()["apps"]
+    payload = _mcp_presets_payload(
+        config, cli.managed_plugin_owners(app["name"] for app in apps), runtime_snapshot=runtime_snapshot,
+    )
+    payload.pop("installed_count")
+    payload["items"] = app_cards(apps, payload.pop("presets"))
+    return payload
+
+
 def mcp_presets_payload(
     *,
     last_action: dict[str, Any] | None = None,
@@ -567,6 +581,22 @@ def mcp_presets_payload(
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     config = load_config(config_path) if config_path is not None else load_config()
+    return _mcp_presets_payload(
+        config, CliAppManager(workspace=config.workspace_path).managed_plugin_owners(),
+        last_action=last_action, tool_preview=tool_preview, tool_descriptions=tool_descriptions,
+        runtime_snapshot=runtime_snapshot,
+    )
+
+
+def _mcp_presets_payload(
+    config: Config,
+    managed_plugins: dict[Path, str],
+    *,
+    last_action: dict[str, Any] | None = None,
+    tool_preview: Mapping[str, list[str]] | None = None,
+    tool_descriptions: Mapping[str, Mapping[str, str]] | None = None,
+    runtime_snapshot: MCPRuntimeSnapshot | None = None,
+) -> dict[str, Any]:
     known = _known_preset_names()
     preset_rows = [
         _preset_payload(preset, config.tools.mcp_servers)
@@ -589,7 +619,6 @@ def mcp_presets_payload(
         if name not in known
     ]
     existing_names = {str(row["name"]) for row in (*preset_rows, *custom_rows)}
-    managed_plugins = CliAppManager(workspace=config.workspace_path).managed_plugin_owners()
     plugin_rows: list[dict[str, Any]] = [
         _agent_plugin_payload(plugin, config.tools.mcp_servers) | {"managed_by_cli": managed_plugins.get(plugin.root)}
         for plugin in discover_agent_plugins(config.workspace_path)

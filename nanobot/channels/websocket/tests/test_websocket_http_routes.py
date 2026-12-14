@@ -1682,6 +1682,7 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
         t1 = asyncio.create_task(ch1.start())
         try:
             assert (await _http_get(f"http://127.0.0.1:{port1}/api/settings/cli-apps")).status_code == 401
+            assert (await _http_get(f"http://127.0.0.1:{port1}/api/settings/apps")).status_code == 401
             auth = {"Authorization": f"Bearer {ch1.gateway.tokens.issue_api_token(300)}"}
             cat = await _http_get(f"http://127.0.0.1:{port1}/api/settings/cli-apps", headers=auth)
             assert cat.status_code == 200 and cat.json()["apps"][0]["name"] == "hyperframes"
@@ -1701,9 +1702,9 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
             await ch1.stop()
             await t1
 
-    # 2. Catalog scan runs off event loop for both installed_only=False and True
-    for installed_only in (False, True):
-        cdir = tmp_path / f"cli_nonblock_{installed_only}"
+    # 2. Both the focused CLI reads and the combined Apps scan stay off the event loop.
+    for index, endpoint in enumerate(("cli-apps", "cli-apps?installed_only=1", "apps")):
+        cdir = tmp_path / f"cli_nonblock_{index}"
         workspace = cdir / "workspace"
         cdir.mkdir()
         config = Config()
@@ -1747,8 +1748,7 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
                 url = f"http://127.0.0.1:{port2}"
                 assert (await _http_get(f"{url}/api/workspaces", headers=auth2)).status_code == 200
                 watchdog.start()
-                query = "?installed_only=1" if installed_only else ""
-                catalog_task = asyncio.create_task(_http_get(f"{url}/api/settings/cli-apps{query}", headers=auth2))
+                catalog_task = asyncio.create_task(_http_get(f"{url}/api/settings/{endpoint}", headers=auth2))
                 assert await asyncio.wait_for(entered.wait(), 2.0) and not catalog_task.done()
                 assert (await asyncio.wait_for(_http_get(f"{url}/api/workspaces", headers=auth2), 2.0)).status_code == 200
                 assert not release.is_set() and not watchdog_fired.is_set()
@@ -1756,7 +1756,13 @@ async def test_cli_apps_routes_and_non_blocking_catalog(
                 catalog = await asyncio.wait_for(catalog_task, 2.0)
                 assert catalog.status_code == 200
                 pl = catalog.json()
-                assert pl["apps"][0]["name"] == "blocked" and pl["apps"][0]["status"] == "missing"
+                if endpoint == "apps":
+                    card = next(item for item in pl["items"] if item["id"] == "cli:blocked")
+                    assert card["ready"] is False and card["app"]["status"] == "missing"
+                    assert any(item["kind"] == "mcp" for item in pl["items"])
+                    assert "presets" not in pl and "installed_count" not in pl
+                else:
+                    assert pl["apps"][0]["name"] == "blocked" and pl["apps"][0]["status"] == "missing"
                 assert "catalog_refresh_pending" not in pl
             finally:
                 release.set()
