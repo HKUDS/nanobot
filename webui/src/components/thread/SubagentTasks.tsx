@@ -1,5 +1,4 @@
 import {
-  ArrowUpRight,
   CancelledTaskIcon,
   ErrorTaskIcon,
   IncompleteTaskIcon,
@@ -7,15 +6,27 @@ import {
   QueuedTaskIcon,
   StopIcon,
   StoppingTaskIcon,
+  X,
 } from "@/icons";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
-import { FloatingPortalContext } from "@/components/ui/floating-portal";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import { HoverHint } from "@/components/ui/hover-hint";
+import { SidebarPanel } from "@/components/ui/sidebar-panel";
 import { TaskElapsed } from "@/components/thread/SubagentTaskElapsed";
 import {
   SubagentTasksContext,
@@ -23,17 +34,42 @@ import {
   type SubagentTasksContextValue,
 } from "@/components/thread/subagent-tasks-context";
 import { SubagentThread } from "@/components/thread/SubagentThread";
+import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ComposerActionIcon } from "@/components/thread/ComposerActionIcon";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
+import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
 import { cancelSubagentTask, fetchSubagentTasks, promoteSubagentTask } from "@/lib/api";
+import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
+import { hasKeyboardFocusIntent } from "@/lib/focus-modality";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import { isActiveSubagentTask, mergeSubagentTasks, type ObservedSubagentTask } from "@/lib/subagent-tasks";
-import type { SubagentTaskSnapshot } from "@/lib/types";
+import type { SubagentTaskSnapshot, WebuiThreadPersistedPayload } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { webuiThreadCache } from "@/lib/webui-thread-cache";
 
 export { useSubagentTasks };
+
+const SUBAGENT_SIDEBAR_WIDTH = 420;
+const SUBAGENT_DRAWER_BREAKPOINT = 780;
+
+export interface SubagentHandoffMessage {
+  content: string;
+  images?: SendAttachment[];
+  options?: SendOptions;
+}
+
+export interface SubagentComposerSlotProps {
+  task: SubagentTaskSnapshot;
+  onSend: (
+    content: string,
+    images?: SendAttachment[],
+    options?: SendOptions,
+  ) => Promise<boolean>;
+  disabled: boolean;
+}
 
 interface SubagentTasksProviderProps {
   client: Pick<NanobotClient, "requestMutation" | "onSessionUpdate" | "onStatus">;
@@ -43,7 +79,16 @@ interface SubagentTasksProviderProps {
   historyEnabled?: boolean;
   windowReady?: boolean;
   active?: boolean;
-  onOpenPromotedChat?: (sessionKey: string) => void;
+  sidebarHost?: HTMLElement | null;
+  forceDrawer?: boolean;
+  dismissToken?: number;
+  onDetailOpenChange?: (open: boolean) => void;
+  onOpenPromotedChat?: (
+    sessionKey: string,
+    initialMessage?: SubagentHandoffMessage,
+    beforeNavigate?: () => void,
+  ) => Promise<void> | void;
+  renderComposer?: (props: SubagentComposerSlotProps) => ReactNode;
   children: ReactNode;
 }
 
@@ -55,22 +100,32 @@ export function SubagentTasksProvider({
   historyEnabled = false,
   windowReady = true,
   active = true,
+  sidebarHost,
+  forceDrawer = false,
+  dismissToken = 0,
+  onDetailOpenChange,
   onOpenPromotedChat,
+  renderComposer,
   children,
 }: SubagentTasksProviderProps) {
   const { t } = useTranslation("common");
   const showToast = useToast();
   const pageVisible = usePageVisibility();
   const paneVisible = useThreadVisibility();
+  const panelId = useId();
   const [tasks, setTasks] = useState<ObservedSubagentTask[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [suppressCloseAnimation, setSuppressCloseAnimation] = useState(false);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
   const [promotingId, setPromotingId] = useState<string | null>(null);
+  const [narrow, setNarrow] = useState(false);
   const scopeGeneration = useRef(0);
   const mounted = useRef(true);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const [detailPanel, setDetailPanel] = useState<HTMLDivElement | null>(null);
+  const latestThreadRef = useRef<{ taskId: string; payload: WebuiThreadPersistedPayload } | null>(null);
+  const lastSelectedRef = useRef<ObservedSubagentTask | undefined>(undefined);
+  const interactedOutsideDrawer = useRef(false);
   const taskRef = useRef(tasks);
   taskRef.current = tasks;
   const readState = useMemo(() => ({ inFlight: false, pending: false }), [client, sessionKey]);
@@ -78,21 +133,50 @@ export function SubagentTasksProvider({
   readStateRef.current = readState;
   const refreshRef = useRef<(() => void) | null>(null);
 
+  useEffect(() => {
+    const measure = () => setNarrow((sidebarHost?.clientWidth ?? window.innerWidth) < SUBAGENT_DRAWER_BREAKPOINT);
+    measure();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (sidebarHost && observer) observer.observe(sidebarHost);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [sidebarHost]);
+
   const mergeTasks = useCallback((incoming: SubagentTaskSnapshot[]) => {
     const next = mergeSubagentTasks(taskRef.current, incoming);
     taskRef.current = next;
     setTasks(next);
   }, []);
 
+  const notifyDetailOpen = useCallback((nextOpen: boolean) => {
+    onDetailOpenChange?.(nextOpen);
+  }, [onDetailOpenChange]);
+
   useLayoutEffect(() => {
     scopeGeneration.current += 1;
     taskRef.current = [];
+    latestThreadRef.current = null;
+    lastSelectedRef.current = undefined;
     setTasks([]);
     setSelectedId(null);
+    setSuppressCloseAnimation(false);
     setStoppingId(null);
     setPromotingId(null);
+    notifyDetailOpen(false);
     return () => { scopeGeneration.current += 1; };
-  }, [client, sessionKey]);
+  }, [client, notifyDetailOpen, sessionKey]);
+
+  const lastDismissToken = useRef(dismissToken);
+  useEffect(() => {
+    if (dismissToken !== lastDismissToken.current) {
+      lastDismissToken.current = dismissToken;
+      setSelectedId(null);
+      notifyDetailOpen(false);
+    }
+  }, [dismissToken, notifyDetailOpen]);
 
   useEffect(() => {
     mounted.current = true;
@@ -100,8 +184,11 @@ export function SubagentTasksProvider({
   }, []);
 
   useEffect(() => {
-    if (!active || !paneVisible) setSelectedId(null);
-  }, [active, paneVisible]);
+    if (!active || !paneVisible) {
+      setSelectedId(null);
+      notifyDetailOpen(false);
+    }
+  }, [active, notifyDetailOpen, paneVisible]);
 
   useEffect(() => {
     if (!enabled || !active || !pageVisible || !paneVisible || !sessionKey || !token) return;
@@ -192,21 +279,103 @@ export function SubagentTasksProvider({
     }
   }, [client, mergeTasks, sessionKey, showToast, t]);
 
-  const promote = useCallback(async (task: SubagentTaskSnapshot) => {
-    if (!sessionKey || !onOpenPromotedChat) return;
-    if (task.promoted) {
-      setSelectedId(null);
-      onOpenPromotedChat(task.session_key);
-      return;
+  const restoreTriggerFocus = useCallback(() => {
+    if (!active || !paneVisible) return;
+    const target = trigger.current?.isConnected ? trigger.current
+      : buttons.current.get(`${trigger.current?.dataset.subagentSurface}:${trigger.current?.dataset.subagentId}`);
+    const focusTarget = target?.closest("[hidden], [inert]")
+      ? target.closest("[data-subagent-results]")?.querySelector<HTMLButtonElement>("[aria-expanded]") : target;
+    focusTarget?.focus({ preventScroll: true });
+  }, [active, paneVisible]);
+
+  const openTask = useCallback((task: SubagentTaskSnapshot, target: HTMLButtonElement | null) => {
+    trigger.current = target;
+    interactedOutsideDrawer.current = false;
+    setSuppressCloseAnimation(false);
+    setSelectedId(task.task_id);
+    notifyDetailOpen(true);
+  }, [notifyDetailOpen]);
+
+  const closeDetail = useCallback((restoreFocus = false) => {
+    setSuppressCloseAnimation(false);
+    setSelectedId(null);
+    notifyDetailOpen(false);
+    if (restoreFocus && hasKeyboardFocusIntent(document)) {
+      requestAnimationFrame(() => restoreTriggerFocus());
     }
+  }, [notifyDetailOpen, restoreTriggerFocus]);
+
+  const registerButton = useCallback((key: string, button: HTMLButtonElement | null, previous?: HTMLButtonElement | null) => {
+    if (button) buttons.current.set(key, button);
+    else if (buttons.current.get(key) === previous) buttons.current.delete(key);
+  }, []);
+
+  const selected = enabled && active && paneVisible ? tasks.find((task) => task.task_id === selectedId) : undefined;
+  if (selected) lastSelectedRef.current = selected;
+  const displayTask = selected ?? (suppressCloseAnimation ? undefined : lastSelectedRef.current);
+  const available = enabled && active && paneVisible;
+  const detailOpen = !!selected;
+  const useDrawer = forceDrawer || narrow;
+
+  useEffect(() => {
+    if (!detailOpen || useDrawer) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (hasAnyOverlayMounted()) return;
+      event.preventDefault();
+      closeDetail(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [closeDetail, detailOpen, useDrawer]);
+
+  const canStopDisplay = Boolean(
+    displayTask && !displayTask.promoted && (displayTask.state === "queued" || displayTask.state === "running"),
+  );
+  const selectedTaskId = selected?.task_id ?? null;
+  const handleThreadPayload = useCallback((payload: WebuiThreadPersistedPayload | null) => {
+    if (selectedTaskId && payload) {
+      latestThreadRef.current = { taskId: selectedTaskId, payload };
+    }
+  }, [selectedTaskId]);
+
+  const sendInSubagentSheet = useCallback(async (
+    content: string,
+    images?: SendAttachment[],
+    options?: SendOptions,
+  ): Promise<boolean> => {
+    if (!selected || !sessionKey || !onOpenPromotedChat) return false;
     const generation = scopeGeneration.current;
-    setPromotingId(task.task_id);
+    setPromotingId(selected.task_id);
     try {
-      const promoted = await promoteSubagentTask(client, sessionKey, task.task_id);
-      if (!mounted.current || generation !== scopeGeneration.current) return;
-      mergeTasks([promoted.task]);
-      setSelectedId(null);
-      onOpenPromotedChat(promoted.session_key);
+      let targetSessionKey = selected.session_key;
+      if (!selected.promoted) {
+        const promoted = await promoteSubagentTask(client, sessionKey, selected.task_id);
+        if (!mounted.current || generation !== scopeGeneration.current) return false;
+        mergeTasks([promoted.task]);
+        targetSessionKey = promoted.session_key;
+      }
+      const cached = latestThreadRef.current;
+      if (cached && cached.taskId === selected.task_id && cached.payload.revision) {
+        webuiThreadCache.set(targetSessionKey, cached.payload);
+      }
+      await onOpenPromotedChat(
+        targetSessionKey,
+        {
+          content,
+          images,
+          options: isActiveSubagentTask(selected)
+            ? { ...options, continueActiveTurn: true }
+            : options,
+        },
+        () => {
+          lastSelectedRef.current = undefined;
+          setSuppressCloseAnimation(true);
+          setSelectedId(null);
+          notifyDetailOpen(false);
+        },
+      );
+      return true;
     } catch (reason) {
       if (mounted.current && generation === scopeGeneration.current) {
         showToast?.({
@@ -215,27 +384,19 @@ export function SubagentTasksProvider({
           tone: "error",
         });
       }
+      return false;
     } finally {
       if (mounted.current && generation === scopeGeneration.current) setPromotingId(null);
     }
-  }, [client, mergeTasks, onOpenPromotedChat, sessionKey, showToast, t]);
+  }, [client, mergeTasks, notifyDetailOpen, onOpenPromotedChat, selected, sessionKey, showToast, t]);
 
-  const openTask = useCallback((task: SubagentTaskSnapshot, target: HTMLButtonElement | null) => {
-    trigger.current = target;
-    setSelectedId(task.task_id);
-  }, []);
+  const onPanelKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape" && !event.defaultPrevented && !hasAnyOverlayMounted()) {
+      event.preventDefault();
+      closeDetail(true);
+    }
+  }, [closeDetail]);
 
-  const registerButton = useCallback((key: string, button: HTMLButtonElement | null, previous?: HTMLButtonElement | null) => {
-    if (button) buttons.current.set(key, button);
-    else if (buttons.current.get(key) === previous) buttons.current.delete(key);
-  }, []);
-
-  const selected = enabled && active && paneVisible ? tasks.find((task) => task.task_id === selectedId) : undefined;
-  const canStopSelected = Boolean(
-    selected && !selected.promoted && (selected.state === "queued" || selected.state === "running"),
-  );
-  const available = enabled && active && paneVisible;
-  const detailOpen = !!selected;
   const visibleTasks = useMemo(() => (enabled ? tasks : []), [enabled, tasks]);
   const value = useMemo<SubagentTasksContextValue>(() => ({
     sessionKey,
@@ -249,62 +410,197 @@ export function SubagentTasksProvider({
     register: registerButton,
   }), [sessionKey, available, detailOpen, visibleTasks, stoppingId, openTask, stop, registerButton]);
 
+  const panelBody = displayTask && sessionKey ? (
+    <>
+      <SubagentPanelHeader
+        task={displayTask}
+        canStop={canStopDisplay}
+        stopDisabled={stoppingId !== null || promotingId !== null}
+        stopping={stoppingId === displayTask.task_id}
+        onStop={() => void stop(displayTask)}
+        onClose={() => closeDetail(true)}
+      />
+      <div className="subagent-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pt-[52px] pb-3">
+        {displayTask.error ? (
+          <p role="alert" className="whitespace-pre-wrap break-words px-4 pb-3 text-sm text-destructive">
+            {displayTask.error}
+          </p>
+        ) : null}
+        <SubagentThread
+          key={`${sessionKey}:${displayTask.task_id}`}
+          token={token}
+          sessionKey={sessionKey}
+          task={displayTask}
+          historyEnabled={historyEnabled}
+          isStreaming={isActiveSubagentTask(displayTask)}
+          onThreadPayload={handleThreadPayload}
+        />
+      </div>
+      {onOpenPromotedChat ? (
+        <div className="shrink-0 px-3 pb-2.5 pt-1">
+          {renderComposer ? renderComposer({
+            task: displayTask,
+            onSend: sendInSubagentSheet,
+            disabled: promotingId !== null,
+          }) : (
+            <ThreadComposer
+              key={displayTask.session_key}
+              draftKey={`subagent:${displayTask.session_key}`}
+              onSend={sendInSubagentSheet}
+              disabled={promotingId !== null}
+              variant="thread"
+              narrow
+            />
+          )}
+        </div>
+      ) : null}
+    </>
+  ) : null;
+
+  const detailSurface = displayTask && sessionKey ? (
+    useDrawer ? (
+      <Dialog
+        open={detailOpen}
+        onOpenChange={(open) => {
+          if (!open) closeDetail(false);
+        }}
+        modal={!sidebarHost}
+      >
+        <DialogContent
+          portalContainer={sidebarHost}
+          placement="bottom"
+          id={panelId}
+          showCloseButton={false}
+          aria-describedby={undefined}
+          data-subagent-sheet=""
+          data-testid="subagent-sidebar"
+          overlayClassName={cn(
+            "context-drawer-backdrop",
+            sidebarHost && "absolute bg-black/25 backdrop-blur-[8px] sm:bg-transparent sm:backdrop-blur-none",
+          )}
+          className={cn(
+            "context-drawer-panel relative flex h-[85%] min-h-0 max-w-none flex-col gap-0 overflow-hidden p-0",
+            forceDrawer
+              ? "pb-[calc(var(--pane-composer-overlap,0px)+env(safe-area-inset-bottom))]"
+              : "pb-[env(safe-area-inset-bottom)]",
+          )}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (!interactedOutsideDrawer.current) restoreTriggerFocus();
+          }}
+          onInteractOutside={() => {
+            interactedOutsideDrawer.current = true;
+          }}
+        >
+          <DialogTitle className="sr-only">{displayTask.label}</DialogTitle>
+          {panelBody}
+        </DialogContent>
+      </Dialog>
+    ) : !suppressCloseAnimation ? createPortal(
+      <SidebarPanel
+        open={detailOpen}
+        width={SUBAGENT_SIDEBAR_WIDTH}
+        floating={!sidebarHost}
+        id={panelId}
+        aria-label={displayTask.label}
+        data-testid="subagent-sidebar"
+        onKeyDown={onPanelKeyDown}
+      >
+        <div
+          data-subagent-sheet=""
+          className="context-inspector-surface relative flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-[24px] bg-card"
+        >
+          {panelBody}
+        </div>
+      </SidebarPanel>,
+      sidebarHost ?? document.body,
+    ) : null
+  ) : null;
+
   return <SubagentTasksContext.Provider value={value}>
     {children}
-    <Sheet open={!!selected} onOpenChange={(open) => { if (!open) setSelectedId(null); }}>
-      <SheetContent ref={setDetailPanel} tabIndex={-1}
-        className="w-[calc(100vw-1rem)] gap-0 p-0 sm:w-[min(32rem,calc(100vw-1rem))] sm:max-w-none"
-        closeButtonClassName="right-2 top-2 grid h-11 w-11 place-items-center rounded-full sm:right-3 sm:top-3 sm:h-9 sm:w-9"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (!active || !paneVisible) return;
-          const target = trigger.current?.isConnected ? trigger.current
-            : buttons.current.get(`${trigger.current?.dataset.subagentSurface}:${trigger.current?.dataset.subagentId}`);
-          const focusTarget = target?.closest("[hidden], [inert]")
-            ? target.closest("[data-subagent-results]")?.querySelector<HTMLButtonElement>("[aria-expanded]") : target;
-          focusTarget?.focus({ preventScroll: true });
-        }}>
-        <div className="flex min-h-[60px] shrink-0 items-center gap-3 border-b py-2 pl-5 pr-14">
-          <SheetTitle className="min-w-0 flex-1 truncate text-base" title={selected?.label}>{selected?.label}</SheetTitle>
-          <SheetDescription className={selected?.state === "done" || selected?.state === "running" ? "sr-only" : "flex shrink-0 items-center gap-2 whitespace-nowrap"}>
-            {selected ? <>
-              {selected.state !== "done" && selected.state !== "running" ? <TaskStateIcon task={selected} /> : null}
-              <span>{t(`thread.subagents.states.${selected.state}`)}</span>
-            </> : null}
-          </SheetDescription>
-          {selected && onOpenPromotedChat ? <HoverHint content={t("thread.subagents.openAsChat")}>
-            <Button type="button" size="icon"
-              className="touch-target h-11 w-11 shrink-0 rounded-full border border-transparent bg-foreground/[0.045] bg-clip-padding text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50 sm:h-9 sm:w-9"
-              aria-label={t("thread.subagents.openAsChat")} aria-busy={promotingId === selected.task_id}
-              disabled={promotingId !== null || stoppingId !== null} onClick={() => void promote(selected)}>
-              {promotingId === selected.task_id
-                ? <LoadingRing className="h-3.5 w-3.5" />
-                : <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />}
-            </Button>
-          </HoverHint> : null}
-          {selected && canStopSelected ? <HoverHint content={t("thread.subagents.stopTask", { label: selected.label })}>
-            <Button type="button" size="icon"
-              className="composer-primary-action touch-target h-11 w-11 shrink-0 rounded-full border border-transparent bg-foreground/[0.045] bg-clip-padding text-foreground/85 hover:bg-foreground/[0.08] hover:text-foreground disabled:text-muted-foreground/50 sm:h-9 sm:w-9"
-              aria-label={t("thread.subagents.stopTask", { label: selected.label })} aria-busy={stoppingId === selected.task_id}
-              disabled={stoppingId !== null || promotingId !== null} onClick={() => void stop(selected)}>
-              {selected.state === "running" ? <ComposerActionIcon state="stop" /> : <StopIcon className="h-3.5 w-3.5" aria-hidden />}
-            </Button>
-          </HoverHint> : null}
-        </div>
-        {selected && sessionKey ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-5">
-          {selected.error ? <p role="alert" className="whitespace-pre-wrap break-words px-5 pb-4 text-sm text-destructive">{selected.error}</p> : null}
-          <FloatingPortalContext.Provider value={detailPanel}>
-            <SubagentThread key={`${sessionKey}:${selected.task_id}`} token={token} sessionKey={sessionKey}
-              task={selected} historyEnabled={historyEnabled} isStreaming={isActiveSubagentTask(selected)} />
-          </FloatingPortalContext.Provider>
-        </div> : null}
-      </SheetContent>
-    </Sheet>
+    {detailSurface}
   </SubagentTasksContext.Provider>;
+}
+
+function SubagentPanelHeader({
+  task,
+  canStop,
+  stopDisabled,
+  stopping,
+  onStop,
+  onClose,
+}: {
+  task: SubagentTaskSnapshot;
+  canStop: boolean;
+  stopDisabled: boolean;
+  stopping: boolean;
+  onStop: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("common");
+  const titlePillRef = useRef<HTMLDivElement>(null);
+  const stopBtnRef = useRef<HTMLButtonElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  useLiquidGlass(titlePillRef, { rim: "along", refract: false });
+  useLiquidGlass(stopBtnRef, { rim: "along", refract: false, enabled: canStop });
+  useLiquidGlass(closeBtnRef, { rim: "along", refract: false });
+  const showStateText = task.state !== "done" && task.state !== "running";
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-2 pt-2">
+      <div
+        ref={titlePillRef}
+        className="liquid-glass-capsule pointer-events-auto inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium leading-none text-foreground/90"
+      >
+        {task.state === "done" ? (
+          <img
+            src="/brand/nanobot_mark.svg"
+            alt=""
+            draggable={false}
+            className="h-4 w-4 shrink-0 select-none object-contain"
+          />
+        ) : (
+          <TaskStateIcon task={task} />
+        )}
+        <span className="min-w-0 truncate">{task.label}</span>
+        {showStateText ? (
+          <span className="shrink-0 text-[11.5px] font-normal text-muted-foreground">
+            {t(`thread.subagents.states.${task.state}`)}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        {canStop ? (
+          <HoverHint content={t("thread.subagents.stopTask", { label: task.label })} side="bottom">
+            <button
+              ref={stopBtnRef}
+              type="button"
+              className="liquid-glass-capsule composer-primary-action touch-target pointer-events-auto inline-flex size-8 shrink-0 items-center justify-center rounded-full text-foreground/80 transition-[color,transform] duration-150 hover:text-foreground disabled:text-muted-foreground/50 motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={t("thread.subagents.stopTask", { label: task.label })}
+              aria-busy={stopping}
+              disabled={stopDisabled}
+              onClick={onStop}
+            >
+              {task.state === "running" ? <ComposerActionIcon state="stop" /> : <StopIcon className="h-3.5 w-3.5" aria-hidden />}
+            </button>
+          </HoverHint>
+        ) : null}
+        <HoverHint content={t("common.close")} side="bottom">
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="liquid-glass-capsule touch-target pointer-events-auto inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={t("common.close")}
+            onClick={onClose}
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        </HoverHint>
+      </div>
+    </div>
+  );
 }
 
 function TaskStateIcon({ task }: { task: SubagentTaskSnapshot }) {

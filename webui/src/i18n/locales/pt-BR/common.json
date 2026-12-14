@@ -1874,7 +1874,6 @@
     "subagents": {
       "stopFailed": "Não foi possível interromper esta tarefa.",
       "stopTask": "Interromper {{label}}",
-      "openAsChat": "Abrir na conversa",
       "openAsChatFailed": "Não foi possível abrir esta tarefa na conversa.",
       "fromParent": "De {{parent}}",
       "states": {

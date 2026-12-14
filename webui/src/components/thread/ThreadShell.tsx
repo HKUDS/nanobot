@@ -20,7 +20,11 @@ import { ModelFallbackNotice } from "@/components/thread/ModelFallbackNotice";
 import { SandboxNotice } from "@/components/thread/SandboxNotice";
 import { useSandboxNotice } from "@/components/thread/useSandboxNotice";
 import { RecoveryNotice } from "@/components/thread/RecoveryNotice";
-import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
+import {
+  SubagentTasksProvider,
+  type SubagentComposerSlotProps,
+  type SubagentHandoffMessage,
+} from "@/components/thread/SubagentTasks";
 import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
 import { latestSubagentInputKey, resolveParentSession } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
@@ -271,7 +275,11 @@ interface ThreadShellProps {
   onOpenModelSettings?: () => void;
   onInspectImagePreset?: (name: string) => void;
   onOpenSandboxSettings?: (target: "sandbox" | "sandbox-launcher") => void;
-  onOpenSubagentChat?: (sessionKey: string) => void;
+  onOpenSubagentChat?: (
+    sessionKey: string,
+    initialMessage?: SubagentHandoffMessage,
+    beforeNavigate?: () => void,
+  ) => Promise<void> | void;
   onSelectSession?: (sessionKey: string) => void;
   skills?: SkillSummary[];
 }
@@ -504,17 +512,20 @@ function ThreadShellContent({
   const { state: previewState, openFile, resolveFile, selectTab, closeTab, close: closePreview, setWidth: setFilePreviewWidth } =
     useFilePreviewState(previewSessionKey, filePreviewStore);
   const [contextSidebarOpen, setContextSidebarOpen] = useState(false);
+  const [subagentSidebarOpen, setSubagentSidebarOpen] = useState(false);
+  const [subagentDismissToken, setSubagentDismissToken] = useState(0);
   useLayoutEffect(() => {
     if (multiplePanes || !previewSessionKey) setContextSidebarOpen(false);
+    if (!previewSessionKey) setSubagentSidebarOpen(false);
   }, [multiplePanes, previewSessionKey]);
   const [contextSidebarHost, setContextSidebarHost] = useState<HTMLElement | null>(null);
   const setSidebarHost = useCallback((node: HTMLElement | null) => { shellRef.current = node; setContextSidebarHost(node); }, []);
   const [closingPreview, setClosingPreview] = useState<{ key: string; state: FilePreviewState } | null>(null);
   const filePreviewClosing = closingPreview?.key === previewSessionKey;
   const visiblePreview = filePreviewClosing ? closingPreview.state : previewState;
-  const activePreview = contextSidebarOpen ? undefined : visiblePreview.tabs.find((tab) => tab.id === visiblePreview.activeId);
+  const activePreview = (contextSidebarOpen || subagentSidebarOpen) ? undefined : visiblePreview.tabs.find((tab) => tab.id === visiblePreview.activeId);
   const previewOpen = Boolean(activePreview);
-  const sidebarOpen = previewOpen || contextSidebarOpen;
+  const sidebarOpen = previewOpen || contextSidebarOpen || subagentSidebarOpen;
   const [localComposerHost, setLocalComposerHost] = useState<HTMLDivElement | null>(null);
   const [composerMount] = useState(() => document.createElement("div"));
   const inlineComposer = composerPortalTarget === undefined || (!multiplePanes && sidebarOpen && composerActive);
@@ -1333,6 +1344,8 @@ function ThreadShellContent({
 
   const handleOpenFilePreview = useCallback((path: string) => {
     setContextSidebarOpen(false);
+    setSubagentSidebarOpen(false);
+    setSubagentDismissToken((token) => token + 1);
     cancelPreviewClose();
     openFile(path);
   }, [cancelPreviewClose, openFile]);
@@ -1340,8 +1353,18 @@ function ThreadShellContent({
   const handleContextSidebarOpenChange = useCallback((open: boolean) => {
     if (open) {
       cancelPreviewClose(); closePreview();
+      setSubagentSidebarOpen(false);
+      setSubagentDismissToken((token) => token + 1);
     }
     setContextSidebarOpen(open);
+  }, [cancelPreviewClose, closePreview]);
+
+  const handleSubagentSidebarOpenChange = useCallback((open: boolean) => {
+    if (open) {
+      setContextSidebarOpen(false);
+      cancelPreviewClose(); closePreview();
+    }
+    setSubagentSidebarOpen(open);
   }, [cancelPreviewClose, closePreview]);
 
   const handleClosePreviewTab = useCallback((id: string) => {
@@ -1426,6 +1449,78 @@ function ThreadShellContent({
       : undefined,
     [cancelGoal, currentGoalState, hasVisibleGoal, historyKey, narrowGoalViewport, online],
   );
+
+  const renderSubagentComposer = useCallback(({ task, onSend, disabled }: SubagentComposerSlotProps) => (
+    <ThreadComposer
+      key={task.session_key}
+      draftKey={`subagent:${task.session_key}`}
+      draftStore={activeDraftStore}
+      onSend={onSend}
+      autoFocus={false}
+      imageInputBlocked={imageInputBlocked}
+      onInspectImagePreset={inspectImagePreset}
+      disabled={disabled}
+      isStreaming={false}
+      modelLabel={modelBadgeLabel}
+      modelDetail={modelBadge.model}
+      modelPreset={activeModelPreset}
+      modelProvider={modelBadge.provider}
+      modelProviderLabel={modelBadge.providerLabel}
+      modelNeedsSetup={modelBadge.needsSetup}
+      onModelBadgeClick={modelBadge.needsSetup ? onOpenModelSettings : undefined}
+      variant="thread"
+      narrow
+      slashCommands={availableSlashCommands}
+      onMentionSearch={requestMentionCatalogs}
+      cliApps={cliApps}
+      mcpPresets={mcpPresets}
+      sessions={mentionSessions}
+      skills={skills}
+      userShellEnabled={!channelSession}
+      onInspectAttachment={inspectAttachment}
+      onTranscribeAudio={transcribeAudio}
+      hostOnline={online}
+      connectionOffline={connectionOffline}
+      workspaceScope={session ? pendingWorkspaceScope ?? workspaceScope : workspaceScope}
+      workspaceControlsHidden={temporary}
+      workspaceDefaultScope={workspaceDefaultScope}
+      workspaceControls={workspaceControls}
+      workspaceScopeDisabled
+      workspaceProjectLocked
+      transcriptionProvider={settingsSnapshot?.transcription?.provider}
+      ingressLimits={ingressLimits}
+    />
+  ), [
+    activeDraftStore,
+    activeModelPreset,
+    availableSlashCommands,
+    channelSession,
+    cliApps,
+    connectionOffline,
+    imageInputBlocked,
+    ingressLimits,
+    inspectAttachment,
+    inspectImagePreset,
+    mcpPresets,
+    mentionSessions,
+    modelBadge.model,
+    modelBadge.needsSetup,
+    modelBadge.provider,
+    modelBadge.providerLabel,
+    modelBadgeLabel,
+    onOpenModelSettings,
+    online,
+    pendingWorkspaceScope,
+    requestMentionCatalogs,
+    session,
+    settingsSnapshot?.transcription?.provider,
+    skills,
+    temporary,
+    transcribeAudio,
+    workspaceControls,
+    workspaceDefaultScope,
+    workspaceScope,
+  ]);
 
   const composer = (renderContextUsage: ComposerUsageControl | undefined) => (
     <ShakeBox
@@ -1632,11 +1727,16 @@ function ThreadShellContent({
       historyEnabled={webuiCapabilities.includes("webui.subagents.history.v1")}
       windowReady={messagesReady && (!initialHistoryLoading || displayMessages.length > 0)}
       active={composerActive}
+      sidebarHost={contextSidebarHost}
+      forceDrawer={multiplePanes}
+      dismissToken={subagentDismissToken}
+      onDetailOpenChange={handleSubagentSidebarOpenChange}
       onOpenPromotedChat={!temporary ? onOpenSubagentChat : undefined}
+      renderComposer={!temporary ? renderSubagentComposer : undefined}
       enabled={!temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1")}
     >
     <section ref={setSidebarHost} data-preview-open={sidebarOpen || undefined} data-temporary-readonly={temporaryReadOnly || undefined} className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
-      <div ref={setConversationElement} className={cn(
+      <div ref={setConversationElement} data-active-thread={composerActive ? "" : undefined} className={cn(
         "thread-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden",
         headerPortalTarget === undefined && !hideHeader && "thread-workspace",
       )}>

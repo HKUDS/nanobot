@@ -72,5 +72,5 @@ export function useSubagentThread({ token, sessionKey, task, historyEnabled }: {
 
   const retry = useCallback(() => refreshRef.current?.(), []);
   const loading = historyEnabled && thread === null && error === null;
-  return { messages, loading, error, activeTurnId: thread?.active_turn_id, retry };
+  return { messages, loading, error, activeTurnId: thread?.active_turn_id, retry, thread };
 }

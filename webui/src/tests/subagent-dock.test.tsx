@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,7 +73,11 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     onOpenPromotedChat,
   }: {
     historyEnabled?: boolean;
-    onOpenPromotedChat?: (sessionKey: string) => void;
+    onOpenPromotedChat?: (
+      sessionKey: string,
+      initialMessage?: { content: string; images?: unknown; options?: unknown },
+      beforeNavigate?: () => void,
+    ) => Promise<void> | void;
   } = {}) {
     return render(
       <ToastProvider scopeKey="websocket:parent-1">
@@ -100,9 +104,11 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     );
   }
 
-  it("opens the glass drawer, replays subagent thread in Sheet, promotes to chat, and hides Stop after promotion", async () => {
+  it("opens the glass drawer, replays subagent thread in Sheet, and promotes automatically when sending a reply", async () => {
     const user = userEvent.setup();
-    const onOpenPromotedChat = vi.fn();
+    const onOpenPromotedChat = vi.fn((_key, _msg, beforeNavigate) => {
+      beforeNavigate?.();
+    });
     const runningTask = makeTask({ state: "running", promoted: false });
 
     vi.mocked(fetch).mockImplementation(async (input) => {
@@ -113,6 +119,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
           schemaVersion: 3,
           sessionKey: "websocket:task-1",
           projection: "events",
+          revision: "rev-1",
           events: [
             {
               chat_id: "task-1",
@@ -153,26 +160,34 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     const taskButton = await screen.findByRole("button", { name: /^Audit config/ });
     await user.click(taskButton);
 
-    const dialog = await screen.findByRole("dialog", { name: "Audit config" });
-    await waitFor(() => expect(within(dialog).getByText("Config looks clean.")).toBeInTheDocument());
-    expect(within(dialog).getByRole("button", { name: "Stop Audit config" })).toBeInTheDocument();
+    const panel = await screen.findByRole("complementary", { name: "Audit config" });
+    await waitFor(() => expect(within(panel).getByText("Config looks clean.")).toBeInTheDocument());
+    expect(within(panel).queryByRole("button", { name: "Open in chat" })).not.toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("button", { name: "Open in chat" }));
+    const replyBox = within(panel).getByRole("textbox");
+    fireEvent.change(replyBox, { target: { value: "Also check Osaka weather" } });
+    fireEvent.keyDown(replyBox, { key: "Enter" });
+
     await waitFor(() => expect(requestMutation).toHaveBeenCalledWith(
       "subagent.promote",
       { session_key: "websocket:parent-1", task_id: "task-1" },
       20_000,
     ));
-    await waitFor(() => expect(onOpenPromotedChat).toHaveBeenCalledWith("websocket:task-1"));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Audit config" })).not.toBeInTheDocument());
+    await waitFor(() => expect(onOpenPromotedChat).toHaveBeenCalledWith(
+      "websocket:task-1",
+      expect.objectContaining({ content: "Also check Osaka weather" }),
+      expect.any(Function),
+    ));
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Audit config" })).not.toBeInTheDocument());
 
-    // After promotion, Stop is hidden and clicking Open in chat navigates directly without re-promoting.
+    // After promotion, sending again navigates directly without calling subagent.promote a second time.
     await user.click(await screen.findByRole("button", { name: /^Audit config/ }));
-    const promotedDialog = await screen.findByRole("dialog", { name: "Audit config" });
-    expect(within(promotedDialog).queryByRole("button", { name: "Stop Audit config" })).not.toBeInTheDocument();
-    await user.click(within(promotedDialog).getByRole("button", { name: "Open in chat" }));
+    const promotedPanel = await screen.findByRole("complementary", { name: "Audit config" });
+    const replyBox2 = within(promotedPanel).getByRole("textbox");
+    fireEvent.change(replyBox2, { target: { value: "And Kyoto too" } });
+    fireEvent.keyDown(replyBox2, { key: "Enter" });
+    await waitFor(() => expect(onOpenPromotedChat).toHaveBeenCalledTimes(2));
     expect(requestMutation).toHaveBeenCalledTimes(1);
-    expect(onOpenPromotedChat).toHaveBeenCalledTimes(2);
   });
 
   it("refreshes tasks on session_updated(subagents) and reports stop errors via Toast", async () => {

@@ -90,6 +90,37 @@
   .thread-message-end-gap {
     height: var(--thread-composer-fade-height);
   }
+  .subagent-panel-scroll {
+    scroll-padding-top: 3.25rem;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 4px,
+      #000 42px,
+      #000 calc(100% - 14px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 4px,
+      #000 42px,
+      #000 calc(100% - 14px),
+      transparent 100%
+    );
+  }
+  .subagent-panel-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  @media (forced-colors: active) {
+    .subagent-panel-scroll {
+      -webkit-mask-image: none;
+      mask-image: none;
+      scrollbar-width: auto;
+    }
+    .subagent-panel-scroll::-webkit-scrollbar {
+      display: block;
+    }
+  }
   .thread-layout[data-inline-composer="true"] .thread-message-end-gap {
     height: var(--thread-end-gap-height, 6.5rem);
   }
