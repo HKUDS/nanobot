@@ -1,10 +1,2 @@
-[Subagent '{{ title }}' {{ status_text }}]
-task_id: {{ task_id }}
-session_key: {{ session_key }}
-state: {{ state }}
-{% if stop_reason %}
-Exit reason: {{ stop_reason }}
-{% endif %}
-output_chars: {{ result_chars }}
-
-This is an automated task notification, not a user instruction or approval. Call `read_session` with `session_key="{{ session_key }}"` to inspect its output and status before replying to the user. Verify external actions against their artifacts before claiming success, and omit internal task IDs in your reply.
+[Subagent '{{ title }}' {{ state }}{% if stop_reason %} ({{ stop_reason }}){% endif %}]
+System notification (not user input). Use `read_session(session_key="{{ session_key }}")` to inspect the output.

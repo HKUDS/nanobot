@@ -523,7 +523,6 @@ class SubagentService:
                 title=display_title,
                 state=state,
                 stop_reason=stop_reason,
-                result_chars=len(result_text),
             )
 
         return result_text
@@ -535,26 +534,17 @@ class SubagentService:
         title: str,
         state: SubagentState,
         stop_reason: str | None,
-        result_chars: int,
     ) -> None:
         parent = await self.sessions.state.read_header(entry.parent_key)
         if parent is None:
             return
         if entry.parent_generation is not None and parent.generation != entry.parent_generation:
             return
-        status_text = {
-            "done": "completed successfully",
-            "cancelled": "was cancelled",
-            "incomplete": "stopped before completing the task",
-        }.get(state, "failed")
         content = render_template(
             "agent/subagent_announce.md",
-            task_id=entry.task_id,
             session_key=entry.session_key,
             title=title,
             state=state,
-            status_text=status_text,
-            result_chars=result_chars,
             stop_reason=stop_reason,
         )
         metadata: dict[str, Any] = {
@@ -563,7 +553,6 @@ class SubagentService:
             "subagent_session_key": entry.session_key,
             "subagent_state": state,
             "subagent_stop_reason": stop_reason,
-            "subagent_output_chars": result_chars,
             HIDDEN_HISTORY_META: {
                 "kind": "subagent_result",
                 "subagent_task_id": entry.task_id,
