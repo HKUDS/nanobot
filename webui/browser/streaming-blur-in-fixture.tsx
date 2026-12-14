@@ -108,14 +108,6 @@ export function StreamingBlurInFixture({ parameters }: { parameters: URLSearchPa
             >
               Start / Replay
             </button>
-            <button
-              type="button"
-              data-testid="start-slow-stream"
-              className="cursor-pointer rounded-md border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent active:scale-95"
-              onClick={() => startStream(420)}
-            >
-              Slow start (420ms)
-            </button>
             <span className="mx-1 h-4 w-px bg-border" aria-hidden />
             {(["letter", "word", "phrase"] as const).map((option) => {
               const active = mode === option;

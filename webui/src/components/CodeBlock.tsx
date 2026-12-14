@@ -19,6 +19,7 @@ interface CodeBlockProps {
   className?: string;
   chrome?: "default" | "none";
   copyAdjacentAction?: ReactNode;
+  showCopyButton?: boolean;
   highlight?: boolean;
   ansi?: boolean;
   streamingBlur?: boolean;
@@ -142,6 +143,7 @@ export const CodeBlock = memo(function CodeBlock({
   className,
   chrome = "default",
   copyAdjacentAction,
+  showCopyButton = true,
   highlight = true,
   ansi = true,
   streamingBlur = false,
@@ -157,6 +159,7 @@ export const CodeBlock = memo(function CodeBlock({
   const plainCode = useMemo(() => renderAnsi ? stripAnsi(code) : code, [renderAnsi, code]);
   const isDark = useThemeValue() === "dark";
   const hasChrome = chrome === "default";
+  const hasActions = hasChrome && (showCopyButton || Boolean(copyAdjacentAction));
   const syntaxLanguage = normalizeCodeLanguage(language);
   const useViewportHighlight = viewportHighlight && showLineNumbers && !wrapLongLines;
   // Minified/very large previews must not monopolize the main thread during highlighting.
@@ -226,7 +229,8 @@ export const CodeBlock = memo(function CodeBlock({
         "not-prose relative code-content font-mono text-code",
         useViewportHighlight ? "overflow-visible" : "overflow-hidden",
         hasChrome && "rounded-floating bg-secondary/70",
-        hasChrome && copyAdjacentAction && "[--code-action-gutter:5.75rem]",
+        hasChrome && !hasActions && "[--code-action-gutter:1.25rem]",
+        hasChrome && showCopyButton && copyAdjacentAction && "[--code-action-gutter:5.75rem]",
         className,
       )}
       data-language={language || t("code.fallbackLanguage")}
@@ -260,23 +264,25 @@ export const CodeBlock = memo(function CodeBlock({
           className="code-copy-sweep pointer-events-none absolute inset-0 rounded-[inherit]"
         />
       ) : null}
-      {hasChrome ? (
+      {hasActions ? (
         <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1">
           {copyAdjacentAction}
-          <button
-            type="button"
-            onClick={onCopy}
-            className={cn(
-              "inline-flex h-8 w-8 items-center justify-center rounded-full",
-              "text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground",
-              "motion-safe:active:scale-90",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-            )}
-            aria-label={copyLabel}
-            title={copyLabel}
-          >
-            <MorphCopyIcon copied={copied} className="h-4 w-4" />
-          </button>
+          {showCopyButton ? (
+            <button
+              type="button"
+              onClick={onCopy}
+              className={cn(
+                "inline-flex h-8 w-8 items-center justify-center rounded-full",
+                "text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground",
+                "motion-safe:active:scale-90",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+              )}
+              aria-label={copyLabel}
+              title={copyLabel}
+            >
+              <MorphCopyIcon copied={copied} className="h-4 w-4" />
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

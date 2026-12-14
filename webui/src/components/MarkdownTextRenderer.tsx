@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ElementType,
   type ReactNode,
 } from "react";
 import { MotionGlobalConfig, useReducedMotion } from "motion/react";
@@ -561,6 +562,24 @@ function codeFenceFromPreChild(value: ReactNode): { code: string; language?: str
   };
 }
 
+function animatedBlock<Tag extends "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "td" | "th" | "strong" | "em" | "del">(
+  TagName: Tag,
+) {
+  return function AnimatedBlock({
+    children: markdownChildren,
+    node: _node,
+    ...props
+  }: ComponentProps<Tag> & { node?: unknown }) {
+    void _node;
+    const Element = TagName as ElementType;
+    return (
+      <Element {...props}>
+        <AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren>
+      </Element>
+    );
+  };
+}
+
 export default function MarkdownTextRenderer({
   children,
   className,
@@ -581,7 +600,7 @@ export default function MarkdownTextRenderer({
   }
   const blurActive = blurConfigured && (streaming || blurSettling);
   const preSettledPassRef = useRef(
-    !streaming || children.length > STREAM_REVEAL_DEFAULTS.initialAnimateMaxChars,
+    !streaming || children.length > STREAM_REVEAL_DEFAULTS.initialBlurMaxChars,
   );
 
   useEffect(() => {
@@ -747,42 +766,15 @@ export default function MarkdownTextRenderer({
         }
         return <p {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></p>;
       },
-      h1({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <h1 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h1>;
-      },
-      h2({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <h2 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h2>;
-      },
-      h3({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <h3 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h3>;
-      },
-      h4({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <h4 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h4>;
-      },
-      h5({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <h5 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h5>;
-      },
-      h6({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <h6 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h6>;
-      },
-      blockquote({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <blockquote {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></blockquote>;
-      },
-      td({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <td {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></td>;
-      },
-      th({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <th {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></th>;
-      },
+      h1: animatedBlock("h1"),
+      h2: animatedBlock("h2"),
+      h3: animatedBlock("h3"),
+      h4: animatedBlock("h4"),
+      h5: animatedBlock("h5"),
+      h6: animatedBlock("h6"),
+      blockquote: animatedBlock("blockquote"),
+      td: animatedBlock("td"),
+      th: animatedBlock("th"),
       span({ children: spanChildren, className: spanClassName, node: _node, ...props }) {
         void _node;
         if (spanClassName?.split(" ").includes("katex-display")) {
@@ -792,18 +784,9 @@ export default function MarkdownTextRenderer({
       },
       // Streamdown decorates emphasis with spans by default. Preserve native
       // semantics for accessibility and predictable typography.
-      strong({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <strong {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></strong>;
-      },
-      em({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <em {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></em>;
-      },
-      del({ children: markdownChildren, node: _node, ...props }) {
-        void _node;
-        return <del {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></del>;
-      },
+      strong: animatedBlock("strong"),
+      em: animatedBlock("em"),
+      del: animatedBlock("del"),
       table({ children: tableChildren, node: _node, ...props }) {
         void _node;
         return (

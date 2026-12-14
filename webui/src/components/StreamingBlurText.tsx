@@ -1,14 +1,10 @@
 /**
  * Stable-key CSS Blur-in reveal components for streamed prose and code.
  *
- * Key invariants:
- * - Each animating unit keeps a true React `key` equal to its start offset so
- *   unwrapping earlier settled units into plain text NEVER shifts, remounts, or
- *   restarts any sibling animation.
- * - Blur-in runs natively on the browser compositor via CSS `@keyframes`
- *   (400 ms opacity ease-out, blur clears by 60% and drops `filter: none`),
- *   eliminating per-frame JS style writes and timestamp mismatches.
- * - Once settled, every unit unwraps back to plain text (zero lingering spans).
+ * Each animating unit keeps a React `key` equal to its start offset so
+ * unwrapping earlier settled units into plain text never shifts or restarts
+ * sibling animations. Blur-in runs natively via CSS `@keyframes` and unwraps
+ * back to plain text once settled.
  *
  * Adapted from the streamed text presentation design by kubai087
  * (https://github.com/kubai087).
@@ -38,7 +34,7 @@ export interface StreamingBlurContextValue {
   active: boolean;
   unit: StreamRevealUnit;
   reducedMotion: boolean;
-  /** True only during the initial mount pass of a long pre-existing stream. */
+  /** True only during the initial mount pass of a pre-existing stream. */
   preSettledPassRef: MutableRefObject<boolean>;
 }
 
@@ -50,6 +46,30 @@ export const StreamingBlurContext = createContext<StreamingBlurContextValue>({
   reducedMotion: false,
   preSettledPassRef: INACTIVE_PRE_SETTLED_REF,
 });
+
+function createNodeCollector() {
+  const nodes: ReactNode[] = [];
+  let settledRun = "";
+  const flush = () => {
+    if (settledRun) {
+      nodes.push(settledRun);
+      settledRun = "";
+    }
+  };
+  return {
+    pushText(value: string) {
+      settledRun += value;
+    },
+    pushNode(node: ReactNode) {
+      flush();
+      nodes.push(node);
+    },
+    finish(): ReactNode {
+      flush();
+      return nodes.length === 1 && typeof nodes[0] === "string" ? nodes[0] : nodes;
+    },
+  };
+}
 
 function buildAnimatedUnits(
   text: string,
@@ -65,155 +85,84 @@ function buildAnimatedUnits(
     : STREAM_REVEAL_DEFAULTS.blurInDurationMs;
   const unitClass = reducedMotion ? "stream-blur-unit-reduced" : "stream-blur-unit";
 
-  const getBirth = (offset: number): number => {
-    const existing = birthTimes.get(offset);
-    if (existing !== undefined) return existing;
-    const birth = markPreSettled ? now - durationMs - 1 : now;
-    birthTimes.set(offset, birth);
-    return birth;
+  const isSettled = (offset: number): boolean => {
+    let birth = birthTimes.get(offset);
+    if (birth === undefined) {
+      birth = markPreSettled ? now - durationMs - 1 : now;
+      birthTimes.set(offset, birth);
+    }
+    return now - birth >= durationMs;
   };
 
-  if (unit === "letter") {
-    const graphemes = splitRevealUnits(text, "letter");
-    const nodes: ReactNode[] = [];
-    let settledRun = "";
-    const flushSettled = () => {
-      if (settledRun) {
-        nodes.push(settledRun);
-        settledRun = "";
-      }
-    };
+  const renderSpan = (start: number, value: string) => (
+    <span key={start} data-stream-blur-unit={start} className={unitClass}>
+      {value}
+    </span>
+  );
 
-    let i = 0;
-    while (i < graphemes.length) {
-      const g = graphemes[i];
-      const isSpace = /^\s+$/.test(g.text);
-      const isCjk = isCjkSegment(g.text);
+  const out = createNodeCollector();
 
-      if (isSpace || isCjk) {
-        const birth = getBirth(g.start);
-        if (isSpace || now - birth >= durationMs) {
-          settledRun += g.text;
-        } else {
-          flushSettled();
-          nodes.push(
-            <span key={g.start} data-stream-blur-unit={g.start} className={unitClass}>
-              {g.text}
-            </span>,
-          );
-        }
-        i += 1;
-        continue;
-      }
-
-      // Group non-CJK word so animating letters stay on one line without mid-word wrap.
-      const wordStartIdx = i;
-      while (
-        i < graphemes.length
-        && !/^\s+$/.test(graphemes[i].text)
-        && !isCjkSegment(graphemes[i].text)
-      ) {
-        i += 1;
-      }
-
-      let anyAnimating = false;
-      const parts: Array<{ start: number; text: string; settled: boolean }> = [];
-      for (let j = wordStartIdx; j < i; j += 1) {
-        const item = graphemes[j];
-        const birth = getBirth(item.start);
-        const settled = now - birth >= durationMs;
-        if (!settled) anyAnimating = true;
-        parts.push({ start: item.start, text: item.text, settled });
-      }
-
-      if (!anyAnimating) {
-        settledRun += parts.map((p) => p.text).join("");
-      } else if (parts.length === 1) {
-        flushSettled();
-        nodes.push(
-          <span key={parts[0].start} data-stream-blur-unit={parts[0].start} className={unitClass}>
-            {parts[0].text}
-          </span>,
-        );
+  if (unit !== "letter") {
+    for (const item of splitRevealUnits(text, unit)) {
+      if (/^\s+$/.test(item.text) || isSettled(item.start)) {
+        out.pushText(item.text);
       } else {
-        flushSettled();
-        const wordChildren: ReactNode[] = [];
-        let wordSettled = "";
-        const flushWordSettled = () => {
-          if (wordSettled) {
-            wordChildren.push(wordSettled);
-            wordSettled = "";
-          }
-        };
-        for (const part of parts) {
-          if (part.settled) {
-            wordSettled += part.text;
-          } else {
-            flushWordSettled();
-            wordChildren.push(
-              <span key={part.start} data-stream-blur-unit={part.start} className={unitClass}>
-                {part.text}
-              </span>,
-            );
-          }
-        }
-        flushWordSettled();
-        nodes.push(
-          <span key={`w:${parts[0].start}`} className="whitespace-nowrap">
-            {wordChildren}
-          </span>,
-        );
+        out.pushNode(renderSpan(item.start, item.text));
       }
     }
-
-    flushSettled();
-    return nodes.length === 1 && typeof nodes[0] === "string" ? nodes[0] : nodes;
+    return out.finish();
   }
 
-  const units = splitRevealUnits(text, unit);
-  const nodes: ReactNode[] = [];
-  let settledRun = "";
-  const flushSettled = () => {
-    if (settledRun) {
-      nodes.push(settledRun);
-      settledRun = "";
+  const graphemes = splitRevealUnits(text, "letter");
+  for (let i = 0; i < graphemes.length;) {
+    const g = graphemes[i];
+    if (/^\s+$/.test(g.text) || isCjkSegment(g.text)) {
+      if (/^\s+$/.test(g.text) || isSettled(g.start)) out.pushText(g.text);
+      else out.pushNode(renderSpan(g.start, g.text));
+      i += 1;
+      continue;
     }
-  };
 
-  for (const item of units) {
-    const birth = getBirth(item.start);
-    if (/^\s+$/.test(item.text) || now - birth >= durationMs) {
-      settledRun += item.text;
+    // Keep animating Latin/numeric letters of the same word on one line.
+    const wordStart = i;
+    while (i < graphemes.length && !/^\s+$/.test(graphemes[i].text) && !isCjkSegment(graphemes[i].text)) {
+      i += 1;
+    }
+
+    const parts = graphemes.slice(wordStart, i).map((item) => ({
+      start: item.start,
+      text: item.text,
+      settled: isSettled(item.start),
+    }));
+
+    if (parts.every((part) => part.settled)) {
+      out.pushText(parts.map((part) => part.text).join(""));
+    } else if (parts.length === 1) {
+      out.pushNode(renderSpan(parts[0].start, parts[0].text));
     } else {
-      flushSettled();
-      nodes.push(
-        <span key={item.start} data-stream-blur-unit={item.start} className={unitClass}>
-          {item.text}
+      const wordOut = createNodeCollector();
+      for (const part of parts) {
+        if (part.settled) wordOut.pushText(part.text);
+        else wordOut.pushNode(renderSpan(part.start, part.text));
+      }
+      out.pushNode(
+        <span key={`w:${parts[0].start}`} className="whitespace-nowrap">
+          {wordOut.finish()}
         </span>,
       );
     }
   }
-  flushSettled();
-  return nodes.length === 1 && typeof nodes[0] === "string" ? nodes[0] : nodes;
+
+  return out.finish();
 }
 
 function AnimatedTextRun({ text }: { text: string }) {
   const { active, unit, reducedMotion, preSettledPassRef } = useContext(StreamingBlurContext);
   const birthTimesRef = useRef<Map<number, number>>(new Map());
-
-  if (!active) {
-    return <>{text}</>;
-  }
-
+  if (!active) return <>{text}</>;
   return (
     <>
-      {buildAnimatedUnits(
-        text,
-        unit,
-        reducedMotion,
-        birthTimesRef.current,
-        preSettledPassRef.current,
-      )}
+      {buildAnimatedUnits(text, unit, reducedMotion, birthTimesRef.current, preSettledPassRef.current)}
     </>
   );
 }
@@ -228,20 +177,18 @@ export function AnimatedInlineChildren({ children }: { children: ReactNode }) {
 
   return (
     <>
-      {Children.map(children, (child, index) => {
-        if (typeof child === "string") {
-          return <AnimatedTextRun key={`txt-${index}`} text={child} />;
-        }
-        return child;
-      })}
+      {Children.map(children, (child, index) => (
+        typeof child === "string"
+          ? <AnimatedTextRun key={`txt-${index}`} text={child} />
+          : child
+      ))}
     </>
   );
 }
 
 /**
  * Plain-text / code streaming reveal component.
- * Always animates by letter (never by phrase, so numbers, code, and URLs never
- * break awkwardly) and unwraps back to plain text once settled.
+ * Always animates by letter and unwraps back to plain text once settled.
  */
 export function StreamingPlainText({
   text,
@@ -252,12 +199,10 @@ export function StreamingPlainText({
   text: string;
   streaming: boolean;
   enabled: boolean;
-  /** Set true when the caller is not already paced by an enclosing Markdown buffer. */
   paced?: boolean;
 }) {
   const reducedMotion = useReducedMotion() === true;
-  const skipAnimations = Boolean(MotionGlobalConfig.skipAnimations);
-  const blurEnabled = enabled && !skipAnimations;
+  const blurEnabled = enabled && !MotionGlobalConfig.skipAnimations;
 
   const buffer = useStreamingBuffer(text, streaming, {
     unit: "letter",
@@ -274,7 +219,7 @@ export function StreamingPlainText({
 
   const birthTimesRef = useRef<Map<number, number>>(new Map());
   const preSettledRef = useRef(
-    !streamActive || displayText.length > STREAM_REVEAL_DEFAULTS.initialAnimateMaxChars,
+    !streamActive || displayText.length > STREAM_REVEAL_DEFAULTS.initialBlurMaxChars,
   );
 
   useEffect(() => {
@@ -296,13 +241,7 @@ export function StreamingPlainText({
 
   return (
     <>
-      {buildAnimatedUnits(
-        displayText,
-        "letter",
-        reducedMotion,
-        birthTimesRef.current,
-        preSettledRef.current,
-      )}
+      {buildAnimatedUnits(displayText, "letter", reducedMotion, birthTimesRef.current, preSettledRef.current)}
     </>
   );
 }

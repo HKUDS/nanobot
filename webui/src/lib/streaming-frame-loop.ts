@@ -10,7 +10,7 @@
 export type StreamingFrameCallback = (now: number, dtSec: number) => boolean;
 
 const MIN_DT_SEC = 0.001;
-const MAX_DT_SEC = 0.05;
+const MAX_DT_SEC = 0.25;
 
 const subscribers = new Set<StreamingFrameCallback>();
 let frameId: number | null = null;

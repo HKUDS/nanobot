@@ -13,10 +13,8 @@ import {
 export interface UseStreamingBufferOptions {
   /** Reveal unit (letter, word, or phrase). */
   unit: StreamRevealUnit;
-  /** Disable pacing entirely (e.g. user selected Off). */
+  /** Enable backlog-aware frame pacing. */
   enabled: boolean;
-  /** Override default reveal speed (chars/sec). */
-  speedCps?: number;
 }
 
 export interface StreamingBufferResult {
@@ -24,64 +22,56 @@ export interface StreamingBufferResult {
   text: string;
   /** True while the upstream stream is active or buffered text is still draining. */
   active: boolean;
-  /** True after upstream `streaming` ends while remaining buffered text finishes within ~0.3 s. */
-  draining: boolean;
 }
 
 /**
  * Buffers streamed text and reveals whole units at a steady backlog-aware pace
  * driven by the shared page animation-frame loop without tearing down the loop
  * when new chunks arrive.
+ *
+ * Text already present on mount or introduced via a non-monotonic replacement
+ * (e.g. returning to a cached conversation) is revealed immediately so cached
+ * history never replays from offset 0.
  */
 export function useStreamingBuffer(
   source: string,
   streaming: boolean,
   options: UseStreamingBufferOptions,
 ): StreamingBufferResult {
-  const skipAnimations = Boolean(MotionGlobalConfig.skipAnimations);
-  const activeEnabled = options.enabled && !skipAnimations;
-  const speedCps = options.speedCps ?? STREAM_REVEAL_DEFAULTS.speedCps;
+  const activeEnabled = options.enabled && !MotionGlobalConfig.skipAnimations;
+  const speedCps = STREAM_REVEAL_DEFAULTS.speedCps;
 
-  const [revealedLength, setRevealedLength] = useState<number>(() => {
-    if (!activeEnabled || !streaming) return source.length;
-    return source.length <= STREAM_REVEAL_DEFAULTS.initialAnimateMaxChars ? 0 : source.length;
-  });
-
-  const paceRef = useRef<PaceState>(createPaceState(revealedLength, speedCps));
+  const [revealedLength, setRevealedLength] = useState<number>(source.length);
+  const paceRef = useRef<PaceState>(createPaceState(source.length, speedCps));
   const sourceRef = useRef(source);
   const streamingRef = useRef(streaming);
   const unitRef = useRef(options.unit);
-  const speedRef = useRef(speedCps);
   const prevSourceRef = useRef(source);
   const unsubscribeRef = useRef<(() => void) | null>(null);
 
   sourceRef.current = source;
   streamingRef.current = streaming;
   unitRef.current = options.unit;
-  speedRef.current = speedCps;
 
-  // Handle non-monotonic replacements (e.g. session reuse or history replacement).
+  const snapToSource = () => {
+    paceRef.current = createPaceState(source.length, speedCps);
+    if (revealedLength !== source.length) {
+      setRevealedLength(source.length);
+    }
+  };
+
+  // Non-monotonic replacement (e.g. switching or editing text) snaps immediately.
   if (
     activeEnabled
     && prevSourceRef.current !== source
     && !source.startsWith(prevSourceRef.current.slice(0, Math.min(prevSourceRef.current.length, paceRef.current.revealed)))
   ) {
-    const nextRevealed = !streaming || source.length > STREAM_REVEAL_DEFAULTS.initialAnimateMaxChars
-      ? source.length
-      : 0;
-    paceRef.current = createPaceState(nextRevealed, speedCps);
-    if (revealedLength !== nextRevealed) {
-      setRevealedLength(nextRevealed);
-    }
+    snapToSource();
   }
   prevSourceRef.current = source;
 
-  // When pacing is disabled, immediately reflect full source without timers.
   if (!activeEnabled && revealedLength !== source.length) {
-    paceRef.current.revealed = source.length;
-    paceRef.current.carry = 0;
-    paceRef.current.finishRate = null;
-    setRevealedLength(source.length);
+    snapToSource();
   }
 
   useEffect(() => {
@@ -91,7 +81,6 @@ export function useStreamingBuffer(
       return;
     }
 
-    // Already caught up and upstream is done — no frame loop needed.
     if (!streaming && paceRef.current.revealed >= source.length) {
       unsubscribeRef.current?.();
       unsubscribeRef.current = null;
@@ -99,18 +88,14 @@ export function useStreamingBuffer(
       return;
     }
 
-    // If tab is hidden and stream ended, snap immediately rather than holding backlog.
     if (!streaming && typeof document !== "undefined" && document.visibilityState === "hidden") {
       unsubscribeRef.current?.();
       unsubscribeRef.current = null;
-      paceRef.current.revealed = source.length;
-      paceRef.current.carry = 0;
-      paceRef.current.finishRate = null;
+      paceRef.current = createPaceState(source.length, speedCps);
       setRevealedLength(source.length);
       return;
     }
 
-    // Keep an existing subscription running uninterrupted across incoming chunks!
     if (unsubscribeRef.current) return;
 
     unsubscribeRef.current = subscribeStreamingFrame((_now, dtSec) => {
@@ -119,9 +104,7 @@ export function useStreamingBuffer(
 
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         if (!currentStreaming) {
-          paceRef.current.revealed = currentSource.length;
-          paceRef.current.carry = 0;
-          paceRef.current.finishRate = null;
+          paceRef.current = createPaceState(currentSource.length, speedCps);
           setRevealedLength(currentSource.length);
           unsubscribeRef.current = null;
           return false;
@@ -136,7 +119,7 @@ export function useStreamingBuffer(
         currentStreaming,
         unitRef.current,
         dtSec,
-        speedRef.current,
+        speedCps,
       );
 
       if (result.revealed !== prevRevealed) {
@@ -157,14 +140,12 @@ export function useStreamingBuffer(
   }, []);
 
   if (!activeEnabled) {
-    return { text: source, active: streaming, draining: false };
+    return { text: source, active: streaming };
   }
 
   const clampedLength = Math.min(revealedLength, source.length);
-  const draining = !streaming && clampedLength < source.length;
   return {
     text: clampedLength >= source.length ? source : source.slice(0, clampedLength),
-    active: streaming || draining,
-    draining,
+    active: streaming || clampedLength < source.length,
   };
 }

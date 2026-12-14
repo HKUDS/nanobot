@@ -388,6 +388,7 @@ export function ReadingSettings({ preferences, onChange }: {
             language="typescript"
             code={PREVIEW_CODE}
             highlight
+            showCopyButton={false}
             wrapLongLines={preferences.codeWrap}
           />
         </div>

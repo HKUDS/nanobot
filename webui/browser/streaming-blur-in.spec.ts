@@ -89,7 +89,8 @@ test("paced Blur-in reveal, settled plain text, reduced motion, and Appearance p
       const codeWrapRow = readingCard.locator('[data-settings-target="appearance:code-wrap"]');
       const codeWrapSwitch = codeWrapRow.getByRole("switch", { name: "Code wrapping" });
       await expect(codeWrapSwitch).toHaveAttribute("aria-checked", "true");
-      const previewPre = readingCard.locator("[data-reading-preview-content] pre").first();
+      const previewPre = readingCard.getByTestId("highlighted-code");
+      await expect(previewPre).toBeVisible();
       await expect(previewPre).toHaveCSS("white-space", "pre-wrap");
       const wrappedHeight = (await previewPre.boundingBox())!.height;
 

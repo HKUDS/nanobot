@@ -7,9 +7,7 @@ import { MessageBubble } from "@/components/MessageBubble";
 import { DEFAULT_LOCAL_PREFS, writeLocalPreferences } from "@/lib/local-preferences";
 import { hasActiveStreamingFrames } from "@/lib/streaming-frame-loop";
 import {
-  computeBlurInStyle,
   createPaceState,
-  easeOutCubicBezier,
   splitRevealUnits,
   stabilizeStreamingMarkdown,
   stepPaceState,
@@ -22,13 +20,9 @@ describe("streaming reveal algorithms", () => {
     const letters = splitRevealUnits("Hi你好", "letter").map((u) => u.text);
     expect(letters).toEqual(["H", "i", "你", "好"]);
 
-    // In word mode, English splits by word and CJK reveals character-by-character
-    // with closing punctuation kept attached to the preceding character.
     const words = splitRevealUnits("Hello world! 你好，世界。", "word").map((u) => u.text);
     expect(words).toEqual(["Hello ", "world! ", "你", "好，", "世", "界。"]);
 
-    // Phrase mode groups up to punctuation, keeps trailing fragment incomplete,
-    // and never breaks numbers, identifiers, or URLs.
     const phrases = splitRevealUnits(
       "Value is 3.14 and 1,000 in a.b, visit https://example.com. Next tail",
       "phrase",
@@ -51,12 +45,10 @@ describe("streaming reveal algorithms", () => {
     const source = "The quick brown fox jumps over the lazy dog and keeps running through the forest.";
     const state = createPaceState(0, STREAM_REVEAL_DEFAULTS.speedCps);
 
-    // Step 1 frame (16ms) while streaming: should only reveal a small leading prefix, not the whole burst.
     const first = stepPaceState(state, source, true, "word", 0.016);
     expect(first.revealed).toBeLessThan(source.length);
     expect(first.settled).toBe(false);
 
-    // Simulate 10 frames (~160ms) while streaming.
     for (let i = 0; i < 10; i += 1) {
       stepPaceState(state, source, true, "word", 0.016);
     }
@@ -64,13 +56,11 @@ describe("streaming reveal algorithms", () => {
     expect(midRevealed).toBeGreaterThan(first.revealed);
     expect(midRevealed).toBeLessThan(source.length);
 
-    // Stream ends: remaining backlog should finish cleanly within ~0.35 s.
     let elapsed = 0;
     let settled = false;
     while (elapsed < 0.4 && !settled) {
       elapsed += 0.016;
-      const step = stepPaceState(state, source, false, "word", 0.016);
-      settled = step.settled;
+      settled = stepPaceState(state, source, false, "word", 0.016).settled;
     }
     expect(settled).toBe(true);
     expect(state.revealed).toBe(source.length);
@@ -92,41 +82,12 @@ describe("streaming reveal algorithms", () => {
     expect(complete.slice(0, revealed)).toBe(`${partial}, `);
   });
 
-  it("computes Blur-in curves sharp by 60% duration and blur-free under reduced motion", () => {
-    expect(easeOutCubicBezier(0)).toBe(0);
-    expect(easeOutCubicBezier(1)).toBe(1);
-    expect(easeOutCubicBezier(0.5)).toBeGreaterThan(0.5);
-
-    const start = computeBlurInStyle(0, false);
-    expect(start.opacity).toBe(0);
-    expect(start.blurEm).toBeCloseTo(STREAM_REVEAL_DEFAULTS.blurRadiusEm, 4);
-
-    // At 60% of 400ms (240ms), blur must already be 0 while opacity is still < 1.
-    const atSharp = computeBlurInStyle(240, false);
-    expect(atSharp.blurEm).toBe(0);
-    expect(atSharp.opacity).toBeLessThan(1);
-    expect(atSharp.opacity).toBeGreaterThan(0.7);
-    expect(atSharp.settled).toBe(false);
-
-    const done = computeBlurInStyle(400, false);
-    expect(done.opacity).toBe(1);
-    expect(done.blurEm).toBe(0);
-    expect(done.settled).toBe(true);
-
-    // Reduced motion: zero blur at all times, settles at 150ms.
-    const rmStart = computeBlurInStyle(0, true);
-    expect(rmStart.blurEm).toBe(0);
-    const rmMid = computeBlurInStyle(75, true);
-    expect(rmMid.blurEm).toBe(0);
-    expect(rmMid.opacity).toBeGreaterThan(0.5);
-    expect(computeBlurInStyle(150, true).settled).toBe(true);
-  });
-
   it("stabilizes in-progress Markdown code blocks, tables, and half-written markers", () => {
-    // Code block held until first complete line has a newline.
-    expect(stabilizeStreamingMarkdown("Intro\n\n```ts\nconst x = 1", true)).toBe("Intro");
-    expect(stabilizeStreamingMarkdown("Intro\n\n```ts\nconst x = 1\n", true)).toBe(
-      "Intro\n\n```ts\nconst x = 1\n",
+    // Empty opening fence held; shows as soon as first code characters arrive.
+    expect(stabilizeStreamingMarkdown("Intro\n\n```ts", true)).toBe("Intro");
+    expect(stabilizeStreamingMarkdown("Intro\n\n```ts\n", true)).toBe("Intro");
+    expect(stabilizeStreamingMarkdown("Intro\n\n```ts\nconst x = 1", true)).toBe(
+      "Intro\n\n```ts\nconst x = 1",
     );
 
     // Table held until header and separator rows are complete.
@@ -183,7 +144,7 @@ describe("streaming Blur-in UI", () => {
 
     const { container, rerender } = render(
       <MarkdownText streaming preserveStreamingLayout>
-        {"Hello world from nanobot."}
+        {""}
       </MarkdownText>,
     );
 
@@ -192,7 +153,12 @@ describe("streaming Blur-in UI", () => {
       await Promise.resolve();
     });
 
-    // Advance several frames while streaming to reveal words and observe blur-in spans.
+    rerender(
+      <MarkdownText streaming preserveStreamingLayout>
+        {"Hello world from nanobot."}
+      </MarkdownText>,
+    );
+
     for (let i = 0; i < 8; i += 1) {
       act(() => stepFrame(16));
     }
@@ -200,7 +166,6 @@ describe("streaming Blur-in UI", () => {
     expect(activeSpans.length).toBeGreaterThan(0);
     expect(activeSpans[activeSpans.length - 1]).toHaveClass("stream-blur-unit");
 
-    // End the stream and advance frame-by-frame past finish drain (~300ms) + blur-in settle (400ms).
     vi.useFakeTimers();
     rerender(
       <MarkdownText streaming={false} preserveStreamingLayout>
@@ -215,7 +180,6 @@ describe("streaming Blur-in UI", () => {
       vi.advanceTimersByTime(500);
     });
 
-    // Once settled: full text visible, ZERO leftover blur spans, and rAF loop stopped.
     expect(container.textContent).toBe("Hello world from nanobot.");
     expect(container.querySelectorAll("[data-stream-blur-unit]")).toHaveLength(0);
     expect(hasActiveStreamingFrames()).toBe(false);
