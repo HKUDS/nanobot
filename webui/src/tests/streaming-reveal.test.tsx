@@ -185,6 +185,24 @@ describe("streaming Blur-in UI", () => {
     expect(hasActiveStreamingFrames()).toBe(false);
   });
 
+  it("numbers each new code line before the fence closes, without replaying the first line", async () => {
+    MotionGlobalConfig.skipAnimations = false;
+    const stream = (code: string) => <MarkdownText streaming>{"```ts\n" + code}</MarkdownText>;
+    const { rerender } = render(stream("one"));
+    const plain = await screen.findByTestId("plain-code-fallback");
+    expect(plain).toHaveTextContent(/^one$/);
+    const first = screen.getByText("one");
+
+    rerender(stream("one\ntwo"));
+    await screen.findByText("2");
+    expect(plain).toHaveTextContent(/^1one\s*2/);
+    expect(screen.getByText("one")).toBe(first);
+
+    rerender(stream("one\ntwo\nthree"));
+    await screen.findByText("3");
+    expect(plain).toHaveTextContent(/^1one\s*2two\s*3/);
+  });
+
   it("preserves inline interactive element identity and focus when Blur-in settles", async () => {
     MotionGlobalConfig.skipAnimations = false;
     writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, streamingTextMode: "letter" });

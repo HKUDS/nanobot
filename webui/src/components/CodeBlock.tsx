@@ -4,6 +4,7 @@ import { Component, Suspense, lazy, memo, startTransition, useEffect, useMemo, u
 import { useTranslation } from "react-i18next";
 
 import { MorphCopyIcon } from "@/components/ui/motion-primitives";
+import { CodeRow } from "@/components/CodeRow";
 import { StreamingPlainText } from "@/components/StreamingBlurText";
 
 import { useThemeValue } from "@/hooks/useTheme";
@@ -80,10 +81,11 @@ function CodeTextBlock({
   code,
   chrome,
   showLineNumbers,
-  wrapLongLines = true,
+  wrapLongLines = !showLineNumbers,
   testId,
   className,
   renderText = renderPlainText,
+  streamLines = false,
   compact = false,
 }: {
   code: string;
@@ -93,15 +95,17 @@ function CodeTextBlock({
   testId: string;
   className?: string;
   renderText?: (value: string) => ReactNode;
+  streamLines?: boolean;
   compact?: boolean;
 }) {
-  const lines = showLineNumbers ? code.split("\n") : [];
+  // Keep the first animated row mounted when the second line adds the gutter.
+  const lines = showLineNumbers || streamLines ? code.split("\n") : null;
   return (
     <pre
       className={cn(
         "m-0 bg-transparent font-mono text-code text-foreground/90",
         compact ? "overflow-visible" : "overflow-x-auto",
-        showLineNumbers || !wrapLongLines ? "whitespace-pre" : "whitespace-pre-wrap",
+        wrapLongLines ? "whitespace-pre-wrap" : "whitespace-pre",
         chrome === "default"
           ? "py-4 pl-5 pr-[var(--code-action-gutter,3.5rem)]"
           : compact ? "py-3 pl-2 pr-4" : "p-3",
@@ -110,21 +114,17 @@ function CodeTextBlock({
       data-testid={testId}
     >
       <code className="text-inherit">
-        {showLineNumbers && compact ? (
+        {lines && compact ? (
           <span className="flex min-w-max">
             <span aria-hidden className="shrink-0 select-none pr-[1.15rem] text-right text-muted-foreground"
               style={{ minWidth: `calc(${String(lines.length).length}ch + 1.15rem)` }}>{lines.map((_, index) => index + 1).join("\n")}</span>
             <span>{renderText(code)}</span>
           </span>
-        ) : showLineNumbers ? (
+        ) : lines ? (
           lines.map((line, index) => (
-            <span key={index} className="flex min-w-max">
-              <span className="w-10 shrink-0 select-none pr-4 text-right text-muted-foreground">
-                {index + 1}
-              </span>
-              <span className="whitespace-pre">{renderText(line || " ")}</span>
-              {index < lines.length - 1 ? "\n" : null}
-            </span>
+            <CodeRow key={index} lineNumber={showLineNumbers ? index + 1 : undefined} animate={streamLines}>
+              {renderText(line)}
+            </CodeRow>
           ))
         ) : renderText(code)}
       </code>
@@ -206,17 +206,12 @@ export const CodeBlock = memo(function CodeBlock({
       code={code}
       chrome={chrome}
       showLineNumbers={showLineNumbers}
-      wrapLongLines={wrapLongLines}
+      wrapLongLines={wrapLongLines && (!showLineNumbers || streamingBlur || highlight)}
       testId="plain-code-fallback"
       compact={useViewportHighlight}
-      renderText={streamingBlur
-        ? (value) => (
-            <StreamingPlainText
-              text={value}
-              streaming={streamingBlur}
-              paced={streamingPaced && !showLineNumbers}
-            />
-          )
+      streamLines={streamingBlur && !streamingPaced}
+      renderText={streamingBlur && streamingPaced
+        ? (value) => <StreamingPlainText text={value} streaming paced />
         : renderPlainText}
     />
   );
