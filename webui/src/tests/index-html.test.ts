@@ -21,7 +21,7 @@ describe("index.html", () => {
     expect(viewport).not.toContain("viewport-fit=cover");
   });
 
-  it("provides light and dark PWA chrome colors", () => {
+  it("sets light and dark PWA colors without overriding system orientation", () => {
     const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
     const manifest = JSON.parse(
       readFileSync(resolve(process.cwd(), "public/manifest.json"), "utf8"),
@@ -42,6 +42,7 @@ describe("index.html", () => {
     expect(themeColor?.dataset.themeColorDark).toBe("#303030");
     expect(lightBodyBackground).toBe("#ffffff");
     expect(darkBodyBackground).toBe("#303030");
+    expect(manifest).not.toHaveProperty("orientation");
     expect(manifest.background_color).toBe("#ffffff");
     expect(manifest.theme_color).toBe("#ffffff");
     expect(manifest.color_scheme_dark?.background_color).toBe("#303030");
