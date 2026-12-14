@@ -900,7 +900,14 @@
       "expandedHelp": "Keep activity details expanded by default.",
       "summaryHelp": "Show changed files and line counts.",
       "diffHelp": "Show code changes directly in the conversation.",
-      "collapsedHelp": "Keep code changes folded until you open them."
+      "collapsedHelp": "Keep code changes folded until you open them.",
+      "streamWordHelp": "Reveal streamed replies smoothly word by word, or character by character in CJK.",
+      "streamLetterHelp": "Reveal streamed replies smoothly one character at a time.",
+      "streamPhraseHelp": "Reveal each phrase together once complete. Code still streams smoothly by character.",
+      "streamPreviewPrompt": "Write the opening of a short story about a lighthouse.",
+      "streamPreviewText": "The lighthouse had not been lit in forty years, yet every night at nine the keeper climbed the stairs. He wiped the glass, checked the brass, and watched the dark sea for a ship that never came. Tonight, far out, a light answered.",
+      "streamPlay": "Play preview",
+      "streamPause": "Pause preview"
     },
     "readingTextSize": {
       "small": "Small reading text",
@@ -949,7 +956,8 @@
       "transcriptionModel": "Model",
       "transcriptionLanguage": "Language",
       "voiceDuration": "Maximum duration (seconds)",
-      "voiceUpload": "Maximum upload size (MB)"
+      "voiceUpload": "Maximum upload size (MB)",
+      "streamingText": "Streaming text"
     },
     "help": {
       "codeWrap": "Wrap long code lines for easier reading.",
@@ -1123,7 +1131,10 @@
       "notConfigured": "Not configured",
       "pending": "Pending",
       "restartingEngine": "Restarting",
-      "needsSetup": "Needs setup"
+      "needsSetup": "Needs setup",
+      "streamWord": "Word",
+      "streamLetter": "Letter",
+      "streamPhrase": "Phrase"
     },
     "status": {
       "loading": "Loading settings",
@@ -2427,7 +2438,8 @@
     "fileEditShowMoreLines": "Show {{count}} more lines",
     "fileEditShowFewerLines": "Show fewer lines",
     "fileEditOpenFile": "Open file",
-    "fileEditDiffTruncated": "Diff truncated. Open the file for the full change."
+    "fileEditDiffTruncated": "Diff truncated. Open the file for the full change.",
+    "assistantAnswerReady": "Assistant finished replying"
   },
   "recovery": {
     "details": "Details",

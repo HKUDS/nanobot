@@ -3,10 +3,12 @@ import {
   isValidElement,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
 } from "react";
+import { MotionGlobalConfig, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Check, Globe2 } from "@/icons";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
@@ -25,6 +27,11 @@ import { DisplayMath } from "@/components/DisplayMath";
 import { AttachmentTile } from "@/components/AttachmentTile";
 import { MarkdownCodeBlock } from "@/components/markdown-diagrams/MarkdownCodeBlock";
 import { MarkdownCodeContext } from "@/components/markdown-diagrams/context";
+import {
+  AnimatedInlineChildren,
+  StreamingBlurContext,
+  type StreamingBlurContextValue,
+} from "@/components/StreamingBlurText";
 import { WebLink } from "@/components/WebLink";
 import {
   INLINE_REFERENCE_HIGHLIGHT_COLOR,
@@ -45,6 +52,11 @@ import { inferMediaKind } from "@/lib/media";
 import { browserSafeFaviconUrls } from "@/lib/provider-brand";
 import { remarkCjkAutolinks } from "@/lib/remark-cjk-autolinks";
 import { remarkTexMath } from "@/lib/remark-tex-math";
+import {
+  stabilizeStreamingMarkdown,
+  STREAM_REVEAL_DEFAULTS,
+  type StreamRevealUnit,
+} from "@/lib/streaming-reveal";
 import { cn } from "@/lib/utils";
 
 import "streamdown/styles.css";
@@ -55,6 +67,7 @@ interface MarkdownTextRendererProps {
   highlightCode?: boolean;
   streaming?: boolean;
   preserveStreamingLayout?: boolean;
+  blurUnit?: StreamRevealUnit;
   onOpenFilePreview?: (path: string) => void;
   /** Read-only documents must not load embedded resources or use chat routing. */
   documentPath?: string;
@@ -554,10 +567,46 @@ export default function MarkdownTextRenderer({
   highlightCode = true,
   streaming = false,
   preserveStreamingLayout = false,
+  blurUnit,
   onOpenFilePreview,
   documentPath,
 }: MarkdownTextRendererProps) {
   const { t } = useTranslation();
+  const reducedMotion = useReducedMotion() === true;
+  const skipAnimations = Boolean(MotionGlobalConfig.skipAnimations);
+  const blurConfigured = Boolean(blurUnit) && !skipAnimations;
+  const [blurSettling, setBlurSettling] = useState(false);
+  if (streaming && blurConfigured && !blurSettling) {
+    setBlurSettling(true);
+  }
+  const blurActive = blurConfigured && (streaming || blurSettling);
+  const preSettledPassRef = useRef(
+    !streaming || children.length > STREAM_REVEAL_DEFAULTS.initialAnimateMaxChars,
+  );
+
+  useEffect(() => {
+    preSettledPassRef.current = false;
+  });
+
+  useEffect(() => {
+    if (!blurConfigured || streaming || !blurSettling) return;
+    const waitMs = (reducedMotion
+      ? STREAM_REVEAL_DEFAULTS.reducedMotionDurationMs
+      : STREAM_REVEAL_DEFAULTS.blurInDurationMs) + 40;
+    const timer = window.setTimeout(() => setBlurSettling(false), waitMs);
+    return () => window.clearTimeout(timer);
+  }, [blurConfigured, blurSettling, children, reducedMotion, streaming]);
+
+  const blurContextValue = useMemo<StreamingBlurContextValue>(
+    () => ({
+      active: blurActive,
+      unit: blurUnit ?? "letter",
+      reducedMotion,
+      preSettledPassRef,
+    }),
+    [blurActive, blurUnit, reducedMotion],
+  );
+
   const [mathPlugin, setMathPlugin] = useState(() => loadedMathPlugin);
   const needsMath = /\$|\\[([]/.test(children);
   useEffect(() => {
@@ -690,6 +739,50 @@ export default function MarkdownTextRenderer({
           </WebLink>
         );
       },
+      p({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        const list = Children.toArray(markdownChildren).filter((child) => child !== "");
+        if (list.length === 1 && isValidElement<{ node?: { tagName?: string } }>(list[0]) && list[0].props.node?.tagName === "img") {
+          return <>{markdownChildren}</>;
+        }
+        return <p {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></p>;
+      },
+      h1({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        return <h1 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h1>;
+      },
+      h2({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        return <h2 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h2>;
+      },
+      h3({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        return <h3 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h3>;
+      },
+      h4({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        return <h4 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h4>;
+      },
+      h5({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        return <h5 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h5>;
+      },
+      h6({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        return <h6 {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></h6>;
+      },
+      blockquote({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        return <blockquote {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></blockquote>;
+      },
+      td({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        return <td {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></td>;
+      },
+      th({ children: markdownChildren, node: _node, ...props }) {
+        void _node;
+        return <th {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></th>;
+      },
       span({ children: spanChildren, className: spanClassName, node: _node, ...props }) {
         void _node;
         if (spanClassName?.split(" ").includes("katex-display")) {
@@ -701,15 +794,15 @@ export default function MarkdownTextRenderer({
       // semantics for accessibility and predictable typography.
       strong({ children: markdownChildren, node: _node, ...props }) {
         void _node;
-        return <strong {...props}>{markdownChildren}</strong>;
+        return <strong {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></strong>;
       },
       em({ children: markdownChildren, node: _node, ...props }) {
         void _node;
-        return <em {...props}>{markdownChildren}</em>;
+        return <em {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></em>;
       },
       del({ children: markdownChildren, node: _node, ...props }) {
         void _node;
-        return <del {...props}>{markdownChildren}</del>;
+        return <del {...props}><AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren></del>;
       },
       table({ children: tableChildren, node: _node, ...props }) {
         void _node;
@@ -770,7 +863,7 @@ export default function MarkdownTextRenderer({
                 : "[&>p]:inline",
             )}
           >
-            {markdownChildren}
+            <AnimatedInlineChildren>{markdownChildren}</AnimatedInlineChildren>
           </li>
         );
       },
@@ -845,11 +938,19 @@ export default function MarkdownTextRenderer({
   );
 
   const codeContextValue = useMemo(
-    () => ({ streaming, highlight: highlightCode }),
-    [streaming, highlightCode],
+    () => ({ streaming, highlight: highlightCode, blurStreaming: streaming && blurConfigured }),
+    [streaming, highlightCode, blurConfigured],
   );
 
+  const preparedSource = streaming
+    ? remend(
+        blurConfigured ? stabilizeStreamingMarkdown(children, true) : children,
+        REMEND_OPTIONS,
+      )
+    : children;
+
   return (
+    <StreamingBlurContext.Provider value={blurContextValue}>
     <MarkdownCodeContext.Provider value={codeContextValue}>
     <Streamdown
       key={needsMath && mathPlugin ? "math" : "text"}
@@ -865,7 +966,8 @@ export default function MarkdownTextRenderer({
       components={components}
       className={cn(
         "markdown-content prose max-w-none dark:prose-invert",
-        streaming && "markdown-streaming",
+        (streaming || blurActive) && "markdown-streaming",
+        blurActive && "markdown-blur-in",
         "prose-blockquote:my-3 prose-blockquote:border-l-2 prose-blockquote:font-normal",
         "prose-blockquote:not-italic prose-blockquote:text-foreground/80",
         "prose-a:text-content-link prose-a:underline-offset-2 hover:prose-a:text-content-link-hover",
@@ -876,8 +978,9 @@ export default function MarkdownTextRenderer({
       )}
     >
       {/* Repair follows generation, independently of the preserved layout mode. */}
-      {streaming ? remend(children, REMEND_OPTIONS) : children}
+      {preparedSource}
     </Streamdown>
     </MarkdownCodeContext.Provider>
+    </StreamingBlurContext.Provider>
   );
 }

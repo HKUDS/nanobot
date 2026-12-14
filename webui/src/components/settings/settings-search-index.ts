@@ -67,6 +67,16 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     helpKeys: ["settings.help.codeWrap"],
   },
   {
+    id: "appearance:streaming-text",
+    section: "appearance",
+    labelKey: "settings.rows.streamingText",
+    helpKeys: [
+      "settings.appearance.streamLetterHelp",
+      "settings.appearance.streamWordHelp",
+      "settings.appearance.streamPhraseHelp",
+    ],
+  },
+  {
     id: "appearance:language",
     section: "appearance",
     labelKey: "settings.rows.language",

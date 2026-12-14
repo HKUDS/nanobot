@@ -900,7 +900,14 @@
       "expandedHelp": "Mantenha os detalhes de atividade expandidos por padrão.",
       "summaryHelp": "Mostre os arquivos alterados e a contagem de linhas.",
       "diffHelp": "Mostre as alterações de código diretamente na conversa.",
-      "collapsedHelp": "Mantenha as alterações de código recolhidas até você abri-las."
+      "collapsedHelp": "Mantenha as alterações de código recolhidas até você abri-las.",
+      "streamWordHelp": "Revela respostas em streaming suavemente palavra por palavra, ou caractere por caractere em CJK.",
+      "streamLetterHelp": "Revela respostas em streaming suavemente um caractere por vez.",
+      "streamPhraseHelp": "Revela cada frase completa de uma vez. Código continua aparecendo caractere por caractere.",
+      "streamPreviewPrompt": "Escreva a abertura de um conto sobre um farol.",
+      "streamPreviewText": "O farol não era aceso havia quarenta anos, mas toda noite às nove o guardião subia as escadas. Ele limpava o vidro, conferia o latão e observava o mar escuro à espera de um navio que nunca chegava. Esta noite, bem ao longe, uma luz respondeu.",
+      "streamPlay": "Reproduzir prévia",
+      "streamPause": "Pausar prévia"
     },
     "readingTextSize": {
       "small": "Texto de leitura pequeno",
@@ -949,7 +956,8 @@
       "transcriptionModel": "Modelo",
       "transcriptionLanguage": "Idioma",
       "voiceDuration": "Duração máxima (segundos)",
-      "voiceUpload": "Tamanho máximo de upload (MB)"
+      "voiceUpload": "Tamanho máximo de upload (MB)",
+      "streamingText": "Texto em streaming"
     },
     "help": {
       "codeWrap": "Quebre linhas longas de código para facilitar a leitura.",
@@ -1123,7 +1131,10 @@
       "notConfigured": "Não configurado",
       "pending": "Pendente",
       "restartingEngine": "Reiniciando",
-      "needsSetup": "Requer configuração"
+      "needsSetup": "Requer configuração",
+      "streamWord": "Palavra",
+      "streamLetter": "Letra",
+      "streamPhrase": "Frase"
     },
     "status": {
       "loading": "Carregando configurações",
@@ -2427,7 +2438,8 @@
     "activitySummaryEdits_one": "{{count}} arquivo",
     "activitySummaryEdits_other": "{{count}} arquivos",
     "activitySummarySubagents_one": "{{count}} subtarefa",
-    "activitySummarySubagents_other": "{{count}} subtarefas"
+    "activitySummarySubagents_other": "{{count}} subtarefas",
+    "assistantAnswerReady": "Resposta do assistente concluída"
   },
   "recovery": {
     "details": "Detalhes",

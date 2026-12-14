@@ -4,6 +4,7 @@ import { Component, Suspense, lazy, memo, startTransition, useEffect, useMemo, u
 import { useTranslation } from "react-i18next";
 
 import { MorphCopyIcon } from "@/components/ui/motion-primitives";
+import { StreamingPlainText } from "@/components/StreamingBlurText";
 
 import { useThemeValue } from "@/hooks/useTheme";
 import { hasAnsi, parseAnsiSegments, stripAnsi } from "@/lib/ansi";
@@ -20,6 +21,8 @@ interface CodeBlockProps {
   copyAdjacentAction?: ReactNode;
   highlight?: boolean;
   ansi?: boolean;
+  streamingBlur?: boolean;
+  streamingPaced?: boolean;
   showLineNumbers?: boolean;
   wrapLongLines?: boolean;
   viewportHighlight?: boolean;
@@ -76,6 +79,7 @@ function CodeTextBlock({
   code,
   chrome,
   showLineNumbers,
+  wrapLongLines = true,
   testId,
   className,
   renderText = renderPlainText,
@@ -84,6 +88,7 @@ function CodeTextBlock({
   code: string;
   chrome: "default" | "none";
   showLineNumbers: boolean;
+  wrapLongLines?: boolean;
   testId: string;
   className?: string;
   renderText?: (value: string) => ReactNode;
@@ -95,7 +100,7 @@ function CodeTextBlock({
       className={cn(
         "m-0 bg-transparent font-mono text-code text-foreground/90",
         compact ? "overflow-visible" : "overflow-x-auto",
-        showLineNumbers ? "whitespace-pre" : "whitespace-pre-wrap",
+        showLineNumbers || !wrapLongLines ? "whitespace-pre" : "whitespace-pre-wrap",
         chrome === "default"
           ? "py-4 pl-5 pr-[var(--code-action-gutter,3.5rem)]"
           : compact ? "py-3 pl-2 pr-4" : "p-3",
@@ -139,6 +144,8 @@ export const CodeBlock = memo(function CodeBlock({
   copyAdjacentAction,
   highlight = true,
   ansi = true,
+  streamingBlur = false,
+  streamingPaced = false,
   showLineNumbers = false,
   wrapLongLines = true,
   viewportHighlight = false,
@@ -191,8 +198,26 @@ export const CodeBlock = memo(function CodeBlock({
   }, [code, deferHighlight]);
   const { copied, copy: onCopy } = useCopyFeedback(plainCode);
   const copyLabel = copied ? t("code.copied") : t("code.copyAria");
-  const plainBlock = <CodeTextBlock code={code} chrome={chrome} showLineNumbers={showLineNumbers}
-    testId="plain-code-fallback" compact={useViewportHighlight} />;
+  const plainBlock = (
+    <CodeTextBlock
+      code={code}
+      chrome={chrome}
+      showLineNumbers={showLineNumbers}
+      wrapLongLines={wrapLongLines}
+      testId="plain-code-fallback"
+      compact={useViewportHighlight}
+      renderText={streamingBlur
+        ? (value) => (
+            <StreamingPlainText
+              text={value}
+              streaming={streamingBlur}
+              enabled
+              paced={streamingPaced && !showLineNumbers}
+            />
+          )
+        : renderPlainText}
+    />
+  );
 
   return (
     <div

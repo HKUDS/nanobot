@@ -1,6 +1,7 @@
 import {
   useCallback,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -464,15 +465,47 @@ export function MessageBubble({
     );
   }
 
+  return (
+    <AssistantMessageBody
+      message={message}
+      contextMenu={contextMenu}
+      onOpenFilePreview={onOpenFilePreview}
+    />
+  );
+}
+
+function AssistantMessageBody({
+  message,
+  contextMenu,
+  onOpenFilePreview,
+}: {
+  message: UIMessage;
+  contextMenu?: ReactNode;
+  onOpenFilePreview?: (path: string) => void;
+}) {
+  const { t } = useTranslation();
   const assistantContent = message.content;
   const empty = assistantContent.trim().length === 0;
   const media = message.media ?? [];
   const reasoning = message.role === "assistant" ? message.reasoning ?? "" : "";
   const reasoningStreaming = !!(message.role === "assistant" && message.reasoningStreaming);
   const hasReasoning = reasoning.length > 0 || reasoningStreaming;
+  const [announceCompleted, setAnnounceCompleted] = useState(false);
+  const sawStreamingRef = useRef(!!message.isStreaming);
+  useEffect(() => {
+    if (message.isStreaming) {
+      sawStreamingRef.current = true;
+      setAnnounceCompleted(false);
+    } else if (sawStreamingRef.current && !empty) {
+      sawStreamingRef.current = false;
+      setAnnounceCompleted(true);
+    }
+  }, [empty, message.isStreaming]);
+
   return (
     <div
       data-assistant-message
+      aria-busy={message.isStreaming || undefined}
       className="group/assistant relative w-full text-reading"
     >
       {contextMenu}
@@ -489,7 +522,14 @@ export function MessageBubble({
         <InlineImageProvider>
           <div data-assistant-selectable={message.isStreaming ? undefined : "true"}>
             {message.renderAs === "text" ? (
-              <CodeBlock language="text" code={assistantContent} highlight={false} ansi={false} />
+              <CodeBlock
+                language="text"
+                code={assistantContent}
+                highlight={false}
+                ansi={false}
+                streamingBlur={!!message.isStreaming}
+                streamingPaced={!!message.isStreaming}
+              />
             ) : (
               /* A mode switch rebuilds Streamdown's subtree and moves the scroll anchor. */
               <MarkdownText
@@ -504,6 +544,11 @@ export function MessageBubble({
           {media.length > 0 ? <MessageMedia media={media} align="left" /> : null}
         </InlineImageProvider>
       )}
+      {announceCompleted ? (
+        <span role="status" aria-live="polite" className="sr-only">
+          {t("message.assistantAnswerReady")}
+        </span>
+      ) : null}
     </div>
   );
 }

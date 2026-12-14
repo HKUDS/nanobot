@@ -7,6 +7,9 @@ import {
   type ReactNode,
 } from "react";
 
+import { useLocalPreferences } from "@/hooks/useLocalPreferences";
+import { useStreamingBuffer } from "@/hooks/useStreamingBuffer";
+import type { StreamRevealUnit } from "@/lib/streaming-reveal";
 import { cn } from "@/lib/utils";
 
 interface MarkdownTextProps {
@@ -14,6 +17,8 @@ interface MarkdownTextProps {
   className?: string;
   streaming?: boolean;
   preserveStreamingLayout?: boolean;
+  /** Override the stored streaming reveal unit (e.g. live Appearance preview). */
+  streamingUnit?: StreamRevealUnit;
   onOpenFilePreview?: (path: string) => void;
   documentPath?: string;
 }
@@ -27,6 +32,7 @@ const MemoizedMarkdownRenderer = memo(function MemoizedMarkdownRenderer({
   highlightCode,
   streaming,
   preserveStreamingLayout,
+  blurUnit,
   onOpenFilePreview,
   documentPath,
 }: {
@@ -35,6 +41,7 @@ const MemoizedMarkdownRenderer = memo(function MemoizedMarkdownRenderer({
   highlightCode: boolean;
   streaming: boolean;
   preserveStreamingLayout: boolean;
+  blurUnit?: StreamRevealUnit;
   onOpenFilePreview?: (path: string) => void;
   documentPath?: string;
 }) {
@@ -44,6 +51,7 @@ const MemoizedMarkdownRenderer = memo(function MemoizedMarkdownRenderer({
       highlightCode={highlightCode}
       streaming={streaming}
       preserveStreamingLayout={preserveStreamingLayout}
+      blurUnit={blurUnit}
       onOpenFilePreview={onOpenFilePreview}
       documentPath={documentPath}
     >
@@ -82,12 +90,22 @@ export function MarkdownText({
   className,
   streaming = false,
   preserveStreamingLayout = false,
+  streamingUnit,
   onOpenFilePreview,
   documentPath,
 }: MarkdownTextProps) {
-  const renderedSource = children;
-  const renderPhase = streaming ? "streaming" : "complete";
-  const highlightCode = !streaming;
+  const { streamingTextMode } = useLocalPreferences();
+  const revealUnit: StreamRevealUnit = streamingUnit ?? streamingTextMode;
+
+  const buffer = useStreamingBuffer(children, streaming, {
+    unit: revealUnit,
+    enabled: true,
+  });
+
+  const renderedSource = buffer.text;
+  const effectiveStreaming = buffer.active;
+  const renderPhase = effectiveStreaming ? "streaming" : "complete";
+  const highlightCode = !effectiveStreaming;
 
   useEffect(() => {
     if (streaming) void preloadMarkdownText();
@@ -98,7 +116,7 @@ export function MarkdownText({
       data-theme-ink
       className={cn(
         "whitespace-pre-wrap break-words text-reading text-foreground/92",
-        streaming && "streaming-text-fallback",
+        effectiveStreaming && "streaming-text-fallback",
         className,
       )}
     >
@@ -106,15 +124,29 @@ export function MarkdownText({
     </div>
   );
 
+  const suspenseFallback = effectiveStreaming ? (
+    <div
+      data-theme-ink
+      className={cn(
+        "whitespace-pre-wrap break-words text-reading text-foreground/92 opacity-0",
+        "streaming-text-fallback",
+        className,
+      )}
+    >
+      {renderedSource}
+    </div>
+  ) : plainFallback;
+
   return (
     <MarkdownRendererBoundary resetKey={renderPhase} fallback={plainFallback}>
-      <Suspense fallback={plainFallback}>
+      <Suspense fallback={suspenseFallback}>
         <MemoizedMarkdownRenderer
           source={renderedSource}
           className={className}
           highlightCode={highlightCode}
-          streaming={streaming}
+          streaming={effectiveStreaming}
           preserveStreamingLayout={preserveStreamingLayout}
+          blurUnit={revealUnit}
           onOpenFilePreview={onOpenFilePreview}
           documentPath={documentPath}
         />

@@ -90,4 +90,24 @@ describe("local preferences", () => {
     writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, browserNotifications: true });
     expect(readLocalPreferences().browserNotifications).toBe(true);
   });
+
+  it("validates streaming text modes and falls back to letter for unknown values", () => {
+    expect(DEFAULT_LOCAL_PREFS.streamingTextMode).toBe("letter");
+    expect(readLocalPreferences().streamingTextMode).toBe("letter");
+
+    for (const mode of ["letter", "word", "phrase"] as const) {
+      localStorage.clear();
+      writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, streamingTextMode: mode });
+      expect(readLocalPreferences().streamingTextMode).toBe(mode);
+    }
+
+    for (const invalid of [undefined, "off", "decode", "rise", 42, null]) {
+      localStorage.clear();
+      localStorage.setItem(
+        LOCAL_PREFS_STORAGE_KEY,
+        JSON.stringify({ schemaVersion: 1, streamingTextMode: invalid }),
+      );
+      expect(readLocalPreferences().streamingTextMode).toBe("letter");
+    }
+  });
 });
