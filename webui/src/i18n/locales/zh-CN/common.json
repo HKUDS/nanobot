@@ -892,7 +892,7 @@
       "customSize": "自定义字号",
       "customRange": "支持 {{min}}–{{max}} px 整数。\n代码随正文缩放，输入框最小 16px。",
       "customInvalid": "请输入 {{min}}–{{max}} px 的整数。\n当前仍使用 {{size}} px。",
-      "previewText": "清晰的文字，舒服的节奏。让每一个想法，都有自在展开的空间。",
+      "previewText": "那座灯塔已经四十年没有亮过了，但每晚九点，守塔人依然会沿着旋梯走上去。他擦净玻璃，检查黄铜灯座，望向漆黑的海面，等待一艘从未归来的船。今晚，遥远的海平线上，有一束光回应了他。",
       "previewPlaceholder": "接下来，想聊点什么？",
       "process": "过程展示",
       "processHelp": "选择 nanobot 工作时展示多少细节。",
@@ -900,7 +900,13 @@
       "expandedHelp": "默认展开工具活动与子任务详情。",
       "summaryHelp": "显示修改文件和增删行数。",
       "diffHelp": "在对话中直接展示代码差异。",
-      "collapsedHelp": "默认收起代码差异，需要时点开。"
+      "collapsedHelp": "默认收起代码差异，需要时点开。",
+      "streamWordHelp": "流式回复平滑按词淡入（中文自动按字），贴近阅读节奏。",
+      "streamLetterHelp": "流式回复平滑逐字淡入，响应细密连贯。",
+      "streamPhraseHelp": "等每个短句完整到达后整体柔化淡入；代码块仍按字平滑显示。",
+      "streamPreviewPrompt": "写一段关于灯塔的故事开头。",
+      "streamPlay": "播放预览",
+      "streamPause": "暂停预览"
     },
     "readingTextSize": {
       "small": "阅读字号：小",
@@ -949,7 +955,8 @@
       "transcriptionModel": "模型",
       "transcriptionLanguage": "语言",
       "voiceDuration": "最长时长（秒）",
-      "voiceUpload": "最大上传大小（MB）"
+      "voiceUpload": "最大上传大小（MB）",
+      "streamingText": "流式文字"
     },
     "help": {
       "codeWrap": "长代码自动换行，方便阅读",
@@ -1123,7 +1130,10 @@
       "notConfigured": "未配置",
       "pending": "等待中",
       "restartingEngine": "正在重启",
-      "needsSetup": "需要设置"
+      "needsSetup": "需要设置",
+      "streamWord": "按词",
+      "streamLetter": "按字",
+      "streamPhrase": "按句"
     },
     "status": {
       "loading": "正在加载设置",
@@ -2427,7 +2437,8 @@
     "fileEditShowMoreLines": "显示剩余 {{count}} 行",
     "fileEditShowFewerLines": "收起部分行",
     "fileEditOpenFile": "打开文件",
-    "fileEditDiffTruncated": "仅显示部分差异，打开文件可查看完整内容。"
+    "fileEditDiffTruncated": "仅显示部分差异，打开文件可查看完整内容。",
+    "assistantAnswerReady": "助手回复已完成"
   },
   "recovery": {
     "details": "详情",

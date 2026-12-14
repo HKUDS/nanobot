@@ -832,7 +832,7 @@
       "customSize": "사용자 지정 글자 크기",
       "customRange": "{{min}}~{{max}} px 사이의 정수를 입력하세요.\n코드는 본문에 맞춰 조절되며, 입력란은 최소 16px을 유지합니다.",
       "customInvalid": "{{min}}~{{max}} px 사이의 정수를 사용하세요.\n본문은 현재 {{size}} px로 유지됩니다.",
-      "previewText": "명확한 글과 편안한 읽기. 이 공간을 나에게 맞게 꾸며 보세요.",
+      "previewText": "그 등대는 사십 년 동안 한 번도 불이 켜지지 않았다. 그래도 매일 밤 아홉 시면 등대지기는 계단을 올라 유리를 닦고 황동을 살피며, 결코 돌아오지 않는 배를 어두운 바다 너머로 바라보았다. 오늘 밤, 저 먼 수평선에서 한 줄기 빛이 답했다.",
       "previewPlaceholder": "어디서부터 시작할까요?",
       "process": "활동 표시",
       "processHelp": "nanobot이 작업하는 동안 표시할 세부 정보의 양을 선택하세요.",
@@ -840,7 +840,13 @@
       "expandedHelp": "활동 세부 정보를 기본으로 펼쳐 둡니다.",
       "summaryHelp": "변경된 파일과 줄 수를 표시합니다.",
       "diffHelp": "코드 변경 내용을 대화에 바로 표시합니다.",
-      "collapsedHelp": "코드 변경 내용은 직접 열 때까지 접어 둡니다."
+      "collapsedHelp": "코드 변경 내용은 직접 열 때까지 접어 둡니다.",
+      "streamWordHelp": "스트리밍 응답을 단어 단위로 부드럽게 표시합니다(한중일 문자는 글자 단위).",
+      "streamLetterHelp": "스트리밍 응답을 한 글자씩 부드럽게 표시합니다.",
+      "streamPhraseHelp": "각 구절이 완성될 때마다 함께 표시합니다. 코드는 계속 글자 단위로 표시합니다.",
+      "streamPreviewPrompt": "등대에 관한 짧은 이야기의 첫 문단을 써 줘.",
+      "streamPlay": "미리보기 재생",
+      "streamPause": "미리보기 일시정지"
     },
     "readingTextSize": {
       "small": "읽기 글자 크기: 작게",
@@ -889,7 +895,8 @@
       "transcriptionModel": "모델",
       "transcriptionLanguage": "언어",
       "voiceDuration": "최대 길이(초)",
-      "voiceUpload": "최대 업로드 크기(MB)"
+      "voiceUpload": "최대 업로드 크기(MB)",
+      "streamingText": "스트리밍 텍스트"
     },
     "help": {
       "codeWrap": "긴 코드를 줄바꿈해 읽기 쉽게 표시합니다.",
@@ -929,7 +936,10 @@
       "notConfigured": "설정 안 됨",
       "pending": "대기 중",
       "restartingEngine": "다시 시작 중",
-      "needsSetup": "설정 필요"
+      "needsSetup": "설정 필요",
+      "streamWord": "단어",
+      "streamLetter": "글자",
+      "streamPhrase": "구절"
     },
     "status": {
       "loading": "설정을 불러오는 중",
@@ -2427,7 +2437,8 @@
     "activitySummaryEdits_one": "파일 {{count}}개",
     "activitySummaryEdits_other": "파일 {{count}}개",
     "activitySummarySubagents_one": "하위 작업 {{count}}개",
-    "activitySummarySubagents_other": "하위 작업 {{count}}개"
+    "activitySummarySubagents_other": "하위 작업 {{count}}개",
+    "assistantAnswerReady": "어시스턴트 응답이 완료되었습니다"
   },
   "recovery": {
     "details": "자세히",

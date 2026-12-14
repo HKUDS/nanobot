@@ -832,7 +832,7 @@
       "customSize": "文字サイズを指定",
       "customRange": "{{min}}～{{max}} px の整数を入力してください。\nコードは本文に合わせて拡大縮小され、入力欄は最低 16px を保ちます。",
       "customInvalid": "{{min}}～{{max}} px の整数を指定してください。\n現在の文字サイズは {{size}} px のままです。",
-      "previewText": "明快な言葉と、心地よい読みやすさ。この空間を、あなたらしく。",
+      "previewText": "その灯台は四十年間一度も灯されなかった。それでも毎晩九時になると、灯台守は階段を上り、ガラスを拭き、真鍮を確かめ、決して戻らない船を暗い海の向こうに探した。今夜、遠くの水平線からひとつの光が応えた。",
       "previewPlaceholder": "何から始めましょうか？",
       "process": "処理状況の表示",
       "processHelp": "nanobot の作業中に表示する詳細の量を選びます。",
@@ -840,7 +840,13 @@
       "expandedHelp": "処理の詳細を既定で展開します。",
       "summaryHelp": "変更されたファイルと行数を表示します。",
       "diffHelp": "コードの変更を会話内に直接表示します。",
-      "collapsedHelp": "コードの変更は、開くまで折りたたんでおきます。"
+      "collapsedHelp": "コードの変更は、開くまで折りたたんでおきます。",
+      "streamWordHelp": "応答を単語単位で滑らかにぼかし解除表示します（日本語や中国語は文字単位）。",
+      "streamLetterHelp": "応答を1文字ずつ滑らかにぼかし解除表示します。",
+      "streamPhraseHelp": "句読点までのまとまりが揃ってから表示します。コードは文字単位のまま表示します。",
+      "streamPreviewPrompt": "灯台についての短い物語の書き出しを書いてください。",
+      "streamPlay": "プレビューを再生",
+      "streamPause": "プレビューを一時停止"
     },
     "readingTextSize": {
       "small": "本文の文字サイズ：小",
@@ -889,7 +895,8 @@
       "transcriptionModel": "モデル",
       "transcriptionLanguage": "言語",
       "voiceDuration": "最大時間（秒）",
-      "voiceUpload": "最大アップロードサイズ（MB）"
+      "voiceUpload": "最大アップロードサイズ（MB）",
+      "streamingText": "ストリーミング表示"
     },
     "help": {
       "codeWrap": "長いコードを折り返して読みやすくします。",
@@ -929,7 +936,10 @@
       "notConfigured": "未設定",
       "pending": "保留中",
       "restartingEngine": "再起動中",
-      "needsSetup": "設定が必要"
+      "needsSetup": "設定が必要",
+      "streamWord": "単語",
+      "streamLetter": "文字",
+      "streamPhrase": "フレーズ"
     },
     "status": {
       "loading": "設定を読み込んでいます",
@@ -2427,7 +2437,8 @@
     "activitySummaryEdits_one": "ファイル {{count}} 件",
     "activitySummaryEdits_other": "ファイル {{count}} 件",
     "activitySummarySubagents_one": "サブタスク {{count}} 件",
-    "activitySummarySubagents_other": "サブタスク {{count}} 件"
+    "activitySummarySubagents_other": "サブタスク {{count}} 件",
+    "assistantAnswerReady": "アシスタントの返信が完了しました"
   },
   "recovery": {
     "details": "詳細",

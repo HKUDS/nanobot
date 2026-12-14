@@ -832,7 +832,7 @@
       "customSize": "Taille du texte personnalisée",
       "customRange": "Saisissez un nombre entier entre {{min}} et {{max}} px.\nLe code suit la taille du texte ; le champ de saisie reste à 16px minimum.",
       "customInvalid": "Utilisez un nombre entier entre {{min}} et {{max}} px.\nLe texte reste à {{size}} px.",
-      "previewText": "Des mots clairs, une lecture agréable. Faites de cet espace le vôtre.",
+      "previewText": "Le phare n'avait pas été allumé depuis quarante ans, pourtant chaque soir à neuf heures le gardien montait les marches. Il essuyait la vitre, vérifiait le laiton et scrutait la mer sombre pour un navire qui ne venait jamais. Ce soir, au loin, une lumière a répondu.",
       "previewPlaceholder": "Par où commencer ?",
       "process": "Affichage de l’activité",
       "processHelp": "Choisissez le niveau de détail affiché pendant que nanobot travaille.",
@@ -840,7 +840,13 @@
       "expandedHelp": "Gardez les détails de l’activité développés par défaut.",
       "summaryHelp": "Affichez les fichiers modifiés et le nombre de lignes.",
       "diffHelp": "Affichez les changements de code directement dans la conversation.",
-      "collapsedHelp": "Gardez les changements de code repliés jusqu’à leur ouverture."
+      "collapsedHelp": "Gardez les changements de code repliés jusqu’à leur ouverture.",
+      "streamWordHelp": "Affiche les réponses mot par mot avec un fondu doux, ou caractère par caractère en CJK.",
+      "streamLetterHelp": "Affiche les réponses caractère par caractère avec une apparition fluide.",
+      "streamPhraseHelp": "Affiche chaque segment complet en une fois. Le code continue d'apparaître caractère par caractère.",
+      "streamPreviewPrompt": "Écris le début d'une courte histoire sur un phare.",
+      "streamPlay": "Lire l'aperçu",
+      "streamPause": "Mettre en pause l'aperçu"
     },
     "readingTextSize": {
       "small": "Texte de lecture : petit",
@@ -889,7 +895,8 @@
       "transcriptionModel": "Modèle",
       "transcriptionLanguage": "Langue",
       "voiceDuration": "Durée maximale (secondes)",
-      "voiceUpload": "Taille maximale d’envoi (Mo)"
+      "voiceUpload": "Taille maximale d’envoi (Mo)",
+      "streamingText": "Texte en continu"
     },
     "help": {
       "codeWrap": "Renvoyez les longues lignes de code à la ligne pour faciliter la lecture.",
@@ -929,7 +936,10 @@
       "notConfigured": "Non configuré",
       "pending": "En attente",
       "restartingEngine": "Redémarrage",
-      "needsSetup": "Configuration requise"
+      "needsSetup": "Configuration requise",
+      "streamWord": "Mot",
+      "streamLetter": "Lettre",
+      "streamPhrase": "Phrase"
     },
     "status": {
       "loading": "Chargement des réglages",
@@ -2427,7 +2437,8 @@
     "activitySummaryEdits_one": "{{count}} fichier",
     "activitySummaryEdits_other": "{{count}} fichiers",
     "activitySummarySubagents_one": "{{count}} sous-tâche",
-    "activitySummarySubagents_other": "{{count}} sous-tâches"
+    "activitySummarySubagents_other": "{{count}} sous-tâches",
+    "assistantAnswerReady": "La réponse de l'assistant est terminée"
   },
   "recovery": {
     "details": "Détails",

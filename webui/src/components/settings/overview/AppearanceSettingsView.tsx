@@ -114,16 +114,6 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
     <section>
       <SettingsSectionTitle>{t("settings.appearance.reading")}</SettingsSectionTitle>
       <ReadingSettings preferences={localPrefs} onChange={onChangeLocalPrefs} />
-      <div className="mt-2">
-        <SettingsGroup>
-          <SettingsRow targetId="appearance:code-wrap" title={t("settings.rows.codeWrap")} description={t("settings.help.codeWrap")}>
-            <ToggleButton checked={localPrefs.codeWrap}
-              onChange={(codeWrap) => onChangeLocalPrefs((previous) => ({ ...previous, codeWrap }))}
-              ariaLabel={t("settings.rows.codeWrap")}
-              label={t(localPrefs.codeWrap ? "settings.values.on" : "settings.values.off")} />
-          </SettingsRow>
-        </SettingsGroup>
-      </div>
     </section>
 
     <section>

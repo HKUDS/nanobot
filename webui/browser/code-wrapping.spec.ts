@@ -225,6 +225,9 @@ test("message lists and quotes retain their existing whitespace and scrolling", 
       const code = target.locator("code");
       const codeText = item.short ? "one  \ttwo" : text;
       await expect(code).toHaveText(codeText);
+      if (item.markdown.includes("- Second")) {
+        await expect(message).toContainText("Second");
+      }
       const result = await code.evaluate(node => {
         const target = node.closest("li, blockquote")!;
         const range = document.createRange();

@@ -832,7 +832,7 @@
       "customSize": "Ukuran teks kustom",
       "customRange": "Masukkan bilangan bulat dari {{min}} hingga {{max}} px.\nKode mengikuti ukuran teks; kolom input tetap minimal 16px.",
       "customInvalid": "Gunakan bilangan bulat dari {{min}} hingga {{max}} px.\nTeks tetap berukuran {{size}} px.",
-      "previewText": "Kata-kata yang jelas, nyaman dibaca. Jadikan ruang ini milik Anda.",
+      "previewText": "Mercusuar itu sudah empat puluh tahun tidak menyala, namun setiap malam pukul sembilan penjaganya tetap menaiki tangga. Ia menyeka kaca, memeriksa kuningan, dan menatap laut gelap menanti kapal yang tak pernah datang. Malam ini, jauh di sana, secercah cahaya menjawab.",
       "previewPlaceholder": "Dari mana kita mulai?",
       "process": "Tampilan aktivitas",
       "processHelp": "Pilih seberapa banyak detail yang ditampilkan saat nanobot bekerja.",
@@ -840,7 +840,13 @@
       "expandedHelp": "Perluas detail aktivitas secara default.",
       "summaryHelp": "Tampilkan berkas yang diubah dan jumlah baris.",
       "diffHelp": "Tampilkan perubahan kode langsung dalam percakapan.",
-      "collapsedHelp": "Lipat perubahan kode hingga Anda membukanya."
+      "collapsedHelp": "Lipat perubahan kode hingga Anda membukanya.",
+      "streamWordHelp": "Tampilkan balasan streaming dengan halus kata demi kata, atau karakter demi karakter untuk CJK.",
+      "streamLetterHelp": "Tampilkan balasan streaming dengan halus satu karakter setiap kali.",
+      "streamPhraseHelp": "Tampilkan setiap frasa sekaligus setelah lengkap. Kode tetap muncul halus per karakter.",
+      "streamPreviewPrompt": "Tulis pembuka cerita pendek tentang sebuah mercusuar.",
+      "streamPlay": "Putar pratinjau",
+      "streamPause": "Jeda pratinjau"
     },
     "readingTextSize": {
       "small": "Teks bacaan kecil",
@@ -889,7 +895,8 @@
       "transcriptionModel": "Model",
       "transcriptionLanguage": "Bahasa",
       "voiceDuration": "Durasi maksimum (detik)",
-      "voiceUpload": "Ukuran unggahan maksimum (MB)"
+      "voiceUpload": "Ukuran unggahan maksimum (MB)",
+      "streamingText": "Teks streaming"
     },
     "help": {
       "codeWrap": "Bungkus baris kode panjang agar mudah dibaca.",
@@ -929,7 +936,10 @@
       "notConfigured": "Belum dikonfigurasi",
       "pending": "Tertunda",
       "restartingEngine": "Memulai ulang",
-      "needsSetup": "Perlu penyiapan"
+      "needsSetup": "Perlu penyiapan",
+      "streamWord": "Kata",
+      "streamLetter": "Huruf",
+      "streamPhrase": "Frasa"
     },
     "status": {
       "loading": "Memuat pengaturan",
@@ -2427,7 +2437,8 @@
     "activitySummaryEdits_one": "{{count}} file",
     "activitySummaryEdits_other": "{{count}} file",
     "activitySummarySubagents_one": "{{count}} subtugas",
-    "activitySummarySubagents_other": "{{count}} subtugas"
+    "activitySummarySubagents_other": "{{count}} subtugas",
+    "assistantAnswerReady": "Balasan asisten selesai"
   },
   "recovery": {
     "details": "Detail",

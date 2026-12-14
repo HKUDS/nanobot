@@ -52,6 +52,10 @@ async function loadFixture() {
       const { AppearanceFixture } = await import("./appearance-fixture");
       return <AppearanceFixture />;
     }
+    case "streaming-blur-in": {
+      const { StreamingBlurInFixture } = await import("./streaming-blur-in-fixture");
+      return <StreamingBlurInFixture parameters={parameters} />;
+    }
     case "loaded-session-search": {
       const { LoadedSessionSearchFixture } = await import("./loaded-session-search-fixture");
       return <LoadedSessionSearchFixture />;

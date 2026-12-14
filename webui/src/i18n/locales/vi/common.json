@@ -832,7 +832,7 @@
       "customSize": "Cỡ chữ tùy chỉnh",
       "customRange": "Nhập số nguyên từ {{min}} đến {{max}} px.\nMã thay đổi theo cỡ chữ; ô nhập liệu luôn giữ tối thiểu 16px.",
       "customInvalid": "Hãy dùng số nguyên từ {{min}} đến {{max}} px.\nCỡ chữ vẫn giữ ở {{size}} px.",
-      "previewText": "Câu chữ rõ ràng, đọc thật thoải mái. Biến không gian này thành của riêng bạn.",
+      "previewText": "Ngọn hải đăng ấy đã bốn mươi năm không thắp sáng, vậy mà mỗi tối chín giờ người gác vẫn bước lên bậc thang. Ông lau sạch mặt kính, kiểm tra khung đồng và dõi ra biển đêm chờ con tàu chưa từng trở về. Đêm nay, ngoài khơi xa, một ánh đèn đã đáp lại.",
       "previewPlaceholder": "Chúng ta nên bắt đầu từ đâu?",
       "process": "Hiển thị hoạt động",
       "processHelp": "Chọn mức độ chi tiết hiển thị khi nanobot làm việc.",
@@ -840,7 +840,13 @@
       "expandedHelp": "Mặc định mở rộng chi tiết hoạt động.",
       "summaryHelp": "Hiển thị các tệp đã thay đổi và số dòng.",
       "diffHelp": "Hiển thị thay đổi mã ngay trong cuộc trò chuyện.",
-      "collapsedHelp": "Thu gọn thay đổi mã cho đến khi bạn mở ra."
+      "collapsedHelp": "Thu gọn thay đổi mã cho đến khi bạn mở ra.",
+      "streamWordHelp": "Hiển thị phản hồi mượt mà theo từng từ, hoặc từng ký tự với chữ CJK.",
+      "streamLetterHelp": "Hiển thị phản hồi mượt mà từng ký tự một.",
+      "streamPhraseHelp": "Hiển thị trọn từng cụm câu khi đã đủ. Mã nguồn vẫn hiện mượt theo từng ký tự.",
+      "streamPreviewPrompt": "Viết đoạn mở đầu một truyện ngắn về ngọn hải đăng.",
+      "streamPlay": "Phát xem trước",
+      "streamPause": "Tạm dừng xem trước"
     },
     "readingTextSize": {
       "small": "Cỡ chữ đọc nhỏ",
@@ -889,7 +895,8 @@
       "transcriptionModel": "Mô hình chuyển giọng nói",
       "transcriptionLanguage": "Ngôn ngữ",
       "voiceDuration": "Thời lượng tối đa (giây)",
-      "voiceUpload": "Kích thước tải lên tối đa (MB)"
+      "voiceUpload": "Kích thước tải lên tối đa (MB)",
+      "streamingText": "Văn bản truyền trực tiếp"
     },
     "help": {
       "codeWrap": "Ngắt dòng mã dài để dễ đọc.",
@@ -929,7 +936,10 @@
       "notConfigured": "Chưa cấu hình",
       "pending": "Đang chờ",
       "restartingEngine": "Đang khởi động lại",
-      "needsSetup": "Cần thiết lập"
+      "needsSetup": "Cần thiết lập",
+      "streamWord": "Từ",
+      "streamLetter": "Ký tự",
+      "streamPhrase": "Cụm từ"
     },
     "status": {
       "loading": "Đang tải cài đặt",
@@ -2427,7 +2437,8 @@
     "activitySummaryEdits_one": "{{count}} tệp",
     "activitySummaryEdits_other": "{{count}} tệp",
     "activitySummarySubagents_one": "{{count}} tác vụ con",
-    "activitySummarySubagents_other": "{{count}} tác vụ con"
+    "activitySummarySubagents_other": "{{count}} tác vụ con",
+    "assistantAnswerReady": "Trợ lý đã trả lời xong"
   },
   "recovery": {
     "details": "Chi tiết",

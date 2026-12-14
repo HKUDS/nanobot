@@ -892,7 +892,7 @@
       "customSize": "גודל טקסט מותאם אישית",
       "customRange": "הזינו מספר שלם בין {{min}} ל־{{max}} פיקסלים.\nגודל הקוד משתנה עם הטקסט. גודל הטקסט בעורך נשאר לפחות 16 פיקסלים.",
       "customInvalid": "הזינו מספר שלם בין {{min}} ל־{{max}} פיקסלים.\nגודל הטקסט נשאר {{size}} פיקסלים.",
-      "previewText": "טקסט ברור לקריאה נוחה. כאן אפשר להתאים את המראה להעדפות שלך.",
+      "previewText": "המגדלור לא הודלק ארבעים שנה, ובכל זאת מדי ערב בתשע עלה השומר במדרגות. הוא ניגב את הזכוכית, בדק את הפליז והביט אל הים החשוך בחיפוש אחר ספינה שמעולם לא הגיעה. הלילה, הרחק באופק, אור אחד השיב לו.",
       "previewPlaceholder": "במה נתחיל?",
       "process": "תצוגת פעילות",
       "processHelp": "בחרו כמה פרטים יוצגו בזמן ש־nanobot עובד.",
@@ -900,7 +900,13 @@
       "expandedHelp": "פרטי הפעילות מורחבים כברירת מחדל.",
       "summaryHelp": "הצגת הקבצים שהשתנו ומספר השורות.",
       "diffHelp": "הצגת השינויים בקוד ישירות בשיחה.",
-      "collapsedHelp": "שינויי הקוד מכווצים עד לפתיחתם."
+      "collapsedHelp": "שינויי הקוד מכווצים עד לפתיחתם.",
+      "streamWordHelp": "חושף תשובות זורמות מילה אחר מילה בעדינות, או תו אחר תו בשפות CJK.",
+      "streamLetterHelp": "חושף תשובות זורמות תו אחר תו באופן חלק.",
+      "streamPhraseHelp": "חושף כל ביטוי שלם בבת אחת עם השלמתו. קוד עדיין מוצג תו אחר תו.",
+      "streamPreviewPrompt": "כתוב פתיחה לסיפור קצר על מגדלור.",
+      "streamPlay": "נגן תצוגה מקדימה",
+      "streamPause": "השהה תצוגה מקדימה"
     },
     "readingTextSize": {
       "small": "קטן",
@@ -949,7 +955,8 @@
       "transcriptionModel": "מודל",
       "transcriptionLanguage": "שפה",
       "voiceDuration": "משך מרבי (בשניות)",
-      "voiceUpload": "גודל העלאה מרבי (MB)"
+      "voiceUpload": "גודל העלאה מרבי (MB)",
+      "streamingText": "טקסט זורם"
     },
     "help": {
       "codeWrap": "גלישת שורות קוד ארוכות לקריאה נוחה.",
@@ -1123,7 +1130,10 @@
       "notConfigured": "לא מוגדר",
       "pending": "בהמתנה",
       "restartingEngine": "מופעל מחדש",
-      "needsSetup": "נדרשת הגדרה"
+      "needsSetup": "נדרשת הגדרה",
+      "streamWord": "מילה",
+      "streamLetter": "תו",
+      "streamPhrase": "ביטוי"
     },
     "status": {
       "loading": "טוען הגדרות",
@@ -2436,7 +2446,8 @@
     "activitySummaryEdits_other": "{{count}} קבצים",
     "activitySummarySubagents_one": "משימת משנה {{count}}",
     "activitySummarySubagents_two": "{{count}} משימות משנה",
-    "activitySummarySubagents_other": "{{count}} משימות משנה"
+    "activitySummarySubagents_other": "{{count}} משימות משנה",
+    "assistantAnswerReady": "תשובת העוזר הושלמה"
   },
   "recovery": {
     "details": "פרטים",
