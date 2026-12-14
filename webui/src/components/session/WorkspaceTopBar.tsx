@@ -768,6 +768,36 @@ export function WorkspaceTopBar({
             </span>}
           </div>
         ) : null}
+
+        {inChat && activeSession?.session.parentSessionKey && !editing && !mobile ? (() => {
+          const parentKey = activeSession.session.parentSessionKey;
+          const parentEntry = intelligence.byKey.get(parentKey);
+          const parentName = activeSession.session.parentHandle
+            ? `@${activeSession.session.parentHandle}`
+            : parentEntry?.session.handle?.name
+              ? `@${parentEntry.session.handle.name}`
+              : parentEntry?.title ?? null;
+          const label = parentName
+            ? t("subagent.fromParent", { parent: parentName })
+            : t("subagent.fromParentFallback");
+          return parentEntry ? (
+            <button
+              type="button"
+              data-testid="topbar-parent-pill"
+              onClick={() => onSelectSession(parentKey)}
+              className="liquid-glass-capsule host-no-drag pointer-events-auto hidden h-7 max-w-[11rem] shrink-0 items-center truncate rounded-full px-2.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground md:inline-flex"
+            >
+              <span className="truncate">{label}</span>
+            </button>
+          ) : (
+            <span
+              data-testid="topbar-parent-pill"
+              className="liquid-glass-capsule pointer-events-auto hidden h-7 max-w-[11rem] shrink-0 items-center truncate rounded-full px-2.5 text-[11.5px] font-medium text-muted-foreground/75 md:inline-flex"
+            >
+              <span className="truncate">{label}</span>
+            </span>
+          );
+        })() : null}
       </div>
         );
       })()}

@@ -2672,5 +2672,24 @@
       "cancel": "Cancelar",
       "switchDirectory": "Trocar diretório"
     }
+  },
+  "subagent": {
+    "title": "Subtarefas ({{count}})",
+    "activeCount": "{{count}} ativas",
+    "openInChat": "Abrir no chat",
+    "stop": "Parar",
+    "openFailed": "Não foi possível abrir a subtarefa no chat",
+    "stopFailed": "Não foi possível parar a subtarefa",
+    "fromParent": "De {{parent}}",
+    "fromParentFallback": "Do chat principal",
+    "state": {
+      "queued": "Na fila",
+      "running": "Em execução",
+      "done": "Concluída",
+      "incomplete": "Incompleta",
+      "error": "Erro",
+      "cancelled": "Cancelada",
+      "interrupted": "Interrompida"
+    }
   }
 }

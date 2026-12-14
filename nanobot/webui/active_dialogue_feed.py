@@ -143,6 +143,10 @@ class ActiveDialogueFeed:
         if self._sessions is not None and (self._rows is not None or confirmed_removal):
             await shield_and_drain(self._refresh(keys))
 
+    async def mark_viewed(self, key: str) -> None:
+        if self._sessions is not None:
+            await shield_and_drain(self._refresh([key], hints={"viewed": True}))
+
     async def _refresh(self, keys: Sequence[str] | None, *, requester: ServerConnection | None = None,
                        hints: dict[str, bool] | None = None) -> bool:
         """Join panel hints to current public sessions; a visit only reads panel keys plus the visited key."""

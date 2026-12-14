@@ -2672,5 +2672,24 @@
       "cancel": "キャンセル",
       "switchDirectory": "ディレクトリ切り替え"
     }
+  },
+  "subagent": {
+    "title": "サブタスク ({{count}})",
+    "activeCount": "{{count}} 件実行中",
+    "openInChat": "チャットで開く",
+    "stop": "停止",
+    "openFailed": "サブタスクをチャットで開けませんでした",
+    "stopFailed": "サブタスクを停止できませんでした",
+    "fromParent": "{{parent}} から",
+    "fromParentFallback": "親チャットから",
+    "state": {
+      "queued": "待機中",
+      "running": "実行中",
+      "done": "完了",
+      "incomplete": "未完了",
+      "error": "エラー",
+      "cancelled": "キャンセル済み",
+      "interrupted": "中断"
+    }
   }
 }

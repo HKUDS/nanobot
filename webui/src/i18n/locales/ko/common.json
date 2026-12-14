@@ -2672,5 +2672,24 @@
       "cancel": "취소",
       "switchDirectory": "디렉터리 전환"
     }
+  },
+  "subagent": {
+    "title": "하위 작업 ({{count}})",
+    "activeCount": "{{count}}개 진행 중",
+    "openInChat": "채팅에서 열기",
+    "stop": "중지",
+    "openFailed": "하위 작업을 채팅에서 열 수 없습니다",
+    "stopFailed": "하위 작업을 중지할 수 없습니다",
+    "fromParent": "{{parent}}에서 시작",
+    "fromParentFallback": "상위 채팅에서 시작",
+    "state": {
+      "queued": "대기 중",
+      "running": "실행 중",
+      "done": "완료",
+      "incomplete": "미완료",
+      "error": "오류",
+      "cancelled": "취소됨",
+      "interrupted": "중단됨"
+    }
   }
 }

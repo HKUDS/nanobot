@@ -1,0 +1,225 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from agent.session_helpers import make_agent_loop, stop_loop
+from websockets.datastructures import Headers
+from websockets.http11 import Request
+
+from nanobot.agent.turn_delivery import TurnDeliveryFactory
+from nanobot.bus.queue import MessageBus
+from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
+from nanobot.providers.base import LLMProvider, LLMResponse
+from nanobot.session.session_handles import SessionHandleResolver
+from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
+from nanobot.webui.gateway_services import build_gateway_services
+
+
+class _StaticProvider(LLMProvider):
+    def __init__(self, handler: Any) -> None:
+        super().__init__(api_key=None, api_base=None, provider_name="test")
+        self._handler = handler
+
+    def get_default_model(self) -> str:
+        return "test-model"
+
+    async def chat(self, messages: list[dict[str, Any]], **_kwargs: Any) -> LLMResponse:
+        res = self._handler(messages)
+        if asyncio.iscoroutine(res):
+            return await res
+        return res
+
+
+@pytest.mark.asyncio
+async def test_webui_subagent_privacy_promote_and_session_list_provenance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path / "data")
+    bus = MessageBus()
+    child_done = asyncio.Event()
+
+    def handle(messages: list[dict[str, Any]]) -> LLMResponse:
+        last_user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
+        if "Draft summary" in str(last_user):
+            child_done.set()
+            return LLMResponse(content="Summary complete.")
+        return LLMResponse(content="Parent ok.")
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    loop = make_agent_loop(
+        workspace=workspace,
+        bus=bus,
+        provider=_StaticProvider(handle),
+    )
+    loop.turn_delivery_factory = TurnDeliveryFactory(
+        bus, route_policy=WebuiTurnRoutePolicy(loop.sessions),
+    )
+    coordinator = WebuiTurnCoordinator(bus=bus, sessions=loop.sessions)
+
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=bus,
+        session_manager=loop.sessions,
+        static_dist_path=None,
+        workspace_path=workspace,
+        default_restrict_to_workspace=True,
+        runtime_model_name=lambda: "test-model",
+        runtime_surface="gateway",
+        runtime_capabilities_overrides=None,
+        subagent_service=loop.subagents,
+    )
+    channel = WebSocketChannel(WebSocketConfig(), bus, gateway=gateway)
+    token = gateway.tokens.issue_api_token(60)
+    headers = Headers({"Authorization": f"Bearer {token}"})
+    connection = SimpleNamespace(remote_address=("127.0.0.1", 12345))
+
+    parent_key = "websocket:parent-ui"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True, "title": "Parent Chat"})
+    parent_handle = await SessionHandleResolver(loop.sessions).ahandle_for_session(parent_key)
+
+    with coordinator.connected():
+        worker = asyncio.create_task(loop.run())
+        try:
+            await loop.subagents.create("Draft summary", parent_key=parent_key, label="Summary Task")
+            await asyncio.wait_for(child_done.wait(), timeout=5.0)
+
+            # Wait until child settles.
+            for _ in range(50):
+                resp = await gateway.http.dispatch(
+                    connection, Request(f"/api/sessions/{parent_key}/subagents", headers),
+                )
+                assert resp is not None and resp.status_code == 200
+                tasks = json.loads(resp.body)["tasks"]
+                if tasks and tasks[0]["state"] == "done":
+                    break
+                await asyncio.sleep(0.05)
+
+            assert len(tasks) == 1
+            task = tasks[0]
+            task_id = task["task_id"]
+            child_key = task["session_key"]
+            child_chat_id = child_key.split(":", 1)[1]
+            assert task["promoted"] is False
+
+            # Before promotion: hidden from /api/sessions and rejected on direct HTTP & WS access.
+            list_resp = await gateway.http.dispatch(connection, Request("/api/sessions", headers))
+            assert list_resp is not None and list_resp.status_code == 200
+            listed_keys = {s["key"] for s in json.loads(list_resp.body)["sessions"]}
+            assert parent_key in listed_keys
+            assert child_key not in listed_keys
+
+            thread_resp = await gateway.http.dispatch(
+                connection, Request(f"/api/sessions/{child_key}/webui-thread", headers),
+            )
+            assert thread_resp is not None and thread_resp.status_code == 404
+
+            # Private child rejected on WebSocket attach.
+            sent_events: list[dict[str, Any]] = []
+
+            async def capture_send(_conn: Any, event: str, **fields: Any) -> None:
+                sent_events.append({"event": event, **fields})
+
+            monkeypatch.setattr(channel, "webui_send_event", capture_send)
+            ws_conn = SimpleNamespace(remote_address=("127.0.0.1", 54321))
+            await channel._commands.dispatch(ws_conn, "client-1", {"type": "attach", "chat_id": child_chat_id})
+            assert sent_events[-1]["event"] == "error"
+            assert sent_events[-1]["detail"] == "session_unavailable"
+
+            # Promote via WebUI mutation.
+            promo_result = await gateway.http.dispatch_webui_mutation(
+                ws_conn,
+                "subagent.promote",
+                {"parent_session_key": parent_key, "task_id": task_id},
+            )
+            assert promo_result.status_code == 200
+            assert promo_result.result["session_key"] == child_key
+            assert promo_result.result["chat_id"] == child_chat_id
+            assert promo_result.result["task"]["promoted"] is True
+
+            # After promotion: appears in /api/sessions with parent_session_key & parent_handle.
+            list_resp2 = await gateway.http.dispatch(connection, Request("/api/sessions", headers))
+            assert list_resp2 is not None and list_resp2.status_code == 200
+            sessions_by_key = {s["key"]: s for s in json.loads(list_resp2.body)["sessions"]}
+            assert child_key in sessions_by_key
+            assert sessions_by_key[child_key]["parent_session_key"] == parent_key
+            assert sessions_by_key[child_key]["parent_handle"] == parent_handle.name
+
+            # Direct HTTP thread read now succeeds and includes initial prompt!
+            thread_resp2 = await gateway.http.dispatch(
+                connection, Request(f"/api/sessions/{child_key}/webui-thread", headers),
+            )
+            assert thread_resp2 is not None and thread_resp2.status_code == 200
+            thread_payload = json.loads(thread_resp2.body)
+            assert any("Draft summary" in str(ev.get("text", "")) for ev in thread_payload.get("events", []))
+
+            # Cancelling an already-promoted task via mutation returns 409.
+            cancel_promoted = await gateway.http.dispatch_webui_mutation(
+                ws_conn,
+                "subagent.cancel",
+                {"parent_session_key": parent_key, "task_id": task_id},
+            )
+            assert cancel_promoted.status_code == 409
+        finally:
+            await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_webui_subagent_cancel_mutation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path / "data")
+    bus = MessageBus()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handle(_messages: list[dict[str, Any]]) -> LLMResponse:
+        started.set()
+        await release.wait()
+        return LLMResponse(content="done")
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    loop = make_agent_loop(workspace=workspace, bus=bus, provider=_StaticProvider(handle))
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=bus,
+        session_manager=loop.sessions,
+        static_dist_path=None,
+        workspace_path=workspace,
+        default_restrict_to_workspace=True,
+        runtime_model_name=lambda: "test-model",
+        runtime_surface="gateway",
+        runtime_capabilities_overrides=None,
+        subagent_service=loop.subagents,
+    )
+    parent_key = "websocket:parent-cancel-ui"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+    ws_conn = SimpleNamespace(remote_address=("127.0.0.1", 54321))
+
+    worker = asyncio.create_task(loop.run())
+    try:
+        await loop.subagents.create("Long background task", parent_key=parent_key, label="Cancelable")
+        await asyncio.wait_for(started.wait(), timeout=5.0)
+        tasks = await loop.subagents.alist_for_parent(parent_key)
+        task_id = tasks[0]["task_id"]
+
+        result = await gateway.http.dispatch_webui_mutation(
+            ws_conn,
+            "subagent.cancel",
+            {"parent_session_key": parent_key, "task_id": task_id},
+        )
+        assert result.status_code == 200
+        assert result.result["task"]["state"] == "cancelled"
+    finally:
+        release.set()
+        await stop_loop(loop, worker, timeout=5.0)

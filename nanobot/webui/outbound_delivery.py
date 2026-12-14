@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import weakref
 from collections.abc import Callable, Mapping, Sequence
@@ -784,7 +785,20 @@ class WebUIOutboundDelivery:
             payload["turn_id"] = turn_id
         await self._fanout(recipients, payload, label=" goal_status ")
 
+    async def _is_private_chat(self, chat_id: str) -> bool:
+        sessions = self._transcripts.sessions
+        if sessions is None:
+            return False
+        key = webui_display_session_key(chat_id)
+        state = getattr(sessions, "state", None)
+        checker = getattr(state, "is_private", None)
+        if inspect.iscoroutinefunction(checker):
+            return (await checker(key)) is True
+        return sessions.is_private(key) is True
+
     async def session_updated(self, chat_id: str, *, scope: str | None = None) -> None:
+        if await self._is_private_chat(chat_id):
+            return
         recipients = self._transport.webui_recipients(
             "authenticated_webui" if channel_session_key(chat_id) is not None else "all_connections",
         )

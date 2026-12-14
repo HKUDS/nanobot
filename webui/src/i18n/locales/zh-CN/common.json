@@ -2672,5 +2672,24 @@
       "cancel": "取消",
       "switchDirectory": "切换目录"
     }
+  },
+  "subagent": {
+    "title": "子任务 ({{count}})",
+    "activeCount": "{{count}} 个进行中",
+    "openInChat": "在对话中打开",
+    "stop": "停止",
+    "openFailed": "无法在对话中打开该子任务",
+    "stopFailed": "无法停止该子任务",
+    "fromParent": "来自 {{parent}}",
+    "fromParentFallback": "来自父对话",
+    "state": {
+      "queued": "排队中",
+      "running": "运行中",
+      "done": "已完成",
+      "incomplete": "未完成",
+      "error": "出错",
+      "cancelled": "已取消",
+      "interrupted": "已中断"
+    }
   }
 }

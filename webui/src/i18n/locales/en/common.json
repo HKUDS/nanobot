@@ -2672,5 +2672,24 @@
       "cancel": "Cancel",
       "switchDirectory": "Switch directory"
     }
+  },
+  "subagent": {
+    "title": "Subtasks ({{count}})",
+    "activeCount": "{{count}} active",
+    "openInChat": "Open in chat",
+    "stop": "Stop",
+    "openFailed": "Could not open subtask in chat",
+    "stopFailed": "Could not stop subtask",
+    "fromParent": "From {{parent}}",
+    "fromParentFallback": "From parent chat",
+    "state": {
+      "queued": "Queued",
+      "running": "Running",
+      "done": "Done",
+      "incomplete": "Incomplete",
+      "error": "Error",
+      "cancelled": "Cancelled",
+      "interrupted": "Interrupted"
+    }
   }
 }

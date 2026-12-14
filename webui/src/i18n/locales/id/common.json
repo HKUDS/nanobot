@@ -2672,5 +2672,24 @@
       "cancel": "Batal",
       "switchDirectory": "Ganti direktori"
     }
+  },
+  "subagent": {
+    "title": "Subtugas ({{count}})",
+    "activeCount": "{{count}} aktif",
+    "openInChat": "Buka di obrolan",
+    "stop": "Hentikan",
+    "openFailed": "Tidak dapat membuka subtugas di obrolan",
+    "stopFailed": "Tidak dapat menghentikan subtugas",
+    "fromParent": "Dari {{parent}}",
+    "fromParentFallback": "Dari obrolan induk",
+    "state": {
+      "queued": "Antre",
+      "running": "Berjalan",
+      "done": "Selesai",
+      "incomplete": "Belum selesai",
+      "error": "Kesalahan",
+      "cancelled": "Dibatalkan",
+      "interrupted": "Terputus"
+    }
   }
 }

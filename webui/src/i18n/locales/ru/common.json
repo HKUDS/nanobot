@@ -2692,5 +2692,24 @@
       "cancel": "Отмена",
       "switchDirectory": "Сменить каталог"
     }
+  },
+  "subagent": {
+    "title": "Подзадачи ({{count}})",
+    "activeCount": "Активно: {{count}}",
+    "openInChat": "Открыть в чате",
+    "stop": "Остановить",
+    "openFailed": "Не удалось открыть подзадачу в чате",
+    "stopFailed": "Не удалось остановить подзадачу",
+    "fromParent": "Из {{parent}}",
+    "fromParentFallback": "Из родительского чата",
+    "state": {
+      "queued": "В очереди",
+      "running": "Выполняется",
+      "done": "Готово",
+      "incomplete": "Не завершено",
+      "error": "Ошибка",
+      "cancelled": "Отменено",
+      "interrupted": "Прервано"
+    }
   }
 }

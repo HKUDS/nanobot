@@ -34,6 +34,7 @@ from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.agent.pending_inputs import PendingInputs
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
+from nanobot.agent.subagent import SUBAGENT_TEMPERATURE_META, SubagentService
 from nanobot.agent.tools.context import (
     RequestContext,
     bind_request_context,
@@ -359,6 +360,14 @@ class AgentLoop:
         )
         self._preserve_inflight_turns_on_shutdown = False
         self._automation_turns = AutomationTurnCoordinator(enqueue=self._enqueue_session_message)
+        self.subagents = SubagentService(
+            bus=bus,
+            sessions=self.sessions,
+            settings_store=self.settings_store,
+            enqueue_turn=self._submit_subagent_turn,
+            cancel_session=self._cancel_active_tasks,
+            max_concurrent_subagents=settings.max_concurrent_subagents,
+        )
         # NANOBOT_MAX_CONCURRENT_REQUESTS: unset or <=0 means unlimited.
         _max = int(os.environ.get("NANOBOT_MAX_CONCURRENT_REQUESTS", "0"))
         self._concurrency_gate: asyncio.Semaphore | None = (
@@ -565,6 +574,7 @@ class AgentLoop:
             timezone=self.context.timezone or "UTC",
             workspace_sandbox=self.workspace_scopes.sandbox_status,
             runtime_control=runtime_control,
+            subagent_service=self.subagents,
         )
         loader = ToolLoader()
         registered = loader.load(ctx, self.tools)
@@ -668,11 +678,21 @@ class AgentLoop:
             return True
         return False
 
+    def _is_public_session(self, session: Session | None) -> bool:
+        if session is None:
+            return True
+        types = getattr(self.sessions, "types", None)
+        return True if types is None else bool(types.public_history(session.metadata))
+
     def _session_tools(self, tools: ToolRegistry | None, session: Session | None) -> ToolRegistry:
         allowed = tools if tools is not None else self.tools
-        if session is not None and session.policy.disabled_tools:
-            return allowed.excluding(session.policy.disabled_tools)
-        return allowed
+        disabled: set[str] = set()
+        if session is not None:
+            if session.policy.disabled_tools:
+                disabled.update(session.policy.disabled_tools)
+            if not self._is_public_session(session):
+                disabled.add("subagent")
+        return allowed.excluding(frozenset(disabled)) if disabled else allowed
 
     def _build_transcript_input(self, ctx: TurnContext) -> TranscriptInput:
         is_internal_continuation = turn_continuation.internal_continuation_inbound(ctx.msg.metadata)
@@ -880,7 +900,8 @@ class AgentLoop:
             # journal intact for startup recovery.
             await self.sessions.state.acknowledge_followups(key, journaled_followup_ids)
         exec_cancelled = await self._exec_session_manager.terminate_by_owner(key)
-        return cancelled + exec_cancelled
+        sub_cancelled = await self.subagents.cancel_by_parent(key)
+        return cancelled + exec_cancelled + sub_cancelled
 
     async def discard_session(self, key: str) -> None:
         """Stop active work for *key* and forget its cached session."""
@@ -1058,7 +1079,7 @@ class AgentLoop:
         except BaseException:
             session.provider_state = previous_state
             raise
-        if summary:
+        if summary and self._is_public_session(session):
             await self.consolidator.append_summary(session, summary.summary)
 
     async def _run_agent_loop(
@@ -1402,6 +1423,7 @@ class AgentLoop:
             or self.bus.has_pending_events or self._active_tasks or self._background_tasks
             or self._close_lock.locked()
             or self._exec_session_manager.has_pending_work
+            or self.subagents.has_pending_work
         )
 
     def preserve_inflight_turns_on_shutdown(self) -> None:
@@ -1451,6 +1473,11 @@ class AgentLoop:
     async def _enqueue_session_message(self, msg: InboundMessage) -> None:
         await self._pending_queues.enqueue(msg)
 
+    async def _submit_subagent_turn(self, msg: InboundMessage) -> None:
+        if msg.is_user_input:
+            await self.runtime_event_publisher.user_input_accepted(msg, msg.session_key)
+        await self._enqueue_session_message(msg)
+
     def _start_session_worker(self, session_key: str, inbox: SessionInbox) -> None:
         task = asyncio.create_task(self._run_session_queue(session_key, inbox))
         self._track_active_task(session_key, task)
@@ -1475,9 +1502,11 @@ class AgentLoop:
                     await self._dispatch_one(item, pending)
                 except asyncio.CancelledError as exc:
                     self._automation_turns.complete(item, error=exc)
+                    self.subagents.complete_turn(item, error=exc)
                     raise
                 except Exception as exc:
                     self._automation_turns.complete(item, error=exc)
+                    self.subagents.complete_turn(item, error=exc)
                     logger.opt(exception=log_content).error(
                         "Session worker failed one message for {}; continuing FIFO",
                         session_key,
@@ -1499,6 +1528,7 @@ class AgentLoop:
         self._pending_queues.detach(session_key, pending)
         for item in pending.drain():
             self._automation_turns.complete(item, error=error)
+            self.subagents.complete_turn(item, error=error)
             if item.channel != "system" and self.commands.requires_session_queue(command_text(item)):
                 delivery = self.turn_delivery_factory.unrouted(item, session_key)
                 await delivery.complete(None, publish_completion=True)
@@ -1519,11 +1549,13 @@ class AgentLoop:
         recovery_admission = self._recovery_admission
         current_task: asyncio.Task[Any] | None = None
         lock = self._get_session_lock(session_key)
-        gate = self._concurrency_gate or nullcontext()
+        is_private = session is not None and not self._is_public_session(session)
+        gate = nullcontext() if is_private else (self._concurrency_gate or nullcontext())
 
         delivery = self.turn_delivery_factory.unrouted(msg, session_key)
+        silent_route = delivery.route.channel == "subagent"
         processing = False
-        skip_idle = False
+        skip_idle = silent_route
         try:
             async with AsyncExitStack() as execution:
                 try:
@@ -1540,6 +1572,9 @@ class AgentLoop:
                                 msg,
                                 error=AutomationTurnError("turn was rejected by recovery admission"),
                             )
+                            self.subagents.complete_turn(
+                                msg, error="turn was rejected by recovery admission",
+                            )
                             return
                     await execution.enter_async_context(lock)
                     await execution.enter_async_context(gate)
@@ -1552,6 +1587,9 @@ class AgentLoop:
                             msg,
                             error=AutomationTurnError("required session generation was replaced"),
                         )
+                        self.subagents.complete_turn(
+                            msg, error="required session generation was replaced",
+                        )
                         return
                     processing = True
                     delivery = self.turn_delivery_factory.create(
@@ -1559,13 +1597,16 @@ class AgentLoop:
                         session_key,
                         enable_stream=True,
                     )
+                    silent_route = delivery.route.channel == "subagent"
+                    if silent_route:
+                        skip_idle = True
                     response = await self._process_message(
                         msg,
                         pending_queue=pending,
                         delivery=delivery,
                         session=session,
                     )
-                    failure = await delivery.complete(response, publish_completion=True)
+                    failure = await delivery.complete(response, publish_completion=not silent_route)
                     if response is not None and delivery.after_command_reply:
                         delivery.after_command_reply()
                     self._automation_turns.complete(
@@ -1619,7 +1660,9 @@ class AgentLoop:
                             "Could not finalize cancelled turn for session {}",
                             session_key,
                         )
-                    await delivery.cancelled()
+                    if not silent_route:
+                        await delivery.cancelled()
+                    self.subagents.complete_turn(msg, error=exc)
                     raise exc
                 except Exception as exc:
                     try:
@@ -1633,10 +1676,12 @@ class AgentLoop:
                         logger.opt(exception=log_content).error(
                             "Error processing message for session {}", session_key,
                         )
-                        await delivery.fail(exc, publish_completion=True)
+                        if not silent_route:
+                            await delivery.fail(exc, publish_completion=True)
                     finally:
                         # A deleted session or failed notice delivery must not strand the automation caller.
                         self._automation_turns.complete(msg, error=exc)
+                        self.subagents.complete_turn(msg, error=exc)
                 finally:
                     if (processing or delivery.completed) and not skip_idle:
                         await delivery.idle()
@@ -1699,6 +1744,7 @@ class AgentLoop:
             self._background_tasks.clear()
 
         cleanup_steps = (
+            self.subagents.close,
             self._exec_session_manager.close_all,
             self.runtime_resolver.aclose,
             self.sessions.state.aclose,
@@ -1862,6 +1908,12 @@ class AgentLoop:
                     raise
             await self._run_turn_stage(ctx, "save", self._persist_turn)
             await self._run_turn_stage(ctx, "respond", self._prepare_outbound)
+            self.subagents.complete_turn(
+                ctx.msg,
+                final_content=ctx.final_content,
+                stop_reason=ctx.stop_reason,
+                error=ctx.failure_message,
+            )
             self._log_turn_completion(ctx)
             return ctx.outbound
 
@@ -2086,6 +2138,10 @@ class AgentLoop:
                 session, input_metadata=ctx.msg.metadata if ctx.kind is TurnKind.USER else None,
             )
             ctx.runtime = runtime
+        subagent_temp = ctx.msg.metadata.get(SUBAGENT_TEMPERATURE_META)
+        if isinstance(subagent_temp, (int, float)) and not isinstance(subagent_temp, bool):
+            runtime = runtime.with_generation_overrides(temperature=float(subagent_temp))
+            ctx.runtime = runtime
         if ctx.on_runtime_admitted is not None:
             await ctx.on_runtime_admitted(runtime)
 
@@ -2234,7 +2290,7 @@ class AgentLoop:
             failure_error_kind=ctx.failure_error_kind,
             failure_message=ctx.failure_message,
         )
-        if ctx.suppress_response:
+        if ctx.suppress_response or ctx.delivery.route.channel == "subagent":
             ctx.outbound = None
             return
         if failure:

@@ -2682,5 +2682,24 @@
       "cancel": "ביטול",
       "switchDirectory": "החלפת תיקייה"
     }
+  },
+  "subagent": {
+    "title": "משימות משנה ({{count}})",
+    "activeCount": "{{count}} פעילות",
+    "openInChat": "פתח בצ'אט",
+    "stop": "עצור",
+    "openFailed": "לא ניתן לפתוח את משימת המשנה בצ'אט",
+    "stopFailed": "לא ניתן לעצור את משימת המשנה",
+    "fromParent": "מתוך {{parent}}",
+    "fromParentFallback": "מצ'אט האב",
+    "state": {
+      "queued": "בתור",
+      "running": "פועל",
+      "done": "הושלם",
+      "incomplete": "לא הושלם",
+      "error": "שגיאה",
+      "cancelled": "בוטל",
+      "interrupted": "נקטע"
+    }
   }
 }

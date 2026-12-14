@@ -48,6 +48,8 @@ import type {
   SkillsTrendsPayload,
   SkillsTrendingPayload,
   SlashCommand,
+  SubagentPromoteResult,
+  SubagentTask,
   SlashCommandLifecycle,
   TranscriptionSettingsUpdate,
   ThreadProjectionEvent,
@@ -229,6 +231,8 @@ export async function listSessions(
     archived?: boolean;
     project_locked?: boolean;
     handle?: SessionHandle | null;
+    parent_session_key?: string | null;
+    parent_handle?: string | null;
   };
   const body = await request<{ sessions: Row[] }>(
     archived === undefined ? "/api/sessions" : `/api/sessions?archived=${archived}`,
@@ -260,8 +264,46 @@ export async function listSessions(
       workspaceScope: s.workspace_scope ?? null,
       projectLocked: channelSession || (s.project_locked ?? true),
       handle: normalizeSessionHandle(s.handle, channelSession),
+      parentSessionKey: typeof s.parent_session_key === "string" && s.parent_session_key ? s.parent_session_key : null,
+      parentHandle: typeof s.parent_handle === "string" && s.parent_handle ? s.parent_handle : null,
     }];
   });
+}
+
+export async function fetchSubagentTasks(
+  token: string,
+  sessionKey: string,
+  signal?: AbortSignal,
+): Promise<SubagentTask[]> {
+  const body = await request<{ tasks?: SubagentTask[] }>(
+    `/api/sessions/${encodeURIComponent(sessionKey)}/subagents`,
+    token,
+    { signal },
+  );
+  return Array.isArray(body.tasks) ? body.tasks : [];
+}
+
+export async function promoteSubagentTask(
+  transport: WebUIMutationTransport,
+  parentSessionKey: string,
+  taskId: string,
+): Promise<SubagentPromoteResult> {
+  return mutation<SubagentPromoteResult>(transport, "subagent.promote", {
+    parent_session_key: parentSessionKey,
+    task_id: taskId,
+  });
+}
+
+export async function cancelSubagentTask(
+  transport: WebUIMutationTransport,
+  parentSessionKey: string,
+  taskId: string,
+): Promise<SubagentTask> {
+  const body = await mutation<{ task: SubagentTask }>(transport, "subagent.cancel", {
+    parent_session_key: parentSessionKey,
+    task_id: taskId,
+  });
+  return body.task;
 }
 
 /** Disk-backed WebUI display thread snapshot (separate from agent session). */

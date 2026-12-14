@@ -2672,5 +2672,24 @@
       "cancel": "Hủy",
       "switchDirectory": "Đổi thư mục"
     }
+  },
+  "subagent": {
+    "title": "Tác vụ con ({{count}})",
+    "activeCount": "{{count}} đang chạy",
+    "openInChat": "Mở trong trò chuyện",
+    "stop": "Dừng",
+    "openFailed": "Không thể mở tác vụ con trong trò chuyện",
+    "stopFailed": "Không thể dừng tác vụ con",
+    "fromParent": "Từ {{parent}}",
+    "fromParentFallback": "Từ cuộc trò chuyện gốc",
+    "state": {
+      "queued": "Đang chờ",
+      "running": "Đang chạy",
+      "done": "Hoàn tất",
+      "incomplete": "Chưa hoàn tất",
+      "error": "Lỗi",
+      "cancelled": "Đã hủy",
+      "interrupted": "Bị gián đoạn"
+    }
   }
 }

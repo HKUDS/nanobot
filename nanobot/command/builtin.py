@@ -122,7 +122,7 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
             api_key=search_cfg.api_key or None,
         )
     active_tasks = loop._active_tasks.get(ctx.key, [])  # pyright: ignore[reportPrivateUsage]
-    task_count = sum(1 for t in active_tasks if not t.done())
+    task_count = sum(1 for t in active_tasks if not t.done()) + loop.subagents.get_running_count_by_parent(ctx.key)
     return command_reply(ctx.msg, "/status", *status_lines(
         version=__version__, model=runtime.model, start_time=loop._start_time,  # pyright: ignore[reportPrivateUsage]
         last_usage=last_usage, context_window_tokens=window,

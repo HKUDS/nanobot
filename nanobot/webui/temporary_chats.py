@@ -23,6 +23,7 @@ _TEMPORARY_CHAT_DISABLED_TOOLS = frozenset({
     "update_goal",
     "cron",
     "local_trigger",
+    "subagent",
 })
 _TEMPORARY_CHAT_COMMANDS = frozenset({"/model", "/stop"})
 

@@ -8,6 +8,7 @@ from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session.manager import SessionManager
 from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.recovery import recovery_state_from_metadata
+from nanobot.session.types import PARENT_SESSION_KEY
 from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
 from nanobot.webui.session_identity import is_webui_session_key
 
@@ -57,6 +58,8 @@ def list_webui_sessions(
             item.update(_indexed_workspace_scope_fields(metadata))
             if (recovery := recovery_state_from_metadata(metadata)) is not None:
                 item["recovery_state"] = recovery
+            if isinstance(parent_key := metadata.get(PARENT_SESSION_KEY), str) and parent_key:
+                item["parent_session_key"] = parent_key
         rows.append(item)
     return sorted(rows, key=lambda row: row.get("updated_at", ""), reverse=True)
 

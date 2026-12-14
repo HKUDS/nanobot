@@ -25,6 +25,7 @@ import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuo
 import type { QuoteSelection } from "./AssistantSelectionAction";
 import { QuoteHighlights, revealQuote } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
+import { SubagentStrip } from "@/components/thread/SubagentStrip";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { ShakeBox } from "@/components/ui/motion-primitives";
@@ -268,6 +269,7 @@ interface ThreadShellProps {
   onOpenModelSettings?: () => void;
   onInspectImagePreset?: (name: string) => void;
   onOpenSandboxSettings?: (target: "sandbox" | "sandbox-launcher") => void;
+  onOpenSubagentChat?: (sessionKey: string) => void;
   skills?: SkillSummary[];
 }
 
@@ -421,6 +423,7 @@ function ThreadShellContent({
   onOpenModelSettings,
   onInspectImagePreset,
   onOpenSandboxSettings,
+  onOpenSubagentChat,
   skills = EMPTY_SKILLS,
   notify,
 }: ThreadShellProps & { notify: ReturnType<typeof useToast> }) {
@@ -1016,7 +1019,7 @@ function ThreadShellContent({
     if (!historyKey || !chatId) return;
     return client.onSessionUpdate((updatedChatId, scope) => {
       if (updatedChatId !== chatId) return;
-      if (scope === "metadata") return;
+      if (scope === "metadata" || scope === "subagents") return;
       // A turn-end thread refresh can arrive while the viewport is easing the
       // final layout change. User-driven scrolling already disables following,
       // so keep an active programmatic follow alive across canonical hydration.
@@ -1421,6 +1424,15 @@ function ThreadShellContent({
       trigger={restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}
       className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}
     >
+      {session && chatId && historyKey && !temporary && !channelSession && onOpenSubagentChat ? (
+        <SubagentStrip
+          client={client}
+          token={token}
+          sessionKey={historyKey}
+          chatId={chatId}
+          onOpenSubagentChat={onOpenSubagentChat}
+        />
+      ) : null}
       <ThreadComposer
         key={session ? `${draftKey}:${restoredDraft?.chatId === chatId ? restoredDraft.revision : 0}` : draftKey}
         draftKey={draftKey}

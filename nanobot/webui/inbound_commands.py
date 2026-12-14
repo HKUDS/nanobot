@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import re
 import time
@@ -198,6 +199,16 @@ class WebUICommandRouter:
         if header is None or not header.policy.persist or not sessions.types.public_history(header.metadata):
             return None
         return header.generation
+
+    async def _is_private_webui_session(self, key: str) -> bool:
+        sessions = self.gateway.session_manager
+        if sessions is None:
+            return False
+        state = getattr(sessions, "state", None)
+        checker = getattr(state, "is_private", None)
+        if inspect.iscoroutinefunction(checker):
+            return (await checker(key)) is True
+        return sessions.is_private(key) is True
 
     def workspace_project_selection_available(self, connection: ServerConnection) -> bool:
         return connection in self._webui_connections
@@ -499,6 +510,11 @@ class WebUICommandRouter:
                     await self._transport.webui_send_event(connection, "error", detail=exc.detail, chat_id=chat_id)
                     return
                 key = webui_session_key(chat_id)
+                if await self._is_private_webui_session(key):
+                    await self._transport.webui_send_event(
+                        connection, "error", detail="session_unavailable", chat_id=chat_id,
+                    )
+                    return
             self._transport.webui_attach(connection, chat_id)
             if connection in self._webui_connections and envelope.get("include_streams") is True:
                 await self._outbound.resume_streams(connection, chat_id)
@@ -543,6 +559,14 @@ class WebUICommandRouter:
                     connection,
                     "error",
                     detail="invalid chat_id",
+                )
+                return
+            if await self._is_private_webui_session(webui_session_key(chat_id)):
+                await self._transport.webui_send_event(
+                    connection,
+                    "error",
+                    detail="session_unavailable",
+                    chat_id=chat_id,
                 )
                 return
             try:
@@ -769,6 +793,11 @@ class WebUICommandRouter:
             )
             return
 
+        if channel_key is None and await self._is_private_webui_session(session_key):
+            await self._transport.webui_send_event(
+                connection, "error", detail="session_unavailable", **rejection_fields,
+            )
+            return
         try:
             temporary_policy = self._temporary_chats.message_policy(
                 connection,
@@ -1348,6 +1377,8 @@ class WebUICommandRouter:
                         chat_id = payload.get("chat_id")
                         if not is_valid_webui_chat_id(chat_id):
                             raise EditError("edit_invalid_request")
+                        if await self._is_private_webui_session(webui_session_key(chat_id)):
+                            return WebUIRequestResult(status=404, message="session_unavailable")
                         with self._http_router.bus.admission.activity():
                             async with self._message_lock(chat_id), self._outbound.history_lock(chat_id):
                                 result = await edit_webui_message(self, payload)
@@ -1426,6 +1457,13 @@ class WebUICommandRouter:
                         await self.broadcast_webui_event("sessions_changed")
                     elif action == "session.delete" and response.result and response.result.get("deleted"):
                         await self._dialogues.changed([payload["key"]], confirmed_removal=True)
+                        await self.broadcast_webui_event("sessions_changed")
+                    elif (
+                        action == "subagent.promote"
+                        and response.result
+                        and isinstance(response.result.get("session_key"), str)
+                    ):
+                        await self._dialogues.mark_viewed(response.result["session_key"])
                         await self.broadcast_webui_event("sessions_changed")
                     return WebUIRequestResult(result=response.result)
                 return WebUIRequestResult(status=response.status_code, message=response.message)

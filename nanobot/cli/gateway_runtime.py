@@ -813,6 +813,7 @@ def _run_claimed_gateway(
         webui_recovery_action=recovery.handle_action,
         webui_request_gateway_stop=shutdown_event.set,
         webui_discard_session=agent.discard_session,
+        webui_subagent_service=getattr(agent, "subagents", None),
         enqueue_if_idle=agent.enqueue_if_idle,
         config_path=Path(config_path),
     )
@@ -1016,6 +1017,9 @@ def _run_claimed_gateway(
             # accepting new input.  That makes a new user message reliably
             # supersede an old recoverable turn instead of racing its queue.
             await recovery.scan()
+            subagents = getattr(agent, "subagents", None)
+            if subagents is not None:
+                await subagents.recover_interrupted()
             if update_startup is not None:
                 # Recovery may reconstruct queued work, but no consumer or
                 # external listener has started. Keep that work parked too.

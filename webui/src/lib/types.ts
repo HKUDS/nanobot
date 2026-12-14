@@ -499,6 +499,37 @@ export interface ActiveDialogueIntent {
   pinned?: boolean;
 }
 
+export type SubagentState =
+  | "queued"
+  | "running"
+  | "done"
+  | "incomplete"
+  | "error"
+  | "cancelled"
+  | "interrupted";
+
+export interface SubagentTask {
+  task_id: string;
+  session_key: string;
+  parent_session_key: string;
+  label: string;
+  state: SubagentState;
+  promoted: boolean;
+  origin_turn_id: string | null;
+  origin_message_id: string | null;
+  created_at: number;
+  completed_at: number | null;
+  stop_reason: string | null;
+  error: string | null;
+}
+
+export interface SubagentPromoteResult {
+  chat_id: string;
+  session_key: string;
+  parent_session_key: string;
+  task: SubagentTask;
+}
+
 export type WebuiDefaultAccessMode = "default" | "full";
 
 export interface ProjectDirectory {
