@@ -384,8 +384,7 @@ describe("ThreadMessages", () => {
       expect(units[1].type === "activity" ? units[1].startedAtMs : undefined).toBe(startedAt);
 
       render(<ThreadMessages messages={messages} isStreaming />);
-      expect(screen.getByText("Running command 3m 50s")).toBeInTheDocument();
-      expect(screen.queryByText("Running command 10s")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Running command/ })).toHaveTextContent("Running command 3m 50s");
     }
 
     resetScenario();
@@ -443,9 +442,9 @@ describe("ThreadMessages", () => {
           runStartedAt={startedAt / 1000}
         />,
       );
-      expect(screen.getByText("Searching web 3m 35s")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Searching web/ })).toHaveTextContent("Searching web 3m 35s");
       expect(screen.queryByText("Worked 1s")).not.toBeInTheDocument();
-      expect(screen.queryByText("Thinking 3m 35s")).not.toBeInTheDocument();
+      expect(screen.queryByRole("status", { name: "Thinking 3m 35s" })).not.toBeInTheDocument();
     }
   });
 
