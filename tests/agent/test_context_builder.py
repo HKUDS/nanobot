@@ -209,49 +209,38 @@ class TestBuildUserContent:
     def test_image_media_encoding_provider_conversion_and_missing_numbering(self, tmp_path):
         from nanobot.providers.base import LLMProvider
         from nanobot.providers.openai_responses.converters import convert_user_message
+        from nanobot.session.image_attachments import (
+            persist_user_image_blocks,
+            replay_user_image_blocks,
+        )
 
-        # Single valid PNG returns multimodal list with data URI
-        single_dir = _subdir(tmp_path, "single")
-        png = single_dir / "test.png"
-        png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
-        single = _builder(single_dir).build_user_content("hello", [str(png)])
-        assert isinstance(single, list)
-        assert len(single) == 2
-        assert single[0]["type"] == "image_url"
-        assert single[0]["image_url"]["url"].startswith("data:image/png;base64,")
-        assert single[1] == {"type": "text", "text": "hello"}
-
-        # Multiple images convert to structured provider input_image blocks
-        multi_dir = _subdir(tmp_path, "multi")
-        paths = [multi_dir / "original.png", multi_dir / "uploaded.png"]
-        for index, path in enumerate(paths):
+        builder = _builder(tmp_path)
+        first, second = tmp_path / "chart.png", _subdir(tmp_path, "uploaded") / "chart.png"
+        for index, path in enumerate((first, second)):
             path.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes([index]) * 16)
-        content = _builder(multi_dir).build_user_content(
-            "compare these", [str(path) for path in paths]
-        )
+        media = [str(first), str(second)]
+        content = builder.build_user_content("compare these", media)
         clean = LLMProvider._sanitize_empty_content([{"role": "user", "content": content}])[0]
-        converted = convert_user_message(clean["content"])["content"]
-        image_indexes = [
-            index for index, block in enumerate(converted) if block["type"] == "input_image"
-        ]
-        assert len(image_indexes) == 2
-        assert image_indexes == [0, 1]
-        assert converted[2:] == [{"type": "input_text", "text": "compare these"}]
+        ref1, image1, ref2, image2, prompt = convert_user_message(clean["content"])["content"]
+        assert ref1 == {"type": "input_text", "text": f"[image: {first}]"}
+        assert ref2 == {"type": "input_text", "text": f"[image: {second}]"}
+        assert image1["type"] == image2["type"] == "input_image"
+        assert prompt == {"type": "input_text", "text": "compare these"}
 
-        # Disappearing borrowed image does not renumber its namesake
-        missing_dir = _subdir(tmp_path, "missing")
-        missing = missing_dir / "gone" / "chart.png"
-        present = missing_dir / "chart.png"
-        present.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(16))
+        # A missing first image must not change its namesake's number or replay path.
+        first.unlink()
         caption = "Keep [Image #1: chart.png], edit [Image #2: chart.png]."
-        image, text = _builder(missing_dir).build_user_content(
-            caption, [str(missing), str(present)]
-        )
+        content = builder.build_user_content(caption, media)
+        source, image, text = content
+        assert source["text"] == f"[image: {second}]"
         assert image["type"] == "image_url"
         assert (
             text["text"]
             == f"{caption}\n\nUnavailable: [Image #1: chart.png]. Supplied images, in order: [Image #2: chart.png]."
         )
+        for store_images in (False, True):
+            stored = persist_user_image_blocks(content, store_images=store_images)
+            assert replay_user_image_blocks(stored, media)[0] == source
 
 
 class TestBuildSystemPrompt:

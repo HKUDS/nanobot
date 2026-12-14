@@ -28,7 +28,7 @@
       "type": "image/png"
     },
     {
-      "src": "/brand/nanobot_icon_maskable.png",
+      "src": "/brand/nanobot_icon_maskable.png?v=9d2a440b",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

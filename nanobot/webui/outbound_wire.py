@@ -153,6 +153,7 @@ class StreamWirePayload(_ChatWirePayload):
     event: Literal["delta", "stream_end", "reasoning_delta", "reasoning_end"]
     text: NotRequired[str]
     stream_id: NotRequired[str]
+    text_from_seq: NotRequired[int]
     resuming: NotRequired[bool]
     merge_next: NotRequired[bool]
 

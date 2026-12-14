@@ -586,7 +586,10 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
     const flip = () => {
       const applied = toggle.apply(parsedBody, !enabled)
       draft.extraBody = Object.keys(applied.extraBody).length > 0 ? JSON.stringify(applied.extraBody, null, 2) : ""
-      if (applied.forceResponses) draft.api = { supported_apis: ["responses"], preferred_api: "responses" }
+      if (applied.forceResponses) {
+        draft.api = { supported_apis: ["responses"], preferred_api: "responses" }
+        ctx.clearProviderTest()
+      }
       ctx.rebuildAndRender()
     }
     rows.push({
@@ -604,6 +607,7 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
   if (provider.providerApiConfigurable && provider.adapterRequestApis.length > 1) {
     const cycle = () => {
       draft.api = cycleModelApi(provider.adapterRequestApis, draft.api)
+      ctx.clearProviderTest()
       ctx.rebuildAndRender()
     }
     rows.push({
@@ -635,7 +639,11 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
     })
     if (draft.showAdvanced) {
       if (advFields.has("use_proxy")) {
-        const toggleProxy = () => { draft.useProxy = !draft.useProxy; ctx.rebuildAndRender() }
+        const toggleProxy = () => {
+          draft.useProxy = !draft.useProxy
+          ctx.clearProviderTest()
+          ctx.rebuildAndRender()
+        }
         rows.push({
           kind: "action",
           id: "connect-proxy",
@@ -665,10 +673,16 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         })
       }
       if (advFields.has("extra_headers")) {
-        rows.push(ctx.jsonDraftRow("connect-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => { draft.extraHeaders = val }))
+        rows.push(ctx.jsonDraftRow("connect-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => {
+          draft.extraHeaders = val
+          ctx.clearProviderTest()
+        }))
       }
       if (advFields.has("extra_query")) {
-        rows.push(ctx.jsonDraftRow("connect-query", "Extra query params (JSON)", draft.extraQuery, (val) => { draft.extraQuery = val }))
+        rows.push(ctx.jsonDraftRow("connect-query", "Extra query params (JSON)", draft.extraQuery, (val) => {
+          draft.extraQuery = val
+          ctx.clearProviderTest()
+        }))
       }
       if (advFields.has("extra_body")) {
         rows.push(ctx.jsonDraftRow("connect-body", "Extra body fields (JSON)", draft.extraBody, (val) => { draft.extraBody = val }))
@@ -893,6 +907,7 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
   if (!draft) return []
   const cycleApi = () => {
     draft.api = cycleModelApi(ctx.findProvider("custom")?.adapterRequestApis ?? [], draft.api)
+    ctx.clearProviderTest()
     ctx.rebuildAndRender()
   }
   const rows: ConfigRow[] = [
@@ -972,6 +987,11 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
       draft.thinkingStyle = styles[(idx + dir + styles.length) % styles.length] ?? ""
       ctx.rebuildAndRender()
     }
+    const toggleProxy = () => {
+      draft.useProxy = !draft.useProxy
+      ctx.clearProviderTest()
+      ctx.rebuildAndRender()
+    }
     rows.push(
       {
         kind: "action",
@@ -980,8 +1000,8 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         value: draft.useProxy ? "On" : "Off",
         tone: draft.useProxy ? "success" : "muted",
         description: "Route requests through network.proxy.",
-        run: () => { draft.useProxy = !draft.useProxy; ctx.rebuildAndRender() },
-        onLeftRight: () => { draft.useProxy = !draft.useProxy; ctx.rebuildAndRender() },
+        run: toggleProxy,
+        onLeftRight: toggleProxy,
       },
       {
         kind: "action",
@@ -992,8 +1012,14 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         run: () => cycleStyle(1),
         onLeftRight: cycleStyle,
       },
-      ctx.jsonDraftRow("custom-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => { draft.extraHeaders = val }),
-      ctx.jsonDraftRow("custom-query", "Extra query params (JSON)", draft.extraQuery, (val) => { draft.extraQuery = val }),
+      ctx.jsonDraftRow("custom-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => {
+        draft.extraHeaders = val
+        ctx.clearProviderTest()
+      }),
+      ctx.jsonDraftRow("custom-query", "Extra query params (JSON)", draft.extraQuery, (val) => {
+        draft.extraQuery = val
+        ctx.clearProviderTest()
+      }),
       ctx.jsonDraftRow("custom-body", "Extra body fields (JSON)", draft.extraBody, (val) => { draft.extraBody = val }),
     )
   }

@@ -56,8 +56,13 @@ export interface TranscriptNavigation {
 interface Activity {
   text: TextRenderable
   lines: string[]
-  keys: Map<string, number>
   expanded: boolean
+}
+
+// Only live updates need the raw tool payloads. Scrollback expands from lines.
+interface ActivityBuilder {
+  activity: Activity
+  keys: Map<string, number>
   events: Map<string, ToolProgressEvent>
 }
 
@@ -131,7 +136,7 @@ export class Transcript {
   readonly diagrams: TranscriptDiagrams
   private readonly diagramStates = new WeakMap<MarkdownRenderable, { settled: boolean }>()
   private live: { row: BoxRenderable; markdown: MarkdownRenderable; content: string } | null = null
-  private activity: Activity | null = null
+  private activity: ActivityBuilder | null = null
   private readonly styledText: Array<{
     renderable: TextRenderable
     tone: "text" | "muted" | "error" | "user"
@@ -580,7 +585,7 @@ export class Transcript {
     })
   }
 
-  private createActivity(index?: number): Activity {
+  private createActivity(index?: number): ActivityBuilder {
     const row = this.createRow("activity")
     const text = new TextRenderable(this.renderer, {
       id: this.id("agent-activity"),
@@ -593,26 +598,20 @@ export class Transcript {
     this.root.add(row, index)
     this.styledText.push({ renderable: text, tone: "muted" })
     this.wrote = true
-    const activity = {
-      text,
-      lines: [],
-      keys: new Map<string, number>(),
-      expanded: false,
-      events: new Map<string, ToolProgressEvent>(),
-    }
+    const activity: Activity = { text, lines: [], expanded: false }
     this.activities.add(activity)
-    return activity
+    return { activity, keys: new Map(), events: new Map() }
   }
 
   private updateActivity(
-    activity: Activity,
+    { activity, keys, events: byId }: ActivityBuilder,
     content: string,
     events: ToolProgressEvent[] = [],
   ): string {
     const projected = events.map((event) => {
       const key = event.call_id ? `tool:${event.call_id}` : ""
-      const merged = key ? mergeToolEvent(activity.events.get(key), event) : event
-      if (key) activity.events.set(key, merged)
+      const merged = key ? mergeToolEvent(byId.get(key), event) : event
+      if (key) byId.set(key, merged)
       return { key, line: renderToolEvent(merged, { workspace: this.workspace }) }
     })
     const lines = events.length > 0
@@ -620,11 +619,11 @@ export class Transcript {
       : content.split("\n").map(cleanProgress).filter(Boolean)
     for (const [index, line] of lines.entries()) {
       const key = projected[index]?.key || undefined
-      const existing = key ? activity.keys.get(key) : undefined
+      const existing = key ? keys.get(key) : undefined
       if (existing !== undefined) {
         activity.lines[existing] = line
       } else if (line !== activity.lines.at(-1)) {
-        if (key) activity.keys.set(key, activity.lines.length)
+        if (key) keys.set(key, activity.lines.length)
         activity.lines.push(line)
       }
     }

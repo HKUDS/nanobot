@@ -123,6 +123,7 @@ import {
   IMAGE_PLACEHOLDER_STYLE,
   LIGHT,
   SHIMMER_INTERVAL_MS,
+  StatusShimmer,
   TERMINAL,
   commandMenuTheme,
   composerSyntaxStyle,
@@ -133,7 +134,6 @@ import {
   queuePreviewTheme,
   recoveryNoticeTheme,
   runtimeControlsTheme,
-  shimmerStatus,
   transcriptTheme,
   usagePanelTheme,
   type Palette,
@@ -191,6 +191,7 @@ export class NanobotTui {
   private readonly eventQueue: CooperativeEventQueue<InboundEvent>
   private hydrationId = 0
   private ready = false
+  private readonly shimmer = new StatusShimmer()
   private shimmerFrame = 0
   private shimmerTimer: ReturnType<typeof setInterval> | null = null
   private attachmentSendPending = false
@@ -566,7 +567,8 @@ export class NanobotTui {
     void this.loadMentions()
     void this.loadSkills()
     this.runtimeControls.preload()
-    this.renderer.start()
+    // Paint once. OpenTUI schedules later frames when the UI changes.
+    this.renderer.requestRender()
     this.rendererStarted = true
     this.openInitialViewIfReady()
     // OpenTUI learns the real terminal background through OSC 10/11. Wait for
@@ -1426,7 +1428,7 @@ export class NanobotTui {
     const elapsed = formatElapsed(Date.now() - this.activeStartedAt)
     const navigation = this.transcriptNavigation.awayFromBottom ? "  Ctrl+End latest" : ""
     const queued = this.promptQueue.length ? `  ${this.promptQueue.length} queued` : ""
-    this.status.content = shimmerStatus(
+    this.status.content = this.shimmer.render(
       this.activeLabel,
       `  ${elapsed}${queued}${navigation}`,
       this.shimmerFrame,
@@ -2695,8 +2697,8 @@ export class NanobotTui {
   private handleSidebarStateUpdated(state: SidebarStatePayload): void {
     this.sidebarStateVersion += 1
     this.sidebarState = state
+    const activeKey = this.client.activeChatId ? `websocket:${this.client.activeChatId}` : ""
     if (!this.loadedSessions.length) {
-      const activeKey = this.client.activeChatId ? `websocket:${this.client.activeChatId}` : ""
       const override = activeKey ? state.title_overrides?.[activeKey]?.trim() : undefined
       if (override) this.sessionTitle = override
       return
@@ -2707,7 +2709,12 @@ export class NanobotTui {
       state,
     )
     const current = this.loadedSessions.find((session) => session.chatId === this.client.activeChatId)
-    if (current) this.sessionTitle = sessionLabel(current)
+    if (current) {
+      this.sessionTitle = sessionLabel(current)
+    } else if (activeKey) {
+      const override = state.title_overrides?.[activeKey]?.trim()
+      if (override) this.sessionTitle = override
+    }
     if (this.sessionMenu.visible) {
       this.sessionMenu.replace(
         this.loadedSessions,
@@ -2741,6 +2748,7 @@ export class NanobotTui {
     if (this.sessionRefreshInFlight || !this.sessionMenu.visible || this.quitting) return
     this.sessionRefreshInFlight = true
     const loadId = this.sessionLoadId
+    const metadataId = this.sessionMetadataId
     const sidebarVersion = this.sidebarStateVersion
     try {
       const catalog = await fetchSessionCatalog(
@@ -2751,13 +2759,15 @@ export class NanobotTui {
       )
       if (this.quitting) return
       const sessions = this.adoptSessionCatalog(catalog, sidebarVersion)
-      const current = sessions.find((session) => session.chatId === this.client.activeChatId)
-      if (current) {
-        this.activeSessionMetadataPending = false
-        this.sessionTitle = sessionLabel(current)
-        this.applySessionModel(current)
-        this.applySessionScope(current)
-        this.updateTitle()
+      if (metadataId === this.sessionMetadataId) {
+        const current = sessions.find((session) => session.chatId === this.client.activeChatId)
+        if (current) {
+          this.activeSessionMetadataPending = false
+          this.sessionTitle = sessionLabel(current)
+          this.applySessionModel(current)
+          this.applySessionScope(current)
+          this.updateTitle()
+        }
       }
       if (loadId !== this.sessionLoadId || !this.sessionMenu.visible) return
       this.sessionMenu.replace(

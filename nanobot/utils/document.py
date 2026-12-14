@@ -627,6 +627,7 @@ def _is_text_extension(ext: str) -> bool:
         ".csv",
         ".json",
         ".xml",
+        ".svg",
         ".html",
         ".htm",
         ".log",
@@ -654,7 +655,7 @@ def is_image_file(path: str) -> bool:
             mime = None
     if not mime:
         mime = mimetypes.guess_type(path)[0]
-    return bool(mime and mime.startswith("image/"))
+    return bool(mime and mime.startswith("image/") and mime != "image/svg+xml")
 
 
 def _canonical_local_media_path(path: str) -> str:

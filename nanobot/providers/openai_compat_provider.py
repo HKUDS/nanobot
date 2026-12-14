@@ -15,6 +15,7 @@ from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
+from types import MethodType
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 from urllib.parse import urlparse
 
@@ -414,6 +415,34 @@ def _merge_responses_extra_body(
     _apply_extra_tools(merged, extra_body)
 
     return merged
+
+
+async def _chat_completion(client: AsyncOpenAIType, **body: Any) -> object:
+    from openai import AsyncOpenAI as StandardClient
+    from openai import AsyncStream, RequestOptions
+    from openai.types.chat import ChatCompletion
+
+    # Langfuse can wrap create process-wide without changing the client class.
+    # A proxy can pass isinstance checks, so require an ordinary bound method.
+    create = client.chat.completions.create
+    if type(client) is not StandardClient or type(create) is not MethodType or tracing.requested():
+        return cast(object, await create(**body))
+
+    # Messages and tools are already JSON. Keep the SDK's transport and SSE
+    # decoder, without walking the entire history through its typed parameter schema.
+    options: RequestOptions = {"security": {"bearer_auth": True}}
+    if "extra_headers" in body:
+        options["headers"] = body.pop("extra_headers")
+    if "extra_body" in body:
+        options["extra_json"] = body.pop("extra_body")
+    if "timeout" in body:
+        options["timeout"] = body.pop("timeout")
+    # The accumulator consumes each JSON event directly, including vendor fields.
+    stream = body.get("stream", False)
+    return await client.post(
+        "/chat/completions", body=body, options=options, cast_to=object if stream else ChatCompletion,
+        stream=stream, stream_cls=AsyncStream[object],
+    )
 
 
 class OpenAICompatProvider(LLMProvider):
@@ -1578,7 +1607,7 @@ class OpenAICompatProvider(LLMProvider):
             kwargs = await prepare_inline_images(kwargs)
             chat_raw = cast(
                 Any,
-                await client.chat.completions.create(**kwargs),
+                await _chat_completion(client, **kwargs),
             )
             return self._parse(chat_raw)
         except Exception as e:
@@ -1646,7 +1675,7 @@ class OpenAICompatProvider(LLMProvider):
             kwargs["stream_options"] = {"include_usage": True}
             chat_stream = cast(
                 Any,
-                await client.chat.completions.create(**kwargs),
+                await _chat_completion(client, **kwargs),
             )
             async with _managed_chat_stream(chat_stream) as stream:
                 accumulator = self._ChatStreamAccumulator(type(self))
@@ -1662,14 +1691,12 @@ class OpenAICompatProvider(LLMProvider):
                     except StopAsyncIteration:
                         break
                     indexed_calls = None
-                    if chunk.choices:
-                        completed |= bool(chunk.choices[0].finish_reason)
-                        delta_obj = chunk.choices[0].delta
-                        raw_delta_content = getattr(delta_obj, "content", None)
+                    if choices := _get(chunk, "choices"):
+                        completed |= bool(_get(choices[0], "finish_reason"))
+                        delta_obj = _get(choices[0], "delta")
+                        raw_delta_content = _get(delta_obj, "content")
                         if on_thinking_delta:
-                            reasoning = getattr(delta_obj, "reasoning_content", None) or getattr(
-                                delta_obj, "reasoning", None,
-                            )
+                            reasoning = _get(delta_obj, "reasoning_content") or _get(delta_obj, "reasoning")
                             r_text = self._extract_text_content(reasoning)
                             if not r_text:
                                 # Mistral keeps the thinking trace inside the
@@ -1693,7 +1720,7 @@ class OpenAICompatProvider(LLMProvider):
                                         str(_get(fn, "arguments") or "") if fn is not None else ""
                                     ),
                                 })
-                            function_call = getattr(delta_obj, "function_call", None)
+                            function_call = _get(delta_obj, "function_call")
                             if function_call:
                                 await _emit_chat_delta(on_tool_call_delta, {
                                     "index": 0,

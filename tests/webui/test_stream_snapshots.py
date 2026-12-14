@@ -96,6 +96,20 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
                                       event=ProgressEvent(content="tool()"), metadata=metadata))
     await channel.send_reasoning_delta("snapshots", "thinking", metadata, stream_id="primary")
     await delta(".png)")
+
+    # A second tab attaches before either stream ends. Nothing has been sealed yet.
+    await channel.send_delta("elsewhere", "different chat", metadata, stream_id="primary")
+    tab = AsyncMock()
+    channel._webui_connections.add(tab)
+    attach = {"type": "attach", "chat_id": "snapshots", "include_streams": True}
+    await channel._dispatch_envelope(tab, "browser", attach)
+    snapshots = [frame for frame in _frames(tab) if "text_from_seq" in frame]
+    assert [(s["event"], s["text"], s["text_from_seq"], s["turn_seq"]) for s in snapshots] == [
+        ("delta", "![plot](diagram.png)", 2, 5), ("reasoning_delta", "thinking", 4, 4),
+    ]
+    assert all(s["turn_id"] == "turn-one" and s["stream_id"] == "primary" for s in snapshots)
+    assert not any("text_from_seq" in frame for frame in _frames(ws))
+    assert not any(row["event"] in {"delta", "reasoning_delta"} for row in history.read("websocket:snapshots"))
     await delta("unrelated", stream="other")
     await delta("", stream_end=True, resuming=True, merge_next=True)
     await delta(" more")
@@ -105,6 +119,9 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
     await channel.send(OutboundMessage(channel="websocket", chat_id="snapshots", content="",
                                       event=TurnEndEvent(), metadata=metadata))
 
+    tab.send.reset_mock()
+    await channel._dispatch_envelope(tab, "browser", attach)
+    assert not any("text_from_seq" in frame for frame in _frames(tab))
     live = _frames(ws)
     frames = [frame for frame in live if frame["event"] == "delta"]
     first, second, _ = [frame for frame in live if frame["event"] == "stream_end"]

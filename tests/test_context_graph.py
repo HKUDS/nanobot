@@ -18,10 +18,8 @@ def graph_from_build(build):
     return graph_from_observations([*sources.sources, *(sources.system_sources or [])])
 
 
-def test_source_receipt_markdown_links_tokens_cache_and_webui_boundary(tmp_path: Path, monkeypatch):
+def test_source_receipt_markdown_links_tokens_cache_and_webui_boundary(tmp_path: Path, monkeypatch, cl100k_encoding):
     from collections import OrderedDict
-
-    import tiktoken
 
     import nanobot.file_references as references
     from nanobot.webui.history import fact_from_record, record_from_fact
@@ -50,9 +48,8 @@ def test_source_receipt_markdown_links_tokens_cache_and_webui_boundary(tmp_path:
     # Source receipt counts ordinary tokens
     with monkeypatch.context() as mp:
         token_text = "Hello world <|endoftext|>"
-        encoding = tiktoken.get_encoding("cl100k_base")
-        mp.setattr(references, "get_token_encoding", lambda: encoding)
-        assert source_receipt(c1 / "source.txt", token_text)["tokens"] == len(encoding.encode_ordinary(token_text))
+        mp.setattr(references, "get_token_encoding", lambda: cl100k_encoding)
+        assert source_receipt(c1 / "source.txt", token_text)["tokens"] == len(cl100k_encoding.encode_ordinary(token_text))
 
     # Source analysis cache evicts by byte budget and preserves LRU results
     c2 = tmp_path / "budget"

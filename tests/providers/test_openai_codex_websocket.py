@@ -259,6 +259,7 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
                 "Describe this image.", session_key="websocket:attachments",
                 channel="websocket", chat_id="attachments", media=[str(image)],
             )
+            image.unlink()  # A deleted source must not break previous_response_id continuation.
             second = await agent.process_direct(
                 "Summarize this PDF.", session_key="websocket:attachments",
                 channel="websocket", chat_id="attachments", media=[str(pdf)],
@@ -271,7 +272,7 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
             assert [b["image_url"] for b in content if b["type"] == "input_image"] == [f"data:image/png;base64,{png}"]
             texts = [b["text"] for b in content if b["type"] == "input_text"]
             assert "Describe this image." in texts
-            assert all(str(image) not in text for text in texts)
+            assert texts.count(f"[image: {image}]") == 1
             assert continued["previous_response_id"] == "resp_1"
             assert "input_image" not in json.dumps(continued["input"])
             assert f"[Attachment: {pdf}]" in continued["input"][0]["content"][0]["text"]

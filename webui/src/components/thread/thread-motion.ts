@@ -428,7 +428,7 @@ export class ThreadMotionCoordinator {
       return;
     }
     if (this.mode === "navigating-latest") {
-      const result = this.camera.navigateTo(Math.max(0, geometry.scrollHeight - geometry.clientHeight));
+      const result = this.camera.navigateTo(geometry.contentEndTop);
       if (!result || result === "settled") {
         this.settleLatestNavigation();
       }

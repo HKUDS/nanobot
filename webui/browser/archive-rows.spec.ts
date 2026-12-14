@@ -4,7 +4,8 @@ import { installArchiveCatalog } from "./archive-rows-fixture";
 test.describe("touch topic actions", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-  test("archives a topic from its menu and restores it without hover", async ({ page }) => {
+  test("keeps the mobile toolbar usable between archive and Undo", async ({ page }) => {
+    await page.clock.install();
     await installArchiveCatalog(page);
     await page.goto("/#/overview");
     const title = "Check the illustrations";
@@ -12,7 +13,14 @@ test.describe("touch topic actions", () => {
     await page.getByRole("button", { name: `Topic actions for ${title}` }).tap();
     await page.getByRole("menuitem", { name: "Archive", exact: true }).tap();
     await expect(topic).toHaveCount(0);
-    await page.getByRole("button", { name: "Undo", exact: true }).tap();
+    const topbar = (await page.getByTestId("workspace-top-bar").boundingBox())!;
+    const toast = page.locator(".toast-card").filter({ hasText: title });
+    expect((await toast.boundingBox())!.y).toBeGreaterThanOrEqual(topbar.y + topbar.height);
+    await page.getByTestId("topbar-global-menu").tap();
+    await page.getByRole("menuitem").first().tap({ trial: true });
+    await page.clock.fastForward(9_000);
+    await page.keyboard.press("Escape");
+    await toast.getByRole("button", { name: "Undo", exact: true }).tap();
     await expect(topic).toBeVisible();
   });
 });

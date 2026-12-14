@@ -124,10 +124,13 @@ class _StreamBuffer:
 
     chunks: list[str] = field(default_factory=list)
     from_seq: int | None = None
+    last_delta: Mapping[str, Any] | None = None
 
     def observe(self, event: Mapping[str, Any]) -> None:
         if self.from_seq is None:
             self.from_seq = event.get("turn_seq")
+        # A merge_next end keeps the chunks, but history already owns that prefix.
+        self.last_delta = event if event["event"] in {"delta", "reasoning_delta"} else None
 
     def snapshot(self) -> dict[str, Any]:
         return {"text_from_seq": self.from_seq} if self.from_seq is not None else {}
@@ -214,6 +217,21 @@ class WebUIOutboundDelivery:
             for key in tuple(buffers):
                 if key[0] == chat_id:
                     buffers.pop(key, None)
+
+    async def resume_streams(self, connection: ServerConnection, chat_id: str) -> None:
+        """Queue cumulative text only for the attaching tab, before subsequent deltas."""
+        async with self.history_lock(chat_id):
+            streams = [
+                stream for buffers in (self._stream_text_buffers, self._reasoning_text_buffers)
+                for (chat, _), stream in buffers.items()
+                if chat == chat_id
+            ]
+            for stream in sorted(streams, key=lambda item: item.from_seq or 0):
+                delta = stream.last_delta
+                if delta is None or stream.from_seq is None:
+                    continue
+                body = {**delta, **stream.snapshot(), "text": "".join(stream.chunks)}
+                await self._fanout((connection,), body, label=" stream snapshot ")
 
     async def hydrate(self, chat_id: str) -> None:
         for event in await self._session_projection.hydration_events(

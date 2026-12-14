@@ -242,16 +242,30 @@ export function footerHintTheme(palette: Palette): FooterHintTheme {
   }
 }
 
-export function shimmerStatus(
-  label: string,
+export class StatusShimmer {
+  private paused?: { label: string; suffix: string; palette: Palette; text: StyledText }
+
+  render(label: string, suffix: string, frame: number, palette: Palette): StyledText {
+    const chars = Array.from(label)
+    const position = frame % (chars.length + SHIMMER_PAUSE)
+    const band = palette === TERMINAL ? TERMINAL_SHIMMER_BAND : SHIMMER_BAND - 1
+    if (position < chars.length + band) return shimmerFrame(chars, suffix, position, palette)
+
+    // OpenTUI skips a redraw when it receives the same StyledText during the pause.
+    const last = this.paused
+    if (last && last.label === label && last.suffix === suffix && last.palette === palette) return last.text
+    const text = shimmerFrame(chars, suffix, position, palette)
+    this.paused = { label, suffix, palette, text }
+    return text
+  }
+}
+
+function shimmerFrame(
+  chars: string[],
   suffix: string,
-  frame: number,
+  position: number,
   palette: Palette,
 ): StyledText {
-  const chars = Array.from(label)
-  // Sweep immediately, then leave a quiet pause before repeating. The text
-  // keeps a constant width throughout, so the footer never jitters.
-  const position = frame % (chars.length + SHIMMER_PAUSE)
   if (palette === TERMINAL) {
     // Terminal-default colors cannot be interpolated without guessing the
     // terminal theme, so move a bold band while preserving native color intent.

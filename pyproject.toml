@@ -141,6 +141,7 @@ allow-direct-references = true
 [tool.hatch.build]
 include = [
     "nanobot/**/*.py",
+    "nanobot/assets/cl100k_base.tiktoken.gz",
     "nanobot/cli/assets/*.png",
     "nanobot/update_contract.json",
     "nanobot/webui/mcp_presets.json",

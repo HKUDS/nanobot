@@ -629,9 +629,15 @@ export function ProvidersSettings({
     setProviderTestResult(null);
     setProviderTesting(true);
     try {
+      const savedBase = (provider?.api_base || provider?.default_api_base || "").replace(/\/+$/, "");
+      const nextBase = (form.apiBase.trim() || provider?.default_api_base || "").replace(/\/+$/, "");
+      const clearOptionalKey = !!provider?.api_key_hint
+        && !(provider.api_key_required ?? true)
+        && nextBase !== savedBase
+        && !form.apiKey.trim();
       const result = await onTestProvider({
         provider: provider?.name ?? "custom",
-        apiKey: form.apiKey.trim() || undefined,
+        apiKey: form.apiKey.trim() || (clearOptionalKey ? "" : undefined),
         apiBase: form.apiBase.trim(),
         api: !provider || provider.provider_api_configurable ? form.api : undefined,
         use_proxy: form.useProxy,
@@ -747,7 +753,7 @@ export function ProvidersSettings({
     const apiBase = form.apiBase.trim();
     const destinationChanged = !!provider.api_key_hint &&
       (apiBase || provider.default_api_base || "").replace(/\/+$/, "") !== savedForm.apiBase.replace(/\/+$/, "");
-    const needsNewKey = destinationChanged && !apiKey;
+    const needsNewKey = destinationChanged && apiKeyRequired && !apiKey;
     const editingKey = destinationChanged || !!apiKey || !provider.api_key_hint || !!editingProviderKeys[provider.name];
     const endpoints = provider.endpoint_presets;
     const endpoint = endpoints && selectedEndpoint(endpoints, apiBase);

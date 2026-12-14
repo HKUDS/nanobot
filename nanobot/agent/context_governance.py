@@ -55,9 +55,9 @@ from nanobot.utils.helpers import (
     estimate_prompt_tokens_chain,
     maybe_persist_tool_result,
     message_content_blocks,
-    truncate_text,
 )
 from nanobot.utils.runtime import ensure_nonempty_tool_result
+from nanobot.utils.token_encoding import PromptPrefix
 
 if TYPE_CHECKING:
     from nanobot.agent.context import TranscriptInput
@@ -196,6 +196,7 @@ class ContextGovernanceConfig:
     max_tool_result_chars: int
     context_window_tokens: int | None = None
     max_tokens: int | None = None
+    token_prefix: PromptPrefix = field(default_factory=PromptPrefix, init=False, repr=False, compare=False)
 
 
 @dataclass(slots=True)
@@ -299,10 +300,13 @@ class ContextCompactionState:
         self,
         raw_messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        return [
-            *deepcopy(self.accepted_messages),
-            *deepcopy(raw_messages[self.raw_accepted_boundary:]),
-        ]
+        # Preparation reads these rows and detaches the provider-facing copy.
+        return self.accepted_messages + raw_messages[self.raw_accepted_boundary:]
+
+    def accept_request(self, snapshot: list[dict[str, Any]], *, raw_boundary: int) -> None:
+        """Keep the detached request snapshot and its position in the raw transcript."""
+        self.accepted_messages = snapshot
+        self.raw_accepted_boundary = raw_boundary
 
     def delta_after_accepted(
         self,
@@ -389,15 +393,6 @@ class ContextGovernor:
         future.add_done_callback(finished)
         # The caller can stop immediately; its worker holds the slot until it exits.
         return await asyncio.shield(future)
-
-    async def accept_request(
-        self, state: ModelRequestState, model_messages: list[dict[str, Any]],
-        *, raw_boundary: int,
-    ) -> None:
-        """Advance accepted history on the loop after copying its payload."""
-        accepted = await self.prepare_in_background(deepcopy, model_messages)
-        state.compaction.accepted_messages = accepted
-        state.compaction.raw_accepted_boundary = raw_boundary
 
     @staticmethod
     def _merge_message_content(left: Any, right: Any) -> str | list[dict[str, Any]]:
@@ -585,6 +580,7 @@ class ContextGovernor:
                 config.model,
                 messages,
                 tool_definitions,
+                prefix=config.token_prefix,
             )
             if (
                 usage_prefixes_messages
@@ -869,8 +865,15 @@ class ContextGovernor:
                 provider_context or ProviderCallContext(), events=state.events,
             )
         state.request_is_resumed = provider_context is not None and provider_context.conversation_state is not None
+        # Prior snapshots are already detached from model and hook mutations.
+        # Compaction rewrites the prefix, so always snapshot its result in full.
+        prefix = state.messages if (
+            usage_prefixes_messages and pressure is None and state.messages is not None
+            and len(messages) >= len(state.messages)
+            and all(messages[i] is row for i, row in enumerate(state.messages))
+        ) else None
         state.messages, state.tool_definitions = await self.prepare_in_background(
-            self._request_snapshot, prepared, tool_definitions,
+            self._request_snapshot, prepared, tool_definitions, prefix,
         )
         return prepared, provider_context
 
@@ -878,8 +881,10 @@ class ContextGovernor:
     def _request_snapshot(
         messages: list[dict[str, Any]],
         tool_definitions: list[dict[str, Any]] | None,
+        prefix: list[dict[str, Any]] | None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None]:
-        return deepcopy(messages), deepcopy(tool_definitions)
+        snapshot = prefix + deepcopy(messages[len(prefix):]) if prefix else deepcopy(messages)
+        return snapshot, deepcopy(tool_definitions)
 
     @staticmethod
     def input_budget(config: ContextGovernanceConfig) -> int:
@@ -908,47 +913,38 @@ class ContextGovernor:
         if tool_name in TOOL_RESULT_OFFLOAD_EXEMPT_TOOLS or is_discovery_search(config.tools, tool_name):
             return result
 
-        def persist_text(text: str, call_id: str) -> str:
-            content = maybe_persist_tool_result(
+        def normalize_text(text: str, call_id: str) -> str:
+            return maybe_persist_tool_result(
                 config.workspace,
                 config.session_key,
                 call_id,
                 text,
                 max_chars=config.max_tool_result_chars,
             )
-            # Persisted references must retain their complete paths.
-            return truncate_text(content, config.max_tool_result_chars) if config.workspace is None else content
 
-        original_result: object = result
-        try:
-            if isinstance(result, str):
-                return persist_text(result, tool_call_id)
-            if isinstance(result, list):
-                result = cast(list[object], result)
-                blocks: list[dict[str, Any]] = []
-                for raw_block in result:
-                    if not isinstance(raw_block, dict):
-                        return result
-                    block = cast(dict[str, Any], raw_block)
-                    if not isinstance(block.get("type"), str):
-                        return result
-                    if block["type"] == "text" and not isinstance(block.get("text"), str):
-                        return result
-                    blocks.append(block)
-                # Image redaction must not change how neighboring text is normalized.
-                return [
-                    {**block, "text": persist_text(block["text"], f"{tool_call_id}_text_{index}")}
-                    if block["type"] == "text" else block
-                    for index, block in enumerate(blocks)
-                ]
-        except Exception:
-            logger.exception(
-                "Tool result persist failed for {} in {}; using raw result",
-                tool_call_id,
-                config.session_key or "default",
-            )
-            return truncate_text(result, config.max_tool_result_chars) if isinstance(result, str) else original_result
-        return result
+        if isinstance(result, str):
+            return normalize_text(result, tool_call_id)
+        if not isinstance(result, list):
+            return result
+
+        # Validate the whole list before writing any block.
+        result = cast(list[object], result)
+        blocks: list[dict[str, Any]] = []
+        for raw_block in result:
+            if not isinstance(raw_block, dict):
+                return result
+            block = cast(dict[str, Any], raw_block)
+            if not isinstance(block.get("type"), str):
+                return result
+            if block["type"] == "text" and not isinstance(block.get("text"), str):
+                return result
+            blocks.append(block)
+        # Image redaction must not change how neighboring text is normalized.
+        return [
+            {**block, "text": normalize_text(block["text"], f"{tool_call_id}_text_{index}")}
+            if block["type"] == "text" else block
+            for index, block in enumerate(blocks)
+        ]
 
     @staticmethod
     def strip_placeholder_assistant_messages(

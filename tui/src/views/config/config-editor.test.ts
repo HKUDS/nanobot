@@ -9,6 +9,7 @@ import {
 } from "../../client"
 import { DARK, configEditorTheme } from "../../app/theme"
 import { ConfigEditor } from "./config-editor"
+import { buildCustomProviderRows, buildSetupConnectRows } from "./pages/models-providers"
 import type { ConfigEditorOptions } from "./types"
 
 // Deliberately vary the order to check that the picker follows the gateway.
@@ -656,6 +657,49 @@ describe("ConfigEditor WebUI-parity flows", () => {
     }
   })
 
+  test("editing either provider form invalidates completed and pending connection tests", async () => {
+    const { setup, editor } = await mountEditor()
+    try {
+      await editor.open(false)
+      const context = { fromQuickStart: false, returnPage: "models" } as const
+      for (const custom of [false, true]) {
+        if (custom) editor.openCustomProviderForm(context)
+        else editor.openProviderConnect("openai", context)
+        const draft = editor.providerDraft!
+        draft.apiBase = "https://gw.example.com/v1"
+        draft.showAdvanced = true
+        const probe = () => editor.runProviderConnectionTest(custom ? null : editor.findProvider("openai")!, draft)
+        const edit = (field: string) => {
+          const rows = custom ? buildCustomProviderRows(editor) : buildSetupConnectRows(editor)
+          const id = `${custom ? "custom" : "connect"}-${field}`
+          const row = rows.find((r) => r.kind === "action" && r.id === id)
+          if (row?.kind !== "action") throw new Error(`missing row ${id}`)
+          row.run()
+        }
+        // Change the protocol before the response arrives. A late success must not reappear.
+        const pending = probe()
+        edit("api")
+        await pending
+        expect(editor.providerTestNotice).toBeNull()
+        const fields = ["proxy", "headers", "query"]
+        if (!custom) fields.push("opt:openai_search")
+        for (const field of fields) {
+          await probe()
+          expect(editor.providerTestNotice).not.toBeNull()
+          edit(field)
+          if (field === "headers" || field === "query") {
+            await setup.mockInput.typeText('{"X-Test":"1"}')
+            setup.mockInput.pressEnter()
+          }
+          expect(editor.providerTestNotice).toBeNull()
+        }
+      }
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+
   test("local provider persists default API base, auto-fills model metadata, and probes preset", async () => {
     const { setup, editor, mutations } = await mountEditor()
     try {
@@ -871,18 +915,29 @@ describe("ConfigEditor WebUI-parity flows", () => {
       setup.mockInput.pressArrow("down") // Test connection
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Connected (12 models available)"))
-      expect(mutations.some((m) =>
+      const tested = mutations.find((m) =>
         m.action === "settings.provider.test"
         && m.payload.provider === "custom"
         && m.payload.api_base === "https://gw.example.com/v1",
-      )).toBe(true)
+      )?.payload
+      expect(tested).toBeDefined()
+      expect(JSON.parse(String(tested?.api))).toEqual({ supported_apis: customApis, preferred_api: "anthropic_messages" })
+      expect(tested?.extra_headers).toBe("")
+      expect(tested?.extra_query).toBe("")
+
+      setup.mockInput.pressArrow("up")
+      setup.mockInput.pressArrow("up") // API protocol
+      setup.mockInput.pressArrow("right") // Messages -> Chat Completions
+      await flush(setup)
+      expect(setup.captureCharFrame()).toMatch(/API protocol +Chat Completions/)
+      expect(setup.captureCharFrame()).not.toContain("Connected (12 models available)")
 
       // Create custom provider via Ctrl+S -> transitions into preset creation.
       setup.mockInput.pressKey("s", { ctrl: true })
       await waitForFrame(setup, (frame) => frame.includes("Configure preset"))
       const created = mutations.find((m) => m.action === "settings.provider.create")!.payload
       expect(created.name).toBe("My Gateway")
-      expect(JSON.parse(String(created.api))).toEqual({ supported_apis: customApis, preferred_api: "anthropic_messages" })
+      expect(JSON.parse(String(created.api))).toEqual({ supported_apis: customApis, preferred_api: "chat_completions" })
 
       // Esc returns straight back to Home (does not jump to unvisited provider picker!).
       setup.mockInput.pressEscape()

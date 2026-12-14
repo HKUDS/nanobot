@@ -689,13 +689,14 @@ def _action_message(action: Literal["enable", "remove"], preset: McpPreset) -> d
 
 
 def _server_action_message(
-    action: Literal["custom", "tools", "remove", "reconnect"], name: str,
+    action: Literal["custom", "tools", "remove", "reconnect", "sign_out"], name: str,
 ) -> dict[str, Any]:
     verb = {
         "custom": "Saved",
         "tools": "Updated tools for",
         "remove": "Removed",
         "reconnect": "Retried connection for",
+        "sign_out": "Signed out of",
     }[action]
     payload: dict[str, Any] = {
         "ok": True,
@@ -1005,6 +1006,7 @@ def _build_mcp_server_config(
     use_proxy: bool,
     tool_timeout: int,
     enabled_tools: list[str],
+    oauth_client_metadata_url: str | None = None,
     stdio_error: str,
     remote_error: str,
 ) -> MCPServerConfig:
@@ -1014,19 +1016,23 @@ def _build_mcp_server_config(
     if transport in {"sse", "streamableHttp"} and not url:
         raise McpPresetError(remote_error)
     auth = _normalize_auth(auth_raw, transport=transport, url=url, headers=headers)
-    return MCPServerConfig(
-        type=transport,
-        auth=auth,
-        command=command if transport == "stdio" else "",
-        args=args,
-        env=env,
-        cwd=cwd if transport == "stdio" else "",
-        url=url if transport in {"sse", "streamableHttp"} else "",
-        headers=headers,
-        use_proxy=use_proxy,
-        tool_timeout=tool_timeout,
-        enabled_tools=enabled_tools,
-    )
+    try:
+        return MCPServerConfig(
+            type=transport,
+            auth=auth,
+            oauth_client_metadata_url=oauth_client_metadata_url if transport in {"sse", "streamableHttp"} else None,
+            command=command if transport == "stdio" else "",
+            args=args,
+            env=env,
+            cwd=cwd if transport == "stdio" else "",
+            url=url if transport in {"sse", "streamableHttp"} else "",
+            headers=headers,
+            use_proxy=use_proxy,
+            tool_timeout=tool_timeout,
+            enabled_tools=enabled_tools,
+        )
+    except ValueError as exc:
+        raise McpPresetError(str(exc)) from exc
 
 
 def _custom_server_from_query(query: QueryParams) -> tuple[str, MCPServerConfig]:
@@ -1105,6 +1111,12 @@ def _mcp_server_config(name: str, raw: Any) -> tuple[str, MCPServerConfig]:
     use_proxy = server.get("useProxy", server.get("use_proxy", False))
     if not isinstance(use_proxy, bool):
         raise McpPresetError(f"MCP server '{server_name}' useProxy must be a boolean")
+    metadata_url_raw: object = server.get(
+        "oauthClientMetadataUrl",
+        server.get("oauth_client_metadata_url"),
+    )
+    if metadata_url_raw is not None and not isinstance(metadata_url_raw, str):
+        raise McpPresetError(f"MCP server '{server_name}' oauthClientMetadataUrl must be a string")
     if not isinstance(enabled_tools_value, list):
         enabled_tools_value = ["*"]
     else:
@@ -1123,6 +1135,7 @@ def _mcp_server_config(name: str, raw: Any) -> tuple[str, MCPServerConfig]:
         use_proxy=use_proxy,
         tool_timeout=timeout_int,
         enabled_tools=cast(list[str], enabled_tools_value),
+        oauth_client_metadata_url=metadata_url_raw,
         stdio_error=f"MCP server '{server_name}' stdio transport requires a command",
         remote_error=f"MCP server '{server_name}' remote transport requires a URL",
     )
@@ -1282,6 +1295,16 @@ def mcp_presets_action(
         config.tools.mcp_servers[preset.name] = cfg
         save_config(config, config_path)
         return _restart_required_payload(config_path, _action_message(action, preset))
+
+    if action == "sign_out":
+        if existing is None:
+            raise McpPresetError("unknown MCP server", status=404)
+        if existing.auth != "oauth":
+            raise McpPresetError("MCP server is not configured for OAuth", status=409)
+        from nanobot.agent.tools.mcp_oauth import delete_mcp_oauth_credentials
+
+        delete_mcp_oauth_credentials(name)
+        return _restart_required_payload(config_path, _server_action_message(action, name))
 
     if action == "remove":
         if preset is None and name not in config.tools.mcp_servers:

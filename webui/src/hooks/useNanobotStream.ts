@@ -882,6 +882,12 @@ export function useNanobotStream(
         || ev.event === "reasoning_delta"
         || ev.event === "stream_end"
       ) setRetryStatus(null);
+      if ((ev.event === "delta" || ev.event === "reasoning_delta") && ev.text_from_seq !== undefined) {
+        // A cumulative attach frame replaces the prefix, never batch it with incremental text.
+        flushPendingStreamEvents();
+        applyProjectionEvent(ev);
+        return;
+      }
       if (ev.event === "delta") {
         if (transcriptRef.current.represented(ev)) return;
         const chunk = typeof ev.text === "string" ? ev.text : "";

@@ -288,4 +288,81 @@ describe("ThreadWelcomeMark bounds caching", () => {
       restoreMotion();
     }
   });
+
+  it("invalidates cached bounds when a sibling mounts or resizes inside a fixed-height ancestor", async () => {
+    const restoreMotion = stubReducedMotion(true);
+    const resizeObserver = stubResizeObserver();
+    try {
+      const { rerender } = render(
+        <div data-testid="fixed-container">
+          <div key="existing" data-testid="existing-sibling" />
+          <ThreadWelcomeMark key="mark" />
+        </div>,
+      );
+
+      const mark = screen.getByTestId("thread-welcome-mark");
+      const existingSibling = screen.getByTestId("existing-sibling");
+      let currentRect = makeDomRect(100, 80);
+      const rectSpy = vi.spyOn(mark, "getBoundingClientRect").mockImplementation(() => currentRect);
+
+      fireEvent.pointerMove(window, { pointerType: "mouse", clientX: 150, clientY: 120 });
+      expect(rectSpy).toHaveBeenCalledTimes(1);
+      expect(mark.style.getPropertyValue("--mark-y")).toBe("40px");
+
+      // Sibling resizes without resizing the fixed-height container.
+      currentRect = makeDomRect(100, 110);
+      resizeObserver.trigger(existingSibling);
+      fireEvent.pointerMove(window, { pointerType: "mouse", clientX: 150, clientY: 120 });
+      expect(rectSpy).toHaveBeenCalledTimes(2);
+      expect(mark.style.getPropertyValue("--mark-y")).toBe("10px");
+
+      // A new sibling mounts above the mark inside the fixed-height container.
+      currentRect = makeDomRect(100, 140);
+      rerender(
+        <div data-testid="fixed-container">
+          <div key="banner" data-testid="banner-sibling" />
+          <div key="existing" data-testid="existing-sibling" />
+          <ThreadWelcomeMark key="mark" />
+        </div>,
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      fireEvent.pointerMove(window, { pointerType: "mouse", clientX: 150, clientY: 160 });
+      expect(rectSpy).toHaveBeenCalledTimes(3);
+      expect(mark.style.getPropertyValue("--mark-y")).toBe("20px");
+
+      // Unmounting the sibling unobserves it so detached nodes are not retained.
+      const observer = resizeObserver.observers[0]!;
+      const bannerNode = screen.getByTestId("banner-sibling");
+      expect(observer.elements).toContain(bannerNode);
+      rerender(
+        <div data-testid="fixed-container">
+          <div key="existing" data-testid="existing-sibling" />
+          <ThreadWelcomeMark key="mark" />
+        </div>,
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(observer.elements).not.toContain(bannerNode);
+      expect(observer.elements.every((el) => el.isConnected)).toBe(true);
+
+      // Portals mounted on document.body (e.g. menus/dialogs) are neither observed nor invalidate bounds.
+      fireEvent.pointerMove(window, { pointerType: "mouse", clientX: 150, clientY: 160 });
+      expect(rectSpy).toHaveBeenCalledTimes(4);
+      const portal = document.body.appendChild(document.createElement("div"));
+      try {
+        await Promise.resolve();
+        expect(observer.elements).not.toContain(portal);
+        fireEvent.pointerMove(window, { pointerType: "mouse", clientX: 155, clientY: 165 });
+        expect(rectSpy).toHaveBeenCalledTimes(4);
+      } finally {
+        portal.remove();
+      }
+    } finally {
+      resizeObserver.restore();
+      restoreMotion();
+    }
+  });
 });

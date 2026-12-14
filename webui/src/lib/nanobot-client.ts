@@ -650,7 +650,7 @@ export class NanobotClient {
     const pending = this.pendingInboundByChat.get(chatId);
     this.pendingInboundByChat.delete(chatId);
     for (const event of pending ?? []) handler(event);
-    this.attach(chatId);
+    this.attach(chatId, { includeStreams: true });
     return () => {
       if (this.transcriptHandlers.get(chatId) === subscription) {
         this.transcriptHandlers.delete(chatId);
@@ -886,11 +886,11 @@ export class NanobotClient {
     }, timeoutMs, "forkChat");
   }
 
-  attach(chatId: string): void {
+  attach(chatId: string, { includeStreams = false } = {}): void {
     if (this.temporaryChatIds.has(chatId)) return;
     this.knownChats.add(chatId);
     if (this.socket?.readyState === WS_OPEN) {
-      this.queueSend({ type: "attach", chat_id: chatId });
+      this.rawSend({ type: "attach", chat_id: chatId, ...(includeStreams ? { include_streams: true } : {}) });
     }
   }
 
@@ -1072,7 +1072,7 @@ export class NanobotClient {
     this.setStatus("open");
     this.reconnectAttempts = 0;
     for (const chatId of this.knownChats) {
-      this.rawSend({ type: "attach", chat_id: chatId });
+      this.attach(chatId, { includeStreams: this.transcriptHandlers.has(chatId) });
     }
     for (const pending of this.pendingWebUIRequests.values()) {
       if (pending.replayFrame) this.rawSendSerialized(pending.replayFrame);

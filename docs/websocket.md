@@ -206,6 +206,8 @@ The event contains no pairing codes or account data. Read the current state from
 {"event": "attached", "chat_id": "uuid-v4"}
 ```
 
+When a WebUI client sets `include_streams: true` on `attach`, it can receive `delta` or `reasoning_delta` frames before `attached`. A frame with `text_from_seq` contains the full text from that sequence through `turn_seq` for the same turn, stream and kind. Replace the open text with that snapshot, then append ordinary deltas. Only the requesting connection receives snapshots. They are available while the gateway is still running.
+
 **`turn_end` with `outcome: "failed"`** — the turn ended without a successful reply. Display a notice from `failure_kind` (`model`, `tool`, or `internal`) and, when present, `failure_error_kind`. For example, `{"event":"turn_end","chat_id":"chat1","outcome":"failed","failure_kind":"model","failure_error_kind":"billing"}` means the provider rejected the request for billing or quota reasons. Do not expect a separate assistant message containing the error.
 
 **`turn_failure_notice`** — a chat-scoped failure without a turn completion, for example when a follow-up cannot be accepted while a turn is running. Display the notice without ending that turn or changing its transcript.
@@ -237,7 +239,7 @@ Recognized fields: `content`, `text`, `message` (checked in that order). Invalid
 | `new_chat` | Optional `workspace_scope`, `request_id` | Server mints a new `chat_id`, subscribes this connection, replies with `attached`. |
 | `new_temporary_chat` | Optional `request_id` | Authenticated WebUI only; creates a connection-owned temporary chat and replies with `attached` and `temporary: true`. |
 | `fork_chat` | `source_chat_id`, `before_user_index`; optional `title`, `request_id` | Creates and attaches a non-destructive fork before the selected user message. |
-| `attach` | `chat_id` | Subscribe to an existing `chat_id` (e.g. after a page reload). Replies with `attached`. |
+| `attach` | `chat_id` | Subscribe to an existing `chat_id` (e.g. after a page reload). Replies with `attached`. WebUI clients can request open streams with `include_streams: true`. |
 | `message` | `chat_id`, `content` | Send `content` on `chat_id`. First use auto-attaches; no explicit `attach` needed. |
 
 See [Multi-chat multiplexing](#multi-chat-multiplexing) for the full flow.

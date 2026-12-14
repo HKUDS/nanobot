@@ -93,6 +93,39 @@ async def test_nested_draft_edits_and_failed_commits_remain_private(tmp_path, tr
     await state.aclose()
 
 
+async def test_checkpoint_uses_committed_summary_after_external_edit(tmp_path):
+    manager = SessionManager(tmp_path)
+    state = manager.state
+    draft = await state.import_messages("chat:a", [{"role": "user", "content": "start"}])
+    try:
+        first = {
+            "summary_checkpoint": {"text": "original", "preceding_offset": 0},
+            "preceding_messages": [
+                {"role": "assistant", "tool_calls": [{"id": "read", "function": {"name": "read_file"}}]},
+                {"role": "tool", "tool_call_id": "read", "content": "hello"},
+            ],
+        }
+        await state.checkpoint_view(draft, first)
+        first["summary_checkpoint"]["text"] = "caller change"
+        first["preceding_messages"][0]["tool_calls"].clear()
+        local = draft.metadata["runtime_checkpoint"]
+        local["summary_checkpoint"]["text"] = "draft change"
+        local["preceding_messages"][0]["tool_calls"][0]["function"]["name"] = "changed"
+        committed = state.peek(draft.key).metadata["runtime_checkpoint"]
+        assert committed == manager.read_session_snapshot(draft.key).metadata["runtime_checkpoint"]
+        assert committed["summary_checkpoint"]["text"] == "original"
+        assert committed["preceding_messages"][0]["tool_calls"][0]["function"]["name"] == "read_file"
+        other = SessionManager(tmp_path)
+        session = other.get_or_create(draft.key)
+        session.metadata["runtime_checkpoint"]["summary_checkpoint"]["text"] = "revised"
+        other.save(session)
+        await state.checkpoint_view(draft, {"phase": "tools_completed"})
+        stored = manager.read_session_snapshot(draft.key)
+        assert stored.metadata["runtime_checkpoint"]["summary_checkpoint"]["text"] == "revised"
+    finally:
+        await state.aclose()
+
+
 async def test_import_and_fork_returns_do_not_alias_committed_records(tmp_path):
     state = SessionManager(tmp_path).state
     source = await state.import_messages("chat:a", [

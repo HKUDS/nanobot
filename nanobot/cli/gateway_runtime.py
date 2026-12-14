@@ -660,7 +660,7 @@ def _run_claimed_gateway(
         def _system_job_failure(error: str) -> CronRunResult:
             return CronRunResult(run_id=f"{job.id}:{uuid4().hex}", response="", error=error)
 
-        if job.name == "dream":
+        if job.payload.kind == "system_event" and job.id == "dream":
             from nanobot.agent.dream import run_dream
 
             result = await run_dream(agent, commit_prefix="dream: periodic memory consolidation")
@@ -674,7 +674,7 @@ def _run_claimed_gateway(
                 logger.info("Dream completed the pending history range")
             return None
 
-        if job.name == "heartbeat":
+        if job.payload.kind == "system_event" and job.id == "heartbeat":
             heartbeat_file = config.workspace_path / "HEARTBEAT.md"
             try:
                 content = heartbeat_file.read_text(encoding="utf-8")

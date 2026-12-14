@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { BoxRenderable, CliRenderEvents, MarkdownRenderable, TextareaRenderable, TextRenderable } from "@opentui/core"
 import { MockTreeSitterClient, createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
 import { NanobotTui } from "./app"
+import { DARK, LIGHT, StatusShimmer, TERMINAL } from "./theme"
 import { options, client, mount, waitUntil, occurrences } from "./test-support"
 import type { Transcript } from "../rendering/transcript"
 
@@ -322,6 +323,19 @@ describe("NanobotTui transcript", () => {
     }
   })
 
+  test("reuses a paused shimmer only while the visible status is unchanged", () => {
+    const shimmer = new StatusShimmer()
+    for (const palette of [DARK, LIGHT, TERMINAL]) {
+      const still = shimmer.render("Thinking", "  1s", 14, palette)
+      expect(shimmer.render("Thinking", "  1s", 15, palette)).toBe(still)
+      const queued = shimmer.render("Thinking", "  2s  1 queued", 16, palette)
+      expect(queued.chunks.at(-1)?.text).toBe("  2s  1 queued")
+      const working = shimmer.render("Working", "  2s  1 queued", 17, palette)
+      expect(working.chunks[0]?.text).toBe("W")
+      expect(shimmer.render("Working", "  2s  1 queued", 23, palette)).not.toBe(working)
+    }
+  })
+
   test("animates active status shimmer and updates retry and terminal failure states in place", async () => {
     // Active Thinking/Working shimmer animation
     {
@@ -482,6 +496,8 @@ describe("NanobotTui transcript", () => {
       expect(frame).toContain("tool_7")
       expect(frame).toContain("tool_9")
 
+      // Completed traces still expand after live updates have ended.
+      app.accept({ event: "turn_end", chat_id: "chat" })
       s.mockInput.pressKey("O", { ctrl: true })
       await s.renderOnce()
       frame = s.captureCharFrame()
@@ -490,7 +506,6 @@ describe("NanobotTui transcript", () => {
       expect(frame).toContain("tool_0")
       expect(frame).toContain("tool_9")
 
-      app.accept({ event: "turn_end", chat_id: "chat" })
       app.accept({
         event: "message",
         chat_id: "chat",

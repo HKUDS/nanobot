@@ -276,11 +276,11 @@ describe("ThreadMotionCoordinator", () => {
       advanceFrame();
       coordinator.takeUserControl();
       camera.navigateTo.mockClear();
-      coordinator.navigateLatestTo(1_400);
-      setGeometry({ scrollTop: 900, scrollHeight: 2_100 });
+      coordinator.navigateLatestTo(1_200);
+      setGeometry({ scrollTop: 900, scrollHeight: 2_100, contentEndTop: 1_350 });
       coordinator.invalidateGeometry();
       advanceFrame();
-      expect(camera.navigateTo.mock.calls).toEqual([[1_400], [1_600]]);
+      expect(camera.navigateTo.mock.calls).toEqual([[1_200], [1_350]]);
       setCameraFollowing(false);
       expect(coordinator.observeScroll(true)).toBe("navigation");
       expect(coordinator.snapshot().mode).toBe("idle");

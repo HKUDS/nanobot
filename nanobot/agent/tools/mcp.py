@@ -269,6 +269,24 @@ def _log_mcp_connection_failure(
     logger.opt(exception=exception).error("MCP server '{}': failed to connect: {}", name, hint)
 
 
+def _is_tool_output_error(exc: BaseException) -> bool:
+    """Classify SDK validation failures before inspecting messages for disconnects."""
+    from jsonschema.exceptions import SchemaError, ValidationError
+    from referencing.exceptions import Unresolvable
+
+    # MCP 1.x wraps validation errors, except for unresolved references in older releases.
+    # Missing structured content is the only case without a typed cause.
+    if isinstance(exc, RuntimeError):
+        cause = exc.__cause__ or exc.__context__
+        if cause is None:
+            message = str(exc)
+            return message.startswith("Tool ") and message.endswith(
+                " has an output schema but did not return structured content"
+            )
+        exc = cause
+    return isinstance(exc, (ValidationError, SchemaError, Unresolvable))
+
+
 def _is_session_terminated(exc: BaseException) -> bool:
     if _is_transient(exc):
         return True
@@ -646,6 +664,10 @@ class _MCPWrapperBase(Tool):
                 logger.warning("MCP {} '{}' was cancelled by server/SDK", capability_kind, self._name)
                 return ToolResult.error(f"(MCP {operation} was cancelled)")
             except Exception as exc:
+                if capability_kind == "tool" and request_started and _is_tool_output_error(exc):
+                    return self._unknown_tool_outcome(
+                        "the response could not be validated against the tool's output schema"
+                    )
                 if request_started and not replay_safe and (
                     _is_session_terminated(exc) or isinstance(exc, httpx.TransportError)
                 ):
@@ -1612,6 +1634,7 @@ class MCPProvider:
                 for name in current_names & next_names
                 if _server_signature(current_servers[name])
                 != _server_signature(next_servers[name])
+                or (name in authorization_pending and name in self._connections)
                 or self._remote_connection_mismatch(name, next_servers[name], next_network)
             )
 

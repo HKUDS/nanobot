@@ -233,7 +233,7 @@ test("keeps a movable desktop list while switching conversations; mobile uses a 
   await expect(page.getByRole("textbox", { name: "Message input" })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`${encodeURIComponent(channelKey)}$`));
   await expect.poll(() => commands).toEqual(expect.arrayContaining([
-    { type: "attach", chat_id: channelAlias },
+    { type: "attach", chat_id: channelAlias, include_streams: true },
     { type: "update_active_dialogue", key: channelKey, viewed: true, unread: false },
   ]));
   await expect(grip).toBeVisible();

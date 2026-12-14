@@ -53,7 +53,7 @@ export function ThinkingSummary({ options }: { options: ThinkingOptions }) {
   const animate = useMotionAllowed();
   const { selected, scale, editable } = options;
   return (
-    <span className="thinking-summary" title={name(selected)}>
+    <span className="thinking-summary">
       {editable && selected && scale.includes(selected) && (
         <span className="thinking-ticks" aria-hidden>
           {scale.map((level) => <motion.i key={level} layoutId={animate ? level : undefined}

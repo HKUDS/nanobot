@@ -509,8 +509,17 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
             deltas: list[str] = []
             original_add = OpenAICompatProvider._ChatStreamAccumulator.add
 
+            class Lifetime:
+                pass
+
             def track_add(accumulator, chunk, *args, _refs=references, _orig=original_add):
-                _refs.append(weakref.ref(chunk))
+                # A plain JSON dict cannot be weak-referenced. Only the chunk
+                # owns the sentinel, so retaining the chunk also retains it.
+                if isinstance(chunk, dict):
+                    chunk["_lifetime"] = Lifetime()
+                    _refs.append(weakref.ref(chunk["_lifetime"]))
+                else:
+                    _refs.append(weakref.ref(chunk))
                 _orig(accumulator, chunk, *args)
 
             mp.setattr(OpenAICompatProvider._ChatStreamAccumulator, "add", track_add)

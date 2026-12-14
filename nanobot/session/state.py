@@ -40,6 +40,21 @@ InputLocator = Callable[[Session, HistoryReader], tuple[int, int, int, HistoryFa
 HistoryScope = bool | Literal["replay"]
 
 
+def _copy_checkpoint_value(value: object) -> object:
+    """Copy the recovery tree without dispatching deepcopy for every message key and string."""
+    if type(value) is str or value is None:
+        return value
+    if type(value) is dict:
+        return _copy_checkpoint(cast("dict[str, object]", value))
+    if type(value) is list:
+        return [_copy_checkpoint_value(item) for item in cast("list[object]", value)]
+    return deepcopy(value)
+
+
+def _copy_checkpoint(payload: Mapping[str, object]) -> dict[str, object]:
+    return {key: _copy_checkpoint_value(value) for key, value in payload.items()}
+
+
 @dataclass(slots=True)
 class _CachedSession:
     session: Session
@@ -375,6 +390,7 @@ class SessionState:
 
     def _publish(
         self, session: Session, *, history: bool = True, message_start: int | None = None,
+        owned_header: bool = False,
     ) -> None:
         """Publish owner-private records only after the enclosing transaction committed."""
         with self._cache_lock:
@@ -385,7 +401,8 @@ class SessionState:
                     return
                 updated = replace(
                     session,
-                    metadata=deepcopy(session.metadata), provider_state=deepcopy(session.provider_state),
+                    metadata=session.metadata if owned_header else deepcopy(session.metadata),
+                    provider_state=session.provider_state if owned_header else deepcopy(session.provider_state),
                     messages=cached.session.messages, last_consolidated=cached.session.last_consolidated,
                     _message_offset=cached.session.message_offset,
                 )
@@ -811,10 +828,19 @@ class SessionState:
         baseline = draft._baseline  # pyright: ignore[reportPrivateUsage]
         generation = baseline.generation if baseline is not None else None
         def commit() -> Session:
-            request = deepcopy(dict(payload))
+            request = _copy_checkpoint(payload)
 
             def write() -> Session:
-                current = self._load(draft.key, history=False)
+                # A checkpoint replaces the previous recovery record. Avoid reading and
+                # decoding it again when the owner's snapshot still matches SQLite.
+                cached = self._cached_view(draft.key)
+                if (
+                    cached is not None and cached.policy.persist
+                    and self._store.read_version(draft.key) == (cached.generation, cached.revision)
+                ):
+                    current = replace(cached, messages=[], metadata=dict(cached.metadata))
+                else:
+                    current = self._load(draft.key, history=False)
                 if current is None:
                     raise SessionConflictError("checkpoint requires accepted input")
                 if current.generation != generation:
@@ -836,11 +862,11 @@ class SessionState:
                 return current
 
             current = self._store.run_write(write)
-            self._publish(current, history=not current.policy.persist)
+            self._publish(current, history=not current.policy.persist, owned_header=True)
             return current
         committed = await self._execute(draft.key, commit)
         # Only the checkpoint fields have committed; preserve other local changes.
-        draft.metadata[_CHECKPOINT_KEY] = deepcopy(committed.metadata[_CHECKPOINT_KEY])
+        draft.metadata[_CHECKPOINT_KEY] = _copy_checkpoint(committed.metadata[_CHECKPOINT_KEY])
         if baseline is not None:
             metadata = {**baseline.metadata, _CHECKPOINT_KEY: committed.metadata[_CHECKPOINT_KEY]}
             next_revision = (

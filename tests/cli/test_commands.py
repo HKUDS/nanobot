@@ -2875,6 +2875,13 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
         assert [record["status"] for _rid, record in seen["run_records"]] == ["queued", "ok"]
         assert seen["run_records"][0][0] == seen["run_records"][1][0]
 
+        for name in ("heartbeat", "dream"):
+            ws_job.name = name
+            response = asyncio.run(cron.on_job(ws_job))
+            assert isinstance(response, CronRunResult)
+            assert response.response == "Checked the repo."
+            assert seen["cron_msg"].metadata[CRON_TRIGGER_META]["job_name"] == name
+
         origin_cases = [
             (
                 CronJob(

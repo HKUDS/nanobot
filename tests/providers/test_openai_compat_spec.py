@@ -939,6 +939,46 @@ async def test_gpt6_temperature_requires_explicit_none_effort() -> None:
                     assert request["include"] == ["reasoning.encrypted_content"], ctx
 
 
+@pytest.mark.parametrize("stream", [False, True])
+async def test_chat_wire_preserves_tools_and_options(stream):
+    requests = []
+    call = {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": '{"id":7}'}}
+    tools = [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}]
+
+    def handler(request):
+        requests.append(request)
+        message = {"role": "assistant", "tool_calls": [call]}
+        usage = {"prompt_tokens": 13, "completion_tokens": 3}
+        if stream:
+            chunk = {"choices": [{"delta": message, "finish_reason": "tool_calls"}]}
+            last = {"choices": [], "usage": usage}
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                                  text=f"data: {json.dumps(chunk)}\n\ndata: {json.dumps(last)}\n\ndata: [DONE]\n\n")
+        return httpx.Response(200, json={
+            "choices": [{"message": message, "finish_reason": "tool_calls"}], "usage": usage,
+        })
+
+    provider = OpenAICompatProvider(api_key="fixture", default_model="example", extra_body={"vendor": {"flag": True}})
+    messages = [{"role": "user", "content": "查一下"}]
+    async with AsyncOpenAI(api_key="fixture", base_url="https://example.invalid/v1", default_query={"v": "2"},
+                           http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))) as client:
+        provider._client = client
+        result = await (provider.chat_stream if stream else provider.chat)(messages, tools=tools)
+    request, = requests
+    assert request.url.path == "/v1/chat/completions"
+    assert request.url.params["v"] == "2"
+    assert request.headers["authorization"] == "Bearer fixture"
+    body = json.loads(request.content)
+    assert (body["messages"], body["tools"], body["vendor"]) == (messages, tools, {"flag": True})
+    if stream:
+        assert body["stream_options"] == {"include_usage": True}
+        assert "timeout" not in body
+        assert request.extensions["timeout"]["read"] > 0
+    assert result.finish_reason == "tool_calls"
+    assert result.tool_calls[0].arguments == {"id": 7}
+    assert result.usage and result.usage.input_tokens == 13
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("opt_in", [False, True])
