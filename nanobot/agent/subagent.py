@@ -284,6 +284,10 @@ class SubagentService:
         if self._closed or len(self._active) + self._admitting >= self.MAX_ACTIVE:
             raise SubagentControlError("subagent service is closed or at task capacity")
 
+        parent_header = await self.sessions.state.read_header(parent_key)
+        if parent_header is not None and not self.sessions.types.public_history(parent_header.metadata):
+            raise SubagentControlError("you cannot create subagents")
+
         task_id = str(uuid.uuid4())
         key = self.child_key(task_id, parent_key)
         now = time.time()
@@ -322,7 +326,6 @@ class SubagentService:
                 raise SubagentControlError(detail) from exc
             metadata.update(SessionModelPreset(base_preset=normalized_preset).metadata_update())
         else:
-            parent_header = await self.sessions.state.read_header(parent_key)
             if parent_header is not None:
                 for model_key in SESSION_MODEL_KEYS:
                     if model_key in parent_header.metadata:

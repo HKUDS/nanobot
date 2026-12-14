@@ -691,13 +691,9 @@ class AgentLoop:
 
     def _session_tools(self, tools: ToolRegistry | None, session: Session | None) -> ToolRegistry:
         allowed = tools if tools is not None else self.tools
-        disabled: set[str] = set()
-        if session is not None:
-            if session.policy.disabled_tools:
-                disabled.update(session.policy.disabled_tools)
-            if not self._is_public_session(session):
-                disabled.add("subagent")
-        return allowed.excluding(frozenset(disabled)) if disabled else allowed
+        if session is not None and session.policy.disabled_tools:
+            return allowed.excluding(session.policy.disabled_tools)
+        return allowed
 
     def _build_transcript_input(self, ctx: TurnContext) -> TranscriptInput:
         is_internal_continuation = turn_continuation.internal_continuation_inbound(ctx.msg.metadata)

@@ -278,9 +278,9 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
         )
         assert child_call["model"] == "fast-model"
         assert child_call["temperature"] == pytest.approx(0.15)
-        # Verify nested subagent tool was disabled for the private child.
+        # Keep the tool schema identical (KV-cache friendly) for background and foreground sessions.
         child_tool_names = {t["function"]["name"] for t in (child_call["tools"] or [])}
-        assert "subagent" not in child_tool_names
+        assert "subagent" in child_tool_names
         # Verify child session persisted and projected the preset selection.
         child_tasks = await loop.subagents.alist_for_parent("websocket:parent-wait")
         assert child_tasks[0]["model_preset"] == "fast"
@@ -331,22 +331,39 @@ async def test_promoted_child_survives_parent_stop_delete_and_skips_wakeup(tmp_p
         task_id = tasks[0]["task_id"]
         child_key = tasks[0]["session_key"]
 
-        # While still private, subagent tool is disabled for child.
+        # While still private, subagent tool remains registered (preserving KV cache) but rejects create.
         private_child = await loop.sessions.state.read_header(child_key)
         assert private_child is not None
-        assert not loop._session_tools(None, private_child).has("subagent")
+        assert loop._session_tools(None, private_child).has("subagent")
+        subagent_tool = loop.tools.get("subagent")
+        assert subagent_tool is not None
+        with request_context(
+            RequestContext(channel="websocket", chat_id=task_id, session_key=child_key),
+        ):
+            nested_denied = await subagent_tool.execute(action="create", task="Nested child")
+        assert nested_denied == "Error: you cannot create subagents"
 
         # Promote in place: clears session_type only.
         promoted_key, record = await loop.subagents.promote(task_id, parent_key)
         assert promoted_key == child_key
         assert record["promoted"] is True
 
-        # After promotion, subagent tool is re-enabled on child session.
+        # After promotion, tool schema is unchanged and creating a subagent is allowed.
         public_child = await loop.sessions.state.read_header(child_key)
         assert public_child is not None
         assert SESSION_TYPE_KEY not in public_child.metadata
         assert public_child.metadata[PARENT_SESSION_KEY] == parent_key
         assert loop._session_tools(None, public_child).has("subagent")
+        with request_context(
+            RequestContext(
+                channel="websocket",
+                chat_id=task_id,
+                session_key=child_key,
+                can_receive_background_results=True,
+            ),
+        ):
+            nested_allowed = await subagent_tool.execute(action="create", task="Grandchild task")
+        assert "Subagent started" in nested_allowed
 
         # Explicit cancel via subagents.cancel rejects promoted child.
         with pytest.raises(SubagentControlError, match="foreground chat"):
