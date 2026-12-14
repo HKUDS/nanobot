@@ -33,6 +33,8 @@ def test_build_user_content_mixed_image_and_non_image(tmp_path: Path) -> None:
 
     result = builder.build_user_content("analyze", [str(png), str(txt)])
     assert isinstance(result, list)
-    assert [block["type"] for block in result] == ["text", "image_url", "text"]
-    assert result[0]["text"] == f"[image: {png}]"
-    assert result[2]["text"] == "analyze"
+    source, image, caption = result
+    assert source["type"] == "text" and source["text"] == f"[image: {png}]"
+    assert image["type"] == "image_url"
+    assert image["image_url"]["url"].startswith("data:image/png;base64,")
+    assert caption == {"type": "text", "text": "analyze"}
