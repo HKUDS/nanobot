@@ -2078,7 +2078,7 @@ describe("AgentActivityCluster", () => {
     {
       const catalog = getToolsCatalog({}, "token");
       const preset = { ...BROWSERBASE_MCP, name: "team_docs", icons: [], runtime_status: "connecting" };
-      catalog.setMcpPresets({ installed_count: 1, presets: [preset] });
+      catalog.setMcpPresets({ presets: [preset] });
       const connected = { ...preset, runtime_status: "connected", icons: [{ src: "https://docs.example/mark.png" }] };
       const fetch = vi.spyOn(window, "fetch").mockResolvedValue(Response.json({ installed_count: 1, presets: [connected] }));
       try {
@@ -2088,7 +2088,7 @@ describe("AgentActivityCluster", () => {
         const marks = () => screen.getAllByTestId("activity-mcp-logo-team_docs");
         await waitFor(() => expect(marks().every(mark => mark.querySelector("img")?.src === connected.icons[0].src)).toBe(true));
         expect(fetch).toHaveBeenCalledTimes(1);
-        act(() => catalog.setMcpPresets({ installed_count: 1, presets: [{ ...connected, icons: [] }] }));
+        act(() => catalog.setMcpPresets({ presets: [{ ...connected, icons: [] }] }));
         expect(marks().every(mark => mark.querySelector('[data-product-icon="mcp"]'))).toBe(true);
         await catalog.requestMcpPresets(false);
         expect(fetch).toHaveBeenCalledTimes(1);

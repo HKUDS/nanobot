@@ -21,8 +21,7 @@ export type NanobotFeatureInstallRequest = {
 };
 
 export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
-  const { cliApps, mcpPresets, invalidation: toolsCatalogInvalidation } = useSyncExternalStore(toolsCatalog.subscribe, toolsCatalog.getSnapshot);
-  const { setCliApps, setMcpPresets } = toolsCatalog;
+  const { catalog, invalidation: toolsCatalogInvalidation } = useSyncExternalStore(toolsCatalog.subscribe, toolsCatalog.getSnapshot);
   const [nanobotFeatures, setNanobotFeatures] = useState<NanobotFeaturesPayload | null>(null);
   const [confirmedAutomations, setAutomations] = useState<AutomationsPayload | null>(null);
   const automationRevision = useRef(0);
@@ -30,9 +29,8 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
   const automations = useMemo(() => !confirmedAutomations || !automationPreview ? confirmedAutomations : {
     jobs: confirmedAutomations.jobs.flatMap(job => job.id !== automationPreview.id ? job : automationPreview.apply(job) ?? []),
   }, [confirmedAutomations, automationPreview]);
-  const [cliAppsLoading, setCliAppsLoading] = useState(true);
+  const [catalogLoading, setCatalogLoading] = useState(true);
   const [nanobotFeaturesLoading, setNanobotFeaturesLoading] = useState(true);
-  const [mcpPresetsLoading, setMcpPresetsLoading] = useState(true);
   const [automationsLoading, setAutomationsLoading] = useState(true);
   const [cliAppsAction, setCliAppsAction] = useState<string | null>(null);
   const [nanobotFeatureAction, setNanobotFeatureAction] = useState<string | null>(null);
@@ -75,11 +73,11 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
     automationsError,
     automationsFilter,
     automationsLoading,
-    cliApps,
+    catalog,
+    catalogLoading,
     cliAppsAction,
     cliAppsError,
     cliAppsFocusName,
-    cliAppsLoading,
     cliAppsMessage,
     customMcpForm,
     mcpConfigImport,
@@ -95,8 +93,6 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
     mcpOAuthPopupBlocked,
     mcpOAuthPopupRef,
     mcpPresetAction,
-    mcpPresets,
-    mcpPresetsLoading,
     nanobotFeatureAction,
     nanobotFeatureActionRef,
     nanobotFeatureConfirm,
@@ -114,11 +110,10 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
     setAutomationDialogError,
     setAutomationsFilter,
     setAutomationsLoading,
-    setCliApps,
+    setCatalogLoading,
     setCliAppsAction,
     setCliAppsError,
     setCliAppsFocusName,
-    setCliAppsLoading,
     setCliAppsMessage,
     setCustomMcpForm,
     setMcpConfigImport,
@@ -131,8 +126,6 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
     setMcpOAuthFlow,
     setMcpOAuthPopupBlocked,
     setMcpPresetAction,
-    setMcpPresets,
-    setMcpPresetsLoading,
     setNanobotFeatureAction,
     setNanobotFeatureConfirm,
     setNanobotFeatures,

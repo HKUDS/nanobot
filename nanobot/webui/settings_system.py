@@ -1191,6 +1191,10 @@ class SystemSettingsHandler:
                 mcp_runtime_snapshot=operations.mcp_runtime_snapshot,
                 config=self.settings.config,
             )
+            if action is not None:
+                payload = await asyncio.to_thread(
+                    operations.apps_payload, config_path=self.settings.config.path, mcp_payload=payload,
+                )
         except Exception as exc:
             status = getattr(exc, "status", 500)
             message = getattr(exc, "message", str(exc))

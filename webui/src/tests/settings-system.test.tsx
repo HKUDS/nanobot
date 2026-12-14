@@ -5,6 +5,7 @@ import { SkillsCatalogSettings } from "@/components/settings/SkillsCatalogSettin
 import { ClientProvider } from "@/providers/ClientProvider";
 import type { LocalCliAppInfo, McpPresetInfo } from "@/lib/types";
 import { __clearLogoFallbackCacheForTests } from "@/hooks/useLogoFallback";
+import { cliCard, mcpCard, pluginCard } from "@/tests/apps-fixtures";
 import { requestMutationMock, jsonResponse, settingsPayload, renderSettingsView, selectToolType, showOnlyReadyTools, installSettingsViewTestHooks } from "@/tests/settings-test-utils";
 
 const installedAnyGen = {
@@ -43,6 +44,16 @@ const agentPlugin = {
   connection_summary: "",
   source: "agent-plugin",
 } satisfies McpPresetInfo;
+
+function mockApps(items: unknown[]) {
+  const read = vi.fn(() => jsonResponse({ items }));
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === "/api/settings/apps") return read();
+    if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+    return jsonResponse({});
+  }));
+  return read;
+}
 
 function selectAutomationFilter(name: string) {
   fireEvent.pointerDown(screen.getByRole("button", { name: /^Filter/ }), { button: 0, ctrlKey: false });
@@ -155,22 +166,12 @@ describe("Settings system domains", () => {
 
   it("keeps enabled Agent Plugins out of MCP attachments and supports explicit enable and disable", async () => {
     const enabled = { ...agentPlugin, enabled: true, available: true, status: "enabled" };
-    expect(installedMcpPresetsFromPayload({ presets: [enabled], installed_count: 1 })).toEqual([]);
+    expect(installedMcpPresetsFromPayload({ presets: [enabled] })).toEqual([]);
 
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [agentPlugin], installed_count: 0 });
-      return jsonResponse({});
-    }));
-    requestMutationMock.mockImplementation(async (action: string) => {
-      const isEnabled = action.endsWith(".enable");
-      return {
-        presets: [{ ...agentPlugin, enabled: isEnabled, available: isEnabled, status: isEnabled ? "enabled" : "disabled" }],
-        installed_count: Number(isEnabled),
-      };
-    });
+    const read = mockApps([pluginCard(agentPlugin)]);
+    requestMutationMock
+      .mockResolvedValueOnce({ items: [pluginCard(enabled, true)] })
+      .mockResolvedValueOnce({ items: [pluginCard(agentPlugin)] });
 
     renderSettingsView();
     await selectToolType("Agent Plugins");
@@ -198,17 +199,14 @@ describe("Settings system domains", () => {
       "settings.mcp.disable", { name: "plugin-computer-use" }, 20_000,
     ));
     expect(await screen.findByRole("button", { name: "Enable" })).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("offers only plugin details, test and removal from nanobot for installed CLIs", async () => {
-    const catalog = { apps: [installedAnyGen], installed_count: 1 };
-    const managed = { ...agentPlugin, managed_by_cli: installedAnyGen.name };
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings/cli-apps") return jsonResponse(catalog);
-      if (String(input) === "/api/settings/mcp-presets") return jsonResponse({ presets: [managed], installed_count: 1 });
-      return jsonResponse(settingsPayload());
-    }));
-    requestMutationMock.mockResolvedValueOnce(catalog).mockResolvedValueOnce({ apps: [], installed_count: 0 });
+    const read = mockApps([cliCard(installedAnyGen, true, agentPlugin)]);
+    requestMutationMock
+      .mockResolvedValueOnce({ apps: [installedAnyGen], installed_count: 1 })
+      .mockResolvedValueOnce({ apps: [], installed_count: 0 });
     renderSettingsView({ initialSettings: settingsPayload() });
 
     const local = within((await screen.findByRole("heading", { name: "AnyGen" })).closest("article")!);
@@ -219,11 +217,15 @@ describe("Settings system domains", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Test app" }));
     expect(await screen.findByRole("button", { name: "Try @anygen" })).toBeVisible();
     expect(requestMutationMock).toHaveBeenCalledWith("settings.cli_app.test", { name: "anygen" }, 20_000);
+    expect(local.getByRole("button", { name: "Agent Plugin disabled" })).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(1);
 
+    read.mockReturnValue(jsonResponse({ items: [] }));
     fireEvent.click(local.getByRole("button", { name: "Remove from nanobot" }));
     await waitFor(() => expect(screen.queryByRole("heading", { name: "AnyGen" })).not.toBeInTheDocument());
     expect(requestMutationMock).toHaveBeenCalledWith("settings.cli_app.detach", { name: "anygen" }, 20_000);
     expect(requestMutationMock).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button", { name: "Try @anygen" })).not.toBeInTheDocument();
   });
 
@@ -232,12 +234,8 @@ describe("Settings system domains", () => {
     ["", "Check the CLI installation on the nanobot host."],
   ])("offers removal and guidance for a missing CLI (entry point: '%s')", async (entry_point, hint) => {
     const missing = { ...installedAnyGen, entry_point, available: false, status: "missing" };
-    const managed = { ...agentPlugin, managed_by_cli: missing.name, enabled: true, available: true, status: "enabled" };
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [missing], installed_count: 1 });
-      if (String(input) === "/api/settings/mcp-presets") return jsonResponse({ presets: [managed], installed_count: 1 });
-      return jsonResponse(settingsPayload());
-    }));
+    const managed = { ...agentPlugin, enabled: true, available: true, status: "enabled" };
+    mockApps([cliCard(missing, false, managed)]);
     renderSettingsView({ initialSettings: settingsPayload() });
 
     expect(await screen.findByText(hint)).toBeVisible();
@@ -250,17 +248,15 @@ describe("Settings system domains", () => {
     expect(screen.getByRole("dialog", { name: managed.display_name })).toBeVisible();
   });
 
-  it("groups CLI-managed plugins under their app and keeps orphaned managed plugins accessible", async () => {
-    const managed = { ...agentPlugin, name: "plugin-cli-app-anygen", display_name: "Managed plugin", managed_by_cli: "anygen" };
-    const separate = { ...agentPlugin, name: "plugin-cli-app-other", display_name: "Separate plugin", managed_by_cli: null };
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [installedAnyGen], installed_count: 1 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [managed, separate], installed_count: 1 });
-      return jsonResponse(settingsPayload());
-    }));
+  it("shows the attached plugin under its CLI and keeps standalone plugins searchable", async () => {
+    const managed = { ...agentPlugin, name: "plugin-cli-app-anygen", display_name: "Managed plugin" };
+    const separate = { ...agentPlugin, name: "plugin-cli-app-other", display_name: "Separate plugin" };
+    const read = mockApps([cliCard(installedAnyGen, true, managed), pluginCard(separate)]);
     requestMutationMock.mockResolvedValue({
-      presets: [{ ...managed, enabled: true, status: "enabled" }, separate], installed_count: 2,
+      items: [
+        cliCard(installedAnyGen, true, { ...managed, enabled: true, available: true, status: "enabled" }),
+        pluginCard(separate),
+      ],
     });
     renderSettingsView({ initialSection: "apps" });
 
@@ -282,20 +278,15 @@ describe("Settings system domains", () => {
       "settings.mcp.enable", { name: "plugin-cli-app-anygen" }, 20_000,
     ));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Agent Plugin disabled" })).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "AnyGen" })).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(1);
     resetScenario();
 
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") {
-        return jsonResponse({ presets: [{ ...agentPlugin, managed_by_cli: "missing-app" }], installed_count: 0 });
-      }
-      return jsonResponse(settingsPayload());
-    }));
+    mockApps([pluginCard(managed)]);
     renderSettingsView({ initialSection: "apps" });
     await selectToolType("Agent Plugins");
     await showOnlyReadyTools(false);
-    expect(await screen.findByRole("heading", { name: "Computer Use" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Managed plugin" })).toBeVisible();
   });
 
   it("applies standalone feature page framing, accessible headings, selected categories, and regular page width", () => {
@@ -349,13 +340,7 @@ describe("Settings system domains", () => {
   });
 
   it("aligns Apps headings, renders rounded CLI and MCP icons with fallback, and excludes runtime dependencies", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [installedAnyGen], installed_count: 1 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
-      return jsonResponse({});
-    }));
+    mockApps([cliCard(installedAnyGen)]);
     renderSettingsView({ initialSection: "apps", initialSettings: settingsPayload() });
     await screen.findByText("AnyGen");
     const title = screen.getByRole("heading", { name: "Tools" });
@@ -379,23 +364,13 @@ describe("Settings system domains", () => {
       __clearLogoFallbackCacheForTests();
       const name = kind === "cli" ? "AnyGen" : "Linear";
       const logoUrl = `/test-${kind}-logo.svg`;
-      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") {
-          return jsonResponse({ apps: [{ ...installedAnyGen, logo_url: logoUrl }], installed_count: 1 });
-        }
-        if (url === "/api/settings/mcp-presets") {
-          return jsonResponse({
-            presets: [{
-              ...agentPlugin, name: "linear", display_name: "Linear",
-              source: "builtin", enabled: true, logo_url: logoUrl,
-            }],
-            installed_count: 1,
-          });
-        }
-        return jsonResponse({});
-      }));
+      mockApps([
+        cliCard({ ...installedAnyGen, logo_url: logoUrl }),
+        mcpCard({
+          ...agentPlugin, name: "linear", display_name: "Linear", source: "builtin", logo_url: logoUrl,
+          enabled: true, available: true, status: "configured", runtime_status: "connected",
+        }, true),
+      ]);
       renderSettingsView({ initialSection: "apps", initialSettings: settingsPayload() });
       await screen.findByText("AnyGen");
       if (kind === "mcp") await selectToolType("MCP");
@@ -419,10 +394,9 @@ describe("Settings system domains", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") {
-        return jsonResponse({ apps: [{ ...installedAnyGen, available: false, status: "missing" }], installed_count: 1 });
+      if (url === "/api/settings/apps") {
+        return jsonResponse({ items: [cliCard({ ...installedAnyGen, available: false, status: "missing" }, false)] });
       }
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
       if (url === "/api/settings/nanobot-features") {
         return jsonResponse({
           features: [{
@@ -630,13 +604,7 @@ describe("Settings system domains", () => {
     const writeText = vi.fn().mockRejectedValue(new Error("Clipboard blocked"));
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     try {
-      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input) === "/api/settings/cli-apps") {
-          return jsonResponse({ apps: [installedAnyGen], installed_count: 1 });
-        }
-        if (String(input) === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
-        return jsonResponse(settingsPayload());
-      }));
+      mockApps([cliCard(installedAnyGen)]);
       requestMutationMock.mockResolvedValue({ apps: [installedAnyGen], installed_count: 1 });
       renderSettingsView({ initialSection: "apps" });
       fireEvent.pointerDown(await screen.findByRole("button", { name: "App ready" }), { button: 0, ctrlKey: false });
@@ -649,44 +617,35 @@ describe("Settings system domains", () => {
     }
   });
 
-  it("refreshes plugin ownership and caches the remaining CLI list after detaching from the menu", async () => {
-    const managed = { ...agentPlugin, enabled: true, managed_by_cli: "anygen" };
-    let mcpReads = 0;
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [installedAnyGen], installed_count: 1 });
-      if (url === "/api/settings/mcp-presets") {
-        mcpReads++;
-        return jsonResponse({ presets: [{ ...managed, managed_by_cli: mcpReads === 1 ? "anygen" : null }], installed_count: 1 });
-      }
-      return jsonResponse(settingsPayload());
-    });
-    vi.stubGlobal("fetch", fetchMock);
+  it("refreshes and caches the full Apps snapshot when detaching leaves a standalone plugin", async () => {
+    const managed = { ...agentPlugin, enabled: true, available: true, status: "enabled" };
+    const read = mockApps([cliCard(installedAnyGen, true, managed)]);
     requestMutationMock.mockResolvedValueOnce({
       apps: [], installed_count: 0, last_action: { ok: true, message: "Removed AnyGen from nanobot." },
     });
     const client = { requestMutation: requestMutationMock, status: "open", onStatus: () => () => {} } as never;
     renderSettingsView({ client });
     fireEvent.pointerDown(await screen.findByRole("button", { name: "App ready" }), { button: 0, ctrlKey: false });
+    expect(read).toHaveBeenCalledTimes(1);
+    read.mockReturnValue(jsonResponse({ items: [pluginCard(managed, true)] }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from nanobot" }));
     expect(await screen.findByText("Removed AnyGen from nanobot.")).toBeVisible();
     expect(requestMutationMock).toHaveBeenCalledWith("settings.cli_app.detach", { name: "anygen" }, 20_000);
     expect(await screen.findByRole("heading", { name: managed.display_name })).toBeVisible();
-    expect(mcpReads).toBe(2);
+    expect(read).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     cleanup();
     renderSettingsView({ client, initialSettings: settingsPayload() });
     expect(screen.queryByRole("heading", { name: "AnyGen" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: managed.display_name })).toBeVisible();
-    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("cli-apps"))).toHaveLength(1);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("installs optional channel support before enabling, configuring, and disabling it", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+      if (url === "/api/settings/apps") return jsonResponse({ items: [] });
       if (url === "/api/settings/nanobot-features") {
         return jsonResponse({
           features: [{

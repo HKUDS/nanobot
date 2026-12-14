@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { LocalCliAppInfo, McpPresetInfo, NanobotFeatureInfo } from "@/lib/types";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import { invalidateToolsCatalog, TOOLS_CATALOG_TTL_MS } from "@/lib/tools-catalog-cache";
+import { cliCard, mcpCard, pluginCard } from "@/tests/apps-fixtures";
 import {
   installSettingsViewTestHooks,
   jsonResponse,
@@ -17,6 +18,14 @@ function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((res) => { resolve = res; });
   return { promise, resolve };
+}
+
+function mockAppsRead() {
+  const read = vi.fn<() => Promise<Response>>();
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => (
+    String(input) === "/api/settings/apps" ? read() : Promise.resolve(jsonResponse(settingsPayload()))
+  )));
+  return read;
 }
 
 const app: LocalCliAppInfo = {
@@ -41,22 +50,16 @@ const channel: NanobotFeatureInfo = {
 describe("catalog loading", () => {
   installSettingsViewTestHooks();
 
-  it("reuses both catalogs after leaving settings and keeps expired rows visible during refresh", async () => {
+  it("reuses the Apps snapshot after leaving settings and keeps expired rows visible during one refresh", async () => {
     const client = { status: "open", onStatus: () => () => {} } as unknown as NanobotClient;
-    const cli = deferred<Response>();
-    const mcp = deferred<Response>();
-    let refresh = false;
-    const fetch = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings/cli-apps") return refresh ? cli.promise : Promise.resolve(jsonResponse({ apps: [app], installed_count: 1 }));
-      if (url === "/api/settings/mcp-presets") return refresh ? mcp.promise : Promise.resolve(jsonResponse({ presets: [plugin], installed_count: 1 }));
-      return Promise.resolve(jsonResponse(settingsPayload()));
-    });
-    vi.stubGlobal("fetch", fetch);
+    const refresh = deferred<Response>();
+    const read = mockAppsRead()
+      .mockResolvedValueOnce(jsonResponse({ items: [cliCard(app), pluginCard(plugin)] }))
+      .mockReturnValue(refresh.promise);
     renderSettingsView({ client, initialSettings: settingsPayload() });
-    await act(async () => {});
+    expect(await screen.findByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(1);
     cleanup();
-    fetch.mockClear();
     renderSettingsView({ client, initialSettings: settingsPayload() });
     await selectToolType("CLI Apps");
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
@@ -64,9 +67,8 @@ describe("catalog loading", () => {
     await showOnlyReadyTools(false);
     expect(screen.getByRole("heading", { name: "Computer Use" })).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
-    expect(fetch.mock.calls.filter(([url]) => String(url).match(/cli-apps|mcp-presets/))).toHaveLength(0);
+    expect(read).toHaveBeenCalledTimes(1);
     cleanup();
-    refresh = true;
     const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + TOOLS_CATALOG_TTL_MS + 1);
     try {
       renderSettingsView({ client, initialSettings: settingsPayload() });
@@ -76,10 +78,12 @@ describe("catalog loading", () => {
       await showOnlyReadyTools(false);
       expect(screen.getByRole("heading", { name: "Computer Use" })).toBeInTheDocument();
       expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
-      expect(fetch.mock.calls.filter(([url]) => String(url).match(/cli-apps|mcp-presets/))).toHaveLength(2);
+      expect(read).toHaveBeenCalledTimes(2);
       await act(async () => {
-        cli.resolve(jsonResponse({ apps: [{ ...app, display_name: "Updated app" }], installed_count: 1 }));
-        mcp.resolve(jsonResponse({ presets: [{ ...plugin, display_name: "Updated plugin" }], installed_count: 1 }));
+        refresh.resolve(jsonResponse({ items: [
+          cliCard({ ...app, display_name: "Updated app" }),
+          pluginCard({ ...plugin, display_name: "Updated plugin" }),
+        ] }));
       });
       expect(screen.getByRole("heading", { name: "Updated plugin" })).toBeInTheDocument();
       await selectToolType("CLI Apps");
@@ -92,55 +96,34 @@ describe("catalog loading", () => {
   it("refreshes an invalidated initial read immediately and ignores its superseded response", async () => {
     const client = { status: "open", onStatus: () => () => {} } as unknown as NanobotClient;
     const old = deferred<Response>();
-    let reads = 0;
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings") return Promise.resolve(jsonResponse(settingsPayload()));
-      if (String(input) === "/api/settings/cli-apps") {
-        reads++;
-        return reads === 1 ? old.promise : Promise.resolve(jsonResponse({ apps: [app], installed_count: 1 }));
-      }
-      return Promise.resolve(jsonResponse({ presets: [], installed_count: 0 }));
-    }));
+    const read = mockAppsRead().mockReturnValueOnce(old.promise).mockResolvedValue(jsonResponse({ items: [cliCard(app)] }));
     renderSettingsView({ client, initialSettings: settingsPayload() });
+    expect(read).toHaveBeenCalledTimes(1);
     await act(async () => { invalidateToolsCatalog(client); });
-    expect(reads).toBe(2);
+    expect(read).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
-    await act(async () => { old.resolve(jsonResponse({ apps: [], installed_count: 0 })); });
+    await act(async () => { old.resolve(jsonResponse({ items: [] })); });
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
   });
 
   it("reuses installed CLI entries without polling after remount or cache expiry", async () => {
     vi.useFakeTimers();
     const client = { status: "open", onStatus: () => () => {} } as unknown as NanobotClient;
-    let reads = 0;
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
-      if (String(input) === "/api/settings/cli-apps") {
-        reads++;
-        return jsonResponse({ apps: [app], installed_count: 1 });
-      }
-      return jsonResponse({ presets: [], installed_count: 0 });
-    }));
+    const read = mockAppsRead().mockResolvedValue(jsonResponse({ items: [cliCard(app)] }));
     renderSettingsView({ client, initialSettings: settingsPayload() });
     await act(async () => {});
     cleanup();
     renderSettingsView({ client, initialSettings: settingsPayload() });
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
-    expect(reads).toBe(1);
+    expect(read).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(TOOLS_CATALOG_TTL_MS + 1); });
-    expect(reads).toBe(1);
+    expect(read).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
   });
 
-  it("replaces the initial placeholders with ready MCP tools before CLI apps arrive", async () => {
-    const cli = deferred<Response>();
-    const mcp = deferred<Response>();
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings/cli-apps") return cli.promise;
-      if (url === "/api/settings/mcp-presets") return mcp.promise;
-      return Promise.resolve(jsonResponse(settingsPayload()));
-    }));
+  it("replaces the initial placeholders with CLI and MCP tools from one GET", async () => {
+    const apps = deferred<Response>();
+    mockAppsRead().mockReturnValue(apps.promise);
     renderSettingsView({ initialSettings: settingsPayload() });
     expect(screen.getByRole("status", { name: "Loading apps" })).toHaveAttribute("aria-busy", "true");
 
@@ -150,25 +133,17 @@ describe("catalog loading", () => {
       available: true, status: "configured", runtime_status: "connected", required_fields: [],
       docs_url: "", note: "", requires: "", connection_summary: "",
     };
-    await act(async () => { mcp.resolve(jsonResponse({ presets: [linear], installed_count: 1 })); });
-    expect(screen.getByRole("button", { name: "Manage Linear" })).toBeInTheDocument();
+    await act(async () => { apps.resolve(jsonResponse({ items: [cliCard(app), mcpCard(linear, true)] })); });
     expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
-
-    await act(async () => { cli.resolve(jsonResponse({ apps: [app], installed_count: 1 })); });
     expect(screen.getByRole("button", { name: "Manage Linear" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
+    const requests = vi.mocked(fetch).mock.calls.filter(([url]) => String(url) !== "/api/settings");
+    expect(requests.map(([url, init]) => `${init?.method ?? "GET"} ${url}`)).toEqual(["GET /api/settings/apps"]);
   });
 
-  it("searches MCP independently and waits for Apps only after switching tabs", async () => {
-    const cli = deferred<Response>();
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === "/api/settings/cli-apps") return cli.promise;
-      if (url === "/api/settings/mcp-presets") {
-        return Promise.resolve(jsonResponse({ presets: [], installed_count: 0 }));
-      }
-      return Promise.resolve(jsonResponse(settingsPayload()));
-    }));
+  it("waits for the same snapshot across filters and searches it without another read", async () => {
+    const apps = deferred<Response>();
+    const read = mockAppsRead().mockReturnValue(apps.promise);
     renderSettingsView({ initialSettings: settingsPayload() });
     await act(async () => {});
     expect(screen.getByRole("status", { name: "Loading apps" })).toBeInTheDocument();
@@ -176,24 +151,26 @@ describe("catalog loading", () => {
 
     await selectToolType("MCP");
     await showOnlyReadyTools(false);
+    expect(screen.getByRole("status", { name: "Loading apps" })).toBeInTheDocument();
+    expect(screen.queryByText("No MCP tools available")).not.toBeInTheDocument();
+    await act(async () => { apps.resolve(jsonResponse({ items: [cliCard(app)] })); });
     expect(screen.getByText("No MCP tools available")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("Search tools"), { target: { value: "AnyGen" } });
     expect(await screen.findByText("No tools match your search")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
     await selectToolType("CLI Apps");
-    expect(screen.getByRole("status", { name: "Loading apps" })).toBeInTheDocument();
     expect(screen.queryByText("No tools match your search")).not.toBeInTheDocument();
-    await act(async () => { cli.resolve(jsonResponse({ apps: [app], installed_count: 1 })); });
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
+    expect(screen.getByText("AnyGen", { selector: "mark" })).toBeVisible();
     expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it.each(["apps", "channels"] as const)("reports a failed %s read without claiming an empty catalog", async (section) => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
       throw new Error("Catalog offline");
     }));
     renderSettingsView({ initialSection: section, initialSettings: settingsPayload() });
@@ -201,6 +178,19 @@ describe("catalog loading", () => {
     expect(screen.queryByRole("status", { name: /Loading (apps|channels)/ })).not.toBeInTheDocument();
     expect(screen.queryByText("No tools available")).not.toBeInTheDocument();
     expect(screen.queryByText("No channels match this filter")).not.toBeInTheDocument();
+  });
+
+  it("retries a failed Apps read when returning to settings with the same client", async () => {
+    const client = { status: "open", onStatus: () => () => {} } as unknown as NanobotClient;
+    const read = mockAppsRead().mockRejectedValueOnce(new Error("Catalog offline"))
+      .mockResolvedValue(jsonResponse({ items: [cliCard(app)] }));
+    renderSettingsView({ client, initialSettings: settingsPayload() });
+    expect(await screen.findByText("Catalog offline")).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(1);
+    cleanup();
+    renderSettingsView({ client, initialSettings: settingsPayload() });
+    expect(await screen.findByRole("heading", { name: "AnyGen" })).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("shows Channels placeholders until the first response and preserves rows on a focus refresh", async () => {

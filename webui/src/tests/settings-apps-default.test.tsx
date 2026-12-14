@@ -3,6 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import i18n from "@/i18n";
 import type { NanobotClient } from "@/lib/nanobot-client";
+import { cliCard, mcpCard, pluginCard } from "@/tests/apps-fixtures";
 import {
   installSettingsViewTestHooks,
   jsonResponse,
@@ -38,9 +39,11 @@ describe("Apps default filter", () => {
     const language = i18n.language;
     onTestFinished(async () => { await i18n.changeLanguage(language); });
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [app], installed_count: 1 });
-      if (String(input) === "/api/settings/mcp-presets") return jsonResponse({
-        presets: [{ ...mcp, installed: false, configured: false, available: false, runtime_status: "disconnected" }], installed_count: 0,
+      if (String(input) === "/api/settings/apps") return jsonResponse({
+        items: [
+          cliCard(app, false),
+          mcpCard({ ...mcp, installed: false, configured: false, available: false, runtime_status: "disconnected" }),
+        ],
       });
       return jsonResponse(settingsPayload());
     }));
@@ -56,9 +59,12 @@ describe("Apps default filter", () => {
 
   it("opens Apps when nothing is ready, including disconnected MCP and disabled plugins", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings/cli-apps") return jsonResponse({ apps: [app], installed_count: 1 });
-      if (String(input) === "/api/settings/mcp-presets") return jsonResponse({
-        presets: [{ ...mcp, runtime_status: "disconnected" }, { ...plugin, enabled: false }], installed_count: 2,
+      if (String(input) === "/api/settings/apps") return jsonResponse({
+        items: [
+          cliCard(app, false),
+          mcpCard({ ...mcp, runtime_status: "disconnected" }),
+          pluginCard({ ...plugin, enabled: false }),
+        ],
       });
       return jsonResponse(settingsPayload());
     }));
@@ -75,20 +81,34 @@ describe("Apps default filter", () => {
     expect(screen.getByRole("heading", { name: "Example Plugin" })).toBeInTheDocument();
   });
 
-  it("preserves a manual choice while MCP loads, then defaults to the cached Ready items on re-entry", async () => {
+  it("filters by gateway readiness even when both MCP servers report connected", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/settings/apps") return jsonResponse({
+        items: [mcpCard(mcp, false), mcpCard({ ...mcp, name: "calendar", display_name: "Calendar MCP" }, true)],
+      });
+      return jsonResponse(settingsPayload());
+    }));
+    renderSettingsView({ initialSettings: settingsPayload() });
+    expect(await screen.findByRole("heading", { name: "Calendar MCP" })).toBeVisible();
+    expect(screen.getByRole("switch", { name: "Ready only" })).toBeChecked();
+    expect(screen.queryByRole("heading", { name: "Docs MCP" })).not.toBeInTheDocument();
+    await showOnlyReadyTools(false);
+    expect(screen.getByRole("heading", { name: "Docs MCP" })).toBeVisible();
+  });
+
+  it("preserves a manual choice while Apps loads, then defaults to the cached Ready items on re-entry", async () => {
     const client = { status: "open", onStatus: () => () => {} } as unknown as NanobotClient;
     const pending = deferred<Response>();
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
-      if (String(input) === "/api/settings/cli-apps") return Promise.resolve(jsonResponse({ apps: [app], installed_count: 1 }));
-      if (String(input) === "/api/settings/mcp-presets") return pending.promise;
-      return Promise.resolve(jsonResponse(settingsPayload()));
-    }));
+    const fetchApps = vi.fn(() => pending.promise);
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => (
+      String(input) === "/api/settings/apps" ? fetchApps() : Promise.resolve(jsonResponse(settingsPayload()))
+    )));
     renderSettingsView({ client, initialSettings: settingsPayload() });
     await act(async () => {});
     expect(screen.queryByRole("heading", { name: "Example App" })).not.toBeInTheDocument();
     await selectToolType("CLI Apps");
     await showOnlyReadyTools(false);
-    await act(async () => { pending.resolve(jsonResponse({ presets: [mcp], installed_count: 1 })); });
+    await act(async () => { pending.resolve(jsonResponse({ items: [cliCard(app, false), mcpCard(mcp, true)] })); });
     expect(screen.getByRole("radio", { name: "CLI Apps" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "Ready only" })).not.toBeChecked();
     expect(screen.getByRole("heading", { name: "Example App" })).toBeInTheDocument();
@@ -97,5 +117,6 @@ describe("Apps default filter", () => {
     renderSettingsView({ client, initialSettings: settingsPayload() });
     expect(screen.getByRole("switch", { name: "Ready only" })).toBeChecked();
     expect(screen.getByRole("heading", { name: "Docs MCP" })).toBeInTheDocument();
+    expect(fetchApps).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getToolsCatalog, invalidateToolsCatalog, TOOLS_CATALOG_TTL_MS } from "@/lib/tools-catalog-cache";
-import type { CliAppsPayload, McpPresetsPayload } from "@/lib/types";
+import type { AppsPayload, McpPresetsPayload } from "@/lib/types";
 
-const cli: CliAppsPayload = { apps: [], installed_count: 0 };
+const apps: AppsPayload = { items: [] };
 const mcp: McpPresetsPayload = { presets: [], installed_count: 0 };
 const response = (payload: unknown) => new Response(JSON.stringify(payload), { headers: { "content-type": "application/json" } });
 
@@ -24,58 +24,55 @@ describe("tools catalog cache", () => {
     const old = getToolsCatalog(client, "old-token");
     const pending = deferred<Response>();
     vi.stubGlobal("fetch", vi.fn(() => pending.promise));
-    const loading = old.loadCliApps();
+    const loading = old.loadApps();
     const next = getToolsCatalog(client, "new-token");
     const otherHost = getToolsCatalog({}, "old-token");
-    pending.resolve(response(cli));
+    pending.resolve(response(apps));
     await loading;
-    expect(old.getSnapshot().cliApps).toEqual(cli);
-    expect(next.getSnapshot().cliApps).toBeNull();
-    expect(otherHost.getSnapshot().cliApps).toBeNull();
-    expect(getToolsCatalog(client, "old-token").getSnapshot().cliApps).toBeNull();
+    expect(old.getSnapshot().catalog).toEqual(apps);
+    expect(next.getSnapshot().catalog).toBeNull();
+    expect(otherHost.getSnapshot().catalog).toBeNull();
+    expect(getToolsCatalog(client, "old-token").getSnapshot().catalog).toBeNull();
     expect(vi.mocked(fetch).mock.calls[0][1]?.headers).toEqual({ Authorization: "Bearer old-token" });
   });
 
   it("deduplicates in-flight reads and does not overwrite mutation payloads with older GETs", async () => {
     const client = {};
     const cache = getToolsCatalog(client, "token");
-    const cliRead = deferred<Response>();
+    const appsRead = deferred<Response>();
     const mcpRead = deferred<Response>();
-    const fetch = vi.fn((url: string) => url.endsWith("cli-apps") ? cliRead.promise : mcpRead.promise);
+    const fetch = vi.fn((url: string) => url.endsWith("/apps") ? appsRead.promise : mcpRead.promise);
     vi.stubGlobal("fetch", fetch);
-    const first = cache.loadCliApps();
-    expect(cache.loadCliApps()).toBe(first);
-    const second = cache.loadMcpPresets();
-    const changedCli = { ...cli, installed_count: 1 };
-    const changedMcp = { ...mcp, installed_count: 1 };
-    cache.setCliApps(changedCli);
-    cache.setMcpPresets(changedMcp);
-    cliRead.resolve(response(cli));
+    const chat = cache.requestMcpPresets(true);
+    const first = cache.loadApps();
+    expect(cache.loadApps()).toBe(first);
+    const changed = { ...apps, plugin_server_icons: { docs: [] } };
+    cache.setApps(changed);
+    appsRead.resolve(response(apps));
     mcpRead.resolve(response(mcp));
-    await Promise.all([first, second]);
+    await Promise.all([first, chat]);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(getToolsCatalog(client, "token").getSnapshot()).toMatchObject({ cliApps: changedCli, mcpPresets: changedMcp });
+    expect(cache.getSnapshot()).toMatchObject({ catalog: changed, mcpPresets: { plugin_server_icons: { docs: [] } } });
   });
 
   it("retains expired and invalidated data, but refreshes it rather than treating it as fresh", async () => {
     const client = {};
     const cache = getToolsCatalog(client, "token");
-    cache.setCliApps(cli);
-    cache.setMcpPresets(mcp);
-    expect(cache.cliFresh()).toBe(true);
+    cache.setApps(apps);
+    expect(cache.appsFresh()).toBe(true);
     expect(cache.mcpFresh()).toBe(true);
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + TOOLS_CATALOG_TTL_MS);
-    expect(cache.cliFresh()).toBe(false);
+    expect(cache.appsFresh()).toBe(false);
     expect(cache.mcpFresh()).toBe(false);
-    cache.setCliApps(cli);
-    cache.setMcpPresets(mcp);
+    cache.setApps(apps);
     invalidateToolsCatalog(client);
-    expect(cache.cliFresh()).toBe(false);
+    expect(cache.appsFresh()).toBe(false);
     expect(cache.mcpFresh()).toBe(false);
-    expect(cache.getSnapshot()).toMatchObject({ cliApps: cli, mcpPresets: mcp });
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => response(url.endsWith("cli-apps") ? cli : mcp)));
-    await Promise.all([cache.loadCliApps(), cache.loadMcpPresets()]);
-    expect(cache.cliFresh()).toBe(true);
+    expect(cache.getSnapshot()).toMatchObject({ catalog: apps, mcpPresets: { presets: [] } });
+    vi.stubGlobal("fetch", vi.fn(async () => response(apps)));
+    await Promise.all([cache.loadApps(), cache.requestMcpPresets(true)]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(cache.appsFresh()).toBe(true);
     expect(cache.mcpFresh()).toBe(true);
   });
 
@@ -104,14 +101,14 @@ describe("tools catalog cache", () => {
 
   it("leaves failures retryable and preserves stale payloads on a refresh failure", async () => {
     const cache = getToolsCatalog({}, "token");
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(response(cli)).mockRejectedValueOnce(new Error("offline")));
-    await expect(cache.loadCliApps()).rejects.toThrow("offline");
-    expect(cache.getSnapshot().cliApps).toBeNull();
-    expect(cache.cliFresh()).toBe(false);
-    await cache.loadCliApps();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(response(apps)).mockRejectedValueOnce(new Error("offline")));
+    await expect(cache.loadApps()).rejects.toThrow("offline");
+    expect(cache.getSnapshot().catalog).toBeNull();
+    expect(cache.appsFresh()).toBe(false);
+    await cache.loadApps();
     cache.invalidate();
-    await expect(cache.loadCliApps()).rejects.toThrow("offline");
-    expect(cache.getSnapshot().cliApps).toEqual(cli);
-    expect(cache.cliFresh()).toBe(false);
+    await expect(cache.loadApps()).rejects.toThrow("offline");
+    expect(cache.getSnapshot().catalog).toEqual(apps);
+    expect(cache.appsFresh()).toBe(false);
   });
 });

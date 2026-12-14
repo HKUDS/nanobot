@@ -64,12 +64,12 @@ import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { isGenericRepositoryLogoUrl, logoFallbackUrls } from "@/lib/provider-brand";
 import type {
+  AppCard,
+  AppsPayload,
   CliAppAction,
-  CliAppsPayload,
   LocalCliAppInfo,
   McpOAuthFlowPayload,
   McpPresetInfo,
-  McpPresetsPayload,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -77,9 +77,6 @@ export type AppsCatalogFilter = {
   kind: "all" | "cli" | "plugins" | "mcp";
   status: "all" | "ready";
 };
-type AppsCatalogItem =
-  | { id: string; kind: "cli"; app: LocalCliAppInfo }
-  | { id: string; kind: "mcp"; preset: McpPresetInfo };
 type CustomMcpTransport = "stdio" | "streamableHttp" | "sse";
 type CustomMcpAuth = "none" | "oauth" | "headers";
 const EMPTY_MCP_FIELDS: Record<string, string> = {};
@@ -114,18 +111,15 @@ export const DEFAULT_CUSTOM_MCP_FORM: CustomMcpForm = {
 
 export function AppsCatalogPage(props: Omit<ComponentProps<typeof AppsCatalogSettings>, "filter" | "onFilterChange">) {
   const [selection, setSelection] = useState<AppsCatalogFilter | null>(() => props.setupName ? { kind: "mcp", status: "all" } : null);
-  const hasReady = Boolean(
-    props.cliApps?.apps.some(cliAppReady) || standaloneMcpPresets(props.cliApps, props.mcpPresets).some(mcpPresetReady),
-  );
-  const waiting = (props.cliAppsLoading && !props.cliApps) || (props.mcpPresetsLoading && !props.mcpPresets);
+  const hasReady = props.catalog?.items.some((item) => item.ready);
+  const waiting = props.catalogLoading && !props.catalog;
   const filter: AppsCatalogFilter = selection ?? { kind: "all", status: hasReady || waiting ? "ready" : "all" };
 
   useEffect(() => {
-    // A ready plugin may be grouped under a missing CLI once both catalogs arrive.
-    if (selection === null && props.cliApps && props.mcpPresets) {
+    if (selection === null && props.catalog) {
       setSelection({ kind: "all", status: hasReady ? "ready" : "all" });
     }
-  }, [selection, hasReady, props.cliApps, props.mcpPresets]);
+  }, [selection, hasReady, props.catalog]);
 
   return <ToastProvider scopeKey="apps"><AppsCatalogSettings {...props} filter={filter} onFilterChange={setSelection} showSearch={false} /></ToastProvider>;
 }
@@ -134,10 +128,8 @@ export function AppsCatalogSettings({
   setupName,
   onSetupOpened,
   onConfigureProxy,
-  cliApps,
-  mcpPresets,
-  cliAppsLoading,
-  mcpPresetsLoading,
+  catalog,
+  catalogLoading,
   query,
   showSearch = true, searchPending = false, searchRef,
   filter,
@@ -181,10 +173,8 @@ export function AppsCatalogSettings({
   setupName?: string | null;
   onSetupOpened?: () => void;
   onConfigureProxy?: () => void;
-  cliApps: CliAppsPayload | null;
-  mcpPresets: McpPresetsPayload | null;
-  cliAppsLoading: boolean;
-  mcpPresetsLoading: boolean;
+  catalog: AppsPayload | null;
+  catalogLoading: boolean;
   query: string;
   showSearch?: boolean;
   searchPending?: boolean;
@@ -240,35 +230,21 @@ export function AppsCatalogSettings({
   const localSearchRef = useRef<HTMLInputElement>(null);
   const input = searchRef ?? localSearchRef;
   const normalizedQuery = (showSearch ? localSearch.query : query).trim().toLowerCase();
-  const managedPlugins = new Map(
-    (mcpPresets?.presets ?? [])
-      .filter((preset) => preset.source === "agent-plugin" && preset.managed_by_cli)
-      .map((preset) => [preset.managed_by_cli!, preset]),
-  );
-  const catalogItems: AppsCatalogItem[] = [
-    ...(cliApps?.apps ?? []).map((app) => ({ id: `cli:${app.name}`, kind: "cli" as const, app })),
-    ...standaloneMcpPresets(cliApps, mcpPresets)
-      .map((preset) => ({ id: `mcp:${preset.name}`, kind: "mcp" as const, preset })),
-  ];
-  const matches = catalogItems.filter((item) => {
-    const matchesKind = filter.kind === "all" || (filter.kind === "cli"
-      ? item.kind === "cli"
-      : filter.kind === "plugins"
-        ? item.kind === "mcp" && item.preset.source === "agent-plugin"
-        : item.kind === "mcp" && item.preset.source !== "agent-plugin");
-    return matchesKind && (!normalizedQuery || appsSearchText(item).includes(normalizedQuery));
-  });
+  const kind = filter.kind === "plugins" ? "plugin" : filter.kind;
+  const matches = catalog?.items.filter((item) =>
+    (kind === "all" || item.kind === kind) && (!normalizedQuery || appsSearchText(item).includes(normalizedQuery)),
+  ) ?? [];
   // A reconnect temporarily makes the row unready. Keep its open dialog mounted.
-  const items = (filter.status === "ready" ? matches.filter(item => appsReady(item) || (item.kind === "mcp" && item.preset.name === managedName)) : matches).sort((left, right) => {
-    const rank = Number(!appsReady(left)) - Number(!appsReady(right));
-    return rank || appsTitle(left).localeCompare(appsTitle(right));
-  });
+  const items = filter.status === "ready"
+    ? matches.filter((item) => item.ready || (item.kind !== "cli" && item.preset.name === managedName))
+    : matches;
+  items.sort((left, right) => Number(right.ready) - Number(left.ready) || appsTitle(left).localeCompare(appsTitle(right)));
   const hiddenByReadyFilter = matches.length > items.length;
-  const focusedApp = cliFocusName
-    ? (cliApps?.apps ?? []).find((app) => app.name === cliFocusName && cliAppReady(app))
+  const focusedCard = cliFocusName
+    ? catalog?.items.find((item) => item.kind === "cli" && item.ready && item.app.name === cliFocusName)
     : null;
-  const loading = (mcpPresetsLoading && !mcpPresets)
-    || (filter.kind !== "mcp" && cliAppsLoading && !cliApps);
+  const focusedApp = focusedCard?.kind === "cli" ? focusedCard.app : null;
+  const loading = catalogLoading && !catalog;
   const emptyTitle = hiddenByReadyFilter
     ? tx("settings.apps.emptyReady", "No tools are ready yet")
     : normalizedQuery
@@ -357,8 +333,9 @@ export function AppsCatalogSettings({
                   <CliAppsCatalogRow t={t} searchQuery={normalizedQuery}
                     key={item.id}
                     app={item.app}
+                    ready={item.ready}
+                    plugin={item.plugin}
                     deferLogo={index >= INITIAL_CATALOG_LOGOS}
-                    plugin={managedPlugins.get(item.app.name)}
                     actionKey={cliActionKey}
                     pluginActionKey={mcpActionKey}
                     showBrandLogos={showBrandLogos}
@@ -369,6 +346,7 @@ export function AppsCatalogSettings({
                   <McpAppsCatalogRow t={t} searchQuery={normalizedQuery}
                     key={item.id}
                     preset={item.preset}
+                    agentPlugin={item.kind === "plugin"}
                     deferLogo={index >= INITIAL_CATALOG_LOGOS}
                     managementOpen={managedName === item.preset.name}
                     onManage={setManagedName}
@@ -399,7 +377,7 @@ export function AppsCatalogSettings({
           ) : loading ? (
             <CatalogSkeleton label={tx("settings.apps.loading", "Loading apps…")} layout="apps"
               appActionLabel={filter.kind === "cli" ? undefined : tx("settings.mcp.manage", "Manage")} />
-          ) : mcpPresets && (filter.kind === "mcp" || cliApps) ? (
+          ) : catalog ? (
             <div className="px-3 py-12 text-center text-sm text-muted-foreground">
               <p>{emptyTitle}</p>
               {hiddenByReadyFilter ? (
@@ -437,6 +415,7 @@ function CliAppsCatalogRow({
   searchQuery,
   deferLogo,
   app,
+  ready,
   plugin,
   actionKey,
   pluginActionKey,
@@ -447,6 +426,7 @@ function CliAppsCatalogRow({
   t: TFunction;
   searchQuery: string;
   app: LocalCliAppInfo;
+  ready: boolean;
   plugin?: McpPresetInfo;
   deferLogo: boolean;
   actionKey: string | null;
@@ -461,7 +441,7 @@ function CliAppsCatalogRow({
   const detachBusy = actionKey === `detach:${app.name}`;
   const testBusy = actionKey === `test:${app.name}`;
   const busy = detachBusy || testBusy;
-  const missingCommand = !cliAppReady(app);
+  const missingCommand = !ready;
   const description = missingCommand
     ? app.entry_point
       ? t("settings.cliApps.addToPath", { command: app.entry_point })
@@ -551,6 +531,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   onConnectionOpened,
   onConfigureProxy,
   preset,
+  agentPlugin,
   values,
   actionKey,
   oauthFlow,
@@ -578,6 +559,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   onConnectionOpened?: () => void;
   onConfigureProxy?: () => void;
   preset: McpPresetInfo;
+  agentPlugin: boolean;
   values: Record<string, string>;
   actionKey: string | null;
   oauthFlow: McpOAuthFlowPayload | null;
@@ -616,14 +598,13 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
   const anotherOAuthBusy = Boolean(actionKey?.startsWith("oauth:")) && !oauthBusy;
   const proxyBusy = actionKey === `proxy:${preset.name}`;
   const busy = enableBusy || disableBusy || removeBusy || testBusy || reconnectBusy || toolsBusy || oauthBusy || proxyBusy;
-  const agentPlugin = preset.source === "agent-plugin";
   const toggleable = preset.enabled !== undefined;
   const isOAuth = preset.auth === "oauth";
   const missingFields = preset.required_fields.filter((field) => field.required && !field.configured);
   const hasFields = preset.required_fields.length > 0;
   const needsSetupInput = missingFields.length > 0;
   const configuredInstalled = preset.installed && preset.configured;
-  const readyInstalled = preset.enabled ?? configuredInstalled;
+  const showManage = preset.enabled ?? configuredInstalled;
   const runtime = toggleable ? undefined : mcpConnectionStatus(preset);
   const runtimeConnecting = runtime === "connecting";
   const runtimeFailed = preset.installed && runtime === "failed";
@@ -732,7 +713,7 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
             >
               <AppActionsIcon className="h-4 w-4" aria-hidden />
             </AppsActionButton>
-          ) : readyInstalled ? (
+          ) : showManage ? (
             toggleable ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -1026,7 +1007,7 @@ const AppsActionButton = forwardRef<HTMLButtonElement, AppsActionButtonProps>(
   },
 );
 
-function appsTitle(item: AppsCatalogItem): string {
+function appsTitle(item: AppCard): string {
   return item.kind === "cli" ? item.app.display_name : item.preset.display_name;
 }
 
@@ -1036,27 +1017,7 @@ function mcpConnectionStatus(preset: McpPresetInfo) {
   return preset.runtime_status;
 }
 
-function standaloneMcpPresets(cliApps: CliAppsPayload | null, mcpPresets: McpPresetsPayload | null) {
-  const installedCliNames = new Set(cliApps?.apps.map((app) => app.name));
-  const presets = mcpPresets?.presets ?? [];
-  if (!installedCliNames.size) return presets;
-  return presets.filter((preset) => !preset.managed_by_cli || !installedCliNames.has(preset.managed_by_cli));
-}
-
-function mcpPresetReady(preset: McpPresetInfo): boolean {
-  if (preset.enabled !== undefined) return preset.enabled;
-  return preset.installed && preset.configured && mcpConnectionStatus(preset) === "connected";
-}
-
-function cliAppReady(app: LocalCliAppInfo): boolean {
-  return app.available && Boolean(app.entry_point);
-}
-
-function appsReady(item: AppsCatalogItem): boolean {
-  return item.kind === "cli" ? cliAppReady(item.app) : mcpPresetReady(item.preset);
-}
-
-function appsSearchText(item: AppsCatalogItem): string {
+function appsSearchText(item: AppCard): string {
   if (item.kind === "cli") {
     const app = item.app;
     return [

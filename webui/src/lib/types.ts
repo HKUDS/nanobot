@@ -1408,7 +1408,6 @@ export interface McpPresetInfo {
   error?: string | null;
   enabled_tools?: string[];
   source?: "preset" | "custom" | string;
-  managed_by_cli?: string | null;
   manifest?: AppManifest;
 }
 
@@ -1434,6 +1433,14 @@ export interface McpOAuthFlowPayload extends Partial<RestartState> {
     message?: string;
     requires_restart?: boolean;
   };
+}
+
+export type AppCard =
+  | { id: string; kind: "cli"; ready: boolean; app: LocalCliAppInfo; plugin?: McpPresetInfo }
+  | { id: string; kind: "mcp" | "plugin"; ready: boolean; preset: McpPresetInfo };
+
+export interface AppsPayload extends Omit<McpPresetsPayload, "presets" | "installed_count"> {
+  items: AppCard[];
 }
 
 export interface McpPresetsPayload extends Partial<RestartState> {

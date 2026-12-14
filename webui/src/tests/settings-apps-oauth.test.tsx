@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
+import { cliCard, mcpCard } from "@/tests/apps-fixtures";
 import {
   installSettingsViewTestHooks,
   jsonResponse,
@@ -36,6 +37,15 @@ const xmindMcpPreset = {
   source: "preset",
 };
 
+const configuredXmindPreset = {
+  ...xmindMcpPreset,
+  installed: true,
+  configured: true,
+  available: true,
+  status: "configured",
+  connection_summary: "https://app.xmind.com/api/mcp",
+};
+
 async function connectXmind() {
   fireEvent.click(await screen.findByRole("button", { name: "Connect Xmind" }));
   const dialog = await screen.findByRole("dialog", { name: "Xmind" });
@@ -67,16 +77,14 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({
-          apps: [
-            cliApp,
-            { ...cliApp, name: "figma-missing", display_name: "Figma missing", available: false, status: "missing" },
-            { ...cliApp, name: "photoshop-cli", display_name: "Photoshop CLI", description: "Photo tools", entry_point: "photoshop" },
+        if (url === "/api/settings/apps") return jsonResponse({
+          items: [
+            cliCard(cliApp, true),
+            cliCard({ ...cliApp, name: "figma-missing", display_name: "Figma missing", available: false, status: "missing" }, false),
+            cliCard({ ...cliApp, name: "photoshop-cli", display_name: "Photoshop CLI", description: "Photo tools", entry_point: "photoshop" }, true),
+            mcpCard(figmaLocal, false),
+            mcpCard(figmaConnected, true),
           ],
-          installed_count: 3,
-        });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({
-          presets: [figmaLocal, figmaConnected], installed_count: 1,
         });
         return { ok: false, status: 404, text: async () => "Not found" } as Response;
       }));
@@ -114,8 +122,7 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settings);
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [xmindMcpPreset], installed_count: 0 });
+        if (url === "/api/settings/apps") return jsonResponse({ items: [mcpCard(xmindMcpPreset, false)] });
         return { ok: false, status: 404, text: async () => "Not found" } as Response;
       }));
       renderSettingsView({ initialSection: "apps" });
@@ -162,10 +169,7 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") {
-          return jsonResponse({ presets: [metabasePreset], installed_count: 0 });
-        }
+        if (url === "/api/settings/apps") return jsonResponse({ items: [mcpCard(metabasePreset, false)] });
         return { ok: false, status: 404, text: async () => "Not found" } as Response;
       }));
       vi.stubGlobal("open", vi.fn(() => null));
@@ -209,21 +213,11 @@ describe("SettingsView Apps catalog", () => {
       const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") {
+        if (url === "/api/settings/apps") {
           return jsonResponse({
-            presets: [connected
-              ? {
-                ...xmindMcpPreset,
-                installed: true,
-                configured: true,
-                available: true,
-                status: "configured",
-                connection_summary: "https://app.xmind.com/api/mcp",
-                use_proxy: true,
-              }
-              : xmindMcpPreset],
-            installed_count: connected ? 1 : 0,
+            items: [connected
+              ? mcpCard({ ...configuredXmindPreset, use_proxy: true }, true)
+              : mcpCard(xmindMcpPreset, false)],
           });
         }
         if (url === "/api/settings/mcp-oauth/status?flow_id=flow-123") {
@@ -274,6 +268,7 @@ describe("SettingsView Apps catalog", () => {
       await showOnlyReadyTools(false);
       expect(screen.getByText("MCP tools")).toBeInTheDocument();
       const connectButton = await screen.findByRole("button", { name: "Connect Xmind" });
+      expect(fetchMock.mock.calls.filter(([url]) => url === "/api/settings/apps")).toHaveLength(1);
       expect(connectButton).toHaveTextContent("Connect");
       fireEvent.click(connectButton);
       const dialog = await screen.findByRole("dialog", { name: "Xmind" });
@@ -312,6 +307,8 @@ describe("SettingsView Apps catalog", () => {
       fireEvent.click(screen.getByRole("tab", { name: "Connection" }));
       expect(screen.getByRole("switch", { name: "Use proxy" })).toBeChecked();
       expect(replace).toHaveBeenCalledTimes(1);
+      // Starting OAuth saves the proxy draft; completing it refreshes the connection.
+      expect(fetchMock.mock.calls.filter(([url]) => url === "/api/settings/apps")).toHaveLength(3);
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/settings/mcp-oauth/status?flow_id=flow-123",
         expect.objectContaining({ headers: { Authorization: "Bearer tok" } }),
@@ -334,15 +331,13 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+        if (url === "/api/settings/apps") return jsonResponse({ items: [] });
         return { ok: false, status: 404, text: async () => "Not found" } as Response;
       }));
       requestMutationMock.mockImplementation(async (action: string) => {
         if (action === "settings.mcp.custom") {
           return {
-            presets: [customPreset],
-            installed_count: 1,
+            items: [mcpCard(customPreset, false)],
             hot_reload: {
               ok: false,
               message: "MCP config reloaded, but some servers did not connect: team-mcp",
@@ -408,20 +403,9 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") {
+        if (url === "/api/settings/apps") {
           return jsonResponse({
-            presets: [completed
-              ? {
-                ...xmindMcpPreset,
-                installed: true,
-                configured: true,
-                available: true,
-                status: "configured",
-                connection_summary: "https://app.xmind.com/api/mcp",
-              }
-              : xmindMcpPreset],
-            installed_count: completed ? 1 : 0,
+            items: [completed ? mcpCard(configuredXmindPreset, true) : mcpCard(xmindMcpPreset, false)],
           });
         }
         if (url === "/api/settings/mcp-oauth/status?flow_id=flow-manual") {
@@ -500,20 +484,11 @@ describe("SettingsView Apps catalog", () => {
   it("reports runtime failures, refreshes connecting snapshots, and reconnects unusable custom MCPs", async () => {
     // 1. Shows real OAuth runtime failure, zh-CN localization, and restarts authorization
     {
-      const failedPreset = {
-        ...xmindMcpPreset,
-        installed: true,
-        configured: true,
-        available: true,
-        status: "configured",
-        runtime_status: "failed",
-        connection_summary: "https://app.xmind.com/api/mcp",
-      };
+      const failedPreset = { ...configuredXmindPreset, runtime_status: "failed" };
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [failedPreset], installed_count: 1 });
+        if (url === "/api/settings/apps") return jsonResponse({ items: [mcpCard(failedPreset, false)] });
         return { ok: false, status: 404, text: async () => "Not found" } as Response;
       }));
       vi.stubGlobal("open", vi.fn(() => null));
@@ -575,8 +550,7 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [failedPreset], installed_count: 1 });
+        if (url === "/api/settings/apps") return jsonResponse({ items: [mcpCard(failedPreset, false)] });
         return { ok: false, status: 404, text: async () => "Not found" } as Response;
       }));
 
@@ -595,28 +569,16 @@ describe("SettingsView Apps catalog", () => {
 
     // 3. Refreshes a connecting MCP snapshot until the runtime attempt settles
     {
-      const connectingPreset = {
-        ...xmindMcpPreset,
-        installed: true,
-        configured: true,
-        available: true,
-        status: "configured",
-        runtime_status: "connecting",
-        connection_summary: "https://app.xmind.com/api/mcp",
-      };
-      let mcpPresetRequests = 0;
+      let appsRequests = 0;
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") {
-          mcpPresetRequests += 1;
+        if (url === "/api/settings/apps") {
+          appsRequests += 1;
           return jsonResponse({
-            presets: [{
-              ...connectingPreset,
-              runtime_status: mcpPresetRequests === 1 ? "connecting" : "connected",
-            }],
-            installed_count: 1,
+            items: [appsRequests === 1
+              ? mcpCard({ ...configuredXmindPreset, runtime_status: "connecting" }, false)
+              : mcpCard({ ...configuredXmindPreset, runtime_status: "connected" }, true)],
           });
         }
         return { ok: false, status: 404, text: async () => "Not found" } as Response;
@@ -633,13 +595,13 @@ describe("SettingsView Apps catalog", () => {
       renderSettingsView({ client, initialSection: "apps", initialSettings: settingsPayload() });
       await selectToolType("MCP");
       expect(screen.getByRole("button", { name: "Xmind" })).toHaveAccessibleDescription("Connecting");
-      expect(mcpPresetRequests).toBe(1);
+      expect(appsRequests).toBe(1);
       expect(await screen.findByRole(
         "button",
         { name: "Manage Xmind" },
         { timeout: 2_500 },
       )).toHaveTextContent("Manage");
-      expect(mcpPresetRequests).toBe(2);
+      expect(appsRequests).toBe(2);
 
       await showOnlyReadyTools(true);
       expect(await screen.findByRole("heading", { name: "Xmind" })).toBeInTheDocument();
@@ -668,13 +630,11 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [failedCustom], installed_count: 1 });
+        if (url === "/api/settings/apps") return jsonResponse({ items: [mcpCard(failedCustom, false)] });
         return { ok: false, status: 404, text: async () => "Not found" } as Response;
       }));
       requestMutationMock.mockResolvedValueOnce({
-        presets: [connectedCustom],
-        installed_count: 1,
+        items: [mcpCard(connectedCustom, true)],
         requires_restart: false,
         hot_reload: {
           ok: true,
@@ -723,13 +683,14 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settings);
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") {
+        if (url === "/api/settings/apps") {
           const applying = submitted && ++readsAfterSubmit === 1;
-          return jsonResponse({ presets: [{
-            ...xmindMcpPreset, installed: true, configured: true, status: "configured", use_proxy: submitted,
-            runtime_status: applying ? "connecting" : "connected", proxy_apply_status: applying ? "applying" : "applied",
-          }], installed_count: 1 });
+          const preset = { ...xmindMcpPreset, installed: true, configured: true, status: "configured", use_proxy: submitted };
+          return jsonResponse({
+            items: [applying
+              ? mcpCard({ ...preset, runtime_status: "connecting", proxy_apply_status: "applying" }, false)
+              : mcpCard({ ...preset, runtime_status: "connected", proxy_apply_status: "applied" }, true)],
+          });
         }
         return jsonResponse({});
       }));
@@ -763,25 +724,11 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") {
-          return jsonResponse({
-            presets: [{
-              ...xmindMcpPreset,
-              installed: true,
-              configured: true,
-              available: true,
-              status: "configured",
-              connection_summary: "https://app.xmind.com/api/mcp",
-            }],
-            installed_count: 1,
-          });
-        }
+        if (url === "/api/settings/apps") return jsonResponse({ items: [mcpCard(configuredXmindPreset, true)] });
         return { ok: false, status: 404, text: async () => "Not found" } as Response;
       }));
       requestMutationMock.mockResolvedValueOnce({
-        presets: [xmindMcpPreset],
-        installed_count: 0,
+        items: [mcpCard(xmindMcpPreset, false)],
         requires_restart: false,
         hot_reload: {
           ok: true,
@@ -817,8 +764,7 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [xmindMcpPreset], installed_count: 0 });
+        if (url === "/api/settings/apps") return jsonResponse({ items: [mcpCard(xmindMcpPreset, false)] });
         if (url === "/api/settings/mcp-oauth/status?flow_id=flow-cancel") return new Promise<Response>(() => {});
         return { ok: false, status: 404, text: async () => "Not found" } as Response;
       }));
@@ -877,8 +823,7 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [xmindMcpPreset], installed_count: 0 });
+        if (url === "/api/settings/apps") return jsonResponse({ items: [mcpCard(xmindMcpPreset, false)] });
         return new Promise<Response>(() => {});
       }));
       requestMutationMock.mockImplementation(async (action: string) => {
@@ -928,8 +873,7 @@ describe("SettingsView Apps catalog", () => {
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(settingsPayload());
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [xmindMcpPreset], installed_count: 0 });
+        if (url === "/api/settings/apps") return jsonResponse({ items: [mcpCard(xmindMcpPreset, false)] });
         if (url === "/api/settings/mcp-oauth/status?flow_id=flow-coop") {
           statusCalls += 1;
           return jsonResponse({

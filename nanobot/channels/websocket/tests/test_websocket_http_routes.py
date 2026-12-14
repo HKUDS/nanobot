@@ -1801,7 +1801,10 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
     def _mcp_preset_action(action: str, params: MutationParams, *, config_path: Path | None = None) -> dict[str, Any]:
         preset_calls.append((action, params.values))
         return {
-            "presets": [], "plugin_server_icons": {}, "installed_count": 1,
+            "presets": [{
+                "source": "preset", "name": "browserbase", "installed": action == "enable",
+                "configured": action == "enable", "tool_names": ["browse"],
+            }], "plugin_server_icons": {}, "installed_count": 1,
             "requires_restart": action != "test",
             "last_action": {"ok": True, "message": f"{action}:{params.values['name']}"},
         }
@@ -1831,6 +1834,9 @@ async def test_mcp_presets_routes_require_token_and_return_payload(
         enabled = await _webui_mutate(channel, "settings.mcp.enable", {"name": "browserbase", "browserbase_api_key": "bb_live_secret"})
         assert enabled.status_code == 200 and preset_calls[-1][1]["browserbase_api_key"] == "bb_live_secret"
         assert "bb_live_secret" not in json.dumps(enabled.result)
+        assert "presets" not in enabled.result and "installed_count" not in enabled.result
+        card = next(item for item in enabled.result["items"] if item["id"] == "mcp:browserbase")
+        assert card["ready"] is False and card["preset"]["tool_names"] == ["browse"]
         assert enabled.result["last_action"]["message"] == "enable:browserbase MCP config reloaded."
         assert enabled.result["hot_reload"]["ok"] is True and enabled.result["restart_required_sections"] == []
 

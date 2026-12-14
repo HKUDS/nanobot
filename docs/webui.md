@@ -197,7 +197,7 @@ Test each new channel with a direct message—if the channel replies with a pair
 
 ## Apps
 
-Open **Apps** (optionally toggle **Ready only**) and filter by **Agent Plugins**, **CLI Apps**, or **MCP**:
+Open **Apps** and filter by **Agent Plugins**, **CLI Apps**, or **MCP**. **Ready only** shows enabled plugins, local CLI commands the gateway can find, and configured MCP servers with a live connection. A CLI and its generated plugin share one card. An independent MCP connection with the same name stays separate.
 
 - **Agent Plugins:** Local packages under `<workspace>/plugins/` that bundle skills, MCP servers, or both. Enable them in **Apps** to activate them.
 - **CLI Apps:** Local command-line tools on the nanobot host. They run in a limited environment without your provider API keys.

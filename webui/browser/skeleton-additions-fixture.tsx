@@ -68,7 +68,7 @@ export function installSkeletonPreviewApi() {
       "/api/settings": previewSettings,
       "/api/settings/usage": { days: [] } satisfies NonNullable<SettingsPayload["usage"]>,
       "/api/webui/automations": { jobs }, "/api/settings/nanobot-features": { features: [], enabled_count: 0, requires_restart: false },
-      "/api/settings/cli-apps": { apps: [], installed_count: 0 }, "/api/settings/mcp-presets": { presets: [], installed_count: 0 },
+      "/api/settings/apps": { items: [] },
     };
     return Response.json(bodies[url.pathname] ?? {});
   };
@@ -134,8 +134,7 @@ function SkeletonSurface() {
   return <div data-testid="skeleton-additions" className="min-h-[85vh] bg-settings-canvas">
       {surface === "settings" ? <div style={{ minHeight: "85vh" }} className="flex flex-col"><SettingsPage controller={{ ...controller, loading, settings: empty ? null : previewSettings, error: state === "error" ? "Preview read failed" : null,
         systemState: { ...controller.systemState,
-          cliApps: empty ? null : { apps: [], installed_count: 0 }, cliAppsLoading: loading,
-          mcpPresets: empty ? null : { presets: [], installed_count: 0 }, mcpPresetsLoading: loading,
+          catalog: empty ? null : { items: [] }, catalogLoading: loading,
           nanobotFeatures: empty ? null : { features: [], enabled_count: 0, requires_restart: false }, nanobotFeaturesLoading: loading,
           automations: empty ? null : { jobs }, automationsLoading: loading,
           automationsError: state === "error" ? "Preview read failed" : null,
