@@ -37,8 +37,6 @@ def notification_metadata(channel: str, source: Mapping[str, Any]) -> dict[str, 
 
 def input_route(channel: str, chat_id: str, metadata: Mapping[str, Any], session_key: str) -> TurnRoute:
     """Resolve an input's destination without acquiring a turn lifecycle owner."""
-    if channel == "subagent":
-        return TurnRoute(channel, chat_id, dict(metadata or {}), publish_lifecycle=False, persist_notification_route=False)
     if channel != "system":
         return TurnRoute(channel, chat_id, dict(metadata or {}), publish_lifecycle=True)
 

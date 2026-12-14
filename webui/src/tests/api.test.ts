@@ -1483,7 +1483,6 @@ describe("webui API helpers", () => {
       completed_at: null,
       elapsed_seconds: 1,
       result: null,
-      partial: false,
       stop_reason: null,
       error: null,
     };

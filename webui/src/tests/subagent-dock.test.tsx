@@ -26,7 +26,6 @@ function makeTask(overrides: Partial<SubagentTaskSnapshot> = {}): SubagentTaskSn
     completed_at: null,
     elapsed_seconds: 3,
     result: null,
-    partial: false,
     stop_reason: null,
     error: null,
     ...overrides,

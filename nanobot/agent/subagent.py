@@ -4,7 +4,7 @@ import asyncio
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal, TypedDict, cast
 
 from loguru import logger
@@ -40,10 +40,6 @@ class SubagentControlError(ValueError):
     """A subagent control request violates ownership, state, or admission rules."""
 
 
-class SubagentSessionError(RuntimeError):
-    """Persisted subagent session metadata is unavailable or malformed."""
-
-
 class SubagentRecord(TypedDict):
     """Public metadata snapshot projected directly from a child Session."""
 
@@ -62,7 +58,6 @@ class SubagentRecord(TypedDict):
     completed_at: float | None
     elapsed_seconds: float
     result: str | None
-    partial: bool
     stop_reason: str | None
     error: str | None
 
@@ -94,7 +89,6 @@ class _ActiveChild:
     dispatched: bool = False
     suppress_notice: bool = False
     cancelled: bool = False
-    cancel_requested: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 def _preview_title(text: str) -> str:
@@ -229,7 +223,6 @@ class SubagentService:
             "completed_at": completed_at,
             "elapsed_seconds": elapsed_seconds,
             "result": _as_optional_str(task.get("result")),
-            "partial": state == "incomplete",
             "stop_reason": _as_optional_str(task.get("stop_reason")),
             "error": _as_optional_str(task.get("error")),
         }
@@ -604,7 +597,6 @@ class SubagentService:
                 return False
         entry.suppress_notice |= suppress_notice
         entry.cancelled = True
-        entry.cancel_requested.set()
         if entry.dispatched:
             await self._cancel_session(entry.session_key)
         if not entry.turn_future.done():
@@ -729,7 +721,7 @@ class SubagentService:
                         "stop_reason": "interrupted",
                     },
                 )
-            except (OSError, SubagentSessionError):
+            except OSError:
                 logger.exception("Could not recover background subagent {}", key)
 
     async def close(self) -> None:

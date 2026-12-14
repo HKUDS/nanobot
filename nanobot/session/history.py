@@ -312,8 +312,6 @@ class SessionHistoryReader:
             raw_title = metadata_title(metadata) if _for_search else metadata.get("title")
             task = metadata.get("subagent_task") if not _for_search else None
             task_map = cast(Mapping[str, object], task) if isinstance(task, Mapping) else None
-            if task_map is not None and not raw_title:
-                raw_title = task_map.get("label")
             match: SessionMatch = {
                 "session_key": session_key,
                 "generation": payload["generation"],

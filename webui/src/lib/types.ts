@@ -525,7 +525,6 @@ export interface SubagentTaskSnapshot {
   promoted: boolean;
   elapsed_seconds: number;
   result: string | null;
-  partial: boolean;
   stop_reason: string | null;
   error: string | null;
 }

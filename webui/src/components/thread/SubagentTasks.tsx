@@ -412,7 +412,6 @@ export function SubagentTasksProvider({
     available,
     detailOpen,
     tasks: visibleTasks,
-    stopError: null,
     stoppingId,
     open: openTask,
     stop,
