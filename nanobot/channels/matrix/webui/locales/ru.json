@@ -1,0 +1,93 @@
+{
+  "setup": {
+    "docsLabel": "Открыть настройку Matrix",
+    "officialLabel": "Открыть клиенты Matrix",
+    "fields": {
+      "homeserver": {
+        "label": "Домашний сервер",
+        "placeholder": "https://matrix.org"
+      },
+      "userId": {
+        "label": "ID пользователя",
+        "placeholder": "@nanobot:matrix.org"
+      },
+      "password": {
+        "label": "Пароль",
+        "placeholder": "••••••"
+      },
+      "accessToken": {
+        "label": "Токен доступа",
+        "placeholder": "Введите токен доступа"
+      },
+      "deviceId": {
+        "label": "ID устройства",
+        "placeholder": "Требуется при использовании токена доступа"
+      },
+      "groupPolicy": {
+        "label": "Правила групп",
+        "choices": {
+          "mention": "Только при упоминании",
+          "open": "Все сообщения",
+          "allowlist": "Белый список",
+          "listen": "Слушать (отвечать при упоминании)"
+        }
+      },
+      "groupPolicyOverrides": {
+        "label": "Переопределения политики комнат (JSON)"
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи"
+      },
+      "e2eeEnabled": {
+        "label": "Сквозное шифрование",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "sasVerification": {
+        "label": "Проверка SAS",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "syncStopGraceSeconds": {
+        "label": "Задержка остановки синхронизации (секунды)"
+      },
+      "maxMediaBytes": {
+        "label": "Ограничение размера медиафайлов (байты)"
+      },
+      "maxConcurrentMediaDownloads": {
+        "label": "Параллельные загрузки"
+      },
+      "groupAllowFrom": {
+        "label": "Разрешённые группы"
+      },
+      "allowRoomMentions": {
+        "label": "Реагировать на упоминание всей комнаты (@room)",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "replyToMessage": {
+        "label": "Ответы с цитатой",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "streaming": {
+        "label": "Потоковая передача",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "useProxy": {
+        "label": "Использовать прокси"
+      }
+    }
+  }
+}

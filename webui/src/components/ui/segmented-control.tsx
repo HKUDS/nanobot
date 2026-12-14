@@ -25,7 +25,6 @@ interface SegmentedControlProps<T extends string> {
   className?: string;
   itemClassName?: string;
   indicatorClassName?: string;
-  animateIndicator?: boolean;
 }
 
 interface IndicatorGeometry {
@@ -33,12 +32,13 @@ interface IndicatorGeometry {
   top: number;
   width: number;
   height: number;
+  baseWidth: number;
   animate: boolean;
 }
 
 function sameGeometry(
   previous: IndicatorGeometry,
-  next: Omit<IndicatorGeometry, "animate">,
+  next: Omit<IndicatorGeometry, "animate" | "baseWidth">,
 ): boolean {
   return previous.left === next.left
     && previous.top === next.top
@@ -55,7 +55,6 @@ export function SegmentedControl<T extends string>({
   className,
   itemClassName,
   indicatorClassName,
-  animateIndicator = true,
 }: SegmentedControlProps<T>) {
   const tabs = mode === "tabs";
   const radio = mode === "radio";
@@ -83,7 +82,9 @@ export function SegmentedControl<T extends string>({
       };
       setIndicator((previous) => {
         if (previous && sameGeometry(previous, next)) return previous;
-        return { ...next, animate: Boolean(previous) && animate };
+        // Keep the box fixed while switching; rebase it when the option geometry changes without motion.
+        const baseWidth = !animate || !previous?.width ? Math.max(next.width, 1) : previous.baseWidth;
+        return { ...next, baseWidth, animate: Boolean(previous?.width) && animate };
       });
     };
 
@@ -136,7 +137,7 @@ export function SegmentedControl<T extends string>({
       role={tabs ? "tablist" : radio ? "radiogroup" : ariaLabel ? "group" : undefined}
       aria-label={ariaLabel}
       className={cn(
-        "segmented-control relative isolate inline-flex min-h-8 max-w-full flex-nowrap items-center gap-1 rounded-full bg-muted/65 p-1 text-ui-label text-muted-foreground",
+        "segmented-control relative isolate inline-flex min-h-8 max-w-full flex-nowrap items-center gap-1 rounded-full p-1 text-ui-label text-muted-foreground",
         className,
       )}
     >
@@ -144,16 +145,18 @@ export function SegmentedControl<T extends string>({
         <span
           aria-hidden
           data-segmented-control-indicator
-          data-animate={indicator.animate && animateIndicator ? "true" : "false"}
+          data-animate={indicator.animate ? "true" : "false"}
           className={cn(
-            "segmented-control-indicator pointer-events-none absolute left-0 z-0 rounded-full bg-background shadow-[0_1px_2px_hsl(var(--foreground)/0.08)] ring-1 ring-inset ring-border/25",
+            "segmented-control-indicator pointer-events-none absolute left-0 z-0 rounded-full",
             indicatorClassName,
           )}
           style={{
             top: indicator.top,
-            width: indicator.width,
+            width: indicator.baseWidth,
             height: indicator.height,
-            transform: `translate3d(${indicator.left}px, 0, 0)`,
+            transformOrigin: "left center",
+            translate: `${indicator.left}px 0`,
+            scale: `${indicator.width / indicator.baseWidth} 1`,
           }}
         />
       ) : null}
@@ -175,8 +178,8 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
-              "relative z-[1] min-w-0 truncate whitespace-nowrap rounded-full px-2 py-1 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              selected ? "text-foreground" : "hover:text-foreground",
+              "relative z-[1] min-w-0 truncate whitespace-nowrap rounded-full px-3 py-1 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              selected ? "text-foreground" : "glass-item hover:text-foreground",
               itemClassName,
             )}
           >

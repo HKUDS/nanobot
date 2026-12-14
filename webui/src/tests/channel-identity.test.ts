@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   channelIsRunning,
   channelSetup,
   channelStatusLabel,
-  channelToggleChecked,
 } from "@/components/settings/channels/ChannelIdentity";
+import { loadLocaleResources } from "@/i18n";
 import type { NanobotFeatureInfo } from "@/lib/types";
 
 function feature(overrides: Partial<NanobotFeatureInfo>): NanobotFeatureInfo {
@@ -24,6 +24,10 @@ function feature(overrides: Partial<NanobotFeatureInfo>): NanobotFeatureInfo {
 }
 
 describe("channelSetup", () => {
+  beforeAll(async () => {
+    await loadLocaleResources("zh-CN");
+  });
+
   it("offers a localized inherited option without changing ordinary booleans", () => {
     const setup = channelSetup(feature({ setup: { fields: [
       {
@@ -176,10 +180,8 @@ describe("channel runtime state", () => {
     const unknown = feature({ enabled: true });
 
     expect(channelIsRunning(running)).toBe(true);
-    expect(channelToggleChecked(running)).toBe(true);
     expect(channelStatusLabel(running, tx)).toBe("On");
     expect(channelIsRunning(unknown)).toBe(false);
-    expect(channelToggleChecked(unknown)).toBe(false);
     expect(channelStatusLabel(unknown, tx)).toBe("Not running");
   });
 });

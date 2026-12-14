@@ -1,5 +1,3 @@
-"""Update the current installation from PyPI or an editable source checkout."""
-
 from __future__ import annotations
 
 import importlib
@@ -28,6 +26,7 @@ from nanobot.installation_lock import (
     installation_id,
     pending_update_path,
 )
+from nanobot.installation_receipt import application_package_blocked_reason
 
 _SOURCE_URL = "https://github.com/HKUDS/nanobot.git"
 
@@ -93,6 +92,8 @@ def update_blocked_reason(*, dev: bool = False) -> str:
     """Do not replace files owned by another deployment or package manager."""
     if Path("/.dockerenv").exists() or os.environ.get("RENDER") == "true":
         return "This installation is deployed in a container. Rebuild and redeploy its image."
+    if reason := application_package_blocked_reason():
+        return reason
     prefix = Path(sys.prefix)
     if (prefix / "uv-receipt.toml").exists():
         return "Use `uv tool upgrade nanobot-ai` in the gateway's account to preserve its uv tool settings."

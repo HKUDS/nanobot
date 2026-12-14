@@ -1,5 +1,3 @@
-"""WhatsApp-owned interactive QR connection flow."""
-
 from __future__ import annotations
 
 import asyncio
@@ -100,7 +98,12 @@ class WhatsAppConnectStore:
             if session is not None:
                 session.qr_url = qr_data.decode("utf-8")
 
-        client, result = channel.connect_open_client(capture_qr)
+        from nanobot.channels.whatsapp.runtime import WhatsAppDependencyError
+
+        try:
+            client, result = channel.connect_open_client(capture_qr)
+        except WhatsAppDependencyError as exc:
+            raise ChannelConnectError(str(exc)) from exc
         connect_task = asyncio.create_task(
             self._connect(channel, client, result),
             name=f"whatsapp-connect-{session_id}",
@@ -331,14 +334,15 @@ class WhatsAppConnectStore:
         from nanobot.bus.queue import MessageBus
         from nanobot.channels.whatsapp.runtime import WhatsAppChannel
 
-        section = getattr(load_config().channels, "whatsapp", None)
+        root_config = load_config()
+        section = getattr(root_config.channels, "whatsapp", None)
         if section is not None and hasattr(section, "model_dump"):
             config = section.model_dump(mode="json", by_alias=True)
         elif isinstance(section, dict):
             config = dict(cast(dict[str, Any], section))
         else:
             config = {}
-        channel = WhatsAppChannel(config, MessageBus())
+        channel = WhatsAppChannel(config, MessageBus(), network=root_config.network)
         return channel, channel.connect_database_path()
 
     @staticmethod

@@ -1,5 +1,3 @@
-"""Session kinds declare their public identity and history access."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -7,6 +5,7 @@ from dataclasses import dataclass
 
 SESSION_TYPE_KEY = "session_type"
 PARENT_SESSION_KEY = "parent_session_key"
+PRESET_DRAFT_METADATA_KEY = "_webui_preset_draft"
 
 
 @dataclass(frozen=True, slots=True)

@@ -25,9 +25,6 @@
   },
   "tools": {
     "restrictToWorkspace": true,
-    "webuiAllowRemotePackageInstall": false,
-    "my": {
-      "allowSet": false
-    }
+    "webuiAllowRemotePackageInstall": false
   }
 }

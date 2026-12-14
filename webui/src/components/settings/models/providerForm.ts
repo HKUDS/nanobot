@@ -1,5 +1,31 @@
 import type { ModelAPIConfig, SettingsPayload } from "@/lib/types";
 
+type ProviderRow = SettingsPayload["providers"][number];
+export type EndpointPresets = NonNullable<ProviderRow["endpoint_presets"]>;
+
+export function providerSetupChoices(providers: ProviderRow[]) {
+  const families = new Map<string, ProviderRow[]>();
+  for (const provider of providers) {
+    if (provider.configured || provider.name === "custom") continue;
+    const presets = provider.endpoint_presets;
+    const key = presets?.family ?? provider.name;
+    const variants = families.get(key) ?? [];
+    if (presets?.recommended) variants.unshift(provider);
+    else variants.push(provider);
+    families.set(key, variants);
+  }
+  return Array.from(families, ([family, variants]) => ({
+    ...variants[0],
+    label: variants.length > 1 ? family : variants[0].label,
+    variants,
+  }));
+}
+
+export function selectedEndpoint(presets: EndpointPresets, apiBase: string) {
+  const url = apiBase.trim().replace(/\/+$/, "");
+  return presets.choices.find((choice) => url === choice.api_base || choice.aliases.includes(url));
+}
+
 export type ProviderAdvancedField = NonNullable<
   SettingsPayload["providers"][number]["advanced_fields"]
 >[number];
@@ -8,7 +34,7 @@ export type ProviderForm = {
   apiKey: string;
   apiBase: string;
   api: ModelAPIConfig | null;
-  proxy: string;
+  useProxy: boolean;
   extraHeaders: string;
   extraBody: string;
   extraQuery: string;
@@ -41,9 +67,10 @@ export function providerFormFromRow(
   return {
     displayName: provider.is_custom ? provider.label : "",
     apiKey: "",
-    apiBase: provider.api_base ?? provider.default_api_base ?? "",
+    apiBase: provider.api_base ?? (provider.endpoint_presets?.require_selection && !provider.configured
+      ? "" : provider.default_api_base ?? ""),
     api: provider.api ?? null,
-    proxy: provider.proxy ?? "",
+    useProxy: provider.use_proxy ?? false,
     extraHeaders: providerJsonValue(provider.extra_headers),
     extraBody: providerJsonValue(provider.extra_body),
     extraQuery: providerJsonValue(provider.extra_query),
@@ -60,7 +87,7 @@ export function emptyCustomProviderDraft(): CustomProviderDraft {
     apiKey: "",
     apiBase: "",
     api: { supported_apis: ["chat_completions"], preferred_api: "chat_completions" },
-    proxy: "",
+    useProxy: false,
     extraHeaders: "",
     extraBody: "",
     extraQuery: "",

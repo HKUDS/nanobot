@@ -1,0 +1,57 @@
+{
+  "setup": {
+    "docsLabel": "Открыть инструкцию по настройке Discord",
+    "officialLabel": "Открыть портал Discord",
+    "fields": {
+      "token": {
+        "label": "Токен бота",
+        "placeholder": "Токен бота Discord"
+      },
+      "allowChannels": {
+        "label": "Разрешённые каналы",
+        "placeholder": "ID каналов через запятую"
+      },
+      "groupPolicy": {
+        "label": "Правила групп",
+        "choices": {
+          "mention": "Только упоминания",
+          "open": "Все сообщения",
+          "allowlist": "Белый список"
+        }
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "ID пользователей через запятую"
+      },
+      "useProxy": {
+        "label": "Использовать прокси"
+      },
+      "intents": {
+        "label": "Интенты шлюза"
+      },
+      "readReceiptEmoji": {
+        "label": "Эмодзи прочтения"
+      },
+      "workingEmoji": {
+        "label": "Эмодзи работы"
+      },
+      "workingEmojiDelay": {
+        "label": "Задержка эмодзи (секунды)"
+      },
+      "streaming": {
+        "label": "Потоковая передача",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "replyToMessage": {
+        "label": "Ответ на сообщение",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      }
+    }
+  }
+}

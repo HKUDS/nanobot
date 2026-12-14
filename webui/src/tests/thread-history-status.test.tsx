@@ -7,7 +7,7 @@ describe("ThreadHistoryStatus", () => {
   it("exposes real loading immediately and switches to a distinct exhausted state on completion", () => {
     const props = { error: null, onRetry: vi.fn() };
     const { container, rerender } = render(<ThreadHistoryStatus {...props} loading />);
-    expect(screen.getByText("Loading earlier messages…")).toHaveClass("sr-only");
+    expect(screen.getByText("Loading earlier messages")).toHaveClass("sr-only");
     expect(container.firstElementChild).toHaveAttribute("data-state", "loading");
     expect(screen.getByRole("status").querySelectorAll(".thread-history-blocks > span")).toHaveLength(9);
 

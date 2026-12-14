@@ -1,5 +1,3 @@
-"""Resolve provider connections and request APIs without creating SDK clients."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -55,7 +53,7 @@ def _provider_spec_for_config(
             display_name=provider_config.display_name or "",
             thinking_style=provider_config.thinking_style or "",
         )
-    return spec
+    return spec.for_connection(provider_config) if spec is not None and provider_config is not None else spec
 
 
 def resolve_model_api(
@@ -120,16 +118,21 @@ def resolve_provider_route(
     for field in ("extra_headers", "extra_query", "extra_body"):
         if getattr(preset, field) and field not in request_override_fields(backend):
             raise ValueError(f"Model preset {field} is not supported by '{provider_name}'.")
+    if preset.codex_fast_mode is not None and backend != "openai_codex":
+        raise ValueError("Codex Fast mode is only supported by Codex presets.")
     provider_config = apply_request_overrides(provider_config, preset)
     if (
         provider_config
-        and provider_config.proxy
+        and provider_config.use_proxy
         and backend not in {"openai_compat", "openai_codex", "xai_grok", "anthropic"}
     ):
         raise ValueError(
-            f"providers.{provider_name}.proxy is only supported for "
+            f"providers.{provider_name}.use_proxy is only supported for "
             "OpenAI-compatible providers, Anthropic Messages, OpenAI Codex, and xAI Grok."
         )
+
+    if provider_config:
+        config.network.resolve_proxy(provider_config.use_proxy)
 
     if backend == "azure_openai":
         if not provider_config or not provider_config.api_base:
@@ -177,7 +180,7 @@ def resolve_automatic_model_api(
         from nanobot.providers.github_copilot_provider import cached_github_copilot_model_api
 
         api = cached_github_copilot_model_api(
-            setup.model, provider_config.proxy if provider_config else None,
+            setup.model, config.network.resolve_proxy(provider_config.use_proxy) if provider_config else None,
         )
         if api is not None:
             return setup.provider_name, api.preferred_api

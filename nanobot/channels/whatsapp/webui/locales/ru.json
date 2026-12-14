@@ -1,0 +1,35 @@
+{
+  "setup": {
+    "primaryAction": "Подключить WhatsApp",
+    "docsLabel": "Открыть настройку WhatsApp",
+    "officialLabel": "Открыть справку WhatsApp",
+    "fields": {
+      "allowFrom": {
+        "label": "Разрешённые контакты",
+        "placeholder": "Номера телефонов или ID WhatsApp"
+      },
+      "groupPolicy": {
+        "label": "Правила для групп",
+        "choices": {
+          "mention": "Только упоминания",
+          "open": "Все сообщения",
+          "allowlist": "Белый список"
+        }
+      },
+      "useProxy": {
+        "label": "Использовать прокси"
+      }
+    }
+  },
+  "custom": {
+    "qrAlt": "QR-код для привязки WhatsApp",
+    "scanTitle": "Привязать WhatsApp",
+    "scanDescription": "В WhatsApp откройте раздел связанных устройств, выберите Связать устройство, затем отсканируйте код.",
+    "waiting": "Ожидание WhatsApp…",
+    "connected": "WhatsApp подключён.",
+    "stopped": "Попытка подключения WhatsApp остановлена. Запустите снова, чтобы получить новый код.",
+    "connecting": "Подключение…",
+    "scanAgain": "Привязать другой аккаунт",
+    "connect": "Привязать WhatsApp"
+  }
+}

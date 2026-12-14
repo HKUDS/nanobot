@@ -3,7 +3,8 @@
 The healthy target is the exact supplied wheel, not a patched application. The
 default baseline is explicitly a version-only fixture with a local feed transport
 and bounded fault injection. It does not stand for an older published release.
-Use --baseline-wheel to exercise an actual earlier updater-enabled package too.
+Use --baseline-wheel to exercise an actual earlier updater-enabled package with
+SQLite session history, shared proxy configuration and a durable delivery outbox too.
 No public feed, user installation, model, credentials or OS service is used.
 """
 
@@ -13,27 +14,43 @@ import argparse
 import asyncio
 import base64
 import csv
+import errno
 import hashlib
 import importlib.util
 import io
 import json
 import os
 import platform
-import re
 import secrets
+import signal
 import socket
 import sqlite3
+import struct
 import subprocess
 import sys
 import time
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 from urllib.parse import quote
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP64_LIMIT, ZIP_DEFLATED, ZipFile, ZipInfo
+
+if TYPE_CHECKING:
+    from nanobot.execution._windows_job import WindowsJob
 
 SCENARIOS = ("upgrade", "upgrade-again", "skipped-preview", "import-failure", "restart-failure",
              "backup-failure", "worker-exit", "metadata-loss", "restore-interruption")
+TWO_JOURNEY_SCENARIOS = {"upgrade-again", "import-failure", "restart-failure", "backup-failure",
+                         "metadata-loss", "restore-interruption"}
+# Each lane retains the existing per-command deadlines and cleanup. This outer
+# bound also covers a stuck controller; it is not permission to leave it running.
+LANE_TIMEOUT = 30 * 60
+PREFLIGHT_MODULES = {"update_handoff.py", "update_worker.py", "update_plan.py", "update_stop.py",
+                     "update_profiles.py", "release_feed.py", "installation_lock.py", "data_access.py"}
+STOP_STATES = {"ready", "busy", "released", "stopping", "refused"}
+BUSY_FLAGS = {"paused", "active", "inbound", "events", "pending_queues", "active_tasks",
+              "background_tasks", "deferred_automation_turns", "channel_delivery", "registered_work"}
 
 
 def digest(path: Path) -> str:
@@ -47,6 +64,41 @@ def read(path: Path):
 
 def write(path: Path, value) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def phase_failure(root: Path, phase: str, error: Exception) -> None:
+    """Export a failed probe location, not exception values or private journals."""
+    lines = []
+    traceback = error.__traceback__
+    while traceback is not None:
+        if traceback.tb_frame.f_code.co_filename == __file__:
+            lines.append(traceback.tb_lineno)
+        traceback = traceback.tb_next
+    record = {"phase": phase, "error_type": type(error).__name__, "probe_lines": lines}
+    # Read with stdlib only: the target package can be deliberately unimportable.
+    # Messages, commands, paths, identifiers and arbitrary phase values stay local.
+    with suppress(OSError, ValueError, KeyError, TypeError):
+        directory = Path(read(root / "launch.json")["directory"])
+        status = read(directory / "status.json")
+        record["update_phase"] = (status["phase"] if status["phase"] in {
+            "succeeded", "restored", "failed", "restart_failed", "handoff_failed",
+        } else "incomplete")
+        record["mutation_started"] = status["mutation_started"] is True
+        record["recovery_needs_attention"] = read(directory / "supervision.json").get("state") == "needs_attention"
+        preflight = read(directory / "acceptance-preflight.json")
+        record["preflight_error"] = (preflight["error_type"] if preflight["error_type"] in {
+            "ValueError", "OSError", "RuntimeError", "ReleaseFeedError", "InstallationBusyError",
+            "TimeoutError", "CalledProcessError", "FileNotFoundError", "PermissionError",
+        } else "OtherException")
+        record["preflight_frames"] = [[row[0], row[1]] for row in preflight["frames"]
+                                      if isinstance(row, list) and len(row) >= 2
+                                      and row[0] in PREFLIGHT_MODULES and type(row[1]) is int]
+        record["stop_states"] = sorted({value for value in preflight.get("stop_states", [])
+                                        if isinstance(value, str) and value in STOP_STATES})
+        busy = read(directory / "acceptance-busy.json")
+        record["busy_flags"] = {key: value for key, value in busy.items()
+                                if key in BUSY_FLAGS and type(value) is bool}
+    write(root / "phase-failure.json", record)
 
 
 class Timings:
@@ -68,20 +120,84 @@ class Timings:
                       "seconds": time.perf_counter() - started,
                       "status": "succeeded" if succeeded else "failed"}
             self.records.append(record)
-            # The controller owns this exclusive root before starting any timer.
-            # Replace the checkpoint atomically so a later failed phase cannot
-            # leave a partially written report. This is not a durability/fsync test.
-            temporary = self.output.with_suffix(".tmp")
-            write(temporary, {"schema_version": 1, "clock": "perf_counter", "timings": self.records})
-            temporary.replace(self.output)
+            self.checkpoint()
             label = "/".join(str(value) for value in (scenario, journey, phase) if value is not None)
             print(f"TIMING {label}: {record['seconds']:.3f}s ({record['status']})", flush=True)
+
+    def checkpoint(self) -> None:
+        # Each controller owns its file. The parent imports only settled lane
+        # checkpoints, never raw logs or concurrent writes to a shared report.
+        temporary = self.output.with_suffix(".tmp")
+        write(temporary, {"schema_version": 1, "clock": "perf_counter", "timings": self.records})
+        temporary.replace(self.output)
+
+    def merge(self, source: Path, worker: int) -> None:
+        keys = ("phase", "scenario", "journey", "seconds", "status")
+        self.records.extend({**{key: row[key] for key in keys}, "worker": worker}
+                            for row in read(source)["timings"])
+        self.checkpoint()
 
 
 def replace_once(source: bytes, old: bytes, new: bytes) -> bytes:
     if source.count(old) != 1:
         raise ValueError("The fault-injection seam changed; review the acceptance fixture")
     return source.replace(old, new, 1)
+
+
+_SOURCE_ENTRY_DIGESTS: dict[tuple[str, int, int], dict[str, tuple[str, int]]] = {}
+
+
+def _source_digests(source: Path) -> dict[str, tuple[str, int]]:
+    resolved = source.resolve()
+    stat = resolved.stat()
+    key = (str(resolved), stat.st_size, stat.st_mtime_ns)
+    cached = _SOURCE_ENTRY_DIGESTS.get(key)
+    if cached is not None:
+        return cached
+    digests: dict[str, tuple[str, int]] = {}
+    with ZipFile(resolved) as archive:
+        for item in archive.infolist():
+            if item.filename.endswith("/RECORD"):
+                continue
+            data = archive.read(item)
+            digests[item.filename] = (
+                "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode(),
+                len(data),
+            )
+    _SOURCE_ENTRY_DIGESTS[key] = digests
+    return digests
+
+
+def _copy_raw_zip_entry(raw_in, archive: ZipFile, item: ZipInfo, target_name: str) -> None:
+    """Copy an unmodified ZIP entry without decompressing and re-deflating large binaries."""
+    raw_in.seek(item.header_offset)
+    local_header = raw_in.read(30)
+    signature, _, _, _, _, _, _, _, _, name_len, extra_len = struct.unpack("<4sHHHHHLLLHH", local_header)
+    if signature != b"PK\x03\x04":
+        raise ValueError(f"Unexpected ZIP local header signature for {item.filename}")
+    raw_in.seek(item.header_offset + 30 + name_len + extra_len)
+    compressed = raw_in.read(item.compress_size)
+    copied = ZipInfo(target_name, item.date_time)
+    copied.compress_type = item.compress_type
+    copied.comment = item.comment
+    copied.extra = item.extra
+    copied.create_system = item.create_system
+    copied.create_version = item.create_version
+    copied.extract_version = item.extract_version
+    copied.flag_bits = item.flag_bits & ~0x8
+    copied.internal_attr = item.internal_attr
+    copied.external_attr = item.external_attr
+    copied.CRC = item.CRC
+    copied.compress_size = item.compress_size
+    copied.file_size = item.file_size
+    assert archive.fp is not None
+    copied.header_offset = archive.fp.tell()
+    archive.fp.write(copied.FileHeader(zip64=False))
+    archive.fp.write(compressed)
+    archive.filelist.append(copied)
+    archive.NameToInfo[copied.filename] = copied
+    setattr(archive, "_didModify", True)
+    archive.start_dir = archive.fp.tell()
 
 
 def fixture_wheel(source: Path, output: Path, version: str, *, feed: Path | None = None,
@@ -91,17 +207,33 @@ def fixture_wheel(source: Path, output: Path, version: str, *, feed: Path | None
 
     _, previous, _, _ = parse_wheel_filename(source.name)
     prefix, replacement = f"nanobot_ai-{previous}.dist-info/", f"nanobot_ai-{version}.dist-info/"
+    digests = _source_digests(source)
+    mutable_names = {
+        prefix + "METADATA",
+        "nanobot/release_feed.py",
+        "nanobot/update_worker.py",
+        "nanobot/update_handoff.py",
+        "nanobot/update_stop.py",
+        "nanobot/update_fallback.py",
+        "nanobot/__init__.py",
+        "nanobot/update_restart.py",
+    }
     with ZipFile(source) as archive:
-        entries = [(item, archive.read(item)) for item in archive.infolist() if not item.filename.endswith("/RECORD")]
-    files = {item.filename.replace(prefix, replacement): data for item, data in entries}
+        infolist = [item for item in archive.infolist() if not item.filename.endswith("/RECORD")]
+        loaded = {
+            item.filename.replace(prefix, replacement): archive.read(item)
+            for item in infolist
+            if item.filename in mutable_names
+        }
+    modified: dict[str, bytes] = {}
     metadata = replacement + "METADATA"
-    files[metadata] = replace_once(files[metadata], f"Version: {previous}\n".encode(), f"Version: {version}\n".encode())
+    modified[metadata] = replace_once(loaded[metadata], f"Version: {previous}\n".encode(), f"Version: {version}\n".encode())
     if feed is not None:
         # This existing injectable transport runs in both planner and preflight
         # processes. It cannot reach external hosts. These private packages are
         # not approved public releases: signature admission is exercised by the
         # separate trust tests, not this installation/recovery fixture.
-        files["nanobot/_acceptance_feed.py"] = f'''import json
+        modified["nanobot/_acceptance_feed.py"] = f'''import json
 from pathlib import Path
 import httpx
 def transport():
@@ -113,16 +245,16 @@ def transport():
         return httpx.Response(200, content=Path(item["file"]).read_bytes() if "file" in item else json.dumps(item["json"]).encode())
     return httpx.MockTransport(respond)
 '''.encode()
-        files["nanobot/release_feed.py"] = replace_once(
-            files["nanobot/release_feed.py"], b"transport=transport or PinnedDNSAsyncTransport(),",
+        modified["nanobot/release_feed.py"] = replace_once(
+            loaded["nanobot/release_feed.py"], b"transport=transport or PinnedDNSAsyncTransport(),",
             b'transport=transport or __import__("nanobot._acceptance_feed", fromlist=["transport"]).transport(),')
-        if b"await self._authorize(target)" in files["nanobot/release_feed.py"]:
-            files["nanobot/release_feed.py"] = replace_once(
-                files["nanobot/release_feed.py"], b"await self._authorize(target)",
+        if b"await self._authorize(target)" in modified["nanobot/release_feed.py"]:
+            modified["nanobot/release_feed.py"] = replace_once(
+                modified["nanobot/release_feed.py"], b"await self._authorize(target)",
                 b"pass  # Private unsigned acceptance fixture, never a distributable wheel.")
         # Windows source archives can contain CRLF. Normalize only the private
         # instrumentation copy; the final target's bytes remain untouched.
-        worker = files["nanobot/update_worker.py"].replace(b"\r\n", b"\n")
+        worker = loaded["nanobot/update_worker.py"].replace(b"\r\n", b"\n")
         # Inject into the first job in this disposable account. The recovered
         # updater must subsequently install a release without re-injecting it.
         fault = f"__import__('pathlib').Path({str(feed.parent / 'injected-fault')!r})"
@@ -149,35 +281,96 @@ def transport():
                 if {fault}.read_text() == str(directory):
                     raise OSError('Injected backup write failure')
 '''.encode() + needle)
-        files["nanobot/update_worker.py"] = worker
+        modified["nanobot/update_worker.py"] = worker
+        # Observe an old-runtime preflight refusal without changing its decision,
+        # shutdown, worker or recovery semantics. Never export exception values.
+        handoff = loaded["nanobot/update_handoff.py"].replace(b"\r\n", b"\n")
+        modified["nanobot/update_handoff.py"] = replace_once(handoff, b"    except Exception:\n", f'''    except Exception as acceptance_error:
+        from nanobot.update_worker import read_record, write_record
+        acceptance_trace = acceptance_error.__traceback__
+        acceptance_frames = []
+        while acceptance_trace is not None:
+            acceptance_name = Path(acceptance_trace.tb_frame.f_code.co_filename).name
+            if acceptance_name in {sorted(PREFLIGHT_MODULES)!r}:
+                acceptance_frames.append([acceptance_name, acceptance_trace.tb_lineno])
+            acceptance_trace = acceptance_trace.tb_next
+        write_record(directory / 'acceptance-preflight.json', {{
+            'error_type': type(acceptance_error).__name__, 'frames': acceptance_frames,
+            'stop_states': [value for path in (directory / 'stop-replies').glob('*.json')
+                            if (value := read_record(path).get('state')) in {sorted(STOP_STATES)!r}],
+        }})
+'''.encode())
+        # Diagnose a real idle-admission refusal in the disposable old gateway.
+        # Observe booleans only, after the original guard has already refused.
+        stop = loaded.get("nanobot/update_stop.py")
+        if stop is not None:
+            needle = b"        except (RuntimeBusyError, RuntimeMaintenanceError):\n"
+            modified["nanobot/update_stop.py"] = replace_once(stop.replace(b"\r\n", b"\n"), needle, needle + b'''            try:
+                from nanobot.update_worker import write_record
+                acceptance_owner = maintenance.__self__
+                acceptance_bus = acceptance_owner.bus
+                acceptance_flags = {
+                    'paused': acceptance_bus.admission.paused,
+                    'active': bool(acceptance_bus.admission._active),
+                    'inbound': bool(acceptance_bus.inbound_size),
+                    'events': bool(acceptance_bus.has_pending_events),
+                    **{name.removeprefix('_'): bool(getattr(acceptance_owner, name)) for name in (
+                        '_pending_queues', '_active_tasks', '_background_tasks', '_deferred_automation_turns')},
+                    'channel_delivery': any(check() for check in acceptance_bus.admission._pending_checks
+                        if getattr(check, '__qualname__', '').startswith('ChannelManager.')),
+                    'registered_work': any(check() for check in acceptance_bus.admission._pending_checks),
+                }
+                write_record(directory / 'acceptance-busy.json', acceptance_flags)
+            except Exception:
+                pass  # Diagnostic failure must not alter the existing refusal.
+''')
         if scenario == "restore-interruption":
             needle = b"    os.rename(original, environment)\n"
-            files["nanobot/update_fallback.py"] = replace_once(files["nanobot/update_fallback.py"].replace(b"\r\n", b"\n"), needle, b'''    if not (directory / 'restore-fault-fired').exists():
+            modified["nanobot/update_fallback.py"] = replace_once(loaded["nanobot/update_fallback.py"].replace(b"\r\n", b"\n"), needle, b'''    if not (directory / 'restore-fault-fired').exists():
         (directory / 'restore-fault-fired').write_text('interrupted between renames')
         raise OSError('Injected rename interruption')
 ''' + needle)
     elif scenario in {"import-failure", "restore-interruption"}:
-        files["nanobot/__init__.py"] = b"raise RuntimeError('Injected candidate import failure')\n"
+        modified["nanobot/__init__.py"] = b"raise RuntimeError('Injected candidate import failure')\n"
     elif scenario == "restart-failure":
-        files["nanobot/update_restart.py"] = b"raise RuntimeError('Injected candidate startup failure')\n"
+        modified["nanobot/update_restart.py"] = b"raise RuntimeError('Injected candidate startup failure')\n"
     record = replacement + "RECORD"
     rows = io.StringIO()
     writer = csv.writer(rows, lineterminator="\n")
-    for name, content in files.items():
-        writer.writerow((name, "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode(), len(content)))
+    existing_targets = {item.filename.replace(prefix, replacement) for item in infolist}
+    for item in infolist:
+        target_name = item.filename.replace(prefix, replacement)
+        if target_name in modified:
+            content = modified[target_name]
+            writer.writerow((target_name, "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode(), len(content)))
+        else:
+            sha, size = digests[item.filename]
+            writer.writerow((target_name, sha, size))
+    for name, content in modified.items():
+        if name not in existing_targets:
+            writer.writerow((name, "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode(), len(content)))
     writer.writerow((record, "", ""))
-    files[record] = rows.getvalue().encode()
+    record_bytes = rows.getvalue().encode()
     output.mkdir(parents=True, exist_ok=True)
     result = output / source.name.replace(f"-{previous}-", f"-{version}-", 1)
-    info = {item.filename.replace(prefix, replacement): item for item, _ in entries}
-    with ZipFile(result, "x", compression=ZIP_DEFLATED) as archive:
-        for name, content in files.items():
-            if name in info:
-                item = info[name]
-                item.filename = name  # Retain native executable permissions.
-                archive.writestr(item, content)
+    with source.open("rb") as raw_in, ZipFile(raw_in) as source_zip, ZipFile(result, "x", compression=ZIP_DEFLATED) as archive:
+        for item in infolist:
+            target_name = item.filename.replace(prefix, replacement)
+            if target_name in modified:
+                copied_info = ZipInfo(target_name, item.date_time)
+                copied_info.external_attr = item.external_attr
+                archive.writestr(copied_info, modified[target_name])
+            elif (item.file_size <= ZIP64_LIMIT and item.compress_size <= ZIP64_LIMIT
+                  and not (item.flag_bits & 0x1)):
+                _copy_raw_zip_entry(raw_in, archive, item, target_name)
             else:
+                copied_info = ZipInfo(target_name, item.date_time)
+                copied_info.external_attr = item.external_attr
+                archive.writestr(copied_info, source_zip.read(item))
+        for name, content in modified.items():
+            if name not in existing_targets:
                 archive.writestr(name, content)
+        archive.writestr(record, record_bytes)
     return result
 
 
@@ -235,7 +428,6 @@ def _dock_supported(root: Path) -> bool:
 
 
 def _desktop_webui(root: Path) -> None:
-    # The real managed receipt must select automatic detachment, not a test flag.
     subprocess.run([sys.executable, "-I", "-m", "nanobot", "webui", "--yes", "--no-open",
                     "--config", str(root / "account/.nanobot/config.json")], check=True, timeout=60)
 
@@ -290,49 +482,12 @@ def history(root: Path, key: str):
     return {name: response[name] for name in ("events", "completed_turn_ids")}
 
 
-def assert_history_preserved(before: dict, after: dict) -> None:
-    """Allow only known additive defaults in the older transcript projection."""
-    assert after["completed_turn_ids"] == before["completed_turn_ids"]
-    assert len(after["events"]) == len(before["events"])
-    for previous, current in zip(before["events"], after["events"], strict=True):
-        current = dict(current)
-        # SQLite represents an unknown legacy timestamp as zero. New projection
-        # also exposes the already-persisted inactive goal on a completed turn.
-        # Do not ignore these fields when the old API supplied an actual value.
-        if "created_at_ms" not in previous and current.get("created_at_ms") == 0:
-            del current["created_at_ms"]
-        if (previous["event"] == "turn_end" and "goal_state" not in previous
-                and current.get("goal_state") == {"active": False}):
-            del current["goal_state"]
-        assert current == previous, (current, previous)
-
-
 def canonical_records(path: Path, tables: tuple[str, ...] = ("sessions", "messages", "checkpoints", "pending_inputs")) -> dict:
     """Compare logical records, not SQLite's transient WAL/checkpoint layout."""
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         return {table: [list(row) for row in db.execute(f"SELECT * FROM {table} ORDER BY 1, 2")]
                 for table in tables}
-
-
-def assert_canonical_preserved(before: dict, after: dict) -> None:
-    """Schema v2 may add a display-only owner, never model context or lost rows."""
-    key = "websocket:display-only"
-    existing = {row[0] for row in before["sessions"]}
-    added = [row for row in after["sessions"] if row[0] == key and key not in existing]
-    for row in added:
-        # A newly imported display transcript owns an empty Session. Only its
-        # identity/timestamps and the public handle allocated by /api/sessions
-        # are new; it must not manufacture agent context or other metadata.
-        metadata = json.loads(row[3])
-        if metadata:
-            assert set(metadata) == {"session_handle"}, row
-            handle = metadata["session_handle"]
-            assert isinstance(handle, str) and re.fullmatch("[a-z]{4,16}", handle), row
-        revision = 2 if metadata else 1
-        assert row[4:7] == [None, 0, revision] and row[8:] == ["", "", None], row
-    comparable = {**after, "sessions": [row for row in after["sessions"] if row not in added]}
-    assert comparable == before, (comparable, before)
 
 
 def canonical_context(root: Path) -> dict:
@@ -382,10 +537,28 @@ def ready(root: Path, version: str):
     raise RuntimeError("The actual installed gateway did not become ready")
 
 
+def seed_history(root: Path) -> None:
+    from nanobot.session.display_history import HistoryFact, HistoryKind
+    from nanobot.session.manager import Session, SessionManager
+
+    sessions = SessionManager(root / "workspace")
+    for key in ("websocket:mixed-history", "websocket:canonical-only"):
+        sessions.save(Session(key=key, metadata={"title": "升级前的聊天"},
+                              messages=[{"role": "user", "content": "配置和聊天不能丢失"}]))
+    for chat_id in ("mixed-history", "display-only"):
+        sessions.append_history("websocket:" + chat_id, [
+            HistoryFact(HistoryKind.INPUT, {"text": "配置和聊天不能丢失"}, turn_id="fixture-" + chat_id),
+            HistoryFact(HistoryKind.ANSWER, {"text": "独立验收数据"}, turn_id="fixture-" + chat_id),
+            HistoryFact(HistoryKind.COMPLETION, turn_id="fixture-" + chat_id),
+        ])
+
+
 def seed(root: Path) -> None:
     import nanobot
+    from nanobot.bus.delivery import DeliveryRequest
+    from nanobot.bus.events import OutboundMessage
+    from nanobot.channels.outbox import DeliveryOutbox
     from nanobot.config.loader import load_config, save_config, set_config_path
-    from nanobot.config.paths import get_webui_dir
 
     assert Path(nanobot.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     config_path = root / "account/.nanobot/config.json"
@@ -399,37 +572,19 @@ def seed(root: Path) -> None:
     config.agents.defaults.session_ttl_minutes = 0
     config.providers.custom.api_key = "fixture-not-a-secret"
     config.providers.custom.api_base = "http://127.0.0.1:1/v1"
+    config.network.proxy = "http://127.0.0.1:9"
+    config.providers.custom.use_proxy = True
     config.gateway.host, config.gateway.port = "127.0.0.1", free_port()
     config.gateway.heartbeat.enabled = False
     config.channels.websocket = {"enabled": True, "host": "127.0.0.1", "port": free_port(),
                                  "tokenIssueSecret": secrets.token_urlsafe(32), "websocketRequiresToken": True}
     save_config(config, config_path)
-    # Real historical canonical files are imported by the installed SQLite owner,
-    # not generated by a new-store round trip. Existing source bytes stay readable.
-    if importlib.util.find_spec("nanobot.session.location") is not None:
-        from nanobot.session.location import SessionLocation
-        location = SessionLocation(root / "workspace")
-    else:
-        # The retained pre-SQLite package owns the same namespace here. This is
-        # acceptance-fixture compatibility, not a fallback in the application.
-        from nanobot.session.manager import JsonlSessionStore
-        location = JsonlSessionStore(root / "workspace")
-    sessions = location.sessions_dir
-    key = "websocket:legacy-acceptance"
-    legacy = sessions / (location.storage_key(key) + ".jsonl")
-    legacy.write_text(json.dumps({"_type": "metadata", "key": key, "metadata": {"title": "升级前的聊天"},
-                                 "created_at": "2026-01-01T00:00:00", "updated_at": "2026-01-01T00:00:00"}) + "\n" +
-                      json.dumps({"role": "user", "content": "配置和聊天不能丢失"}, ensure_ascii=False) + "\n", encoding="utf-8")
-    canonical_only = sessions / (location.storage_key("websocket:canonical-only") + ".jsonl")
-    canonical_only.write_bytes(legacy.read_bytes().replace(key.encode(), b"websocket:canonical-only"))
-    webui_dir = get_webui_dir()
-    webui_dir.mkdir(parents=True, exist_ok=True)
-    for chat_id in ("legacy-acceptance", "display-only"):
-        events = [{"event": "user", "chat_id": chat_id, "text": "配置和聊天不能丢失"},
-                  {"event": "message", "chat_id": chat_id, "text": "独立验收数据"},
-                  {"event": "turn_end", "chat_id": chat_id}]
-        (webui_dir / f"websocket_{chat_id}.jsonl").write_text(
-            "".join(json.dumps(event, ensure_ascii=False) + "\n" for event in events), encoding="utf-8")
+    seed_history(root)
+    with patch("nanobot.channels.outbox.time.time", return_value=time.time() + 3600):
+        DeliveryOutbox(config_path.parent / "delivery/outbox.sqlite3").record(OutboundMessage(
+            "whatsapp", "acceptance-offline", "Retain this scheduled result",
+            delivery=DeliveryRequest("acceptance-run", "websocket:mixed-history", None),
+        ))
     if _dock_supported(root):
         _desktop_webui(root)
         _wait_dock(_dock_socket(root), present=True)
@@ -438,56 +593,36 @@ def seed(root: Path) -> None:
 
 
 def snapshot(root: Path) -> None:
-    from nanobot.config.loader import set_config_path
-    from nanobot.config.paths import get_webui_dir
+    from nanobot.config.loader import load_config, set_config_path
+    from nanobot.session.location import SessionLocation
 
     case = read(root / "case.json")
     config_path = root / "account/.nanobot/config.json"
     set_config_path(config_path)
+    config = load_config(config_path)
+    assert config.network.proxy == "http://127.0.0.1:9" and config.providers.custom.use_proxy
     delivery = config_path.parent / "delivery/outbox.sqlite3"
-    if not delivery.exists() and importlib.util.find_spec("nanobot.channels.outbox") is not None:
-        from nanobot.bus.delivery import DeliveryRequest
-        from nanobot.bus.events import OutboundMessage
-        from nanobot.channels.outbox import DeliveryOutbox
-
-        # Keep a real durable result pending through the private journey without
-        # attempting an external send. Older retained code has no outbox owner.
-        with patch("nanobot.channels.outbox.time.time", return_value=time.time() + 3600):
-            DeliveryOutbox(delivery).record(OutboundMessage(
-                "whatsapp", "acceptance-offline", "Retain this scheduled result",
-                delivery=DeliveryRequest("acceptance-run", "websocket:legacy-acceptance", None),
-            ))
-    if importlib.util.find_spec("nanobot.session.location") is not None:
-        from nanobot.session.location import SessionLocation
-        location = SessionLocation(root / "workspace")
-    else:
-        from nanobot.session.manager import JsonlSessionStore
-        location = JsonlSessionStore(root / "workspace")
-    sessions, webui_dir = location.sessions_dir, get_webui_dir()
-    key = "websocket:legacy-acceptance"
-    legacy = sessions / (location.storage_key(key) + ".jsonl")
-    canonical_only = sessions / (location.storage_key("websocket:canonical-only") + ".jsonl")
+    sessions = SessionLocation(root / "workspace").sessions_dir
+    key = "websocket:mixed-history"
     receipt = ready(root, case["baseline_version"])
     chat_id = (read(root / "before.json")["chat_id"] if (root / "before.json").exists()
                else asyncio.run(chat(root)))
     before = history(root, "websocket:" + chat_id)
-    legacy_before = history(root, key)
+    mixed_before = history(root, key)
     display_before = history(root, "websocket:display-only")
     context_before = canonical_context(root)
     assert context_before["total_messages"] == 1
-    assert "配置和聊天不能丢失" in json.dumps(legacy_before, ensure_ascii=False)
-    # Immutable files plus public logical records: SQLite/WAL checkpoint bytes
-    # may legitimately change across a clean shutdown without changing a record.
-    preserved = {str(path): digest(path) for path in (legacy, canonical_only,
-                 webui_dir / "websocket_legacy-acceptance.jsonl", webui_dir / "websocket_display-only.jsonl")}
-    preserved[str(config_path)] = digest(config_path)
-    write(root / "before.json", {"chat_id": chat_id, "history": before, "legacy": legacy_before,
+    assert "配置和聊天不能丢失" in json.dumps(mixed_before, ensure_ascii=False)
+    assert "独立验收数据" in json.dumps(mixed_before, ensure_ascii=False)
+    assert "独立验收数据" in json.dumps(display_before, ensure_ascii=False)
+    delivery_before = canonical_records(delivery, ("deliveries",))
+    assert any(row[1] == "acceptance-run" and row[5] == "pending" for row in delivery_before["deliveries"])
+    # SQLite/WAL bytes may change on shutdown; compare their logical records.
+    write(root / "before.json", {"chat_id": chat_id, "history": before, "mixed": mixed_before,
                                 "display_only": display_before, "canonical_only": context_before,
-                                "files": preserved, "run_id": receipt.run_id,
-                                "database": str(sessions / "sessions.sqlite3"),
-                                "delivery": (canonical_records(delivery, ("deliveries",)) if delivery.exists() else None),
-                                "canonical": (canonical_records(sessions / "sessions.sqlite3")
-                                              if (sessions / "sessions.sqlite3").exists() else None)})
+                                "files": {str(config_path): digest(config_path)}, "run_id": receipt.run_id,
+                                "database": str(sessions / "sessions.sqlite3"), "delivery": delivery_before,
+                                "canonical": canonical_records(sessions / "sessions.sqlite3")})
 
 
 def prepare(root: Path) -> None:
@@ -542,7 +677,7 @@ def verify(root: Path) -> dict:
     if not restored:
         assert COMMIT == case["commit"]
         assert digest(Path(case["target_wheel"])) == case["target_sha256"]
-    sqlite_expected = verify_data(root, expected)
+    verify_data(root, expected)
     if case["scenario"] in {"worker-exit", "metadata-loss"}:
         assert (directory / "fault-fired").exists()
     if case["scenario"] in {"worker-exit", "metadata-loss", "backup-failure"}:
@@ -550,19 +685,22 @@ def verify(root: Path) -> dict:
     if case["scenario"] == "restore-interruption":
         assert (directory / "restore-fault-fired").exists()
     return {**case, "phase": status.phase.value, "running_version": receipt.version,
-            "restarted": True, "config_and_legacy_bytes_preserved": True,
-            "authenticated_history_preserved": True, "sqlite_records_preserved": True if sqlite_expected else None,
-            "scheduled_delivery_preserved": True if before.get("delivery") is not None else None,
+            "history_fixture": "native-sqlite", "config_bytes_preserved": True,
+            "restarted": True, "authenticated_history_preserved": True, "sqlite_records_preserved": True,
+            "scheduled_delivery_preserved": True,
             "continued_write_and_second_start": True,
             "dock_socket": str(_dock_socket(root)) if _dock_supported(root) else None,
             "dock_restart_verified": True if _dock_supported(root) else None}
 
 
-def verify_data(root: Path, expected: str) -> bool:
+def verify_data(root: Path, expected: str) -> None:
     """Public reads and subsequent writes, shared by inline and owner-driven updates."""
-    from nanobot.config.loader import set_config_path
+    from nanobot.config.loader import load_config, set_config_path
 
-    set_config_path(root / "account/.nanobot/config.json")
+    config_path = root / "account/.nanobot/config.json"
+    set_config_path(config_path)
+    config = load_config(config_path)
+    assert config.network.proxy == "http://127.0.0.1:9" and config.providers.custom.use_proxy
     before = read(root / "before.json")
     receipt = ready(root, expected)
     assert receipt.run_id != before["run_id"], "Update did not restart the gateway"
@@ -570,36 +708,28 @@ def verify_data(root: Path, expected: str) -> bool:
         from nanobot.gateway.runtime import GatewayInstance
 
         instance = GatewayInstance.resolve(config_path=root / "account/.nanobot/config.json")
-        # A historical package without this feature cannot record desktop intent.
-        # After that first upgrade, exercise the real new launcher, then restart.
         if not instance.paths.state_path.with_suffix(".dock").exists():
             _desktop_webui(root)
         _wait_dock(_dock_socket(root), present=True)
     assert {name: digest(Path(name)) for name in before["files"]} == before["files"]
     key = "websocket:" + before["chat_id"]
-    assert_history_preserved(before["history"], history(root, key))
-    assert_history_preserved(before["legacy"], history(root, "websocket:legacy-acceptance"))
-    assert_history_preserved(before["display_only"], history(root, "websocket:display-only"))
-    assert canonical_context(root) == before["canonical_only"], (canonical_context(root), before["canonical_only"])
+    assert history(root, key) == before["history"]
+    assert history(root, "websocket:mixed-history") == before["mixed"]
+    assert history(root, "websocket:display-only") == before["display_only"]
+    assert canonical_context(root) == before["canonical_only"]
     database = Path(before["database"])
-    sqlite_expected = importlib.util.find_spec("nanobot.session.location") is not None
-    canonical = canonical_records(database) if sqlite_expected else None
-    if before["canonical"] is not None:
-        assert_canonical_preserved(before["canonical"], canonical)
+    canonical = canonical_records(database)
+    assert canonical == before["canonical"]
     delivery = root / "account/.nanobot/delivery/outbox.sqlite3"
-    if before.get("delivery") is not None:
-        assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
-    if canonical is not None:
-        # Display transcripts are not canonical agent context. Check the actual
-        # imported message bodies too when the baseline predates SQLite.
-        assert not any(row[0] == "websocket:display-only" for row in canonical["messages"])
-        for session_key in ("websocket:legacy-acceptance", "websocket:canonical-only"):
-            messages = [json.loads(row[2]) for row in canonical["messages"] if row[0] == session_key]
-            assert [(message["role"], message["content"]) for message in messages] == [
-                ("user", "配置和聊天不能丢失")]
+    assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
+    assert not any(row[0] == "websocket:display-only" for row in canonical["messages"])
+    for session_key in ("websocket:mixed-history", "websocket:canonical-only"):
+        messages = [json.loads(row[2]) for row in canonical["messages"] if row[0] == session_key]
+        assert [(message["role"], message["content"]) for message in messages] == [
+            ("user", "配置和聊天不能丢失")]
     asyncio.run(chat(root, before["chat_id"]))
     continued = history(root, key)
-    canonical = canonical_records(database) if sqlite_expected else None
+    canonical = canonical_records(database)
     assert len(continued["events"]) > len(before["history"]["events"])
     gateway(root, "stop")
     if _dock_supported(root):
@@ -609,51 +739,17 @@ def verify_data(root: Path, expected: str) -> bool:
     if _dock_supported(root):
         _wait_dock(_dock_socket(root), present=True)
     assert history(root, key) == continued
-    assert_history_preserved(before["legacy"], history(root, "websocket:legacy-acceptance"))
-    assert_history_preserved(before["display_only"], history(root, "websocket:display-only"))
+    assert history(root, "websocket:mixed-history") == before["mixed"]
+    assert history(root, "websocket:display-only") == before["display_only"]
     assert canonical_context(root) == before["canonical_only"]
-    if sqlite_expected:
-        assert canonical_records(database) == canonical
-    if before.get("delivery") is not None:
-        assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
+    assert canonical_records(database) == canonical
+    assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
     assert {name: digest(Path(name)) for name in before["files"]} == before["files"]
-    return sqlite_expected
 
 
-def run(args) -> dict:
-    from packaging.utils import parse_wheel_filename
-    from packaging.version import Version
+def isolated_environment(root: Path) -> dict[str, str]:
+    from scripts.verify_installed_release import host_environment
 
-    # The build environment supplies dependencies for metadata construction only.
-    # All product imports and execution happen in the separately installed wheel.
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scripts.build_tui_wheels import wheel_files
-    from scripts.verify_installed_release import _wait_for_closed_listeners, host_environment
-
-    target = args.wheel.resolve(strict=True)
-    version = str(parse_wheel_filename(target.name)[1])
-    tags = parse_wheel_filename(target.name)[3]
-    if len(tags) != 1 or any(tag.platform == "any" for tag in tags):
-        raise ValueError("Acceptance requires the final native wheel, not an intermediate universal wheel")
-    files, _, _ = wheel_files(target, version, platform=next(iter(tags)).platform)
-    if files["nanobot/_build_commit.txt"].decode().strip() != args.commit:
-        raise ValueError("Target wheel does not contain the requested candidate commit")
-    original_hash = digest(target)
-    root = args.output.resolve()
-    root.mkdir(mode=0o700)  # Exclusive evidence root. Never use a user's installation.
-    timings = Timings(root / "packaged-update-timings.json")
-    environment = root / "managed"
-    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    base = Version(version).release
-    baseline_version = ".".join(map(str, (*base[:-1], max(0, base[-1] - 1))))
-    if Version(baseline_version) >= Version(version):
-        raise ValueError("Select a baseline wheel for this candidate version")
-    baseline_source = args.baseline_wheel.resolve(strict=True) if args.baseline_wheel else target
-    if args.baseline_wheel:
-        baseline_version = str(parse_wheel_filename(baseline_source.name)[1])
-        if Version(baseline_version) >= Version(version):
-            raise ValueError("Baseline must precede the target")
-    results = []
     system = host_environment(dict(os.environ))
     system.update(HOME=str(root), USERPROFILE=str(root), APPDATA=str(root / "config"),
                   LOCALAPPDATA=str(root / "data"), XDG_CONFIG_HOME=str(root / "config"),
@@ -663,16 +759,222 @@ def run(args) -> dict:
                   NANOBOT_TUI_NO_DOWNLOAD="1", NO_COLOR="1", PATH=os.defpath)
     if os.name == "nt":
         system["PATH"] = str(Path(system["SYSTEMROOT"]) / "System32")
-    # Install once, without inherited user pip settings; every case resets only
-    # nanobot in this private environment. Dependencies stay pinned by its snapshot.
+    return system
+
+
+def scenario_groups(scenarios: list[str], workers: int) -> list[list[str]]:
+    groups: list[list[str]] = [[] for _ in range(min(workers, len(scenarios)))]
+    loads = [0] * len(groups)
+    for scenario in scenarios:
+        lane = min(range(len(groups)), key=loads.__getitem__)
+        groups[lane].append(scenario)
+        loads[lane] += 1 + (scenario in TWO_JOURNEY_SCENARIOS)
+    return groups
+
+
+def check_coverage(results: list[dict], scenarios: list[str]) -> None:
+    if [result["scenario"] for result in results] != scenarios:
+        raise ValueError("Lane report does not cover its assigned scenarios in order")
+    for result in results:
+        if ("subsequent_update" in result) != (result["scenario"] in TWO_JOURNEY_SCENARIOS):
+            raise ValueError("Lane report does not cover every required upgrade journey")
+
+
+def stop_controller(process: subprocess.Popen, owner: WindowsJob | None) -> None:
+    # Tree ownership outlives the controller: an exited supervisor can leave an
+    # installer running. Clear that tree before stopping its detached gateways.
+    if owner is not None:
+        owner.terminate()
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait(timeout=15)
+
+
+def cleanup_lane(output: Path, scenarios: list[str]) -> None:
+    """After abnormal controller exit, stop only its explicitly configured gateways."""
+    from scripts.verify_installed_release import _wait_for_closed_listeners
+
+    # Use the controller's installed package, not the potentially interrupted
+    # managed venv. Gateway stop validates the recorded process identity itself.
+    failed = False
+    with (output.parent / "cleanup.log").open("w", encoding="utf-8") as log:
+        for scenario in scenarios:
+            case_root = output / scenario
+            config_file = case_root / "account/.nanobot/config.json"
+            if not config_file.exists():
+                continue
+            try:
+                env = isolated_environment(case_root / "account")
+                env.update(TMPDIR=str(case_root), TMP=str(case_root), TEMP=str(case_root))
+                subprocess.run([sys.executable, "-I", "-B", "-m", "nanobot", "gateway", "stop", "--config",
+                                str(config_file)], env=env, cwd=case_root, stdout=log, stderr=log,
+                               timeout=60, check=True)
+                config = read(config_file)
+                _wait_for_closed_listeners((config["gateway"]["port"], config["channels"]["websocket"]["port"]))
+            except Exception:
+                failed = True
+    if failed:
+        raise RuntimeError("A lane gateway did not finish bounded cleanup")
+
+
+def run_parallel(args, root: Path, target: Path, version: str, original_hash: str,
+                 scenarios: list[str], timings: Timings) -> list[dict]:
+    groups = scenario_groups(scenarios, args.workers)
+    jobs = []
+    failed = False
+    with timings.measure("parallel_total"), ExitStack() as stack:
+        try:
+            deadline = time.monotonic() + LANE_TIMEOUT
+            for worker, selected in enumerate(groups, 1):
+                lane = root / f"lane-{worker}"
+                lane.mkdir(mode=0o700)
+                output = lane / "run"
+                env = isolated_environment(lane)
+                # Controller dependencies are shared read-only; do not write
+                # bytecode into their environment from either lane.
+                command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--wheel", str(target),
+                           "--commit", args.commit, "--output", str(output), "--workers", "1"]
+                if args.baseline_wheel:
+                    command.extend(("--baseline-wheel", str(args.baseline_wheel.resolve(strict=True))))
+                if pip_cache_dir := getattr(args, "pip_cache_dir", None):
+                    command.extend(("--pip-cache-dir", str(pip_cache_dir.resolve())))
+                if args.dock:
+                    command.append("--dock")
+                for scenario in selected:
+                    command.extend(("--scenario", scenario))
+                # No child stdout/stderr is replayed. It can contain credentials,
+                # including assertion messages and dynamically issued API tokens.
+                log = stack.enter_context((lane / "controller.log").open("w", encoding="utf-8"))
+                owner = None
+                flags = 0
+                if os.name == "nt":
+                    from nanobot.execution._windows_job import WindowsJob
+
+                    owner = stack.enter_context(closing(WindowsJob.create()))
+                    flags = subprocess.CREATE_NEW_PROCESS_GROUP | owner.creation_flags
+                process = subprocess.Popen(command, env=env, cwd=lane, stdout=log, stderr=log,
+                                           start_new_session=os.name != "nt", creationflags=flags)
+                if owner is not None:
+                    try:
+                        owner.assign_and_resume(process.pid)
+                    except BaseException:
+                        if process.poll() is None:
+                            process.kill()
+                        process.wait(timeout=15)
+                        raise
+                jobs.append((worker, selected, output, process, owner))
+            for worker, _, _, process, _ in jobs:
+                try:
+                    status = process.wait(timeout=max(0, deadline - time.monotonic()))
+                except subprocess.TimeoutExpired:
+                    failed = True
+                    print(f"FAIL lane-{worker}: controller deadline exceeded", flush=True)
+                    break
+                if status:
+                    failed = True
+                    print(f"FAIL lane-{worker}: controller exited with status {status}", flush=True)
+        finally:
+            cleanup_failed = False
+            for _, selected, output, process, owner in jobs:
+                try:
+                    stop_controller(process, owner)
+                    if process.returncode:
+                        cleanup_lane(output, selected)
+                except Exception:
+                    cleanup_failed = True
+            for worker, _, output, _, _ in jobs:
+                checkpoint = output / "packaged-update-timings.json"
+                if checkpoint.exists():
+                    timings.merge(checkpoint, worker)
+            if cleanup_failed:
+                raise RuntimeError("A lane did not finish bounded cleanup")
+        if failed:
+            raise RuntimeError("Packaged update lane failed; raw logs remain private")
+        results = {}
+        for _, selected, output, _, _ in jobs:
+            report = read(output / "packaged-update-report.json")
+            if (report["target_sha256"] != original_hash or report["candidate_commit"] != args.commit
+                    or report["version"] != version):
+                raise ValueError("Lane did not verify the original candidate wheel")
+            check_coverage(report["scenarios"], selected)
+            results.update((result["scenario"], result) for result in report["scenarios"])
+        return [results[scenario] for scenario in scenarios]
+
+
+@contextmanager
+def _pip_cache_lock(cache_dir: Path, *, timeout: float = 600.0):
+    """Serialize concurrent pip installs sharing one HTTP/wheel cache."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = cache_dir / ".verify-packaged-update.lock"
+    with lock_path.open("a+b") as handle:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"Timed out waiting for pip cache lock: {lock_path}") from None
+                time.sleep(min(0.05, remaining))
+        yield  # Closing the handle releases the lock on both platforms.
+
+
+def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
+               scenarios: list[str], timings: Timings) -> list[dict]:
+    from packaging.utils import parse_wheel_filename
+    from packaging.version import Version
+
+    from scripts.verify_installed_release import _wait_for_closed_listeners
+
+    environment = root / "managed"
+    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    baseline_source = args.baseline_wheel.resolve(strict=True) if args.baseline_wheel else target
+    if args.baseline_wheel:
+        baseline_version = str(parse_wheel_filename(baseline_source.name)[1])
+    else:
+        base = list(Version(version).release)
+        for index in reversed(range(len(base))):
+            if base[index]:
+                base[index] -= 1
+                break
+        baseline_version = ".".join(map(str, base))
+    if Version(baseline_version) >= Version(version):
+        raise ValueError("Baseline must precede the target; select an earlier baseline wheel")
+    results = []
+    system = isolated_environment(root)
+    # Version-only fixtures share the target's dependency constraints. Real
+    # historical packages must resolve their own dependencies for every case.
+    # No mutable venv or dependency snapshot crosses lanes.
     with timings.measure("venv"):
-        subprocess.run([sys.executable, "-I", "-m", "venv", str(environment)], check=True, env=system, timeout=90)
-    with timings.measure("initial_dependency_install"):
-        subprocess.run([str(python), "-I", "-m", "pip", "install", "--only-binary=:all:", str(target)],
-                       check=True, env=system, timeout=600, stdout=subprocess.DEVNULL)
+        subprocess.run([sys.executable, "-I", "-B", "-m", "venv", str(environment)], check=True, env=system, timeout=90)
+    if not args.baseline_wheel:
+        install_env = dict(system)
+        pip_cache_dir = getattr(args, "pip_cache_dir", None)
+        resolved_cache = pip_cache_dir.resolve() if pip_cache_dir else None
+        if resolved_cache is not None:
+            install_env["PIP_CACHE_DIR"] = str(resolved_cache)
+        with timings.measure("initial_dependency_install"):
+            lock = _pip_cache_lock(resolved_cache) if resolved_cache is not None else nullcontext()
+            with lock:
+                subprocess.run([str(python), "-I", "-m", "pip", "install", "--only-binary=:all:", str(target)],
+                               check=True, env=install_env, timeout=600, stdout=subprocess.DEVNULL)
     write(environment / "nanobot-install.json", {"schema_version": 1, "owner": "nanobot-installer",
                                                "environment": str(environment), "extras": []})
-    for scenario in args.scenario or SCENARIOS:
+    for scenario in scenarios:
         with timings.measure("scenario_total", scenario=scenario):
             with timings.measure("fixture", scenario=scenario, journey=1):
                 case_root = root / scenario
@@ -708,8 +1010,10 @@ def run(args) -> dict:
                         "target_unmodified": selected == target}
                 write(case_root / "case.json", case)
             with timings.measure("baseline_install", scenario=scenario, journey=1):
-                subprocess.run([str(python), "-I", "-m", "pip", "install", "--no-deps", "--force-reinstall", str(baseline)],
-                               check=True, env=env, timeout=120, stdout=subprocess.DEVNULL)
+                dependencies = ["--only-binary=:all:"] if args.baseline_wheel else ["--no-deps"]
+                subprocess.run([str(python), "-I", "-m", "pip", "install", *dependencies,
+                                "--force-reinstall", str(baseline)], check=True, env=env,
+                               timeout=600 if args.baseline_wheel else 120, stdout=subprocess.DEVNULL)
             child = [str(python), "-I", str(Path(__file__).resolve())]
             # Raw logs stay private to this local evidence root, including on success.
             with (case_root / "acceptance.log").open("w", encoding="utf-8") as log:
@@ -747,15 +1051,6 @@ def run(args) -> dict:
                         assert result["subsequent_update"]["phase"] == "succeeded"
                         write(case_root / "result.json", result)
                     results.append(result)
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                    log.flush()
-                    tail = (case_root / "acceptance.log").read_text(encoding="utf-8", errors="replace")[-8192:]
-                    config_file = account / ".nanobot/config.json"
-                    if config_file.exists():
-                        token = read(config_file)["channels"]["websocket"]["tokenIssueSecret"]
-                        tail = tail.replace(token, "[redacted]")
-                    print(tail, file=sys.stderr)
-                    raise
                 finally:
                     with timings.measure("cleanup", scenario=scenario):
                         subprocess.run([str(python), "-I", "-m", "nanobot", "gateway", "stop", "--config",
@@ -765,8 +1060,6 @@ def run(args) -> dict:
                         if config_file.exists():
                             config = read(config_file)
                             _wait_for_closed_listeners((config["gateway"]["port"], config["channels"]["websocket"]["port"]))
-                        # No journey result exists on failure; successful journeys
-                        # also retain the existing native Dock shutdown assertion.
                         if results and results[-1]["scenario"] == scenario:
                             results[-1]["gateway_process_stopped"] = True
                             dock_address = results[-1].get("dock_socket")
@@ -776,11 +1069,42 @@ def run(args) -> dict:
                                 _wait_dock(Path(dock_address), present=False)
                                 results[-1]["dock_stopped"] = True
             print(f"PASS {scenario}: {results[-1]['phase']}", flush=True)
+    return results
+
+
+def run(args) -> dict:
+    from packaging.utils import parse_wheel_filename
+
+    # The build environment supplies dependencies for metadata construction only.
+    # Product phases run in the separately installed wheel, never this checkout.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scripts.build_tui_wheels import wheel_files
+
+    target = args.wheel.resolve(strict=True)
+    _, parsed_version, _, tags = parse_wheel_filename(target.name)
+    version = str(parsed_version)
+    if len(tags) != 1 or any(tag.platform == "any" for tag in tags):
+        raise ValueError("Acceptance requires the final native wheel, not an intermediate universal wheel")
+    files, _, _ = wheel_files(target, version, platform=next(iter(tags)).platform)
+    if files["nanobot/_build_commit.txt"].decode().strip() != args.commit:
+        raise ValueError("Target wheel does not contain the requested candidate commit")
+    original_hash = digest(target)
+    scenarios = list(args.scenario or SCENARIOS)
+    if len(set(scenarios)) != len(scenarios):
+        raise ValueError("Select each scenario only once")
+    root = args.output.resolve()
+    root.mkdir(mode=0o700)  # Exclusive evidence root. Never use a user's installation.
+    timings = Timings(root / "packaged-update-timings.json")
+    workers = min(args.workers, len(scenarios))
+    runner = run_parallel if workers > 1 else run_serial
+    results = runner(args, root, target, version, original_hash, scenarios, timings)
+    check_coverage(results, scenarios)
     assert digest(target) == original_hash
     return {"platform": platform.system(), "machine": platform.machine(), "python": platform.python_version(),
             "target_sha256": original_hash, "candidate_commit": args.commit, "version": version,
             "release_transport": "local fixture; no public-download proof", "interactive_ui_e2e": False,
-            "release_approval": "private unsigned fixture; not signature acceptance",
+            "release_approval": "private unsigned fixture; not signature acceptance", "workers": workers,
+            "scenario_count": len(results), "journey_count": sum(1 + ("subsequent_update" in result) for result in results),
             "scenarios": results}
 
 
@@ -791,9 +1115,15 @@ def main() -> None:
     parser.add_argument("--commit")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--scenario", action="append", choices=SCENARIOS)
+    parser.add_argument("--workers", type=int, default=1,
+                        help="Maximum independent lanes, each with its own installation (default: 1)")
+    parser.add_argument("--pip-cache-dir", type=Path,
+                        help="Optional pip HTTP wheel cache shared only during initial dependency installation")
     parser.add_argument("--dock", action="store_true", help="Verify native macOS background Dock lifecycle")
     parser.add_argument("--phase", choices=("prepare", "verify"), help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be positive")
     if not sys.flags.isolated:
         parser.error("Run with python -I")
     if args.dock and sys.platform != "darwin":
@@ -801,15 +1131,24 @@ def main() -> None:
     if args.phase:
         if sys.prefix == sys.base_prefix:
             parser.error("Product phases must run in the disposable installation")
-        if args.phase == "prepare":
-            prepare(args.output)
-        else:
-            write(args.output / "result.json", verify(args.output))
+        try:
+            if args.phase == "prepare":
+                prepare(args.output)
+            else:
+                write(args.output / "result.json", verify(args.output))
+        except Exception as error:
+            phase_failure(args.output, args.phase, error)
+            raise
         return
     if not args.wheel or not args.commit:
         parser.error("--wheel and --commit are required")
-    result = run(args)
-    write(args.output / "packaged-update-report.json", result)
+    try:
+        result = run(args)
+        write(args.output / "packaged-update-report.json", result)
+    except Exception as error:
+        # Exception values/commands can include temporary credentials. Only the
+        # structured checkpoints and this safe class name may leave the account.
+        raise SystemExit(f"Packaged update verification failed ({type(error).__name__}); raw logs remain private") from None
 
 
 if __name__ == "__main__":

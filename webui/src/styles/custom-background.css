@@ -1,0 +1,75 @@
+/* The image is shared by the whole window; foreground surfaces stay translucent. */
+html[data-custom-background] {
+  --custom-background-tint: 0.88;
+  --custom-background-blur: 5px;
+}
+
+html[data-custom-background] body {
+  background: var(--custom-background-image) center / cover fixed no-repeat;
+}
+
+html[data-custom-background] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: hsl(var(--background) / var(--custom-background-tint));
+  backdrop-filter: blur(var(--custom-background-blur));
+  pointer-events: none;
+}
+
+/* Match the class without expanding this rule into Tailwind's @apply bg-background. */
+html[data-custom-background] [data-theme-surface][class~="bg-background"],
+html[data-custom-background] .bg-sidebar,
+html[data-custom-background] .bg-settings-canvas {
+  background-color: transparent;
+}
+
+/* WorkspaceTopBar paints a vertical gradient instead of bg-background; clear it so the wallpaper reaches the top edge. */
+html[data-custom-background] [data-workspace-topbar] {
+  background-image: none;
+  background-color: transparent;
+}
+
+/* Soften scrolled content at the 12px overlap below the transparent top bar. */
+html[data-custom-background] [data-testid="mission-control-view"],
+html[data-custom-background] [data-settings-scrollport] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
+  mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
+}
+
+@media (min-width: 640px) {
+  html[data-custom-background] .thread-message-viewport {
+    --thread-top-clearance: 4px;
+    --thread-top-fade-height: 18px;
+  }
+}
+
+/* Keep the Overview tab header invisible at rest, then frost it once rows scroll underneath. */
+html[data-custom-background] [data-mission-header] {
+  background-color: transparent;
+  transition: background-color 160ms ease-out;
+}
+
+html[data-custom-background] [data-mission-header][data-scrolled] {
+  background-color: hsl(var(--background) / 0.72);
+  backdrop-filter: blur(12px);
+}
+
+html[data-custom-background] .settings-group:not(:where(.liquid-glass-modal *)),
+html[data-custom-background] .bg-settings-surface,
+html[data-custom-background] .thread-composer-surface:not(.liquid-glass-surface),
+html[data-custom-background] .user-message-surface,
+html[data-custom-background] .context-inspector-surface,
+html[data-custom-background] .side-panel-surface:not(.liquid-glass-modal) {
+  background-color: hsl(var(--settings-surface) / 0.78);
+  backdrop-filter: blur(12px);
+}
+
+html[data-custom-background] .floating-panel-surface:not(.liquid-glass-panel) {
+  background-color: hsl(var(--popover) / 0.78);
+  backdrop-filter: blur(12px);
+}
+
+html[data-custom-background] aside.bg-settings-surface {
+  background-color: hsl(var(--settings-surface) / 0.65);
+}

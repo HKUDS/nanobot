@@ -1,19 +1,21 @@
 import { SettingsPage } from "@/components/settings/SettingsPage";
-import type { SettingsExitGuard, SettingsSectionKey } from "@/components/settings/contracts";
+import type { SettingsExitGuard, SettingsFocusTarget, SettingsSectionKey } from "@/components/settings/contracts";
 import { useSettingsController } from "@/components/settings/useSettingsController";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
+import type { ThemePreference } from "@/hooks/useTheme";
 import type { ChatSummary, SettingsPayload, SkillSummary } from "@/lib/types";
 
 export type { SettingsSectionKey } from "@/components/settings/contracts";
 
 interface SettingsViewProps {
   registerExitGuard?: (guard: SettingsExitGuard | null) => void;
-  theme: "light" | "dark";
+  themePreference: ThemePreference;
   initialSection?: SettingsSectionKey;
+  focusTarget?: SettingsFocusTarget;
   initialSettings?: SettingsPayload | null;
   showSidebar?: boolean;
   mainNavigationExpanded?: boolean;
-  onToggleTheme: () => void;
+  onChangeTheme: (value: ThemePreference) => void;
   onBackToChat: () => void;
   onModelNameChange: (modelName: string | null) => void;
   onSettingsChange?: (payload: SettingsPayload) => void;
@@ -34,16 +36,19 @@ interface SettingsViewProps {
   onNativeEngineRestart?: () => Promise<string>;
   isRestarting?: boolean;
   hostChromeInset?: boolean;
+  hideHostSwitcher?: boolean;
+  hideBackButton?: boolean;
 }
 
 export function SettingsView({
   registerExitGuard,
-  theme,
+  themePreference,
   initialSection = "overview",
+  focusTarget,
   initialSettings = null,
   showSidebar = true,
   mainNavigationExpanded = false,
-  onToggleTheme,
+  onChangeTheme,
   onBackToChat,
   onModelNameChange,
   onSettingsChange,
@@ -59,11 +64,14 @@ export function SettingsView({
   onNativeEngineRestart,
   isRestarting = false,
   hostChromeInset = false,
+  hideHostSwitcher = false,
+  hideBackButton = false,
 }: SettingsViewProps) {
   const controller = useSettingsController({
     initialSection,
     initialSettings,
     onModelNameChange,
+    onBackToChat,
     onSettingsChange,
     onSectionChange,
     onRestart,
@@ -73,11 +81,12 @@ export function SettingsView({
   return (
     <SettingsPage
       registerExitGuard={registerExitGuard}
+      focusTarget={focusTarget}
       controller={controller}
-      theme={theme}
+      themePreference={themePreference}
       showSidebar={showSidebar}
       mainNavigationExpanded={mainNavigationExpanded}
-      onToggleTheme={onToggleTheme}
+      onChangeTheme={onChangeTheme}
       onBackToChat={onBackToChat}
       skills={skills}
       skillsLoading={skillsLoading}
@@ -88,6 +97,8 @@ export function SettingsView({
       onLogout={onLogout}
       isRestarting={isRestarting}
       hostChromeInset={hostChromeInset}
+      hideHostSwitcher={hideHostSwitcher}
+      hideBackButton={hideBackButton}
     />
   );
 }

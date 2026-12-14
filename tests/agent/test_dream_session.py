@@ -1,6 +1,4 @@
-"""Tests for Dream session key generation and rotation."""
-
-from datetime import datetime, timedelta
+from datetime import datetime
 from unittest.mock import patch
 
 from nanobot.agent.memory import MemoryStore
@@ -11,13 +9,13 @@ class TestDreamSessionKey:
     def test_contains_timestamp(self):
         key = MemoryStore.dream_session_key()
         assert key.startswith("dream:")
-        ts_part = key.split(":", 1)[1]
+        ts_part = key.split(":", 1)[1].rsplit("-", 1)[0]
         datetime.strptime(ts_part, "%Y%m%d-%H%M%S")
 
     def test_unique_across_calls(self):
         now = datetime(2026, 5, 28, 10, 0, 0)
         with patch("nanobot.agent.memory.datetime") as mock_dt:
-            mock_dt.now.side_effect = [now, now + timedelta(seconds=1)]
+            mock_dt.now.return_value = now
             k1 = MemoryStore.dream_session_key()
             k2 = MemoryStore.dream_session_key()
 
@@ -39,14 +37,6 @@ class TestPruneDreamSessions:
 
         assert [manager.read_session_snapshot(key) is not None for key in keys] == [False] * 5 + [True] * 10
         assert manager.read_session_snapshot("telegram:normal") is not None
-
-    async def test_leaves_legacy_backup_untouched(self, tmp_path):
-        manager = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "runtime")
-        path = manager.sessions_dir / "dream_20260713-095959.jsonl"
-        path.write_text('legacy backup', encoding="utf-8")
-        await manager.state.prune_dream_sessions(keep=0)
-        await manager.state.aclose()
-        assert path.read_text(encoding="utf-8") == 'legacy backup'
 
     async def test_noop_when_under_limit(self, tmp_path):
         manager = SessionManager(tmp_path / "workspace", sessions_root=tmp_path / "runtime")

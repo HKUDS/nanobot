@@ -27,7 +27,7 @@ nanobot webui
 
 The launcher checks setup, enables the local WebSocket channel after confirmation, starts the gateway, and opens the browser.
 
-When nanobot edits a file, the WebUI activity timeline can show the changed line counts, a unified diff, and an **Open file** action for a read-only preview. File previews use the chat's current workspace access mode: restricted access stays inside the selected workspace, while Full Access can preview files outside the workspace when the gateway allows it.
+Each edited file has one row per turn. The green and red numbers compare the file before its first edit with the latest successful edit. Choose a summary, show the changes inline, or keep them collapsed until you need them. If the combined diff is unavailable, the row says so instead of showing only the last edit. File previews use the chat's current workspace access mode: restricted access stays inside the selected workspace, while Full Access can preview files outside the workspace when the gateway allows it.
 
 ## Browser notifications
 
@@ -36,7 +36,8 @@ When the WebUI is in the background, browser notifications tell you when a task 
 1. Open **Settings → Notifications**.
 2. Turn on **Browser notifications** and allow the browser's permission request.
 3. Select **Test notification** to try it. If nothing appears, check the browser's site permissions, system notification settings, and Do Not Disturb.
-4. Enable **Completion sound** separately if you want a page chime.
+4. Turn on **Show reply preview** if you want to read the start of the final reply in the notification. It is off by default because reply text may appear on your lock screen.
+5. Enable **Completion sound** separately if you want a page chime.
 
 Keep the page open and connected, and use HTTPS or localhost. On iPhone or iPad, open the web app from the Home Screen. If your browser cannot enable notifications, follow the guidance shown in Settings.
 

@@ -1,0 +1,75 @@
+{
+  "setup": {
+    "primaryAction": "Подключить WeChat",
+    "docsLabel": "Открыть настройку WeChat",
+    "officialLabel": "Открыть WeChat",
+    "fields": {
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "Идентификаторы пользователей через запятую"
+      },
+      "token": {
+        "label": "Токен",
+        "placeholder": "Сохраняется при входе по QR-коду"
+      },
+      "sendProgress": {
+        "label": "Отправлять прогресс"
+      },
+      "sendToolHints": {
+        "label": "Подсказки об инструментах"
+      },
+      "streaming": {
+        "label": "Использовать потоковый API"
+      },
+      "replyProgressMessages": {
+        "label": "Подробный прогресс"
+      },
+      "replyProgressMaxMessages": {
+        "label": "Лимит сообщений о прогрессе"
+      },
+      "contextMessageBudget": {
+        "label": "Лимит сообщений контекста"
+      },
+      "blockStreaming": {
+        "label": "Отвечать блоками"
+      },
+      "blockStreamingMinChars": {
+        "label": "Минимальная длина блока (символы)"
+      },
+      "blockStreamingMaxMessages": {
+        "label": "Лимит количества блоков"
+      },
+      "baseUrl": {
+        "label": "URL API"
+      },
+      "cdnBaseUrl": {
+        "label": "URL CDN"
+      },
+      "routeTag": {
+        "label": "Тег маршрута"
+      },
+      "stateDir": {
+        "label": "Каталог состояния"
+      },
+      "pollTimeout": {
+        "label": "Тайм-аут опроса (секунды)"
+      }
+    }
+  },
+  "custom": {
+    "qrAlt": "QR-код для входа в WeChat",
+    "scanTitle": "Отсканируйте в WeChat",
+    "scanDescription": "Отсканируйте код в WeChat, чтобы подключиться.",
+    "waiting": "Ожидаем сканирования в WeChat…",
+    "connected": "WeChat подключён.",
+    "stopped": "Вход в WeChat остановлен.",
+    "connecting": "Подключение...",
+    "verifyTitle": "Требуется подтверждение",
+    "verifyDescription": "Введите число, показанное в WeChat, чтобы продолжить.",
+    "verifyMismatch": "Код не совпал. Введите новое число, показанное в WeChat.",
+    "expired": "Срок действия входа в WeChat истёк. Просканируйте код ещё раз, чтобы подключиться.",
+    "failed": "Не удалось подключить WeChat. Попробуйте ещё раз.",
+    "verifyPlaceholder": "Код",
+    "verifySubmit": "Подтвердить"
+  }
+}

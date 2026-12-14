@@ -1,25 +1,31 @@
 import { useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { motion } from "motion/react";
+import { Check } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { useProviderModelCatalog } from "@/hooks/useProviderModelCatalog";
+import { reasoningEffortValues } from "@/lib/provider-model-catalog";
 import type { SettingsPayload } from "@/lib/types";
 
 const NO_PROVIDER = {};
 const DEFAULT_VALUE = ":default";
 
-export function ReasoningEffortPicker({ token, provider, model, savedValues, value, onChange }: {
+export function ReasoningEffortPicker({ token, provider, model, savedValues, value, onChange, onSelect }: {
   token: string;
   provider: SettingsPayload["providers"][number] | undefined;
   model: string;
   savedValues?: string[];
   value: string;
   onChange: (value: string) => void;
+  onSelect?: () => void;
 }) {
   const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
@@ -30,14 +36,13 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
     provider: provider?.name ?? "",
     enabled: open && !!model && !!provider?.configured && provider.model_catalog !== "unsupported",
   });
-  const efforts = payload?.models.find((entry) => entry.id === model)?.reasoning_efforts ?? savedValues ?? [];
-  const values = [DEFAULT_VALUE, ...new Set(efforts.filter(Boolean))];
+  const values = [DEFAULT_VALUE, ...reasoningEffortValues(payload, model, savedValues)];
   const close = () => { restoreFocus.current = true; setOpen(false); };
   const navigation = useComboboxNavigation({
     open,
     values,
     selectedValue: value || DEFAULT_VALUE,
-    onSelect: (selected) => { onChange(selected === DEFAULT_VALUE ? "" : selected); close(); },
+    onSelect: (selected) => { onSelect?.(); onChange(selected === DEFAULT_VALUE ? "" : selected); close(); },
     onClose: close,
   });
   return (
@@ -77,12 +82,17 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
         </div>
       </PopoverAnchor>
       <PopoverContent
+        side="top"
         align="end"
         className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] p-1.5"
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (restoreFocus.current) input.current?.focus({ preventScroll: true });
+          const active = document.activeElement;
+          const owner = input.current?.closest('[role="dialog"]');
+          if (restoreFocus.current && (active === document.body || active === input.current || active === owner)) {
+            input.current?.focus({ preventScroll: true });
+          }
           restoreFocus.current = false;
         }}
         onEscapeKeyDown={() => { restoreFocus.current = true; }}
@@ -93,7 +103,16 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
             <ComboboxOption key={effort} {...navigation.getOptionProps(effort)}
               className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]">
               <span>{effort === DEFAULT_VALUE ? t("settings.values.default") : effort}</span>
-              {effort === (value || DEFAULT_VALUE) ? <Check className="h-4 w-4" aria-hidden /> : null}
+              {effort === (value || DEFAULT_VALUE) ? (
+                <motion.span
+                  initial={motionAllowed ? { scale: 0.45, opacity: 0 } : false}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={MOTION_SPRINGS.bouncy}
+                  className="inline-flex shrink-0"
+                >
+                  <Check className="h-4 w-4" aria-hidden />
+                </motion.span>
+              ) : null}
             </ComboboxOption>
           ))}
         </div>

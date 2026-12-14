@@ -152,9 +152,7 @@ def test_actual_gateway_is_parked_until_exact_runtime_activation(private_home, t
     bootstrap = (
         f"import sys, runpy; sys.path.insert(0, {str(source)!r})\n"
         "from pathlib import Path\nimport os\n"
-        "from nanobot.cli import gateway_runtime\n"
         "from nanobot.agent.tools.mcp import MCPProvider\n"
-        "gateway_runtime.warmup_token_encoding = lambda: None\n"
         "async def observe_connect(self):\n"
         "    assert 'NANOBOT_UPDATE_STARTUP_TOKEN' not in os.environ\n"
         f"    Path({str(marker)!r}).touch()\n"
@@ -251,8 +249,6 @@ def test_actual_gateway_is_parked_until_exact_runtime_activation(private_home, t
         assert _http(web_port, "/webui/bootstrap")[0] == 200
         with installation_access(), data_access([workspace / "sessions"]):
             pass
-        # Recover the real crash window after data cleanup but before unlinking
-        # the installation fence. Do not start another process or reinstall.
         JobStatus(spec.plan_id, Phase.FINALIZING, 1, True, "Verified; cleanup interrupted", int(time.time())).save(directory)
         write_record(pending_update_path(), {"schema_version": 2, "job_id": spec.plan_id, "version": spec.version})
         run_restarts(directory)

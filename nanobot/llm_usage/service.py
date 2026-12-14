@@ -1,10 +1,8 @@
-"""Unified, content-free LLM usage backend."""
-
 from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from loguru import logger
 
@@ -34,6 +32,7 @@ def empty_usage_payload() -> dict[str, Any]:
         "requests_30d": 0,
         "failed_requests_30d": 0,
         "providers_30d": [],
+        "model_days_30d": [],
         "updated_at": None,
     }
 
@@ -63,11 +62,13 @@ def record_llm_call(call: LLMCallRecord) -> None:
 def llm_usage_payload(
     *,
     days: int = 371,
+    view: Literal["history", "overview", "models"] = "history",
     timezone_name: str | None = None,
 ) -> dict[str, Any]:
     try:
         return get_llm_usage_store().usage_payload(
             days=days,
+            view=view,
             timezone_name=timezone_name,
         )
     except Exception:

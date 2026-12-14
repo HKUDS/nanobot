@@ -5,23 +5,19 @@ import { PromptQueue } from "./prompt-queue"
 const prompt = (content: string) => ({ content, options: {} })
 
 describe("PromptQueue", () => {
-  test("returns the latest follow-up for editing", () => {
-    const queue = new PromptQueue()
-    queue.enqueue(prompt("next one"))
-    queue.enqueue(prompt("steer now"))
+  test("supports LIFO editing, FIFO follow-ups, and restoring unsent drafts", () => {
+    const editable = new PromptQueue()
+    editable.enqueue(prompt("next one"))
+    editable.enqueue(prompt("steer now"))
+    expect(editable.takeLast()?.content).toBe("steer now")
+    expect(editable.snapshot().map(({ content }) => content)).toEqual(["next one"])
+    expect(editable.takeFollowUp()?.content).toBe("next one")
 
-    expect(queue.takeLast()?.content).toBe("steer now")
-    expect(queue.snapshot().map(({ content }) => content)).toEqual(["next one"])
-    expect(queue.takeFollowUp()?.content).toBe("next one")
-  })
-
-  test("keeps follow-ups FIFO and restores unsent drafts", () => {
-    const queue = new PromptQueue()
-    queue.enqueue(prompt("first"))
-    queue.enqueue(prompt("second"))
-
-    expect(queue.takeFollowUp()?.content).toBe("first")
-    expect(queue.restore().map(({ content }) => content)).toEqual(["second"])
-    expect(queue.length).toBe(0)
+    const fifo = new PromptQueue()
+    fifo.enqueue(prompt("first"))
+    fifo.enqueue(prompt("second"))
+    expect(fifo.takeFollowUp()?.content).toBe("first")
+    expect(fifo.restore().map(({ content }) => content)).toEqual(["second"])
+    expect(fifo.length).toBe(0)
   })
 })

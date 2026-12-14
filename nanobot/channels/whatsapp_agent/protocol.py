@@ -17,7 +17,6 @@ API_BASE = "https://api.whatsapp.com/agent/v1"
 USER_AGENT = "nanobot-whatsapp-agent"
 
 TEXT_MAX_CHARS = 4096
-CAPTION_MAX_CHARS = 1024
 
 # Per-method rolling-window limits from the Developer Manual, section 6.
 RATE_LIMITS = {
@@ -26,16 +25,11 @@ RATE_LIMITS = {
     "updates": 15,
     "media": 12,
 }
-_RATE_WINDOW_SECONDS = 60.0
 
 # error.code values that carry a specific recovery contract.
 CODE_INVALID_TOKEN = 100
-CODE_MISSING_AUTH = 190
 CODE_RATE_LIMITED = 130429
-CODE_NOT_CREATOR = 131005
-CODE_BAD_REQUEST = 131009
 CODE_NOT_ACCEPTED = 131016
-CODE_MEDIA_REJECTED = 131053
 CODE_POLL_REPLACED = 1752041
 
 MEDIA_LIMITS = {
@@ -48,20 +42,16 @@ MEDIA_LIMITS = {
 }
 
 ACCEPTED_UPLOAD_MIME = {
-    # image
     "image/jpeg",
     "image/png",
-    # video
     "video/mp4",
     "video/3gpp",
-    # audio
     "audio/aac",
     "audio/mp4",
     "audio/mpeg",
     "audio/amr",
     "audio/ogg",
     "audio/opus",
-    # document
     "application/pdf",
     "text/plain",
     "application/msword",
@@ -70,9 +60,7 @@ ACCEPTED_UPLOAD_MIME = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/vnd.ms-powerpoint",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    # sticker
     "image/webp",
-    # generic
     "application/octet-stream",
 }
 
@@ -105,7 +93,6 @@ class InboundMedia:
     caption: str = ""
     filename: str = ""
     voice: bool = False
-    animated: bool = False
 
 
 @dataclass(frozen=True)
@@ -377,9 +364,7 @@ def _parse_media(kind: str, payload: Any) -> InboundMedia | None:
         sha256_base64=_text(media.get("sha256")),
         caption=_text(media.get("caption")),
         filename=_text(media.get("filename")),
-        # ``voice`` and ``animated`` appear only for the matching variant.
         voice=kind == "audio" and bool(media.get("voice")),
-        animated=bool(media.get("animated")),
     )
 
 
@@ -406,8 +391,8 @@ def normalize_mime(mime_type: str) -> str:
     return _MIME_ALIASES.get(base, base)
 
 
-def media_limit_for(mime_type: str, kind: str) -> int:
-    """Return the upload size cap for a kind/MIME pair."""
+def media_limit_for(kind: str) -> int:
+    """Return the upload size cap for a message kind."""
     if kind == "sticker":
         return MEDIA_LIMITS["sticker"]
     if kind == "image":
@@ -448,7 +433,6 @@ def _normalize_kind(value: Any) -> MessageKind:
 
 
 def _as_dict(value: Any) -> dict[str, Any] | None:
-    """Narrow an untrusted JSON value to an object at the boundary."""
     if not isinstance(value, dict):
         return None
     return cast(dict[str, Any], value)
@@ -477,11 +461,7 @@ __all__ = [
     "ACCEPTED_UPLOAD_MIME",
     "API_BASE",
     "APIError",
-    "CAPTION_MAX_CHARS",
-    "CODE_BAD_REQUEST",
-    "CODE_MEDIA_REJECTED",
     "CODE_NOT_ACCEPTED",
-    "CODE_NOT_CREATOR",
     "CODE_POLL_REPLACED",
     "InboundMedia",
     "InboundMessage",

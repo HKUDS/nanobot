@@ -59,6 +59,7 @@
   "custom": {
     "qrAlt": "WeChat ログイン QR コード",
     "scanTitle": "WeChat でスキャン",
+    "scanDescription": "WeChat でスキャンして接続します。",
     "waiting": "WeChat で QR コードを読み取ってください…",
     "connected": "WeChat に接続しました。",
     "stopped": "WeChat ログインを停止しました。",

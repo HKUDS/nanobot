@@ -1,5 +1,3 @@
-"""Tests for runner progress hooks and provider event routing."""
-
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
@@ -10,13 +8,54 @@ from nanobot.agent.hooks import FileEditActivityHook
 from nanobot.agent.progress_hook import AgentProgressHook
 from nanobot.agent.runner import AgentRunner
 from nanobot.agent.tools.apply_patch import ApplyPatchTool
-from nanobot.agent.tools.filesystem import EditFileTool, WriteFileTool
+from nanobot.agent.tools.filesystem import WriteFileTool
+from nanobot.bus.outbound_events import ProgressEvent, StreamDeltaEvent, StreamEndEvent
 from nanobot.config.schema import AgentDefaults
+from nanobot.events import EventSink
 from nanobot.providers.base import LLMResponse, ToolCallRequest
 from nanobot.utils.file_edit_events import Indel
 from nanobot.utils.progress_events import output_events
 
 _MAX_TOOL_RESULT_CHARS = AgentDefaults().max_tool_result_chars
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("segments, expected", [
+    (("line 61\n", "line 62"), "line 61\nline 62"),
+    (("line 61", "\n  line 62"), "line 61\n  line 62"),
+    (("cont", "inuation"), "continuation"),
+])
+async def test_length_continuation_keeps_stream_whitespace(segments, expected):
+    provider = MagicMock()
+    responses = iter(segments)
+    events = []
+
+    async def publish(event):
+        events.append(event)
+
+    async def respond(*, on_content_delta, **kwargs):
+        segment = next(responses)
+        first = segment == segments[0]
+        content = "<think>plan</think>" + segment if first else segment
+        await on_content_delta(content)
+        return LLMResponse(content=content, finish_reason="length" if first else "stop")
+
+    provider.chat_stream_with_retry = respond
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    result = await AgentRunner().run(make_run_spec(
+        provider, initial_messages=[{"role": "user", "content": "continue exactly"}],
+        tools=tools, model="test-model", max_iterations=3,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        hook=AgentProgressHook(EventSink(publish=publish), streaming=True),
+    ))
+
+    assert "".join(event.content for event in events if isinstance(event, StreamDeltaEvent)) == expected
+    assert result.final_content == expected
+    assert [event.merge_next for event in events if isinstance(event, StreamEndEvent)] == [True, False]
+    assert "".join(
+        event.content for event in events if isinstance(event, ProgressEvent) and event.reasoning_delta
+    ) == "plan"
 
 
 @pytest.mark.asyncio
@@ -109,7 +148,7 @@ async def test_runner_routes_hosted_tool_events_to_structured_progress():
             "embeds": [],
         },
     ]
-    assert progress_text == ['search X "nanobot oauth"', ""]
+    assert progress_text == ["", ""]
     assert timeline == [
         "delta:Before search.", "end:True", "tool:start", "tool:end", "delta:done", "end:False",
     ]
@@ -246,8 +285,7 @@ async def test_runner_emits_write_file_diff_from_tool_execution_snapshots(tmp_pa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tool_name", ["edit_file", "apply_patch"])
-async def test_runner_reuses_edit_diff_for_summary_and_progress(tmp_path, monkeypatch, tool_name):
+async def test_runner_reuses_edit_diff_for_summary_and_progress(tmp_path, monkeypatch):
     provider = MagicMock()
     call_count = 0
     progress_events: list[dict] = []
@@ -258,24 +296,17 @@ async def test_runner_reuses_edit_diff_for_summary_and_progress(tmp_path, monkey
         if file_edit_events:
             progress_events.extend(file_edit_events)
 
-    tool = EditFileTool(workspace=tmp_path)
-    arguments = {
-        "path": str(target),
-        "old_text": "old\nkeep\n",
-        "new_text": "new\nkeep\nextra\n",
-    }
-    if tool_name == "apply_patch":
-        tool = ApplyPatchTool(workspace=tmp_path)
-        arguments = {"edits": [
-            {"path": str(target), "action": "replace", "old_text": "old", "new_text": "new"},
-            {"path": str(target), "action": "add", "new_text": "extra"},
-        ]}
+    tool = ApplyPatchTool(workspace=tmp_path)
+    arguments = {"edits": [
+        {"path": str(target), "action": "replace", "old_text": "old", "new_text": "new"},
+        {"path": str(target), "action": "add", "new_text": "extra"},
+    ]}
     align = MagicMock(wraps=Indel.opcodes)
     monkeypatch.setattr(Indel, "opcodes", align)
 
     class Tools:
         def get_definitions(self):
-            return [{"type": "function", "function": {"name": tool_name}}]
+            return [tool.to_schema()]
 
         def prepare_call(self, name, params):
             return tool, params, None
@@ -289,7 +320,7 @@ async def test_runner_reuses_edit_diff_for_summary_and_progress(tmp_path, monkey
                 tool_calls=[
                     ToolCallRequest(
                         id="call-edit",
-                        name=tool_name,
+                        name="apply_patch",
                         arguments=arguments,
                     )
                 ],
@@ -317,7 +348,7 @@ async def test_runner_reuses_edit_diff_for_summary_and_progress(tmp_path, monkey
     observation = next(m["content"] for m in result.messages if m["role"] == "tool")
     assert observation == "Patch applied:\n- update notes.txt (+2/-1)"
     assert any(
-        event["tool"] == tool_name
+        event["tool"] == "apply_patch"
         and not event["approximate"]
         and event["phase"] == "end"
         and event["added"] == 2

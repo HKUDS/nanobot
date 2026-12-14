@@ -1,5 +1,3 @@
-"""Load and activate locally installed Agent Plugin packages."""
-
 from __future__ import annotations
 
 import base64
@@ -51,6 +49,14 @@ class _SkillCacheEntry:
 _SKILL_CACHE: dict[tuple[Path, Path], _SkillCacheEntry] = {}
 
 
+@dataclass(frozen=True, slots=True)
+class AgentPluginSkillSummary:
+    """Metadata for a valid skill discovered inside an Agent Plugin."""
+
+    name: str
+    description: str
+
+
 @dataclass(frozen=True)
 class AgentPlugin:
     """A validated, locally installed Agent Plugins v1 package."""
@@ -64,12 +70,13 @@ class AgentPlugin:
     accent_color: str | None
     logo: str | None
     permissions: tuple[str, ...]
+    version: str = ""
+    skills: tuple[AgentPluginSkillSummary, ...] = ()
     mcp_servers: tuple[str, ...] = ()
     enabled: bool = False
 
 
 def _installed_plugins(workspace: Path) -> list[AgentPlugin]:
-    """Return installed packages found under ``<workspace>/plugins/*``."""
     workspace = workspace.expanduser().resolve()
     root = _contained(workspace / "plugins", workspace, directory=True)
     if root is None:
@@ -189,7 +196,6 @@ def _invalidate_skill_cache(workspace: Path) -> None:
 def _package_fingerprint(
     root: Path, *, documents: dict[Path, bytes | None] | None = None,
 ) -> str | None:
-    """Hash package paths, link targets, and file contents."""
     digest = sha256()
     try:
         for candidate in sorted(root.rglob("*")):
@@ -242,7 +248,13 @@ def _load_manifest(plugin_root: Path) -> AgentPlugin | None:
         accent_color=_accent_color(nanobot.get("accentColor")),
         logo=_plugin_logo(nanobot.get("logo"), plugin_root),
         permissions=_string_tuple(nanobot.get("permissions")),
+        version=_string(payload.get("version")),
     )
+
+
+def plugin_mcp_server_name(plugin_name: str, server_name: str, server_count: int) -> str:
+    # "--" cannot occur in a valid plugin identity.
+    return plugin_name if server_count == 1 else f"{plugin_name}--{server_name}"
 
 
 def agent_plugin_mcp_servers(
@@ -259,9 +271,7 @@ def agent_plugin_mcp_servers(
             continue
         plugin_servers = _plugin_mcp_servers(workspace, plugin)
         for name, server in plugin_servers.items():
-            # ``--`` cannot occur in a valid plugin identity, so multi-server
-            # namespaces cannot collide with a single-server plugin name.
-            host_name = plugin.name if len(plugin_servers) == 1 else f"{plugin.name}--{name}"
+            host_name = plugin_mcp_server_name(plugin.name, name, len(plugin_servers))
             servers[host_name] = server
     configured = configured or {}
     if collisions := servers.keys() & configured.keys():
@@ -274,11 +284,26 @@ def discover_agent_plugins(workspace: Path) -> list[AgentPlugin]:
     return [
         replace(
             plugin,
+            skills=_plugin_skill_summaries(plugin),
             mcp_servers=tuple(sorted(_plugin_mcp_servers(workspace, plugin))),
             enabled=_enabled(workspace, plugin),
         )
         for plugin in _installed_plugins(workspace)
     ]
+
+
+def _plugin_skill_summaries(plugin: AgentPlugin) -> tuple[AgentPluginSkillSummary, ...]:
+    summaries: list[AgentPluginSkillSummary] = []
+    for name, path in _plugin_skill_files(plugin.name, plugin.root):
+        try:
+            content = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        except (OSError, UnicodeError):
+            continue
+        metadata = parse_skill_metadata(content)
+        if metadata is None or not valid_skill_metadata(metadata, name):
+            continue
+        summaries.append(AgentPluginSkillSummary(name=name, description=_string(metadata.get("description"))))
+    return tuple(summaries)
 
 
 def set_agent_plugin_enabled(workspace: Path, name: str, enabled: bool) -> None:
@@ -313,7 +338,6 @@ def _accent_color(value: object) -> str | None:
 
 
 def _plugin_logo(value: object, plugin_root: Path) -> str | None:
-    """Resolve nanobot's optional packaged logo extension."""
     if value is None:
         return None
     if not isinstance(value, str) or not value.startswith("./"):
@@ -451,7 +475,6 @@ def _plugin_data_dir(workspace: Path, name: str, *, create: bool) -> Path:
 def _enabled_package_fingerprint(
     workspace: Path, plugin: AgentPlugin, *, documents: dict[Path, bytes | None] | None = None,
 ) -> str | None:
-    """Return the content fingerprint when this exact package is enabled."""
     marker = _plugin_data_dir(workspace, plugin.name, create=False) / "enabled"
     try:
         if not marker.is_file():
@@ -487,7 +510,6 @@ def _enabled(workspace: Path, plugin: AgentPlugin) -> bool:
 def _activation_marker(
     plugin: AgentPlugin, *, documents: dict[Path, bytes | None] | None = None,
 ) -> str | None:
-    """Bind activation to one immutable package snapshot."""
     fingerprint = _package_fingerprint(plugin.root, documents=documents)
     if fingerprint is None:
         return None

@@ -1,4 +1,3 @@
-"""Runtime context for tool construction."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -6,6 +5,8 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Protocol, runtime_checkable
+
+from nanobot.config.network import NetworkConfig
 
 if TYPE_CHECKING:
     from nanobot.agent.subagent import SubagentManager
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from nanobot.providers.factory import ProviderSnapshot
     from nanobot.security.workspace_access import WorkspaceSandboxStatus, WorkspaceScope
     from nanobot.session.manager import SessionManager
+    from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.utils.llm_runtime import LLMRuntime
 
 _CURRENT_REQUEST_CONTEXT: ContextVar["RequestContext | None"] = ContextVar(
@@ -92,6 +94,7 @@ def current_request_session_key() -> str | None:
 class ToolContext:
     config: ToolsConfig
     workspace: str
+    network: NetworkConfig = field(default_factory=NetworkConfig)
     bus: MessageBus | None = None
     subagent_manager: SubagentManager | None = None
     cron_service: CronService | None = None
@@ -103,3 +106,5 @@ class ToolContext:
     timezone: str = "UTC"
     workspace_sandbox: WorkspaceSandboxStatus | None = None
     runtime_control: RuntimeControl | None = None
+    exec_owner_key: Callable[[], str] | None = None
+    local_trigger_store: LocalTriggerStore | None = None

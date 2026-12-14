@@ -1,0 +1,323 @@
+/* All colors follow nanobot's 3-column brand palette (tokens.css):
+ * Light triad (Row 3): #EF8E30 (orange) · #207781 (teal) · #646CA4 (indigo)
+ * Dark  triad (Row 2): #F4A949 (orange) · #91D6DE (teal) · #C6C9E4 (indigo)
+ */
+.activity-shell {
+  --traj-trunk: var(--scrollbar-thumb);
+  --traj-trunk-strong: var(--code-comment);
+  --traj-ink: hsl(var(--foreground) / 0.78);
+  --traj-muted: hsl(var(--muted-foreground) / 0.72);
+  --traj-reasoning: var(--code-comment);
+  --traj-branch-1: var(--usage-series-first);       /* #EF8E30 */
+  --traj-branch-2: var(--content-link);             /* #207781 */
+  --traj-branch-3: var(--usage-series-second);      /* #646CA4 */
+  --traj-highlight-1: #fbcb89;                      /* Brand mark / highlight */
+  --traj-highlight-2: #d9ebe9;                      /* File reference / dark hover */
+  --traj-highlight-3: #e8e8f3;                      /* MCP badge / light fill */
+  --traj-active: var(--usage-series-first);         /* #EF8E30 */
+  --traj-edit: #c6681b;                             /* Brand mark / shadow */
+  --traj-stopped: var(--inline-token-highlight);    /* #AD450B */
+  --traj-error: hsl(var(--destructive));
+  --traj-halo: hsl(var(--background));
+}
+
+.dark .activity-shell {
+  --traj-branch-1: var(--inline-reference-highlight); /* #F4A949 */
+  --traj-branch-2: var(--content-link);               /* #91D6DE */
+  --traj-branch-3: var(--mcp-badge-fg);               /* #C6C9E4 */
+  --traj-highlight-1: #fff3df;
+  --traj-highlight-2: #eefaf9;
+  --traj-highlight-3: #f2f3fb;
+  --traj-active: var(--inline-reference-highlight);   /* #F4A949 */
+  --traj-edit: var(--inline-reference-highlight);     /* #F4A949 */
+  --traj-stopped: #fbcb89;                            /* Brand mark / highlight */
+}
+
+html[data-custom-background] .activity-shell {
+  --traj-halo: hsl(var(--background) / 0.85);
+}
+
+.activity-shell-trigger {
+  background-color: transparent;
+  transition: color 140ms ease-out;
+}
+
+.trajectory-rail-layer {
+  overflow-x: visible;
+  overflow-y: clip;
+}
+
+.trajectory-rows-column {
+  transition: padding 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.trajectory-shell-scrollport {
+  max-height: min(48vh, 34rem);
+  max-height: min(48dvh, 34rem);
+}
+
+.trajectory-scrollport {
+  --traj-fade-top: 0px;
+  --traj-fade-bottom: 0px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--traj-fade-top),
+    #000 calc(100% - var(--traj-fade-bottom)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--traj-fade-top),
+    #000 calc(100% - var(--traj-fade-bottom)),
+    transparent
+  );
+}
+
+.trajectory-scrollport::-webkit-scrollbar {
+  display: none;
+}
+
+.trajectory-scrollport[data-overflow-top="true"] {
+  --traj-fade-top: 16px;
+}
+
+.trajectory-scrollport[data-overflow-bottom="true"] {
+  --traj-fade-bottom: 20px;
+}
+
+/* Graph-native miniature commit minimap rail replacing the OS default scrollbar */
+.trajectory-scroll-rail {
+  opacity: 0.72;
+  transition: opacity 160ms ease-out;
+}
+
+.activity-shell:hover .trajectory-scroll-rail,
+.trajectory-scroll-rail:hover,
+.trajectory-scroll-rail.is-dragging {
+  opacity: 1;
+}
+
+.trajectory-scroll-lens {
+  background-color: hsl(var(--foreground) / 0.045);
+  box-shadow: inset 0 0 0 1px hsl(var(--foreground) / 0.14);
+  transition: background-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+.dark .trajectory-scroll-lens {
+  background-color: hsl(var(--foreground) / 0.07);
+  box-shadow: inset 0 0 0 1px hsl(var(--foreground) / 0.18);
+}
+
+.trajectory-scroll-rail:hover .trajectory-scroll-lens,
+.trajectory-scroll-rail.is-dragging .trajectory-scroll-lens {
+  background-color: color-mix(in srgb, var(--traj-active) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--traj-active) 55%, transparent);
+}
+
+/* Inline diff attached cleanly to a file-edit commit node on the git rail. */
+.trajectory-inline-diff {
+  border-radius: var(--radius-compact);
+  border: 1px solid hsl(var(--border));
+  background-color: hsl(var(--background));
+  box-shadow: 0 2px 10px -6px hsl(var(--foreground) / 0.08);
+  overflow: hidden;
+}
+
+.trajectory-inline-diff .file-edit-diff-surface {
+  border-top: 0;
+  background-color: transparent;
+}
+
+.dark .trajectory-inline-diff {
+  background-color: hsl(var(--card));
+  box-shadow: 0 4px 14px -8px hsl(var(--primary-foreground) / 0.35);
+}
+
+html[data-custom-background] .trajectory-inline-diff {
+  background-color: hsl(var(--background) / 0.78);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* Frameless in-place thought prose unfolding directly along the ○ git rail (zero card box / second border). */
+.trajectory-thought-prose {
+  color: hsl(var(--muted-foreground) / 0.8);
+}
+
+.trajectory-thought-prose .markdown-content {
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  color: inherit;
+}
+
+.trajectory-thought-prose .markdown-content :is(p, ul, ol) {
+  margin-block: 0.25em;
+}
+
+.trajectory-thought-prose .markdown-content :is(ul, ol) {
+  padding-inline-start: 1.15em;
+}
+
+.trajectory-thought-prose .markdown-content li {
+  margin-block: 0.12em;
+}
+
+.trajectory-thought-prose .markdown-content li::marker {
+  color: hsl(var(--muted-foreground) / 0.55);
+}
+
+.trajectory-thought-prose .markdown-content > :first-child {
+  margin-top: 0;
+}
+
+.trajectory-thought-prose .markdown-content > :last-child {
+  margin-bottom: 0;
+}
+
+.trajectory-thought-prose .markdown-content :not(pre) > code {
+  background-color: hsl(var(--foreground) / 0.05);
+  color: hsl(var(--foreground) / 0.78);
+  border: 0;
+  border-radius: 3px;
+  padding: 0.05em 0.3em;
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.trajectory-thought-prose .markdown-content strong {
+  font-weight: 500;
+  color: hsl(var(--foreground) / 0.8);
+}
+
+.trajectory-thought-prose .markdown-content :is(a, button) {
+  color: hsl(var(--foreground) / 0.78);
+  transition: color 120ms ease-out;
+}
+
+.trajectory-thought-prose .markdown-content :is(a, button):hover {
+  color: var(--content-link);
+}
+
+/* Inline mini-terminal attached to a $ command commit node on the git rail. */
+.trajectory-terminal-drawer {
+  border-radius: var(--radius-compact);
+  border: 1px solid hsl(var(--border));
+  background-color: hsl(var(--secondary) / 0.55);
+  overflow: hidden;
+}
+
+.dark .trajectory-terminal-drawer {
+  background-color: hsl(var(--card));
+}
+
+.trajectory-terminal-head {
+  border-bottom: 1px solid hsl(var(--border) / 0.7);
+  background-color: hsl(var(--background) / 0.55);
+}
+
+.dark .trajectory-terminal-head {
+  background-color: hsl(var(--background) / 0.45);
+}
+
+/* Compact hover card for overflow multi-file read list */
+/* Inside the live wheel preview, keep steps flush without list padding. */
+[data-testid="latest-activity-wheel"] .activity-step-row {
+  padding: 0;
+  border-radius: 0;
+}
+
+/* ── Organic Ease-Out Graph & Node Growth Motion (zero bounce) ─────────────── */
+
+.trajectory-edge-stroke {
+  transition:
+    stroke 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    stroke-opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.trajectory-node-shape {
+  transition:
+    fill 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    stroke 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease-out;
+}
+
+.trajectory-node-grow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: trajectory-node-bloom 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.trajectory-row-enter {
+  animation: trajectory-row-glide 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.trajectory-shimmer-enter {
+  animation: trajectory-row-glide 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.trajectory-node-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: trajectory-pulse 2.05s cubic-bezier(0.16, 1, 0.3, 1) infinite both;
+}
+
+@keyframes trajectory-node-bloom {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes trajectory-row-glide {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes trajectory-pulse {
+  0% {
+    transform: scale(0.88);
+    opacity: 0;
+  }
+  16% {
+    transform: scale(1.02);
+    opacity: 0.56;
+  }
+  80% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-shell-trigger,
+  .trajectory-rows-column,
+  .trajectory-edge-stroke,
+  .trajectory-node-shape {
+    transition: none;
+  }
+  .trajectory-node-grow,
+  .trajectory-row-enter,
+  .trajectory-shimmer-enter,
+  .trajectory-node-pulse {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -1,5 +1,4 @@
 # pyright: reportConstantRedefinition=false, reportMissingTypeStubs=false, reportPrivateUsage=false
-"""DingTalk/DingDing channel implementation using Stream Mode."""
 
 import asyncio
 import json
@@ -23,7 +22,9 @@ from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
-from nanobot.security.network import validate_resolved_url, validate_url_target
+from nanobot.execution.http import RedirectLimitError, open_redirected_get
+from nanobot.security.network import PinnedDNSAsyncTransport, UnsafeURLRequestError
+from nanobot.utils.helpers import safe_filename
 
 DINGTALK_MAX_REMOTE_MEDIA_BYTES = 20 * 1024 * 1024
 DINGTALK_MAX_REMOTE_MEDIA_REDIRECTS = 3
@@ -32,7 +33,6 @@ _DINGTALK_SENDER_NAME_MAX_CHARS = 80
 
 
 def _escape_markdown_sender_name(value: str) -> str:
-    """Render an untrusted display name as one bounded Markdown-safe line."""
     normalized = " ".join(value.split())[:_DINGTALK_SENDER_NAME_MAX_CHARS]
     return "".join(
         f"\\{char}" if char in _DINGTALK_MARKDOWN_INLINE_SPECIALS else char
@@ -76,11 +76,59 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
     async def process(self, message: Any) -> tuple[Any, str]:
         """Process incoming stream message."""
         try:
-            # Parse using SDK's ChatbotMessage for robust handling
             chatbot_msg: Any = ChatbotMessage.from_dict(message.data)
             message_data = cast(dict[str, Any], message.data)
 
-            # Extract text content; fall back to raw dict if SDK object is empty
+            sender_id = cast(
+                str | None,
+                chatbot_msg.sender_staff_id or chatbot_msg.sender_id,
+            )
+            sender_name = cast(str, chatbot_msg.sender_nick or "Unknown")
+            conversation_type = cast(
+                str | None,
+                message_data.get("conversationType"),
+            )
+            conversation_id = cast(
+                str | None,
+                message_data.get("conversationId")
+                or message_data.get("openConversationId"),
+            )
+            is_group = bool(conversation_type == "2" and conversation_id)
+
+            if not self.channel._accepting_inbound_tasks:
+                self.channel.logger.debug(
+                    "Skipping DingTalk inbound dispatch during channel shutdown"
+                )
+                return AckMessage.STATUS_OK, "OK"
+
+            if not sender_id:
+                self.channel.logger.warning("dropping DingTalk message without a sender ID")
+                return AckMessage.STATUS_OK, "OK"
+
+            if not is_group and self.channel.config.disable_private_chat:
+                # Forward to _on_message without downloading attachments so the
+                # disabled-DM notice still runs without fetching untrusted files.
+                task = asyncio.create_task(
+                    self.channel._on_message(
+                        "",
+                        sender_id,
+                        sender_name,
+                        conversation_type,
+                        conversation_id,
+                    )
+                )
+                self.channel._background_tasks.add(task)
+                task.add_done_callback(self.channel._on_background_task_done)
+                return AckMessage.STATUS_OK, "OK"
+
+            if not self.channel.is_allowed(sender_id):
+                self.channel.logger.warning(
+                    "Access denied for sender {}. "
+                    "Add them to allowFrom list in config to grant access.",
+                    sender_id,
+                )
+                return AckMessage.STATUS_OK, "OK"
+
             content = ""
             if chatbot_msg.text:
                 content = cast(str, chatbot_msg.text.content).strip()
@@ -90,13 +138,11 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
                 text_data = cast(dict[str, Any], message_data.get("text", {}))
                 content = cast(str, text_data.get("content", "")).strip()
 
-            # Handle file/image messages
             file_paths: list[str] = []
             if chatbot_msg.message_type == "picture" and chatbot_msg.image_content:
                 download_code = chatbot_msg.image_content.download_code
                 if download_code:
-                    sender_uid = chatbot_msg.sender_staff_id or chatbot_msg.sender_id or "unknown"
-                    fp = await self.channel._download_dingtalk_file(download_code, "image.jpg", sender_uid)
+                    fp = await self.channel._download_dingtalk_file(download_code, "image.jpg", sender_id)
                     if fp:
                         file_paths.append(fp)
                         content = content or "[Image]"
@@ -115,8 +161,7 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
                     or "file",
                 )
                 if download_code:
-                    sender_uid = chatbot_msg.sender_staff_id or chatbot_msg.sender_id or "unknown"
-                    fp = await self.channel._download_dingtalk_file(download_code, fname, sender_uid)
+                    fp = await self.channel._download_dingtalk_file(download_code, fname, sender_id)
                     if fp:
                         file_paths.append(fp)
                         content = content or "[File]"
@@ -149,8 +194,7 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
                     if item.get("downloadCode"):
                         dc = cast(str, item["downloadCode"])
                         fname = cast(str, item.get("fileName") or "file")
-                        sender_uid = chatbot_msg.sender_staff_id or chatbot_msg.sender_id or "unknown"
-                        fp = await self.channel._download_dingtalk_file(dc, fname, sender_uid)
+                        fp = await self.channel._download_dingtalk_file(dc, fname, sender_id)
                         if fp:
                             file_paths.append(fp)
                             content = content or "[File]"
@@ -166,24 +210,6 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
                 )
                 return AckMessage.STATUS_OK, "OK"
 
-            sender_id = cast(
-                str | None,
-                chatbot_msg.sender_staff_id or chatbot_msg.sender_id,
-            )
-            sender_name = cast(str, chatbot_msg.sender_nick or "Unknown")
-
-            conversation_type = cast(
-                str | None,
-                message_data.get("conversationType"),
-            )
-            conversation_id = (
-                cast(
-                    str | None,
-                    message_data.get("conversationId")
-                    or message_data.get("openConversationId"),
-                )
-            )
-
             if not self.channel._accepting_inbound_tasks:
                 self.channel.logger.debug(
                     "Skipping DingTalk inbound dispatch during channel shutdown"
@@ -194,7 +220,6 @@ class NanobotDingTalkHandler(_CallbackHandlerBase):
                 "Received DingTalk message from {} ({})", sender_name, sender_id
             )
 
-            # Forward to Nanobot via _on_message (non-blocking).
             # Store reference to prevent GC before task completes.
             task = asyncio.create_task(
                 self.channel._on_message(
@@ -260,7 +285,6 @@ class DingTalkChannel(BaseChannel):
         self._http: httpx.AsyncClient | None = None
         self._start_task: asyncio.Task[Any] | None = None
 
-        # Access Token management for sending messages
         self._access_token: str | None = None
         self._token_expiry: float = 0
 
@@ -306,13 +330,11 @@ class DingTalkChannel(BaseChannel):
             credential = Credential(self.config.client_id, self.config.client_secret)
             self._client = DingTalkStreamClient(credential)
 
-            # Register standard handler
             handler = NanobotDingTalkHandler(self)
             self._client.register_callback_handler(ChatbotMessage.TOPIC, handler)
 
             self.logger.info("bot started with Stream Mode")
 
-            # Reconnect loop: restart stream if SDK exits or crashes
             while self._running:
                 try:
                     await self._client.start()
@@ -344,11 +366,9 @@ class DingTalkChannel(BaseChannel):
                 await start_task
         self._client = None
 
-        # Close the shared HTTP client
         if self._http:
             await self._http.aclose()
             self._http = None
-        # Cancel outstanding background tasks
         background_tasks = tuple(self._background_tasks)
         for task in background_tasks:
             task.cancel()
@@ -374,7 +394,6 @@ class DingTalkChannel(BaseChannel):
             self.logger.opt(exception=True).debug("DingTalk stream client close failed")
 
     async def _get_access_token(self) -> str | None:
-        """Get or refresh Access Token."""
         if self._access_token and time.time() < self._token_expiry:
             return self._access_token
 
@@ -443,12 +462,14 @@ class DingTalkChannel(BaseChannel):
             return self._zip_bytes(filename, data)
         return data, filename, content_type
 
-    def _validate_remote_media_url(self, media_ref: str) -> bool:
-        ok, err = validate_url_target(media_ref)
-        if not ok:
-            self.logger.warning("remote media URL blocked ref={} reason={}", media_ref, err)
-            return False
-        return True
+    _MEDIA_HTTP_TIMEOUT = httpx.Timeout(10.0, connect=10.0, read=30.0, write=30.0, pool=10.0)
+
+    def _new_media_http_client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            transport=PinnedDNSAsyncTransport(public_only=True),
+            trust_env=False,
+            timeout=self._MEDIA_HTTP_TIMEOUT,
+        )
 
     def _redirect_host_allowed(self, current_url: str, next_url: str) -> bool:
         current_host = (urlparse(current_url).hostname or "").lower()
@@ -475,63 +496,49 @@ class DingTalkChannel(BaseChannel):
                 next_url,
             )
             return None
-        if not self._validate_remote_media_url(next_url):
-            return None
         return next_url
 
     async def _fetch_remote_media_bytes(
         self,
         media_ref: str,
     ) -> tuple[bytes | None, str | None]:
-        """Fetch a remote media URL with SSRF, redirect, and size checks."""
-        if not self._http:
-            return None, None
-
-        if not self._validate_remote_media_url(media_ref):
-            return None, None
-
         try:
             current_url = media_ref
-            for _ in range(DINGTALK_MAX_REMOTE_MEDIA_REDIRECTS + 1):
-                async with self._http.stream("GET", current_url, follow_redirects=False) as resp:
-                    final_ok, final_err = validate_resolved_url(str(resp.url))
-                    if not final_ok:
-                        self.logger.warning(
-                            "remote media redirect blocked ref={} final={} reason={}",
-                            media_ref,
-                            resp.url,
-                            final_err,
-                        )
-                        return None, None
-                    if 300 <= resp.status_code < 400:
-                        next_url = self._next_remote_media_url(
-                            str(resp.url), resp.headers.get("location")
-                        )
-                        if not next_url:
-                            return None, None
-                        current_url = next_url
-                        continue
-                    if resp.status_code >= 400:
-                        self.logger.warning(
-                            "media download failed status={} ref={}",
-                            resp.status_code,
-                            current_url,
-                        )
-                        return None, None
-                    chunks: list[bytes] = []
-                    total = 0
-                    async for chunk in resp.aiter_bytes():
-                        total += len(chunk)
-                        if total > DINGTALK_MAX_REMOTE_MEDIA_BYTES:
+            async with self._new_media_http_client() as media_http:
+                for _ in range(DINGTALK_MAX_REMOTE_MEDIA_REDIRECTS + 1):
+                    async with media_http.stream("GET", current_url, follow_redirects=False) as resp:
+                        if 300 <= resp.status_code < 400:
+                            next_url = self._next_remote_media_url(
+                                str(resp.url), resp.headers.get("location")
+                            )
+                            if not next_url:
+                                return None, None
+                            current_url = next_url
+                            continue
+                        if resp.status_code >= 400:
                             self.logger.warning(
-                                "media download too large ref={} bytes>{}",
+                                "media download failed status={} ref={}",
+                                resp.status_code,
                                 current_url,
-                                DINGTALK_MAX_REMOTE_MEDIA_BYTES,
                             )
                             return None, None
-                        chunks.append(chunk)
-                    return b"".join(chunks), (resp.headers.get("content-type") or "")
+                        chunks: list[bytes] = []
+                        total = 0
+                        async for chunk in resp.aiter_bytes():
+                            total += len(chunk)
+                            if total > DINGTALK_MAX_REMOTE_MEDIA_BYTES:
+                                self.logger.warning(
+                                    "media download too large ref={} bytes>{}",
+                                    current_url,
+                                    DINGTALK_MAX_REMOTE_MEDIA_BYTES,
+                                )
+                                return None, None
+                            chunks.append(chunk)
+                        return b"".join(chunks), (resp.headers.get("content-type") or "")
             self.logger.warning("media download exceeded redirect limit ref={}", media_ref)
+            return None, None
+        except UnsafeURLRequestError as e:
+            self.logger.warning("remote media URL blocked ref={} reason={}", media_ref, e)
             return None, None
         except httpx.TransportError:
             self.logger.exception("media download network error ref={}", media_ref)
@@ -626,16 +633,14 @@ class DingTalkChannel(BaseChannel):
 
         headers = {"x-acs-dingtalk-access-token": token}
         if chat_id.startswith("group:"):
-            # Group chat
             url = "https://api.dingtalk.com/v1.0/robot/groupMessages/send"
             payload = {
                 "robotCode": self.config.client_id,
-                "openConversationId": chat_id[6:],  # Remove "group:" prefix,
+                "openConversationId": chat_id[6:],
                 "msgKey": msg_key,
                 "msgParam": json.dumps(msg_param, ensure_ascii=False),
             }
         else:
-            # Private chat
             url = "https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend"
             payload = {
                 "robotCode": self.config.client_id,
@@ -766,7 +771,6 @@ class DingTalkChannel(BaseChannel):
             if ok:
                 continue
             self.logger.error("media send failed for {}", media_ref)
-            # Send visible fallback so failures are observable by the user.
             filename = self._guess_filename(media_ref, self._guess_upload_type(media_ref))
             if not await self._send_markdown_text(
                 token,
@@ -783,11 +787,6 @@ class DingTalkChannel(BaseChannel):
         conversation_type: str | None = None,
         conversation_id: str | None = None,
     ) -> None:
-        """Handle incoming message (called by NanobotDingTalkHandler).
-
-        Delegates to BaseChannel._handle_message() which enforces allow_from
-        permission checks before publishing to the bus.
-        """
         try:
             if not sender_id:
                 self.logger.warning("dropping DingTalk message without a sender ID")
@@ -833,7 +832,6 @@ class DingTalkChannel(BaseChannel):
         filename: str,
         sender_id: str,
     ) -> str | None:
-        """Download a DingTalk file to the media directory, return local path."""
         from nanobot.config.paths import get_media_dir
 
         try:
@@ -842,7 +840,6 @@ class DingTalkChannel(BaseChannel):
                 self.logger.error("file download: no token or http client")
                 return None
 
-            # Step 1: Exchange downloadCode for a temporary download URL
             api_url = "https://api.dingtalk.com/v1.0/robot/messageFiles/download"
             headers = {"x-acs-dingtalk-access-token": token, "Content-Type": "application/json"}
             payload = {"downloadCode": download_code, "robotCode": self.config.client_id}
@@ -853,23 +850,56 @@ class DingTalkChannel(BaseChannel):
 
             result = resp.json()
             download_url = result.get("downloadUrl")
-            if not download_url:
+            if not isinstance(download_url, str) or not download_url:
                 self.logger.error("download URL not found in response: {}", result)
                 return None
 
-            # Step 2: Download the file content
-            file_resp = await self._http.get(download_url, follow_redirects=True)
-            if file_resp.status_code != 200:
-                self.logger.error("file download failed: status={}", file_resp.status_code)
+            base_dir = Path(get_media_dir("dingtalk")).resolve()
+            safe_sender = safe_filename(str(sender_id or "").replace("\x00", ""))
+            if not safe_sender or safe_sender in (".", ".."):
+                safe_sender = "unknown"
+            raw_name = str(filename or "").replace("\x00", "")
+            safe_name = safe_filename(Path(raw_name).name or raw_name)
+            if not safe_name or safe_name in (".", ".."):
+                safe_name = "file"
+            download_dir = (base_dir / safe_sender).resolve()
+            file_path = (download_dir / safe_name).resolve()
+            try:
+                download_dir.relative_to(base_dir)
+                file_path.relative_to(download_dir)
+            except ValueError:
+                self.logger.error("file download path escaped media dir: {}", file_path)
                 return None
 
-            # Save to media directory (accessible under workspace)
-            download_dir = get_media_dir("dingtalk") / sender_id
+            async with self._new_media_http_client() as media_http:
+                async with open_redirected_get(
+                    media_http,
+                    download_url,
+                    check_target=None,
+                ) as (file_resp, _chain):
+                    if file_resp.status_code != 200:
+                        self.logger.error("file download failed: status={}", file_resp.status_code)
+                        return None
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in file_resp.aiter_bytes():
+                        total += len(chunk)
+                        if total > DINGTALK_MAX_REMOTE_MEDIA_BYTES:
+                            self.logger.warning(
+                                "file download too large bytes>{}",
+                                DINGTALK_MAX_REMOTE_MEDIA_BYTES,
+                            )
+                            return None
+                        chunks.append(chunk)
+                    data = b"".join(chunks)
+
             download_dir.mkdir(parents=True, exist_ok=True)
-            file_path = download_dir / filename
-            await asyncio.to_thread(file_path.write_bytes, file_resp.content)
+            await asyncio.to_thread(file_path.write_bytes, data)
             self.logger.info("file saved: {}", file_path)
             return str(file_path)
+        except (UnsafeURLRequestError, RedirectLimitError) as e:
+            self.logger.warning("file download URL blocked: {}", e)
+            return None
         except Exception:
             self.logger.exception("file download error")
             return None

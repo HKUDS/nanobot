@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, Loader2 } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiPresentation } from "@/channel-plugins/registry";
+import { DisclosureContent } from "@/components/ui/disclosure";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
 import {
@@ -23,7 +26,6 @@ import {
 } from "@/components/settings/channels/ChannelIdentity";
 import { Button } from "@/components/ui/button";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
-import { logoFallbackUrls } from "@/lib/provider-brand";
 import type {
   NanobotChannelInstanceInfo,
   NanobotFeatureInfo,
@@ -61,7 +63,11 @@ export function ChannelInstancesPanelView({
   const displayName = localizedChannelDisplayName(feature, t);
   const instances = providedInstances ?? feature.instances ?? [];
   const [editor, setEditor] = useState<{ id: string; expanded: boolean } | null>(null);
+  const [visiblePanelId, setVisiblePanelId] = useState<string | null>(null);
   const selectedId = editor?.id;
+  useEffect(() => {
+    if (editor?.expanded) setVisiblePanelId(editor.id);
+  }, [editor]);
   const [pendingToggle, setPendingToggle] = useState<{ id: string; checked: boolean } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const selected = selectedId ? instances.find((instance) => instance.id === selectedId) : undefined;
@@ -137,7 +143,7 @@ export function ChannelInstancesPanelView({
         {instances.map((instance) => {
           const expanded = selected?.id === instance.id && editor?.expanded === true;
           const toggling = pendingToggle?.id === instance.id;
-          const checked = toggling ? pendingToggle.checked : instanceToggleChecked(instance);
+          const checked = toggling ? pendingToggle.checked : instance.enabled;
           const instanceSummary = customization.renderInstanceSummary
             ? customization.renderInstanceSummary(instance)
             : instance.id;
@@ -193,14 +199,14 @@ export function ChannelInstancesPanelView({
                     </button>
                   ) : null}
                   {toggling ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden />
+                    <LoadingRing className="h-3.5 w-3.5 text-muted-foreground" />
                   ) : null}
                   <ToggleButton
                     checked={checked}
                     disabled={
                       Boolean(pendingToggle)
                       || savingFields
-                      || !instance.configured
+                      || (!instance.enabled && !instance.configured)
                     }
                     ariaLabel={customization.toggleAriaLabel?.(instance)
                       ?? t("settings.channels.toggleInstance", {
@@ -213,8 +219,11 @@ export function ChannelInstancesPanelView({
                 </div>
               </div>
 
-              {hasInstanceOverview || (expanded && instanceFields.length > 0) ? (
-                <div className="space-y-3 px-4 pb-4 pt-1">
+              {hasInstanceOverview || instanceFields.length > 0 ? (
+                <div className={cn(
+                  "px-4",
+                  hasInstanceOverview ? "pb-4 pt-1" : (expanded || visiblePanelId === instance.id) ? "pb-4 pt-1" : "py-0",
+                )}>
                   {hasInstanceOverview ? <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     {instanceSummary ? (
                       <p className="min-w-0 flex-1 truncate font-mono text-[11.5px] leading-6 text-muted-foreground">
@@ -223,46 +232,56 @@ export function ChannelInstancesPanelView({
                     ) : <span className="flex-1" />}
                     {instanceAction}
                   </section> : null}
-                  {expanded && instanceFields.length > 0 ? (
-                    <div className={cn(
-                      "text-[12px] leading-5 text-muted-foreground",
-                      hasInstanceOverview && "border-t border-border/50 pt-3",
-                    )}>
-                      <form
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void saveSelectedInstanceSettings();
-                        }}
-                      >
-                        <CredentialForm
-                          fields={instanceFields}
-                          values={fieldValues}
-                          configuredFields={selectedConfiguredFields}
-                          visibleSecrets={visibleSecrets}
-                          onChange={(key, value) =>
-                            setFieldValues((current) => ({ ...current, [key]: value }))
-                          }
-                          onToggleSecret={(key) =>
-                            setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }))
-                          }
-                          compact
-                        />
-                        <div className="mt-3 flex justify-end">
-                          <Button
-                            type="submit"
-                            size="sm"
-                            variant="secondary"
-                            className="h-8 rounded-full bg-muted/70 px-3 text-[12px] font-semibold settings-hover"
-                            disabled={savingFields || Boolean(pendingToggle)}
+                  {instanceFields.length > 0 ? (
+                    <DisclosureContent
+                      open={expanded}
+                      onExitComplete={() => {
+                        setVisiblePanelId((current) => (current === instance.id ? null : current));
+                      }}
+                      className="text-[12px] leading-5 text-muted-foreground"
+                    >
+                      {selected?.id === instance.id ? (
+                        <div
+                          hidden={!expanded && visiblePanelId !== instance.id}
+                          className={cn(hasInstanceOverview && "mt-3 border-t border-border/50 pt-3")}
+                        >
+                          <form
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void saveSelectedInstanceSettings();
+                            }}
                           >
-                            {savingFields ? (
-                              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
-                            ) : null}
-                            {tx("settings.channels.saveSettings", "Save settings")}
-                          </Button>
+                            <CredentialForm
+                              fields={instanceFields}
+                              values={fieldValues}
+                              configuredFields={selectedConfiguredFields}
+                              visibleSecrets={visibleSecrets}
+                              onChange={(key, value) =>
+                                setFieldValues((current) => ({ ...current, [key]: value }))
+                              }
+                              onToggleSecret={(key) =>
+                                setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }))
+                              }
+                              compact
+                            />
+                            <div className="mt-3 flex justify-end">
+                              <Button
+                                type="submit"
+                                size="sm"
+                                variant="secondary"
+                                className="h-8 rounded-full bg-muted/70 px-3.5 text-[12px] font-semibold settings-hover"
+                                disabled={savingFields || Boolean(pendingToggle)}
+                              >
+                                {savingFields ? (
+                                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
+                                ) : null}
+                                {tx("settings.channels.saveSettings", "Save settings")}
+                              </Button>
+                            </div>
+                          </form>
                         </div>
-                      </form>
-                    </div>
+                      ) : null}
+                    </DisclosureContent>
                   ) : null}
                 </div>
               ) : null}
@@ -273,11 +292,13 @@ export function ChannelInstancesPanelView({
 
       {customization.footer}
 
-      {notice ? (
-        <div className="mt-3 rounded-control border border-destructive/20 px-3 py-2 text-[12px] leading-5 text-destructive">
-          {notice}
-        </div>
-      ) : null}
+      <AnimatedPresencePanel open={Boolean(notice)}>
+        {notice ? (
+          <div className="mt-3 rounded-control border border-destructive/20 px-3 py-2 text-[12px] leading-5 text-destructive">
+            {notice}
+          </div>
+        ) : null}
+      </AnimatedPresencePanel>
     </aside>
   );
 }
@@ -288,10 +309,6 @@ function channelInstanceDisplayName(instance: NanobotChannelInstanceInfo): strin
   const localName = instance.name?.trim();
   if (localName) return localName;
   return instance.id;
-}
-
-function instanceToggleChecked(instance: NanobotChannelInstanceInfo): boolean {
-  return instance.runtime_status === "running" || instance.runtime_status === "starting";
 }
 
 function ChannelInstanceStatusBadge({
@@ -323,12 +340,18 @@ function ChannelInstanceStatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium",
+        "inline-flex shrink-0 items-center rounded-full ps-2.5 pe-3 py-1 text-[11.5px] font-medium transition-colors duration-200",
         channelValidationStatusClass(status),
       )}
     >
-      {channelValidationStatusIcon(status)}
-      {label}
+      <BlurMorph contentKey={`${status}:${label}`} className="gap-1.5">
+        {instance.runtime_status === "starting" ? (
+          <LoadingRing className="h-3.5 w-3.5" />
+        ) : (
+          channelValidationStatusIcon(status)
+        )}
+        <span>{label}</span>
+      </BlurMorph>
     </span>
   );
 }
@@ -344,8 +367,8 @@ function ChannelInstanceAvatar({
 }) {
   const presentation = channelUiPresentation(feature.name, feature.webui);
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const fallbackLogoUrls = useMemo(() => logoFallbackUrls(presentation?.logoUrl), [presentation?.logoUrl]);
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(fallbackLogoUrls);
+  const brandLogoUrl = presentation?.logoUrl;
+  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(brandLogoUrl ? [brandLogoUrl] : undefined);
   const remoteAvatarUrl = !avatarFailed ? instance.avatar_url?.trim() : "";
   const imageUrl = remoteAvatarUrl || (showBrandLogos ? logoUrl : "");
   const Icon = presentation?.icon;
@@ -382,7 +405,7 @@ function ChannelInstanceAvatar({
           onError={onLogoError}
         />
       ) : Icon ? (
-        <Icon className="h-5 w-5" strokeWidth={2.25} />
+        <Icon className="h-5 w-5" />
       ) : (
         initials
       )}

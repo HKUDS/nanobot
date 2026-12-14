@@ -3,7 +3,7 @@ import { chatAppGuideUrl } from "@/channel-plugins/catalog";
 
 export default {
   presentation: {
-    logoUrl: "https://telegram.org/favicon.ico",
+    logoUrl: "/brand/channels/telegram.svg",
     displayName: "Telegram",
     initials: "TG",
     color: "#229ED9",
@@ -12,7 +12,7 @@ export default {
       docsUrl: chatAppGuideUrl("telegram"),
       fields: [
         { key: "channels.telegram.token", section: "credentials" },
-        { key: "channels.telegram.proxy", section: "connection" },
+        { key: "channels.telegram.useProxy", section: "connection", control: "switch" },
         { key: "channels.telegram.allowFrom", section: "access" },
         { key: "channels.telegram.groupPolicy", section: "behavior" },
       ],

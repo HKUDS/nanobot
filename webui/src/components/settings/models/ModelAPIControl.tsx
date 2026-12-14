@@ -1,12 +1,11 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { modelAPIConfigurable, preferredModelAPI, REQUEST_API_LABELS } from "@/components/settings/models/modelAPI";
+import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { SettingsRow } from "@/components/settings/shared/SettingsControls";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
 import type { ModelAPIConfig, ProviderRequestAPI, SettingsPayload } from "@/lib/types";
 
 export function ModelAPIControl({
@@ -26,7 +25,6 @@ export function ModelAPIControl({
 }) {
   const { t } = useTranslation();
   const controlTitle = title ?? t("settings.models.requestAPI");
-  const [pointerFocus, setPointerFocus] = useState(false);
   const requestAPIs = Array.isArray(provider?.request_apis) ? provider.request_apis : undefined;
   const configurable = modelAPIConfigurable(provider);
   const fixedAPI = requestAPIs?.length === 1 ? requestAPIs[0] : undefined;
@@ -69,19 +67,11 @@ export function ModelAPIControl({
           }}>
             <SelectTrigger
               aria-label={controlTitle}
-              className={cn("w-full rounded-full", pointerFocus && "focus-visible:ring-0")}
-              onPointerDown={() => setPointerFocus(true)}
-              onKeyDown={() => setPointerFocus(false)}
-              onBlur={() => setPointerFocus(false)}
+              className="w-full rounded-full"
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent
-              onPointerUpCapture={() => setPointerFocus(true)}
-              onPointerDownOutside={() => setPointerFocus(true)}
-              onKeyDownCapture={() => setPointerFocus(false)}
-              onEscapeKeyDown={() => setPointerFocus(false)}
-            >
+            <SelectContent>
               {options.map((option) => (
                 <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
               ))}
@@ -91,7 +81,7 @@ export function ModelAPIControl({
           <span className="control-layout w-full justify-start border-transparent text-[13px] text-muted-foreground sm:justify-end">{fixedLabel}</span>
         )}
       </SettingsRow>
-      {configurable && selectedAPI === "responses" && (!requestAPIs || requestAPIs.includes("chat_completions")) ? (
+      <AnimatedPresencePanel open={configurable && selectedAPI === "responses" && (!requestAPIs || requestAPIs.includes("chat_completions"))}>
         <div className="mx-4 mb-3 flex items-start justify-between gap-4 rounded-xl bg-muted/30 px-3 py-3 sm:mx-5">
           <div className="min-w-0">
             <p className="text-[13px] leading-5 text-foreground">
@@ -111,7 +101,7 @@ export function ModelAPIControl({
             />
           </div>
         </div>
-      ) : null}
+      </AnimatedPresencePanel>
     </div>
   );
 }

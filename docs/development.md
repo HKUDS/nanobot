@@ -2,7 +2,7 @@
 
 This page collects contributor-facing notes for extending nanobot. User-facing setup and runtime options live in [`configuration.md`](./configuration.md).
 
-For browser interface changes, start with [WebUI development](../webui/README.md). For Python setup and contribution checks, see [CONTRIBUTING.md](../CONTRIBUTING.md). The sections below cover provider extensions.
+For source and test entry points by task, start with the [development navigation](../.agent/navigation.md). For browser interface changes, use the [WebUI change map](../webui/README.md#change-a-behavior). For Python setup and contribution checks, see [CONTRIBUTING.md](../CONTRIBUTING.md). The sections below cover provider extensions.
 
 ## Adding an LLM Provider
 
@@ -24,7 +24,7 @@ ProviderSpec(
 2. Add a field to `ProvidersConfig` in `nanobot/config/schema.py`:
 
 ```python
-class ProvidersConfig(BaseModel):
+class ProvidersConfig(Base):
     ...
     myprovider: ProviderConfig = Field(default_factory=ProviderConfig)
 ```
@@ -38,11 +38,9 @@ Useful `ProviderSpec` options:
 | Field | Description |
 |---|---|
 | `default_api_base` | Default OpenAI-compatible base URL. |
-| `env_extras` | Additional environment variables derived from the provider config. |
 | `model_overrides` | Per-model request parameter overrides. |
 | `is_gateway` | Provider can route many model families, like OpenRouter. |
-| `detect_by_key_prefix` | Match configured gateways by API-key prefix. |
-| `detect_by_base_keyword` | Match configured gateways by API base URL. |
+| `detect_by_base_keyword` | Prefer a configured local provider (`is_local=True`) when this substring appears in its `api_base` URL during unqualified-model fallback. |
 | `strip_model_prefix` | Strip `provider/` before sending the model to the upstream API. |
 | `supports_max_completion_tokens` | Use `max_completion_tokens` instead of `max_tokens`. |
 | `responses` | `ResponsesCapabilities` with automatic model rules, reasoning replay, and fallback policy. |
@@ -74,7 +72,7 @@ Replace `OpenAICompatProvider(api_type=...)` with `OpenAICompatProvider(model_ap
 ModelAPICapabilities(supported_apis=("responses",), preferred_api="responses")
 ```
 
-API types and automatic selection rules are defined in `nanobot.providers.model_api`. The registry owns `ProviderSpec`, model metadata, and provider declarations; it also re-exports the API types. The temporary `apiType` configuration migration applies to JSON configuration and Settings inputs; it does not preserve the old Python constructor arguments.
+API types and automatic selection rules are defined in `nanobot.providers.model_api`. The registry owns `ProviderSpec`, model metadata, and provider declarations; it also re-exports the API types. JSON configuration and Settings inputs use the `api` object; the old `apiType` field no longer selects a request API.
 
 ## Adding a Transcription Provider
 
@@ -88,7 +86,7 @@ Credentials still live under `providers.<provider>` so chat channels and WebUI r
 1. Add provider credentials to `ProvidersConfig`.
 
 ```python
-class ProvidersConfig(BaseModel):
+class ProvidersConfig(Base):
     ...
     my_stt: ProviderConfig = Field(default_factory=ProviderConfig)
 ```

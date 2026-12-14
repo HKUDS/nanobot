@@ -1,18 +1,19 @@
+import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
+import "./preset-name.css";
+import { LoadingRing } from "@/components/ui/loading-ring";
+
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { ModelAPIControl } from "@/components/settings/models/ModelAPIControl";
 import { useAutomaticModelAPI } from "@/components/settings/models/useAutomaticModelAPI";
 import { useModelPresetDrag } from "@/components/settings/models/useModelPresetDrag";
+import type { PresetListPreview } from "@/components/settings/models/useModelSettingsState";
 import { ReasoningEffortPicker } from "@/components/settings/models/ReasoningEffortPicker";
 import { RemoveActionButton } from "@/components/settings/shared/RemoveActionButton";
+import { CodexSpeedControl } from "@/components/ui/codex-speed-control";
 import { ToggleButton } from "@/components/ui/toggle-button";
-import { useAutoSave } from "@/components/settings/shared/useAutoSave";
+import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import {
-  GripVertical,
-  ListOrdered,
-  Loader2,
-  Pencil,
-} from "lucide-react";
+import { ChevronRight, GripVertical, ListOrdered, Pencil, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -33,9 +34,12 @@ import {
   SettingsStatusMessage,
   StatusPill,
 } from "@/components/settings/shared/SettingsControls";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
-import { TruncatedTextTooltip } from "@/components/ui/truncated-text-tooltip";
+import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
+import { AnimatedPresencePanel, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
 import {
   Dialog,
   DialogContent,
@@ -46,10 +50,13 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useProviderModelCatalog } from "@/hooks/useProviderModelCatalog";
+import { codexModelKey, codexUltrafastSupported } from "@/lib/provider-model-catalog";
 import { cn } from "@/lib/utils";
-import type { ModelAPIConfig, SettingsPayload } from "@/lib/types";
+import type { CodexFastMode, ModelAPIConfig, SettingsPayload } from "@/lib/types";
 import { ProviderParameterFields, type RequestParameterDraft } from "@/components/settings/models/ProviderParameterFields";
-import { providerJsonValue } from "@/components/settings/models/providerForm";
+import { parseProviderObject, providerJsonValue } from "@/components/settings/models/providerForm";
+import { suggestedPresetName } from "../../../../../packages/client-events/provider-catalog";
 
 export interface AgentSettingsDraft {
   model: string;
@@ -59,12 +66,13 @@ export interface AgentSettingsDraft {
   contextWindowTokens: number;
   temperature: number;
   reasoningEffort: string;
+  codexFastMode: CodexFastMode | null;
+  supportsImages: boolean;
   api: ModelAPIConfig | null;
   extraHeaders: string;
   extraQuery: string;
   extraBody: string;
   timezone: string;
-  toolHintMaxLength: number;
 }
 
 function modelPresetValue(payload: SettingsPayload): string {
@@ -75,26 +83,6 @@ function modelPresetValue(payload: SettingsPayload): string {
   );
 }
 
-function suggestedPresetName(
-  model: string,
-  presets: SettingsPayload["model_presets"],
-): string {
-  const modelName = model.trim().split("/").filter(Boolean).at(-1) ?? "";
-  const base = (modelName.toLowerCase() === "default" ? "model" : modelName).slice(0, 48);
-  if (!base) return "";
-
-  const existing = new Set(
-    presets.filter((preset) => !preset.is_default).map((preset) => preset.name.toLowerCase()),
-  );
-  if (!existing.has(base.toLowerCase())) return base;
-
-  for (let index = 2; ; index += 1) {
-    const suffix = ` ${index}`;
-    const candidate = `${base.slice(0, 48 - suffix.length)}${suffix}`;
-    if (!existing.has(candidate.toLowerCase())) return candidate;
-  }
-}
-
 export const DEFAULT_AGENT_SETTINGS_DRAFT: AgentSettingsDraft = {
   model: "",
   provider: "",
@@ -103,12 +91,13 @@ export const DEFAULT_AGENT_SETTINGS_DRAFT: AgentSettingsDraft = {
   contextWindowTokens: 200_000,
   temperature: 0.1,
   reasoningEffort: "",
+  codexFastMode: null,
+  supportsImages: true,
   api: null,
   extraHeaders: "",
   extraQuery: "",
   extraBody: "",
   timezone: "UTC",
-  toolHintMaxLength: 40,
 };
 
 export function agentDraftFromPayload(
@@ -130,23 +119,26 @@ export function agentDraftFromPayload(
     ),
     temperature: activePreset?.temperature ?? payload.agent.temperature,
     reasoningEffort: activePreset?.reasoning_effort ?? "",
+    codexFastMode: activePreset?.codex_fast_mode ?? null,
+    supportsImages: (activePreset ? activePreset.supports_images : payload.agent.supports_images) ?? true,
     api: activePreset ? activePreset.api ?? null : payload.agent.api ?? null,
     extraHeaders: providerJsonValue(activePreset?.extra_headers),
     extraQuery: providerJsonValue(activePreset?.extra_query),
     extraBody: providerJsonValue(activePreset?.extra_body),
     timezone: payload.agent.timezone,
-    toolHintMaxLength: payload.agent.tool_hint_max_length,
   };
 }
 
 export function ModelPresetDeleteDialog({
   preset,
   deleting,
+  error,
   onOpenChange,
   onConfirm,
 }: {
   preset: SettingsPayload["model_presets"][number] | null;
   deleting: boolean;
+  error?: string | null;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
 }) {
@@ -154,8 +146,8 @@ export function ModelPresetDeleteDialog({
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
   return (
-    <Dialog open={preset !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[440px]">
+    <Dialog open={preset !== null} onOpenChange={(open) => { if (open || !deleting) onOpenChange(open); }}>
+      <DialogContent showCloseButton={!deleting} className="max-w-[440px]">
         <DialogHeader className="text-left">
           <DialogTitle>
             {tx("settings.models.deletePresetTitle", "Delete model preset?")}
@@ -168,6 +160,9 @@ export function ModelPresetDeleteDialog({
             )}
           </DialogDescription>
         </DialogHeader>
+        <AnimatedPresencePanel open={Boolean(error)}>
+          <p role="alert" className="break-words text-sm text-destructive">{error}</p>
+        </AnimatedPresencePanel>
         <DialogFooter>
           <Button
             type="button"
@@ -184,7 +179,7 @@ export function ModelPresetDeleteDialog({
             onClick={onConfirm}
           >
             {deleting ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+              <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
             ) : null}
             {deleting
               ? tx("settings.actions.deleting", "Deleting...")
@@ -197,11 +192,15 @@ export function ModelPresetDeleteDialog({
 }
 
 export function ModelsSettings({
+  editCompletion: edits,
   token,
   form,
   setForm,
   editingPresetName,
+  presetPreview,
+  imageInputPreset,
   presetNameError,
+  error,
   settings,
   dirty,
   creating,
@@ -226,11 +225,15 @@ export function ModelsSettings({
   onSelectConfiguration,
   onDeleteConfiguration,
 }: {
+  editCompletion: EditCompletion;
   token: string;
   form: AgentSettingsDraft;
   setForm: Dispatch<SetStateAction<AgentSettingsDraft>>;
   editingPresetName: string;
+  presetPreview?: PresetListPreview | null;
+  imageInputPreset?: string;
   presetNameError: string | null;
+  error?: string | null;
   settings: SettingsPayload;
   dirty: boolean;
   creating: boolean;
@@ -246,7 +249,7 @@ export function ModelsSettings({
   onAddProvider: (trigger: HTMLButtonElement | null, onAdded: (provider: string) => void) => void;
   onConfigureProvider: (provider: string, trigger: HTMLButtonElement | null) => void;
   onManageProviders: (trigger: HTMLButtonElement) => void;
-  onSave: () => void;
+  onSave: () => boolean | void | Promise<boolean | void>;
   onSaveRequestSettings: (values: Partial<RequestParameterDraft>) => Promise<void>;
   onMigrate: () => void;
   onBeginCreate: () => void;
@@ -256,11 +259,10 @@ export function ModelsSettings({
   onDeleteConfiguration: (preset: SettingsPayload["model_presets"][number], onDeleted: () => void) => void;
 }) {
   const { t } = useTranslation();
-  useAutoSave(form, dirty, saving, onSave, !creating && !!form.model.trim());
+  const motionAllowed = useMotionAllowed();
   const tx = (key: string, fallback: string, values?: Record<string, unknown>) =>
     t(key, { defaultValue: fallback, ...(values ?? {}) });
   const [editorOpen, setEditorOpen] = useState(false);
-  const [hideEditorReturnFocus, setHideEditorReturnFocus] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const resolvedAutomaticAPI = useAutomaticModelAPI({
     token,
@@ -268,13 +270,16 @@ export function ModelsSettings({
     model: form.model,
     reasoningEffort: form.reasoningEffort,
     providers: settings.providers,
-    supported: settings.model_api_resolution_supported === true,
     editorOpen: editorOpen && advancedOpen,
   });
   const editorTriggerRef = useRef<HTMLElement | null>(null);
   const presetNameInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLButtonElement>(null);
+  const openedImagePreset = useRef<string>();
+  const focusImageInput = useRef(false);
   const suggestedPresetNameRef = useRef<string | null>(null);
   const presetContextInitializedRef = useRef(false);
+  const presetMaxTokensEditedRef = useRef(false);
   const [editorRowKey, setEditorRowKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -284,14 +289,25 @@ export function ModelsSettings({
     if (!creating) {
       suggestedPresetNameRef.current = null;
       presetContextInitializedRef.current = false;
+      presetMaxTokensEditedRef.current = false;
     }
   }, [creating]);
   const namedPresets = settings.model_presets.filter((preset) => !preset.is_default);
   const namedPresetsByName = new Map(namedPresets.map((preset) => [preset.name, preset]));
-  const unorderedPresets = namedPresets.filter((preset) => !callOrder.includes(preset.name));
+  const selectedPreset = namedPresetsByName.get(editingPresetName) ?? null;
+  let visibleOrder = callOrder;
+  if (presetPreview) {
+    const { previousName, preset } = presetPreview;
+    if (previousName) namedPresetsByName.delete(previousName);
+    if (preset) namedPresetsByName.set(preset.name, preset);
+    visibleOrder = previousName === null && preset && !callOrder.includes(preset.name)
+      ? [...callOrder, preset.name]
+      : callOrder.flatMap(name => name !== previousName ? [name] : preset ? [preset.name] : []);
+  }
+  const unorderedPresets = [...namedPresetsByName.values()].filter((preset) => !visibleOrder.includes(preset.name));
   const callOrderOccurrences = new Map<string, number>();
   const presetRows = [
-    ...callOrder.map((name, orderIndex) => {
+    ...visibleOrder.map((name, orderIndex) => {
       const occurrence = callOrderOccurrences.get(name) ?? 0;
       callOrderOccurrences.set(name, occurrence + 1);
       return {
@@ -308,17 +324,33 @@ export function ModelsSettings({
       preset,
     })),
   ];
-  const selectedPreset = namedPresetsByName.get(editingPresetName) ?? null;
   const activeEditorRowKey =
     editorRowKey ??
     presetRows.find((row) => row.name === selectedPreset?.name)?.key ??
     null;
   useEffect(() => {
     setAdvancedOpen(false);
-  }, [editorOpen, selectedPreset?.name]);
+  }, [editorOpen, edits.identity]);
 
   const configuredProviders = settings.providers.filter((provider) => provider.configured);
   const selectedProvider = settings.providers.find((provider) => provider.name === form.provider);
+  const savedSpeed = form.provider === selectedPreset?.provider && form.model === selectedPreset.model
+    ? selectedPreset.model_options?.codex_fast_mode : undefined;
+  const speedProvider = selectedProvider ?? (savedSpeed
+    ? settings.providers.find((provider) => provider.name === selectedPreset?.resolved_provider)
+    : undefined);
+  const supportsCodexSpeed = selectedProvider?.codex_fast_mode_supported || !!savedSpeed;
+  const speedTier = supportsCodexSpeed
+    ? { ...speedProvider?.extra_body, ...parseProviderObject(form.extraBody) }.service_tier
+    : undefined;
+  const shownSpeed = form.codexFastMode ?? (speedTier === "ultrafast" ? speedTier : speedTier === "priority");
+  const { payload: speedCatalog } = useProviderModelCatalog({
+    revision: speedProvider ?? settings, token, provider: speedProvider?.name ?? "", enabled: false,
+  });
+  const supportsUltrafast = (model: string) => codexUltrafastSupported(speedCatalog, model,
+    speedProvider?.codex_ultrafast_models?.includes(codexModelKey(model))
+      ?? (model === form.model ? savedSpeed?.ultrafast_supported : undefined),
+  );
   const selectableProviders = uniqueProviders([
     ...configuredProviders,
     ...(selectedProvider ? [selectedProvider] : []),
@@ -331,6 +363,7 @@ export function ModelsSettings({
     ? form.provider
     : "";
   const selectProvider = (provider: string) => {
+    edits.complete();
     const clearSuggestedName =
       creating &&
       provider !== form.provider &&
@@ -345,6 +378,7 @@ export function ModelsSettings({
       extraHeaders: provider === prev.provider ? prev.extraHeaders : "",
       extraQuery: provider === prev.provider ? prev.extraQuery : "",
       extraBody: provider === prev.provider ? prev.extraBody : "",
+      codexFastMode: provider === prev.provider ? prev.codexFastMode : null,
       modelPreset: clearSuggestedName ? "" : prev.modelPreset,
     }));
   };
@@ -364,30 +398,25 @@ export function ModelsSettings({
     form.maxTokens <= 0 ||
     !Number.isSafeInteger(form.contextWindowTokens) ||
     form.contextWindowTokens <= 0 ||
+    !Number.isFinite(form.temperature) ||
     form.temperature < 0 ||
     form.temperature > 2;
   const selectedPresetReferenced = Boolean(
     selectedPreset && callOrder[0] === selectedPreset.name,
   );
+  const presetSaved = !creating && !dirty;
   const callOrderBusy = orderSaving || saving;
   const presetDrag = useModelPresetDrag({
     keys: presetRows.filter((row) => row.orderIndex >= 0).map((row) => row.key),
     disabled: callOrderBusy,
     onReorder: (keys) => onChangeCallOrder(keys.map((key) => presetRows.find((row) => row.key === key)!.name)),
   });
-  const selectPreset = (
+  const openPreset = (
     preset: SettingsPayload["model_presets"][number],
     rowKey: string,
   ) => {
-    setHideEditorReturnFocus(false);
-    editorTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const toggleCurrentPreset =
-      !creating && selectedPreset?.name === preset.name && activeEditorRowKey === rowKey;
+    if (preset === presetPreview?.preset) return;
     onSelectConfiguration(preset.name);
-    if (toggleCurrentPreset) {
-      setEditorOpen((open) => !open);
-      return;
-    }
     setForm((prev) => ({
       ...prev,
       modelPreset: preset.name,
@@ -397,6 +426,8 @@ export function ModelsSettings({
       contextWindowTokens: normalizeContextWindowTokens(preset.context_window_tokens),
       temperature: preset.temperature,
       reasoningEffort: preset.reasoning_effort ?? "",
+      codexFastMode: preset.codex_fast_mode ?? null,
+      supportsImages: preset.supports_images ?? true,
       api: preset.api ?? null,
       extraHeaders: providerJsonValue(preset.extra_headers),
       extraQuery: providerJsonValue(preset.extra_query),
@@ -405,6 +436,27 @@ export function ModelsSettings({
     setEditorRowKey(rowKey);
     setEditorOpen(true);
   };
+  const selectPreset = async (
+    preset: SettingsPayload["model_presets"][number],
+    rowKey: string,
+  ) => {
+    editorTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (edits.needsCompletion() && !(await edits.commit())) return;
+    if (!creating && selectedPreset?.name === preset.name && activeEditorRowKey === rowKey) {
+      setEditorOpen((open) => !open);
+    } else {
+      openPreset(preset, rowKey);
+    }
+  };
+
+  useEffect(() => {
+    if (openedImagePreset.current === imageInputPreset) return;
+    const row = presetRows.find(({ name }) => name === imageInputPreset);
+    openedImagePreset.current = imageInputPreset;
+    if (!row?.preset) return;
+    focusImageInput.current = true;
+    openPreset(row.preset, row.key);
+  });
 
   const moveCallOrderItem = (index: number, offset: -1 | 1) => {
     if (callOrderBusy) return;
@@ -458,7 +510,7 @@ export function ModelsSettings({
                 "border-destructive/70 focus-visible:border-destructive focus-visible:ring-destructive/25",
             )}
           />
-          {presetNameError ? (
+          <AnimatedPresencePanel open={Boolean(presetNameError)}>
             <p
               id="model-preset-name-error"
               role="alert"
@@ -466,7 +518,7 @@ export function ModelsSettings({
             >
               {presetNameError}
             </p>
-          ) : null}
+          </AnimatedPresencePanel>
         </div>
       </SettingsRow>
       <SettingsRow title={t("settings.rows.provider")}>
@@ -480,7 +532,7 @@ export function ModelsSettings({
           onChange={selectProvider}
         />
       </SettingsRow>
-      {selectedProviderNeedsSignIn ? (
+      <AnimatedPresencePanel open={Boolean(selectedProviderNeedsSignIn)}>
         <SettingsRow
           title={tx("settings.oauth.signInRequired", "Sign in required")}
           description={tx(
@@ -496,14 +548,14 @@ export function ModelsSettings({
             className="rounded-full"
           >
             {selectedProviderSigningIn ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+              <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
             ) : null}
             {selectedProviderSigningIn
               ? tx("settings.oauth.signingIn", "Signing in...")
               : tx("settings.oauth.signIn", "Sign in")}
           </Button>
         </SettingsRow>
-      ) : null}
+      </AnimatedPresencePanel>
       <SettingsRow title={t("settings.rows.model")}>
         <ModelIdPicker
           token={token}
@@ -514,7 +566,9 @@ export function ModelsSettings({
           onProviderOAuthLogin={onProviderOAuthLogin}
           providerSigningIn={selectedProviderSigningIn}
           onChange={(model, info) => {
+            edits.complete();
             const contextWindow = info?.context_window;
+            const maxOutputTokens = info?.max_output_tokens;
             const initializeContext = creating && !presetContextInitializedRef.current
               && typeof contextWindow === "number" && Number.isSafeInteger(contextWindow) && contextWindow > 0;
             if (creating) presetContextInitializedRef.current = true;
@@ -522,21 +576,42 @@ export function ModelsSettings({
               creating &&
               (!form.modelPreset.trim() || form.modelPreset === suggestedPresetNameRef.current);
             const suggestion = canSuggestName
-              ? suggestedPresetName(model, settings.model_presets)
+              ? suggestedPresetName(model, namedPresets.map((preset) => preset.name))
               : "";
             if (canSuggestName) suggestedPresetNameRef.current = suggestion;
             setForm((prev) => ({
               ...prev,
               model,
               contextWindowTokens: initializeContext ? contextWindow : prev.contextWindowTokens,
+              maxTokens: creating && !presetMaxTokensEditedRef.current
+                && typeof maxOutputTokens === "number" && Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0
+                ? Math.min(prev.maxTokens, maxOutputTokens) : prev.maxTokens,
               api: model === prev.model ? prev.api : null,
+              codexFastMode: prev.codexFastMode === "ultrafast" && model !== prev.model && !supportsUltrafast(model)
+                ? null : prev.codexFastMode,
               modelPreset: canSuggestName ? suggestion : prev.modelPreset,
             }));
           }}
         />
       </SettingsRow>
+      <SettingsRow
+        title={t("settings.models.imageInput")}
+        description={t("settings.models.imageInputHelp")}
+      >
+        <ToggleButton
+          ref={imageInputRef}
+          checked={form.supportsImages}
+          label={t("settings.models.imageInput")}
+          disabled={saving || creatingSaving}
+          onChange={(supportsImages) => {
+            edits.complete();
+            setForm((prev) => ({ ...prev, supportsImages }));
+          }}
+        />
+      </SettingsRow>
       <SettingsRow title={tx("settings.models.reasoningEffort", "Reasoning effort")}>
         <ReasoningEffortPicker
+          onSelect={edits.complete}
           token={token}
           provider={selectedProvider ?? settings.providers.find((provider) => provider.name === selectedPreset?.resolved_provider)}
           model={form.model}
@@ -546,7 +621,26 @@ export function ModelsSettings({
           onChange={(reasoningEffort) => setForm((prev) => ({ ...prev, reasoningEffort }))}
         />
       </SettingsRow>
-      <Dialog open={advancedOpen} onOpenChange={setAdvancedOpen}>
+      <AnimatedPresencePanel open={Boolean(supportsCodexSpeed)}>
+        <SettingsRow
+          title={t("thread.composer.modelOptions.codexFast")}
+          description={t("settings.providers.capabilityFastModeHelp")}
+        >
+          <CodexSpeedControl
+            value={shownSpeed}
+            ultrafastSupported={supportsUltrafast(form.model)}
+            onChange={(codexFastMode) => {
+              edits.complete();
+              setForm((prev) => ({ ...prev, codexFastMode }));
+            }}
+          />
+        </SettingsRow>
+      </AnimatedPresencePanel>
+      <Dialog open={advancedOpen} onOpenChange={(open) => {
+        if (!open && !creating && edits.needsCompletion()) {
+          void edits.commit().then((saved) => { if (saved) setAdvancedOpen(false); });
+        } else setAdvancedOpen(open);
+      }}>
         <DialogTrigger asChild>
           <button
             type="button"
@@ -558,10 +652,10 @@ export function ModelsSettings({
               </span>
               <span className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] tabular-nums text-muted-foreground">
                 <span>{tx("settings.models.contextSummary", "Context {{context}}", {
-                  context: Number.isFinite(form.contextWindowTokens) ? formatModelContextWindow(form.contextWindowTokens) : "—",
+                  context: Number.isFinite(form.contextWindowTokens) ? formatModelContextWindow(form.contextWindowTokens) : "-",
                 })}</span>{" "}
                 <span>{tx("settings.models.outputSummary", "Max {{max}} tokens", {
-                  max: Number.isFinite(form.maxTokens) ? formatContextWindow(form.maxTokens) : "—",
+                  max: Number.isFinite(form.maxTokens) ? formatContextWindow(form.maxTokens) : "-",
                 })}</span>
               </span>
             </span>
@@ -592,26 +686,28 @@ export function ModelsSettings({
               temperature={form.temperature}
               onChange={(value) => {
                 if (creating && value.contextWindowTokens !== undefined) presetContextInitializedRef.current = true;
+                if (creating && value.maxTokens !== undefined) presetMaxTokensEditedRef.current = true;
                 setForm((prev) => ({ ...prev, ...value }));
               }}
             />
-            {settings.model_request_overrides_supported && (
-              <div className="settings-list-inset space-y-3 py-3">
-                <p className="text-[13px] text-muted-foreground">{t("settings.models.requestOverridesHint")}</p>
-                <ProviderParameterFields
-                  inherit
-                  draft={creating}
-                  disabled={saving || (!creating && dirty)}
-                  onSave={creating ? undefined : onSaveRequestSettings}
-                  fields={(selectedProvider ?? settings.providers.find(
-                    (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
-                  ))?.advanced_fields ?? []}
-                  form={form}
-                  onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
-                />
-              </div>
-            )}
+            <div className="settings-list-inset space-y-3 py-3">
+              <p className="text-[13px] text-muted-foreground">{t("settings.models.requestOverridesHint")}</p>
+              <ProviderParameterFields
+                inherit
+                draft={creating}
+                disabled={saving || (!creating && dirty)}
+                onSave={creating ? undefined : onSaveRequestSettings}
+                fields={(selectedProvider ?? settings.providers.find(
+                  (provider) => provider.name === (resolvedAutomaticAPI?.provider ?? selectedPreset?.resolved_provider),
+                ))?.advanced_fields ?? []}
+                form={form}
+                onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
+              />
+            </div>
           </div>
+          <AnimatedPresencePanel open={Boolean(error)}>
+            <p role="alert" className="settings-list-inset pb-4 text-[13px] text-destructive">{error}</p>
+          </AnimatedPresencePanel>
         </DialogContent>
       </Dialog>
       <div className="settings-list-inset flex min-h-[58px] flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -662,24 +758,27 @@ export function ModelsSettings({
             ) : null}
           </div>
         ) : null}
-        <div className="flex items-center justify-end gap-3">
-          <Button
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <SettingsSaveButton
             size="sm"
             variant="outline"
             className="rounded-full"
-            disabled={
-              (!creating && !dirty) ||
-              !selectedProviderConfigured ||
-              modelFieldsMissing ||
-              saving ||
-              orderSaving
-            }
-            onClick={onSave}
+            disabled={saving || orderSaving || creatingSaving || presetSaved}
+            reason={presetNameError || (!selectedProviderConfigured ? t("settings.models.providerSetupRequired")
+              : modelFieldsMissing && t("settings.models.checkPresetFields", "Check the preset name, provider, model, token limits, and temperature."))}
+            onSave={async () => {
+              if (!creating) {
+                await edits.commit();
+              } else if (await onSave()) {
+                setEditorOpen(false);
+                setEditorRowKey(null);
+              }
+            }}
           >
             {saving || creatingSaving
               ? tx("settings.actions.saving", "Saving...")
-              : tx("settings.actions.savePreset", "Save")}
-          </Button>
+              : presetSaved ? t("settings.models.presetCreated") : tx("settings.actions.savePreset", "Save")}
+          </SettingsSaveButton>
         </div>
       </div>
     </div>
@@ -687,10 +786,16 @@ export function ModelsSettings({
 
   const showMigration = !settings.model_call_order_editable
     && settings.model_configuration_migratable !== false;
+  const openNewPreset = (trigger: HTMLElement) => {
+    editorTriggerRef.current = trigger;
+    setEditorRowKey(null);
+    setEditorOpen(true);
+    onBeginCreate();
+  };
 
   return (
     <div className="settings-stack">
-      <section>
+      <section data-settings-target="models:presets">
         <SettingsSectionTitle>{t("settings.models.presets")}</SettingsSectionTitle>
         {showMigration ? (
           <SettingsGroup>
@@ -719,7 +824,7 @@ export function ModelsSettings({
                 onClick={onMigrate}
               >
                 {migrationSaving ? (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
                 ) : null}
                 {migrationSaving
                   ? tx("settings.models.converting", "Converting...")
@@ -758,12 +863,12 @@ export function ModelsSettings({
                         onDragStart={(event) => event.preventDefault()}
                         aria-label={ordered ? `${name}. ${t("settings.models.dragToReorder")}` : name}
                         data-testid={`model-call-order-row-${name}`}
+                        data-settings-target={`models:preset:${name}`}
+                        data-settings-highlight-host=""
                         onPointerDown={(event) => {
-                          setHideEditorReturnFocus(false);
                           presetDrag.start(event, key);
                         }}
                         onKeyDown={(event) => {
-                          if (event.key !== "Escape") setHideEditorReturnFocus(false);
                           if (event.currentTarget !== event.target) return;
                           if (ordered && event.key === "ArrowUp") {
                             event.preventDefault();
@@ -782,18 +887,18 @@ export function ModelsSettings({
                           ordered && (callOrderBusy ? "cursor-wait" : "cursor-grab active:cursor-grabbing"),
                           !isDragging && "settings-hover",
                           isSelected && "bg-muted/45",
-                          !hideEditorReturnFocus && "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                         )}
                       >
                         <div className="contents">
+                          <TruncatedLabelsHint>
                           <button
                             type="button"
                             aria-pressed={selectedPreset?.name === name}
                             aria-haspopup="dialog"
                             disabled={!preset}
                             onClick={() => preset && selectPreset(preset, key)}
-                            className={cn("col-span-2 grid min-w-0 grid-cols-subgrid items-center rounded-control text-left outline-none",
-                              !hideEditorReturnFocus && "focus-visible:ring-2 focus-visible:ring-ring")}
+                            className="col-span-2 grid min-w-0 grid-cols-subgrid items-center rounded-control text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             {presetConfigured ? (
                               <span className={cn("relative aspect-square min-w-8", primary ? "w-[calc(var(--preset-title-size)*1.375+1.5rem)]" : "h-8")}>
@@ -808,9 +913,35 @@ export function ModelsSettings({
                             )}
                             <span className="min-w-0 flex-1">
                               <span className="flex min-w-0 items-center gap-x-2">
-                                <TruncatedTextTooltip text={name} className={cn("font-medium text-foreground",
-                                  primary ? "text-[length:var(--preset-title-size)] leading-snug tracking-tight" : "text-[14px]")} />
-                                {primary ? (
+                                <span className={cn("min-w-0 truncate font-medium text-foreground",
+                                  primary ? "text-[length:var(--preset-title-size)] leading-snug tracking-tight" : "text-[14px]")}>{name}</span>
+                                {motionAllowed ? (
+                                  <AnimatePresence mode="popLayout" initial={false}>
+                                    {primary ? (
+                                      <motion.span
+                                        key="primary"
+                                        initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                                        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                                        exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                                        transition={BLUR_MORPH_TRANSITION}
+                                        className="shrink-0 whitespace-nowrap"
+                                      >
+                                        <StatusPill tone="success">{t("settings.models.primary")}</StatusPill>
+                                      </motion.span>
+                                    ) : !ordered ? (
+                                      <motion.span
+                                        key="disabled"
+                                        initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                                        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+                                        exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+                                        transition={BLUR_MORPH_TRANSITION}
+                                        className="shrink-0 text-[11px] leading-5 text-muted-foreground"
+                                      >
+                                        {t("settings.models.disabled")}
+                                      </motion.span>
+                                    ) : null}
+                                  </AnimatePresence>
+                                ) : primary ? (
                                   <span className="shrink-0 whitespace-nowrap"><StatusPill tone="success">{t("settings.models.primary")}</StatusPill></span>
                                 ) : !ordered ? (
                                   <span className="text-[11px] leading-5 text-muted-foreground">
@@ -819,16 +950,16 @@ export function ModelsSettings({
                                 ) : null}
                               </span>
                               {preset ? (
-                                <TruncatedTextTooltip
-                                  text={primary
-                                    ? `${preset.model}  ${formatModelContextWindow(preset.context_window_tokens)}  ${preset.reasoning_effort || t("settings.values.default")}`
-                                    : preset.model}
-                                  className={cn("mt-1 block whitespace-pre text-muted-foreground", primary ? "text-[13px] leading-5" : "text-[12px]")} />
+                                <span className={cn("mt-1 flex min-w-0 items-baseline gap-2 text-muted-foreground", primary ? "text-[13px] leading-5" : "text-[12px]")}>
+                                  <span className="min-w-0 truncate">{preset.model}</span>
+                                  <span className="max-w-[75%] shrink-0 truncate whitespace-pre">{formatModelContextWindow(preset.context_window_tokens)}{"  "}{preset.reasoning_effort || t("settings.values.default")}</span>
+                                </span>
                               ) : null}
                             </span>
                           </button>
+                          </TruncatedLabelsHint>
                           <Button type="button" variant="link" size="sm"
-                            className="h-auto px-0 text-[13px] font-normal text-muted-foreground hover:text-foreground hover:no-underline"
+                            className="[@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:min-w-12 h-auto px-0 text-[13px] font-normal text-muted-foreground hover:text-foreground hover:no-underline"
                             disabled={!preset}
                             onClick={() => preset && selectPreset(preset, key)}>
                             <span className="sr-only sm:not-sr-only">{t("settings.configure")}</span>
@@ -866,44 +997,59 @@ export function ModelsSettings({
           </div>
         ) : (
           <SettingsGroup>
-            <div className="settings-list-inset py-8">
-              <p className="text-[14px] font-medium text-foreground">{t("settings.models.noPresets")}</p>
-              <p className="mt-2 text-[13px] leading-5 text-muted-foreground">{t("settings.models.newPresetHelp")}</p>
-            </div>
+            <button
+              type="button"
+              data-settings-target="models:new-preset"
+              data-settings-highlight-host=""
+              disabled={callOrderBusy}
+              aria-label={tx("settings.models.newPreset", "New preset")}
+              onClick={(event) => openNewPreset(event.currentTarget)}
+              className="settings-list-inset group flex w-full items-center gap-4 py-7 text-left transition-colors settings-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            >
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-dashed border-border/80 bg-muted/40 text-muted-foreground transition-colors group-hover:border-foreground/30 group-hover:bg-muted/70 group-hover:text-foreground">
+                <Plus className="h-5 w-5" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-medium text-foreground">
+                  {tx("settings.models.newPreset", "New preset")}
+                </span>
+                <span className="mt-1 block text-[13px] leading-5 text-muted-foreground">
+                  {t("settings.models.newPresetHelp")}
+                </span>
+              </span>
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground motion-reduce:transition-none"
+                aria-hidden
+              />
+            </button>
           </SettingsGroup>
         )}
         <div className="settings-footer flex flex-wrap justify-end gap-2">
-          {orderSaving ? (
-            <span role="status" className="order-last w-full text-[12px] text-muted-foreground">
+          <AnimatedPresencePanel open={orderSaving} className="order-last w-full">
+            <span role="status" className="block w-full text-[12px] text-muted-foreground">
               <SettingsStatusMessage>
                 <span className="inline-flex items-center gap-1.5">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  <LoadingRing className="h-3.5 w-3.5" />
                   {t("settings.actions.saving")}
                 </span>
               </SettingsStatusMessage>
             </span>
-          ) : null}
-          {!showMigration ? (
+          </AnimatedPresencePanel>
+          {!showMigration && presetRows.length > 0 ? (
             <Button
               type="button"
               variant="link"
               size="sm"
-              className={cn("mr-auto h-11 gap-2 text-[13px] font-normal text-muted-foreground hover:font-semibold hover:text-orange-700 hover:no-underline dark:hover:text-orange-400 sm:h-9",
-                hideEditorReturnFocus && "focus-visible:ring-0 focus-visible:ring-offset-0")}
-              onKeyDown={(event) => { if (event.key !== "Escape") setHideEditorReturnFocus(false); }}
+              data-settings-target="models:new-preset"
+              className="mr-auto h-11 gap-2 text-[13px] font-normal text-muted-foreground hover:font-semibold hover:text-orange-700 hover:no-underline dark:hover:text-orange-400 sm:h-9"
               disabled={callOrderBusy}
-              onClick={(event) => {
-                editorTriggerRef.current = event.currentTarget;
-                setHideEditorReturnFocus(false);
-                setEditorRowKey(null);
-                setEditorOpen(true);
-                onBeginCreate();
-              }}
+              onClick={(event) => openNewPreset(event.currentTarget)}
             >
               {tx("settings.models.newPreset", "New preset")}
             </Button>
           ) : null}
           <Button type="button" variant="link" size="sm"
+            data-settings-target="models:providers"
             className="h-11 shrink-0 text-[13px] font-normal text-muted-foreground hover:font-semibold hover:text-orange-700 hover:no-underline dark:hover:text-orange-400 sm:h-9"
             onClick={(event) => onManageProviders(event.currentTarget)}>
             {t("settings.providers.manageProviders")}
@@ -911,12 +1057,22 @@ export function ModelsSettings({
         </div>
       </section>
       <Dialog open={editorOpen && (creating || selectedPreset !== null)} onOpenChange={(open) => {
-        setEditorOpen(open);
-        if (!open && creating) onCancelCreate();
+        if (!open && !creating && edits.needsCompletion()) {
+          void edits.commit().then((saved) => { if (saved) setEditorOpen(false); });
+        } else {
+          setEditorOpen(open);
+          if (!open && creating) onCancelCreate();
+        }
       }}>
         <DialogContent aria-describedby={undefined}
-          onEscapeKeyDown={() => setHideEditorReturnFocus(true)}
+          onChangeCapture={edits.onChangeCapture} onFocusCapture={edits.onFocusCapture}
+          onBlurCapture={edits.onBlurCapture}
           className="relative max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none gap-0 overflow-y-auto p-0"
+          onOpenAutoFocus={focusImageInput.current ? (event) => {
+            focusImageInput.current = false;
+            event.preventDefault();
+            imageInputRef.current?.focus();
+          } : undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             editorTriggerRef.current?.focus();
@@ -925,6 +1081,9 @@ export function ModelsSettings({
             {creating ? tx("settings.models.newPreset", "New model preset") : selectedPreset?.name}
           </DialogTitle>
           <div className="settings-grid !px-0 pt-8">{renderPresetEditor()}</div>
+          <AnimatedPresencePanel open={Boolean(error && !advancedOpen)}>
+            <p role="alert" className="settings-list-inset pb-4 text-[13px] text-destructive">{error}</p>
+          </AnimatedPresencePanel>
         </DialogContent>
       </Dialog>
     </div>
@@ -951,6 +1110,7 @@ function ModelAdvancedFields({
 }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
+  const [temperatureDraft, setTemperatureDraft] = useState<{ text: string; value: number } | null>(null);
   return (
     <>
       <ModelTokenBudgetRow
@@ -965,10 +1125,13 @@ function ModelAdvancedFields({
           min={0}
           max={2}
           step={0.1}
-          value={temperature}
+          value={temperatureDraft && Object.is(temperatureDraft.value, temperature) ? temperatureDraft.text : temperature}
+          aria-invalid={!Number.isFinite(temperature) || temperature < 0 || temperature > 2}
           onChange={(event) => {
-            const value = Number(event.target.value);
-            if (Number.isFinite(value)) onChange({ temperature: value });
+            const text = event.target.value;
+            const value = text.trim() ? Number(text) : Number.NaN;
+            setTemperatureDraft({ text, value });
+            onChange({ temperature: value });
           }}
           className="h-9 text-[13px]"
         />
@@ -1036,10 +1199,8 @@ function uniqueProviders(
 function modelPresetProviderKey(
   preset: SettingsPayload["model_presets"][number],
   settings: SettingsPayload,
-  options: { draftProvider?: string } = {},
 ): string {
-  const provider = options.draftProvider ?? preset.provider;
-  if (provider === "auto") {
+  if (preset.provider === "auto") {
     return (
       preset.resolved_provider ||
       settings.agent.resolved_provider ||
@@ -1047,5 +1208,5 @@ function modelPresetProviderKey(
       preset.provider
     );
   }
-  return provider;
+  return preset.provider;
 }

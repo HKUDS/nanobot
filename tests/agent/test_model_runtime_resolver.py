@@ -34,38 +34,57 @@ def _runtime(provider: MagicMock | None = None) -> LLMRuntime:
     )
 
 
-def test_runtime_captures_generation_and_is_immutable() -> None:
+def test_runtime_snapshot_and_default_selection_immutability() -> None:
+    # Captures generation settings immutably
     provider = _provider(temperature=0.2, max_tokens=2048, reasoning_effort="low")
     runtime = _runtime(provider)
-
     provider.generation = GenerationSettings(temperature=0.9, max_tokens=99)
 
     assert runtime.generation == GenerationSettings(0.2, 2048, "low")
     with pytest.raises(FrozenInstanceError):
         runtime.model = "changed"  # type: ignore[misc]
 
-
-def test_provider_snapshot_has_one_canonical_runtime_conversion() -> None:
-    provider = _provider(temperature=0.3, max_tokens=4096)
+    # Canonical provider snapshot -> runtime conversion
+    snap_provider = _provider(temperature=0.3, max_tokens=4096)
     snapshot = ProviderSnapshot(
-        provider=provider,
+        provider=snap_provider,
         model="snapshot-model",
         context_window_tokens=32_768,
         signature=("snapshot-model", "openai"),
         model_preset="fast",
     )
+    converted = runtime_from_provider_snapshot(snapshot)
+    assert converted.provider is snap_provider
+    assert converted.model == "snapshot-model"
+    assert converted.generation == GenerationSettings(0.3, 4096, None)
+    assert converted.context_window_tokens == 32_768
+    assert converted.model_preset == "fast"
+    assert converted.snapshot_signature == snapshot.signature
 
-    runtime = runtime_from_provider_snapshot(snapshot)
+    # Model override derives without mutating default runtime
+    initial = _runtime()
+    resolver = ModelRuntimeResolver(initial)
+    override = resolver.resolve_override(model="override-model", model_preset=None)
+    assert override is not None
+    assert override.model == "override-model"
+    assert override.provider is initial.provider
+    assert override.generation is initial.generation
+    assert resolver.runtime is initial
 
-    assert runtime.provider is provider
-    assert runtime.model == "snapshot-model"
-    assert runtime.generation == GenerationSettings(0.3, 4096, None)
-    assert runtime.context_window_tokens == 32_768
-    assert runtime.model_preset == "fast"
-    assert runtime.snapshot_signature == snapshot.signature
+    # select_model / select_context_window mutates only resolver's default selection
+    selected_model = resolver.select_model("next-model")
+    selected_window = resolver.select_context_window(65_536)
+    assert selected_model.model == "next-model"
+    assert selected_window.model == "next-model"
+    assert selected_window.context_window_tokens == 65_536
+    assert resolver.runtime is selected_window
+    assert resolver.model_preset is None
+    assert initial.model == "base-model"
+    assert initial.context_window_tokens == 10_000
 
 
-def test_resolver_resolves_preset_without_mutating_selected_runtime() -> None:
+def test_resolver_preset_resolution_caching_catalog_and_readonly() -> None:
+    # Resolves preset without mutating selected runtime
     initial = _runtime()
     preset_provider = _provider(temperature=0.5, max_tokens=512)
     preset = ModelPresetConfig(
@@ -84,9 +103,7 @@ def test_resolver_resolves_preset_without_mutating_selected_runtime() -> None:
             signature=(name, preset.model),
         ),
     )
-
     resolved = resolver.resolve_preset("fast")
-
     assert resolved.model == "fast-model"
     assert resolved.model_preset == "fast"
     assert resolver.runtime is initial
@@ -94,14 +111,11 @@ def test_resolver_resolves_preset_without_mutating_selected_runtime() -> None:
     assert initial.provider.generation == GenerationSettings(0.1, 1024, None)
     assert resolved.generation == GenerationSettings(0.5, 512, None)
 
-
-def test_resolver_reuses_preset_until_runtime_config_is_invalidated() -> None:
-    initial = _runtime()
-    preset = ModelPresetConfig(model="fast-model")
+    # Reuses cached preset until invalidated
     load_count = 0
     preset_signature = ("fast-model", "auto", "initial")
 
-    def load_preset(_name: str) -> ProviderSnapshot:
+    def load_cached(_name: str) -> ProviderSnapshot:
         nonlocal load_count
         load_count += 1
         return ProviderSnapshot(
@@ -111,108 +125,85 @@ def test_resolver_reuses_preset_until_runtime_config_is_invalidated() -> None:
             signature=preset_signature,
         )
 
-    resolver = ModelRuntimeResolver(
-        initial,
-        model_presets={"fast": preset},
-        preset_snapshot_loader=load_preset,
+    cached_resolver = ModelRuntimeResolver(
+        _runtime(),
+        model_presets={"fast": ModelPresetConfig(model="fast-model")},
+        preset_snapshot_loader=load_cached,
     )
-
-    first = resolver.resolve_preset("fast")
-    second = resolver.resolve_preset("fast")
-
+    first = cached_resolver.resolve_preset("fast")
+    second = cached_resolver.resolve_preset("fast")
     assert first is second
     assert load_count == 1
 
     preset_signature = ("fast-model", "auto", "new-credential")
-    resolver.invalidate()
-    refreshed = resolver.resolve_preset("fast")
-
+    cached_resolver.invalidate()
+    refreshed = cached_resolver.resolve_preset("fast")
     assert refreshed is not first
     assert load_count == 2
 
-
-def test_resolver_refreshes_preset_catalog_after_invalidation() -> None:
-    provider = _provider()
-    catalog = {
-        "old": ModelPresetConfig(model="old-model", provider="openai"),
-    }
+    # Refreshes preset catalog after invalidation
+    catalog_provider = _provider()
+    catalog = {"old": ModelPresetConfig(model="old-model", provider="openai")}
     default_name = "old"
 
-    def load_preset(name: str) -> ProviderSnapshot:
-        preset = catalog[name]
+    def load_catalog_preset(name: str) -> ProviderSnapshot:
+        entry = catalog[name]
         return ProviderSnapshot(
-            provider=provider,
-            model=preset.model,
-            context_window_tokens=preset.context_window_tokens,
-            signature=(preset.model, preset.provider),
+            provider=catalog_provider,
+            model=entry.model,
+            context_window_tokens=entry.context_window_tokens,
+            signature=(entry.model, entry.provider),
             model_preset=name,
         )
 
-    resolver = ModelRuntimeResolver(
-        runtime_from_provider_snapshot(load_preset("old")),
+    catalog_resolver = ModelRuntimeResolver(
+        runtime_from_provider_snapshot(load_catalog_preset("old")),
         model_presets=catalog,
         preset_catalog_loader=lambda: catalog,
         configured_default_preset="old",
-        provider_snapshot_loader=lambda: load_preset(default_name),
-        preset_snapshot_loader=load_preset,
+        provider_snapshot_loader=lambda: load_catalog_preset(default_name),
+        preset_snapshot_loader=load_catalog_preset,
     )
-
     catalog["new"] = ModelPresetConfig(model="new-model", provider="openai")
     default_name = "new"
-    resolver.invalidate()
-
-    assert resolver.admit().model_preset == "new"
-    assert set(resolver.model_presets) == {"old", "new"}
+    catalog_resolver.invalidate()
+    assert catalog_resolver.admit().model_preset == "new"
+    assert set(catalog_resolver.model_presets) == {"old", "new"}
 
     del catalog["old"]
-    resolver.invalidate()
+    catalog_resolver.invalidate()
+    assert catalog_resolver.admit().model_preset == "new"
+    assert set(catalog_resolver.model_presets) == {"new"}
 
-    assert resolver.admit().model_preset == "new"
-    assert set(resolver.model_presets) == {"new"}
-
-
-def test_resolver_model_presets_are_read_only() -> None:
-    resolver = ModelRuntimeResolver(
+    # Exposed model_presets mapping and entries are isolated from mutation
+    ro_resolver = ModelRuntimeResolver(
         _runtime(),
         model_presets={"fast": ModelPresetConfig(model="fast-model")},
     )
-
-    exposed = resolver.model_presets
+    exposed = ro_resolver.model_presets
     with pytest.raises(TypeError):
-        exposed["other"] = ModelPresetConfig(  # type: ignore[index]
-            model="other-model"
-        )
-
+        exposed["other"] = ModelPresetConfig(model="other-model")  # type: ignore[index]
     exposed["fast"].model = "mutated-model"
+    assert set(ro_resolver.model_presets) == {"fast"}
+    assert ro_resolver.model_presets["fast"].model == "fast-model"
+    assert ro_resolver.resolve_preset("fast").model == "fast-model"
 
-    assert set(resolver.model_presets) == {"fast"}
-    assert resolver.model_presets["fast"].model == "fast-model"
-    assert resolver.resolve_preset("fast").model == "fast-model"
-
-
-def test_resolver_model_override_is_derived_without_default_mutation() -> None:
-    initial = _runtime()
-    resolver = ModelRuntimeResolver(initial)
-
-    override = resolver.resolve_override(
-        model="override-model",
-        model_preset=None,
+    # Case-insensitive selection preserves canonical preset name
+    ci_resolver = ModelRuntimeResolver(
+        _runtime(),
+        model_presets={"Deep Research": ModelPresetConfig(model="deep-model")},
     )
-
-    assert override is not None
-    assert override.model == "override-model"
-    assert override.provider is initial.provider
-    assert override.generation is initial.generation
-    assert resolver.runtime is initial
+    selected = ci_resolver.select_preset("deep research")
+    assert selected.model == "deep-model"
+    assert selected.model_preset == "Deep Research"
 
 
-def test_resolver_refresh_preserves_unchanged_active_preset() -> None:
-    initial = _runtime()
-    preset = ModelPresetConfig(model="fast-model")
+def test_resolver_refresh_and_active_preset_transitions() -> None:
+    # Refresh preserves unchanged active preset
     preset_provider = _provider()
     resolver = ModelRuntimeResolver(
-        initial,
-        model_presets={"fast": preset},
+        _runtime(),
+        model_presets={"fast": ModelPresetConfig(model="fast-model")},
         provider_snapshot_loader=lambda: ProviderSnapshot(
             provider=_provider(),
             model="base-model",
@@ -227,58 +218,67 @@ def test_resolver_refresh_preserves_unchanged_active_preset() -> None:
         ),
     )
     resolver.select_preset("fast")
-
-    refreshed = resolver.refresh()
-
-    assert refreshed is None
+    assert resolver.refresh() is None
     assert resolver.runtime.provider is preset_provider
     assert resolver.model_preset == "fast"
 
-
-def test_refresh_clears_preset_when_new_default_has_same_snapshot_signature() -> None:
-    initial = _runtime()
-    preset_provider = _provider()
+    # Refresh clears active preset when new default matches snapshot signature
+    same_provider = _provider()
     preset_snapshot = ProviderSnapshot(
-        provider=preset_provider,
+        provider=same_provider,
         model="fast-model",
         context_window_tokens=20_000,
         signature=("fast-model", "auto", "same-runtime"),
     )
     default_snapshot = ProviderSnapshot(
-        provider=preset_provider,
+        provider=same_provider,
         model="fast-model",
         context_window_tokens=20_000,
         signature=preset_snapshot.signature,
     )
-    resolver = ModelRuntimeResolver(
-        initial,
+    same_sig_resolver = ModelRuntimeResolver(
+        _runtime(),
         model_presets={"fast": ModelPresetConfig(model="fast-model")},
         provider_snapshot_loader=lambda: default_snapshot,
         preset_snapshot_loader=lambda _name: preset_snapshot,
     )
-    resolver.select_preset("fast")
-
-    refreshed = resolver.refresh()
-
-    assert refreshed is resolver.runtime
+    same_sig_resolver.select_preset("fast")
+    refreshed = same_sig_resolver.refresh()
+    assert refreshed is same_sig_resolver.runtime
     assert refreshed is not None
-    assert resolver.model_preset is None
-    assert resolver.runtime.model_preset is None
+    assert same_sig_resolver.model_preset is None
+    assert same_sig_resolver.runtime.model_preset is None
+
+    # Selected preset generation does not fall back to mutated provider defaults
+    gen_provider = _provider(temperature=0.1, max_tokens=1024)
+    gen_resolver = ModelRuntimeResolver(
+        _runtime(gen_provider),
+        model_presets={
+            "creative": ModelPresetConfig(
+                model="creative-model",
+                temperature=0.7,
+                max_tokens=4096,
+            )
+        },
+    )
+    selected = gen_resolver.select_preset("creative")
+    gen_provider.generation = GenerationSettings(temperature=0.9, max_tokens=64)
+    admitted = gen_resolver.admit()
+    assert admitted is selected
+    assert admitted.generation == GenerationSettings(0.7, 4096, None)
 
 
-def test_resolver_refreshes_provider_generation_for_next_default_turn() -> None:
+def test_resolver_admission_generation_refresh_and_invalidation() -> None:
+    # Default turn admission picks up updated provider generation settings
     provider = _provider(temperature=0.2, max_tokens=2048)
-    resolver = ModelRuntimeResolver(_runtime(provider))
-    admitted = resolver.current()
-
+    gen_resolver = ModelRuntimeResolver(_runtime(provider))
+    admitted = gen_resolver.current()
     provider.generation = GenerationSettings(temperature=0.8, max_tokens=512)
-    refreshed = resolver.admit()
-
+    refreshed = gen_resolver.admit()
     assert admitted.generation == GenerationSettings(0.2, 2048, None)
     assert refreshed.generation == GenerationSettings(0.8, 512, None)
 
-
-def test_resolver_admission_reloads_config_only_after_invalidation() -> None:
+    # Admission reloads provider snapshot only after invalidation
     initial = _runtime()
     refreshed_provider = _provider()
     load_count = 0
@@ -293,23 +293,18 @@ def test_resolver_admission_reloads_config_only_after_invalidation() -> None:
             signature=("refreshed-model", "auto"),
         )
 
-    resolver = ModelRuntimeResolver(initial, provider_snapshot_loader=load_snapshot)
-
-    assert resolver.admit() is initial
+    inv_resolver = ModelRuntimeResolver(initial, provider_snapshot_loader=load_snapshot)
+    assert inv_resolver.admit() is initial
     assert load_count == 0
-
-    resolver.invalidate()
-    refreshed = resolver.admit()
-
-    assert refreshed.provider is refreshed_provider
-    assert refreshed.model == "refreshed-model"
-    assert resolver.admit() is refreshed
+    inv_resolver.invalidate()
+    reloaded = inv_resolver.admit()
+    assert reloaded.provider is refreshed_provider
+    assert reloaded.model == "refreshed-model"
+    assert inv_resolver.admit() is reloaded
     assert load_count == 1
 
-
-def test_current_refresh_forces_config_reload() -> None:
-    initial = _runtime()
-    load_snapshot = MagicMock(
+    # current(refresh=True) forces config reload immediately
+    forced_loader = MagicMock(
         return_value=ProviderSnapshot(
             provider=_provider(),
             model="refreshed-model",
@@ -317,58 +312,6 @@ def test_current_refresh_forces_config_reload() -> None:
             signature=("refreshed-model", "auto"),
         )
     )
-    resolver = ModelRuntimeResolver(initial, provider_snapshot_loader=load_snapshot)
-
-    refreshed = resolver.current(refresh=True)
-
-    assert refreshed.model == "refreshed-model"
-    load_snapshot.assert_called_once_with()
-
-
-def test_selected_preset_generation_does_not_fall_back_to_provider_defaults() -> None:
-    provider = _provider(temperature=0.1, max_tokens=1024)
-    resolver = ModelRuntimeResolver(
-        _runtime(provider),
-        model_presets={
-            "creative": ModelPresetConfig(
-                model="creative-model",
-                temperature=0.7,
-                max_tokens=4096,
-            )
-        },
-    )
-    selected = resolver.select_preset("creative")
-
-    provider.generation = GenerationSettings(temperature=0.9, max_tokens=64)
-    refreshed = resolver.admit()
-
-    assert refreshed is selected
-    assert refreshed.generation == GenerationSettings(0.7, 4096, None)
-
-
-def test_resolver_mutates_only_its_default_selection() -> None:
-    initial = _runtime()
-    resolver = ModelRuntimeResolver(initial)
-
-    selected_model = resolver.select_model("next-model")
-    selected_window = resolver.select_context_window(65_536)
-
-    assert selected_model.model == "next-model"
-    assert selected_window.model == "next-model"
-    assert selected_window.context_window_tokens == 65_536
-    assert resolver.runtime is selected_window
-    assert resolver.model_preset is None
-    assert initial.model == "base-model"
-    assert initial.context_window_tokens == 10_000
-
-
-def test_resolver_preserves_canonical_preset_name_for_case_insensitive_input() -> None:
-    resolver = ModelRuntimeResolver(
-        _runtime(),
-        model_presets={"Deep Research": ModelPresetConfig(model="deep-model")},
-    )
-
-    selected = resolver.select_preset("deep research")
-
-    assert selected.model == "deep-model"
-    assert selected.model_preset == "Deep Research"
+    forced_resolver = ModelRuntimeResolver(_runtime(), provider_snapshot_loader=forced_loader)
+    assert forced_resolver.current(refresh=True).model == "refreshed-model"
+    forced_loader.assert_called_once_with()

@@ -23,7 +23,7 @@ for (const width of [314, 390, 1440]) for (const dark of [false, true]) {
       await route.fulfill({ json: history });
     });
     await page.goto(`/browser/fixture.html?case=thread-loading${dark ? "&dark" : ""}`);
-    const loading = page.getByRole("status", { name: "Loading conversation…" });
+    const loading = page.getByRole("status", { name: "Loading conversation" });
     await expect(loading).toBeVisible();
     await expect(loading).toHaveAttribute("aria-busy", "true");
     await expect(page.getByRole("textbox", { name: "Message input" })).toBeEnabled();

@@ -1,0 +1,92 @@
+{
+  "setup": {
+    "docsLabel": "Открыть настройку Slack",
+    "officialLabel": "Открыть приложения Slack",
+    "actions": {
+      "slack-manifest": "Копировать манифест приложения"
+    },
+    "fields": {
+      "appToken": {
+        "label": "Токен приложения",
+        "placeholder": "xapp-..."
+      },
+      "botToken": {
+        "label": "Токен бота",
+        "placeholder": "xoxb-..."
+      },
+      "groupPolicy": {
+        "label": "Правила групп",
+        "choices": {
+          "mention": "Только упоминания",
+          "open": "Все сообщения",
+          "allowlist": "Белый список"
+        }
+      },
+      "mode": {
+        "label": "Режим подключения",
+        "choices": {
+          "socket": "Socket Mode"
+        }
+      },
+      "webhookPath": {
+        "label": "Путь вебхука"
+      },
+      "replyInThread": {
+        "label": "Ответы в ветках",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "reactEmoji": {
+        "label": "Эмодзи прочтения"
+      },
+      "doneEmoji": {
+        "label": "Эмодзи выполнения"
+      },
+      "includeThreadContext": {
+        "label": "Контекст ветки",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "threadContextLimit": {
+        "label": "Лимит контекста"
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи"
+      },
+      "groupAllowFrom": {
+        "label": "Разрешённые каналы"
+      },
+      "groupRequireMention": {
+        "label": "Требовать упоминания бота в канале",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "dm_enabled": {
+        "label": "Включить личные сообщения",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "dm_policy": {
+        "label": "Доступ к личным сообщениям",
+        "choices": {
+          "allowlist": "Белый список",
+          "open": "Открытый"
+        }
+      },
+      "dm_allowFrom": {
+        "label": "Разрешённые пользователи для личных сообщений"
+      },
+      "useProxy": {
+        "label": "Использовать прокси"
+      }
+    }
+  }
+}

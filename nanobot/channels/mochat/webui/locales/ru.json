@@ -1,0 +1,85 @@
+{
+  "setup": {
+    "docsLabel": "Открыть руководство по настройке MoChat",
+    "officialLabel": "Открыть MoChat",
+    "fields": {
+      "clawToken": {
+        "label": "Токен Claw",
+        "placeholder": "Токен MoChat Claw"
+      },
+      "baseUrl": {
+        "label": "URL-адрес сервера",
+        "placeholder": "https://mochat.io"
+      },
+      "agentUserId": {
+        "label": "ID пользователя агента",
+        "placeholder": "ID пользователя агента (необязательно)"
+      },
+      "sessions": {
+        "label": "Чаты",
+        "placeholder": "ID чатов, через запятую"
+      },
+      "panels": {
+        "label": "Панели",
+        "placeholder": "ID панелей, через запятую"
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "ID пользователей, через запятую"
+      },
+      "socketUrl": {
+        "label": "URL-адрес сокета"
+      },
+      "socketPath": {
+        "label": "Путь к сокету"
+      },
+      "socketDisableMsgpack": {
+        "label": "Отключить MessagePack",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "socketReconnectDelayMs": {
+        "label": "Задержка переподключения"
+      },
+      "socketMaxReconnectDelayMs": {
+        "label": "Максимальная задержка переподключения (мс)"
+      },
+      "socketConnectTimeoutMs": {
+        "label": "Тайм-аут подключения"
+      },
+      "refreshIntervalMs": {
+        "label": "Интервал обновления"
+      },
+      "watchTimeoutMs": {
+        "label": "Тайм-аут наблюдения"
+      },
+      "watchLimit": {
+        "label": "Размер пакета"
+      },
+      "retryDelayMs": {
+        "label": "Задержка повтора"
+      },
+      "maxRetryAttempts": {
+        "label": "Максимум повторных попыток"
+      },
+      "mention_requireInGroups": {
+        "label": "Требовать упоминания в группе",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "groups": {
+        "label": "Правила групп (JSON)"
+      },
+      "replyDelayMode": {
+        "label": "Режим задержки ответа"
+      },
+      "replyDelayMs": {
+        "label": "Задержка ответа"
+      }
+    }
+  }
+}

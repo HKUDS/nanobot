@@ -33,14 +33,13 @@ class RuntimeImportBlocker(importlib.abc.MetaPathFinder):
             'nanobot.agent.tools.cli_apps_config',
             'nanobot.agent.tools.filesystem_config',
             'nanobot.agent.tools.image_generation_config',
-            'nanobot.agent.tools.self_config',
             'nanobot.agent.tools.shell_config',
             'nanobot.agent.tools.web_config',
         }
         if fullname in config_modules:
             return None
         forbidden = (
-            'nanobot.agent', 'nanobot.api', 'nanobot.apps', 'nanobot.channels',
+            'nanobot.agent', 'nanobot.apps', 'nanobot.channels',
             'nanobot.cli', 'nanobot.session', 'nanobot.webui', 'nanobot.providers.base',
         )
         if any(fullname == name or fullname.startswith(name + '.') for name in forbidden):
@@ -96,7 +95,6 @@ assert 'nanobot.agent.tools.shell' not in sys.modules
         ("cli_apps", ("CliAppsToolConfig",)),
         ("filesystem", ("FileToolsConfig",)),
         ("image_generation", ("ImageGenerationToolConfig",)),
-        ("self", ("MyToolConfig",)),
         ("shell", ("ExecToolConfig",)),
         ("web", ("WebSearchConfig", "WebFetchConfig", "WebToolsConfig")),
     ],

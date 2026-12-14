@@ -92,7 +92,7 @@ describe("channel QR connect parameters", () => {
     requestMutation.mockResolvedValueOnce({
       session_id: "qr-session", status: "pending", qr_url: "https://example.com/connect",
     });
-    render(<ChannelQrConnectFlow token="tok" channelName="plugin-chat" labels={labels}
+    render(<ChannelQrConnectFlow channelName="plugin-chat" labels={labels}
       minimalPending={minimalPending} onFeaturesUpdate={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(await screen.findByRole("img", { name: "Connection QR code" })).toHaveAttribute("src", "data:image/png;base64,preview");
@@ -104,7 +104,7 @@ describe("channel QR connect parameters", () => {
     requestMutation
       .mockResolvedValueOnce({ session_id: "browser-session", status: "pending", qr_url: "https://example.com/authorize" })
       .mockResolvedValueOnce({ session_id: "browser-session", status: "cancelled" });
-    render(<ChannelQrConnectFlow token="tok" channelName="plugin-chat" showQrCode={false}
+    render(<ChannelQrConnectFlow channelName="plugin-chat" showQrCode={false}
       labels={{ ...labels, scanTitle: "Authorize in browser", scanDescription: "Continue in the browser." }}
       onFeaturesUpdate={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
@@ -128,7 +128,7 @@ describe("channel QR connect parameters", () => {
     requestMutation
       .mockResolvedValueOnce({ session_id: "browser-session", status: "pending", qr_url: "https://example.com/authorize" })
       .mockResolvedValueOnce({ session_id: "browser-session", status: "succeeded", nanobot_features: features });
-    render(<ChannelQrConnectFlow token="tok" channelName="plugin-chat" showQrCode={false}
+    render(<ChannelQrConnectFlow channelName="plugin-chat" showQrCode={false}
       labels={labels} onFeaturesUpdate={onFeaturesUpdate} />);
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(await screen.findByText("Connected", {}, { timeout: 2000 })).toBeVisible();
@@ -141,7 +141,6 @@ describe("channel QR connect parameters", () => {
 
   it("forwards current channel parameters without restarting on rerender and preserves forced retries", async () => {
     const props = {
-      token: "tok",
       channelName: "plugin-chat",
       autoStart: true,
       forceOnRepeat: true,
@@ -164,6 +163,25 @@ describe("channel QR connect parameters", () => {
     expect(requestMutation).toHaveBeenLastCalledWith(
       "settings.channel.connect.start",
       { channel: "plugin-chat", region: "us", force: true },
+      150_000,
+    );
+  });
+
+  it("exposes Refresh while QR scan is pending and forces a fresh QR session", async () => {
+    vi.spyOn(QRCode, "toDataURL").mockImplementation(async () => "data:image/png;base64,preview");
+    requestMutation
+      .mockResolvedValueOnce({ session_id: "qr-1", status: "pending", qr_url: "https://example.com/qr-1" })
+      .mockResolvedValueOnce({ session_id: "qr-2", status: "pending", qr_url: "https://example.com/qr-2" });
+    render(<ChannelQrConnectFlow channelName="weixin" autoStart forceOnRepeat
+      labels={labels} onFeaturesUpdate={vi.fn()} />);
+    expect(await screen.findByText("Scan to connect")).toBeVisible();
+    expect(screen.getByText("Scan with your app")).toBeVisible();
+    expect(await screen.findByText("Waiting")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(requestMutation).toHaveBeenCalledTimes(2));
+    expect(requestMutation).toHaveBeenLastCalledWith(
+      "settings.channel.connect.start",
+      { channel: "weixin", force: true },
       150_000,
     );
   });
