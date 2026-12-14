@@ -20,8 +20,12 @@ class DiagramBoundary extends Component<{ code: string; source: (action?: ReactN
 
 export function MarkdownCodeBlock({ code, language, closed }: { code: string; language?: string; closed: boolean }) {
   const { streaming, highlight } = useContext(MarkdownCodeContext);
-  const source = (action?: ReactNode) => <CodeBlock copyAdjacentAction={action} language={language || "text"} code={code} className="my-3" highlight={highlight} showLineNumbers={code.includes("\n")} />;
-  if (language?.toLowerCase() !== "mermaid") return source();
+  const diagram = language?.toLowerCase() === "mermaid";
+  const source = (action?: ReactNode) => (
+    <CodeBlock copyAdjacentAction={action} language={language || "text"} code={code} className="my-3"
+      highlight={highlight} deferUntilVisible={!diagram} showLineNumbers={code.includes("\n")} />
+  );
+  if (!diagram) return source();
   if (streaming && !closed) return <div aria-busy>{source()}</div>;
   return <DiagramBoundary key={code} code={code} source={source} />;
 }

@@ -63,6 +63,35 @@ test("collects passages in reading order without losing the draft or the source 
   await expect(lines.nth(24)).toBeInViewport();
 });
 
+test("returning to a recycled answer paints warm code with its colors", async ({ page }) => {
+  await installPreview(page);
+  await page.route("**/api/sessions/*/webui-thread?*", route => route.fulfill({ json: {
+    schemaVersion: 3, projection: "events",
+    events: [0, 1, 2].flatMap(i => [
+      { chat_id: "plain", turn_id: `t${i}`, event: "user_message", projection_id: `u${i}`, starts_turn: true, text: `Question ${i}` },
+      { chat_id: "plain", turn_id: `t${i}`, event: "message", projection_id: `a${i}`, text: i === 1
+        ? "More history.\n\n".repeat(100) : "~~~python\nprint('hello')\n~~~" },
+    ]),
+  } }));
+  await page.goto("/browser/fixture.html?case=session-transition");
+  const rows = page.locator("[data-thread-display-unit]");
+  const first = rows.nth(1);
+  await expect(rows.last().getByTestId("highlighted-code")).toBeVisible();
+  await expect(first.locator("pre")).toHaveCount(0);
+  const colored = await first.evaluate(row => {
+    row.scrollIntoView({ block: "center" });
+    return new Promise<boolean>(resolve => {
+      function sample() {
+        const code = row.querySelector("pre");
+        if (code) resolve(!!code.querySelector("[data-code-token]"));
+        else requestAnimationFrame(sample);
+      }
+      requestAnimationFrame(sample);
+    });
+  });
+  expect(colored).toBe(true);
+});
+
 test.describe("touch message search", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test("opens message navigation without a hardware keyboard", async ({ page }) => {
