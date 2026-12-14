@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { installFocusModality } from "@/lib/focus-modality";
+import { hasTouchFocusIntent, installFocusModality } from "@/lib/focus-modality";
 import { compiledGlobalCss } from "./compiled-global-css";
 
 describe("focus modality", () => {
@@ -60,6 +60,20 @@ describe("focus modality", () => {
 
     button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(document.documentElement.dataset.focusModality).toBe("keyboard");
+  });
+
+  it("keeps touch intent through a compatibility mousedown until mouse or keyboard navigation", () => {
+    setupModality();
+    document.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" }));
+    document.dispatchEvent(new MouseEvent("mousedown"));
+    expect(hasTouchFocusIntent(document)).toBe(true);
+
+    document.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse" }));
+    expect(hasTouchFocusIntent(document)).toBe(false);
+    document.dispatchEvent(new Event("touchstart"));
+    expect(hasTouchFocusIntent(document)).toBe(true);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    expect(hasTouchFocusIntent(document)).toBe(false);
   });
 
   it("distinguishes text-entry editing from keyboard focus navigation", () => {

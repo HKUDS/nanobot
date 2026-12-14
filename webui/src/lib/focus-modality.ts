@@ -45,6 +45,7 @@ function isKeyboardFocusKey(event: KeyboardEvent): boolean {
 
 interface InstalledModality {
   count: number;
+  lastPointerWasTouch: boolean;
   teardown: () => void;
 }
 
@@ -53,6 +54,10 @@ const installedDocuments = new WeakMap<Document, InstalledModality>();
 /** Custom-painted controls use the same navigation intent as styled DOM controls. */
 export function hasKeyboardFocusIntent(doc: Document): boolean {
   return doc.documentElement.dataset.focusModality === "keyboard";
+}
+
+export function hasTouchFocusIntent(doc: Document): boolean {
+  return installedDocuments.get(doc)?.lastPointerWasTouch === true && !hasKeyboardFocusIntent(doc);
 }
 
 /** Mark a keyboard action handled by a control outside the shared navigation keys. */
@@ -88,8 +93,11 @@ export function installFocusModality(doc: Document = document): () => void {
   const previous = root.dataset.focusModality;
   if (!previous) root.dataset.focusModality = "pointer";
 
-  const setPointer = () => {
+  const setPointer = (event: Event) => {
     root.dataset.focusModality = "pointer";
+    // A tap can also dispatch a compatibility mousedown before focus is restored.
+    if (event.type === "touchstart") entry.lastPointerWasTouch = true;
+    else if ("pointerType" in event) entry.lastPointerWasTouch = event.pointerType === "touch";
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (isKeyboardFocusKey(event)) markKeyboardFocus(doc);
@@ -102,6 +110,7 @@ export function installFocusModality(doc: Document = document): () => void {
 
   const entry: InstalledModality = {
     count: 1,
+    lastPointerWasTouch: false,
     teardown: () => {
       doc.removeEventListener("pointerdown", setPointer, { capture: true });
       doc.removeEventListener("mousedown", setPointer, { capture: true });

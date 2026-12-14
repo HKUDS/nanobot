@@ -146,6 +146,22 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
 
 test.describe("mobile overflow menu", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("More shows its hint on Tab but not when focus returns after tapping Settings", async ({ page }) => {
+    await openReview(page);
+    const more = page.getByTestId("topbar-global-menu");
+    await more.tap();
+    await page.getByRole("menuitem", { name: /Settings/ }).tap();
+    await expect(page).toHaveURL(/#\/settings/);
+    await expect(more).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(more).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveText("More");
+  });
+
   test("moves search, prompt navigation, and host switcher into mobile More", async ({ page }) => {
     const key = "websocket:mobile-menu";
     await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
