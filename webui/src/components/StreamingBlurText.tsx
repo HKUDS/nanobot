@@ -23,7 +23,7 @@ import {
 import { MotionGlobalConfig, useReducedMotion } from "motion/react";
 
 import { useStreamingBuffer } from "@/hooks/useStreamingBuffer";
-import { STREAM_REVEAL_DEFAULTS } from "@/lib/streaming-reveal";
+import { STREAM_REVEAL_DEFAULTS, type StreamRevealUnit } from "@/lib/streaming-reveal";
 
 export interface StreamingBlurContextValue {
   active: boolean;
@@ -196,17 +196,19 @@ export function StreamingPlainText({
   streaming,
   enabled,
   paced = false,
+  unit = "letter",
 }: {
   text: string;
   streaming: boolean;
   enabled: boolean;
   paced?: boolean;
+  unit?: StreamRevealUnit;
 }) {
   const reducedMotion = useReducedMotion() === true;
   const blurEnabled = enabled && !MotionGlobalConfig.skipAnimations;
 
   const buffer = useStreamingBuffer(text, streaming, {
-    unit: "letter",
+    unit,
     enabled: blurEnabled && paced,
   });
 

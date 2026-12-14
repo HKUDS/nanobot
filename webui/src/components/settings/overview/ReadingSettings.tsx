@@ -13,8 +13,8 @@ import { useTranslation } from "react-i18next";
 
 import { CodeBlock } from "@/components/CodeBlock";
 import { PlayPauseIcon } from "@/components/icons/PlayPauseIcon";
-import { MarkdownText } from "@/components/MarkdownText";
 import { MessageBubble } from "@/components/MessageBubble";
+import { StreamingPlainText } from "@/components/StreamingBlurText";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { ComposerActionIcon } from "@/components/thread/ComposerActionIcon";
 import { ShakeBox } from "@/components/ui/motion-primitives";
@@ -375,14 +375,18 @@ export function ReadingSettings({ preferences, onChange }: {
             ref={previewBodyRef}
             style={lockedHeight ? { minHeight: `${lockedHeight}px` } : undefined}
           >
-            <MarkdownText
-              key={replayState?.runId ?? "settled"}
-              streaming={activePreviewStreaming}
-              preserveStreamingLayout
-              streamingUnit={preferences.streamingTextMode}
-            >
-              {activePreviewText}
-            </MarkdownText>
+            <div className="markdown-content prose max-w-none dark:prose-invert">
+              <p>
+                <StreamingPlainText
+                  key={replayState?.runId ?? "settled"}
+                  text={activePreviewText}
+                  streaming={activePreviewStreaming}
+                  enabled
+                  paced
+                  unit={preferences.streamingTextMode}
+                />
+              </p>
+            </div>
           </div>
           <CodeBlock
             language="typescript"

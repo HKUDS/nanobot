@@ -17,8 +17,6 @@ interface MarkdownTextProps {
   className?: string;
   streaming?: boolean;
   preserveStreamingLayout?: boolean;
-  /** Override the stored streaming reveal unit (e.g. live Appearance preview). */
-  streamingUnit?: StreamRevealUnit;
   onOpenFilePreview?: (path: string) => void;
   documentPath?: string;
 }
@@ -90,12 +88,11 @@ export function MarkdownText({
   className,
   streaming = false,
   preserveStreamingLayout = false,
-  streamingUnit,
   onOpenFilePreview,
   documentPath,
 }: MarkdownTextProps) {
   const { streamingTextMode } = useLocalPreferences();
-  const revealUnit: StreamRevealUnit = streamingUnit ?? streamingTextMode;
+  const revealUnit: StreamRevealUnit = streamingTextMode;
 
   const buffer = useStreamingBuffer(children, streaming, {
     unit: revealUnit,
