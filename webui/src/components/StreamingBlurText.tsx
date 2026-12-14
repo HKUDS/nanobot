@@ -12,7 +12,6 @@
  */
 
 import {
-  Children,
   createContext,
   useContext,
   useEffect,
@@ -164,15 +163,22 @@ function AnimatedTextRun({ text }: { text: string }) {
 
 /**
  * Wrap direct string children of a prose element so newly revealed units
- * Blur-in with stable React keys while non-text children pass through untouched.
+ * Blur-in with stable React keys while non-text children keep their exact
+ * React identity (never remounted when Blur-in settles).
  */
 export function AnimatedInlineChildren({ children }: { children: ReactNode }) {
   const { active } = useContext(StreamingBlurContext);
   if (!active) return <>{children}</>;
+  if (typeof children === "string") {
+    return <AnimatedTextRun text={children} />;
+  }
+  if (!Array.isArray(children)) {
+    return <>{children}</>;
+  }
 
   return (
     <>
-      {Children.map(children, (child, index) => (
+      {children.map((child, index) => (
         typeof child === "string"
           ? <AnimatedTextRun key={`txt-${index}`} text={child} />
           : child

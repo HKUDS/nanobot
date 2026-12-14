@@ -185,6 +185,37 @@ describe("streaming Blur-in UI", () => {
     expect(hasActiveStreamingFrames()).toBe(false);
   });
 
+  it("preserves inline interactive element identity and focus when Blur-in settles", async () => {
+    MotionGlobalConfig.skipAnimations = false;
+    writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, streamingTextMode: "letter" });
+    vi.useFakeTimers();
+
+    const { container, rerender } = render(
+      <MarkdownText streaming preserveStreamingLayout>
+        {"See [nanobot docs](https://example.com) for details."}
+      </MarkdownText>,
+    );
+
+    const linkBefore = container.querySelector<HTMLAnchorElement>("a[href='https://example.com']");
+    expect(linkBefore).not.toBeNull();
+    linkBefore!.focus();
+    expect(document.activeElement).toBe(linkBefore);
+
+    rerender(
+      <MarkdownText streaming={false} preserveStreamingLayout>
+        {"See [nanobot docs](https://example.com) for details."}
+      </MarkdownText>,
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+
+    const linkAfter = container.querySelector<HTMLAnchorElement>("a[href='https://example.com']");
+    expect(linkAfter).toBe(linkBefore);
+    expect(document.activeElement).toBe(linkBefore);
+  });
+
   it("marks assistant messages aria-busy while streaming and announces completion politely once", () => {
     const base: UIMessage = {
       id: "a-sr",
