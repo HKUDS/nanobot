@@ -29,7 +29,7 @@ export function MarkdownCodeBlock({ code, language, closed }: { code: string; la
       className="my-3"
       highlight={highlight}
       streamingBlur={activeCodeBlur}
-      showLineNumbers={!activeCodeBlur && code.includes("\n")}
+      showLineNumbers={code.includes("\n")}
     />
   );
   if (language?.toLowerCase() !== "mermaid") return source();
