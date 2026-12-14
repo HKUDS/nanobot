@@ -1,10 +1,11 @@
 /**
  * Stable-key CSS Blur-in reveal components for streamed prose and code.
  *
- * Each animating unit keeps a React `key` equal to its start offset so
- * unwrapping earlier settled units into plain text never shifts or restarts
- * sibling animations. Blur-in runs natively via CSS `@keyframes` and unwraps
- * back to plain text once settled.
+ * Characters revealed in the same animation frame share a single birth time and
+ * therefore a single `<span key={batchStart}>` wrapper, keeping DOM node counts
+ * O(1) (~15-25 active spans max) even during large bursts. Each run schedules
+ * its own settle unwrap so completed paragraphs release their spans immediately
+ * even while later paragraphs continue streaming.
  *
  * Adapted from the streamed text presentation design by kubai087
  * (https://github.com/kubai087).
@@ -23,16 +24,10 @@ import {
 import { MotionGlobalConfig, useReducedMotion } from "motion/react";
 
 import { useStreamingBuffer } from "@/hooks/useStreamingBuffer";
-import {
-  isCjkSegment,
-  splitRevealUnits,
-  STREAM_REVEAL_DEFAULTS,
-  type StreamRevealUnit,
-} from "@/lib/streaming-reveal";
+import { STREAM_REVEAL_DEFAULTS } from "@/lib/streaming-reveal";
 
 export interface StreamingBlurContextValue {
   active: boolean;
-  unit: StreamRevealUnit;
   reducedMotion: boolean;
   /** True only during the initial mount pass of a pre-existing stream. */
   preSettledPassRef: MutableRefObject<boolean>;
@@ -42,129 +37,129 @@ const INACTIVE_PRE_SETTLED_REF: MutableRefObject<boolean> = { current: false };
 
 export const StreamingBlurContext = createContext<StreamingBlurContextValue>({
   active: false,
-  unit: "letter",
   reducedMotion: false,
   preSettledPassRef: INACTIVE_PRE_SETTLED_REF,
 });
 
-function createNodeCollector() {
-  const nodes: ReactNode[] = [];
-  let settledRun = "";
-  const flush = () => {
-    if (settledRun) {
-      nodes.push(settledRun);
-      settledRun = "";
-    }
-  };
-  return {
-    pushText(value: string) {
-      settledRun += value;
-    },
-    pushNode(node: ReactNode) {
-      flush();
-      nodes.push(node);
-    },
-    finish(): ReactNode {
-      flush();
-      return nodes.length === 1 && typeof nodes[0] === "string" ? nodes[0] : nodes;
-    },
-  };
+interface BlurBatch {
+  start: number;
+  end: number;
+  birth: number;
 }
 
-function buildAnimatedUnits(
+interface RunBatchState {
+  prevText: string;
+  settledEnd: number;
+  batches: BlurBatch[];
+}
+
+function renderBatchedText(
   text: string,
-  unit: StreamRevealUnit,
-  reducedMotion: boolean,
-  birthTimes: Map<number, number>,
+  state: RunBatchState,
+  durationMs: number,
+  unitClass: string,
   markPreSettled: boolean,
-): ReactNode {
-  if (!text) return text;
-  const now = performance.now();
-  const durationMs = reducedMotion
-    ? STREAM_REVEAL_DEFAULTS.reducedMotionDurationMs
-    : STREAM_REVEAL_DEFAULTS.blurInDurationMs;
-  const unitClass = reducedMotion ? "stream-blur-unit-reduced" : "stream-blur-unit";
-
-  const isSettled = (offset: number): boolean => {
-    let birth = birthTimes.get(offset);
-    if (birth === undefined) {
-      birth = markPreSettled ? now - durationMs - 1 : now;
-      birthTimes.set(offset, birth);
-    }
-    return now - birth >= durationMs;
-  };
-
-  const renderSpan = (start: number, value: string) => (
-    <span key={start} data-stream-blur-unit={start} className={unitClass}>
-      {value}
-    </span>
-  );
-
-  const out = createNodeCollector();
-
-  if (unit !== "letter") {
-    for (const item of splitRevealUnits(text, unit)) {
-      if (/^\s+$/.test(item.text) || isSettled(item.start)) {
-        out.pushText(item.text);
-      } else {
-        out.pushNode(renderSpan(item.start, item.text));
-      }
-    }
-    return out.finish();
+): { content: ReactNode; nextExpiryMs: number | null } {
+  if (!text) {
+    state.prevText = "";
+    state.settledEnd = 0;
+    state.batches = [];
+    return { content: text, nextExpiryMs: null };
   }
 
-  const graphemes = splitRevealUnits(text, "letter");
-  for (let i = 0; i < graphemes.length;) {
-    const g = graphemes[i];
-    if (/^\s+$/.test(g.text) || isCjkSegment(g.text)) {
-      if (/^\s+$/.test(g.text) || isSettled(g.start)) out.pushText(g.text);
-      else out.pushNode(renderSpan(g.start, g.text));
-      i += 1;
-      continue;
-    }
+  const now = performance.now();
+  const isInitialMount = state.prevText === "" && state.settledEnd === 0 && state.batches.length === 0;
 
-    // Keep animating Latin/numeric letters of the same word on one line.
-    const wordStart = i;
-    while (i < graphemes.length && !/^\s+$/.test(graphemes[i].text) && !isCjkSegment(graphemes[i].text)) {
-      i += 1;
-    }
-
-    const parts = graphemes.slice(wordStart, i).map((item) => ({
-      start: item.start,
-      text: item.text,
-      settled: isSettled(item.start),
-    }));
-
-    if (parts.every((part) => part.settled)) {
-      out.pushText(parts.map((part) => part.text).join(""));
-    } else if (parts.length === 1) {
-      out.pushNode(renderSpan(parts[0].start, parts[0].text));
+  if (isInitialMount) {
+    state.prevText = text;
+    if (markPreSettled || /^\s+$/.test(text)) {
+      state.settledEnd = text.length;
+      state.batches = [];
     } else {
-      const wordOut = createNodeCollector();
-      for (const part of parts) {
-        if (part.settled) wordOut.pushText(part.text);
-        else wordOut.pushNode(renderSpan(part.start, part.text));
+      state.settledEnd = 0;
+      state.batches = [{ start: 0, end: text.length, birth: now }];
+    }
+  } else if (text !== state.prevText) {
+    const prevLen = state.prevText.length;
+    if (text.length > prevLen && text.startsWith(state.prevText)) {
+      const appended = text.slice(prevLen);
+      if (state.batches.length === 0 && /^\s+$/.test(appended)) {
+        state.settledEnd = text.length;
+      } else {
+        state.batches.push({ start: prevLen, end: text.length, birth: now });
       }
-      out.pushNode(
-        <span key={`w:${parts[0].start}`} className="whitespace-nowrap">
-          {wordOut.finish()}
+    } else {
+      // Non-monotonic text change: settle cleanly rather than restarting animations.
+      state.settledEnd = text.length;
+      state.batches = [];
+    }
+    state.prevText = text;
+  }
+
+  // Expire completed leading batches back into plain text.
+  while (state.batches.length > 0 && now - state.batches[0].birth >= durationMs) {
+    state.settledEnd = state.batches[0].end;
+    state.batches.shift();
+  }
+
+  if (state.batches.length === 0) {
+    return { content: text, nextExpiryMs: null };
+  }
+
+  const nodes: ReactNode[] = [];
+  if (state.settledEnd > 0) {
+    nodes.push(text.slice(0, state.settledEnd));
+  }
+  for (const batch of state.batches) {
+    const slice = text.slice(batch.start, batch.end);
+    if (!slice) continue;
+    if (/^\s+$/.test(slice)) {
+      nodes.push(slice);
+    } else {
+      nodes.push(
+        <span key={batch.start} data-stream-blur-unit={batch.start} className={unitClass}>
+          {slice}
         </span>,
       );
     }
   }
 
-  return out.finish();
+  const lastBatch = state.batches[state.batches.length - 1];
+  const nextExpiryMs = Math.max(16, durationMs - (now - lastBatch.birth) + 24);
+  return { content: nodes, nextExpiryMs };
+}
+
+function useAutoUnwrapTimer(nextExpiryMs: number | null, active: boolean) {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!active || nextExpiryMs === null) return;
+    const timer = window.setTimeout(() => setTick((n) => n + 1), nextExpiryMs);
+    return () => window.clearTimeout(timer);
+  }, [active, nextExpiryMs, tick]);
 }
 
 function AnimatedTextRun({ text }: { text: string }) {
-  const { active, unit, reducedMotion, preSettledPassRef } = useContext(StreamingBlurContext);
-  const birthTimesRef = useRef<Map<number, number>>(new Map());
-  if (!active) return <>{text}</>;
-  return (
-    <>
-      {buildAnimatedUnits(text, unit, reducedMotion, birthTimesRef.current, preSettledPassRef.current)}
-    </>
-  );
+  const { active, reducedMotion, preSettledPassRef } = useContext(StreamingBlurContext);
+  const stateRef = useRef<RunBatchState>({ prevText: "", settledEnd: 0, batches: [] });
+  const durationMs = reducedMotion
+    ? STREAM_REVEAL_DEFAULTS.reducedMotionDurationMs
+    : STREAM_REVEAL_DEFAULTS.blurInDurationMs;
+  const unitClass = reducedMotion ? "stream-blur-unit-reduced" : "stream-blur-unit";
+
+  const { content, nextExpiryMs } = active
+    ? renderBatchedText(text, stateRef.current, durationMs, unitClass, preSettledPassRef.current)
+    : { content: text, nextExpiryMs: null };
+
+  useAutoUnwrapTimer(nextExpiryMs, active);
+
+  if (!active) {
+    stateRef.current.prevText = text;
+    stateRef.current.settledEnd = text.length;
+    stateRef.current.batches = [];
+    return <>{text}</>;
+  }
+
+  return <>{content}</>;
 }
 
 /**
@@ -217,7 +212,7 @@ export function StreamingPlainText({
     setSettling(true);
   }
 
-  const birthTimesRef = useRef<Map<number, number>>(new Map());
+  const stateRef = useRef<RunBatchState>({ prevText: "", settledEnd: 0, batches: [] });
   const preSettledRef = useRef(
     !streamActive || displayText.length > STREAM_REVEAL_DEFAULTS.initialBlurMaxChars,
   );
@@ -235,13 +230,24 @@ export function StreamingPlainText({
     return () => window.clearTimeout(timer);
   }, [blurEnabled, displayText, reducedMotion, settling, streamActive]);
 
-  if (!blurEnabled || (!streamActive && !settling)) {
+  const active = blurEnabled && (streamActive || settling);
+  const durationMs = reducedMotion
+    ? STREAM_REVEAL_DEFAULTS.reducedMotionDurationMs
+    : STREAM_REVEAL_DEFAULTS.blurInDurationMs;
+  const unitClass = reducedMotion ? "stream-blur-unit-reduced" : "stream-blur-unit";
+
+  const { content, nextExpiryMs } = active
+    ? renderBatchedText(displayText, stateRef.current, durationMs, unitClass, preSettledRef.current)
+    : { content: displayText, nextExpiryMs: null };
+
+  useAutoUnwrapTimer(nextExpiryMs, active);
+
+  if (!active) {
+    stateRef.current.prevText = displayText;
+    stateRef.current.settledEnd = displayText.length;
+    stateRef.current.batches = [];
     return <>{displayText}</>;
   }
 
-  return (
-    <>
-      {buildAnimatedUnits(displayText, "letter", reducedMotion, birthTimesRef.current, preSettledRef.current)}
-    </>
-  );
+  return <>{content}</>;
 }

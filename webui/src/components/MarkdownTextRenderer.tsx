@@ -619,11 +619,10 @@ export default function MarkdownTextRenderer({
   const blurContextValue = useMemo<StreamingBlurContextValue>(
     () => ({
       active: blurActive,
-      unit: blurUnit ?? "letter",
       reducedMotion,
       preSettledPassRef,
     }),
-    [blurActive, blurUnit, reducedMotion],
+    [blurActive, reducedMotion],
   );
 
   const [mathPlugin, setMathPlugin] = useState(() => loadedMathPlugin);

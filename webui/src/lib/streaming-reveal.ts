@@ -75,7 +75,7 @@ function splitGraphemes(text: string): GraphemeSegment[] {
   return out;
 }
 
-export function isCjkSegment(segment: string): boolean {
+function isCjkSegment(segment: string): boolean {
   return CJK_CHAR_RE.test(segment);
 }
 
@@ -255,11 +255,37 @@ export function stepPaceState(
     return { revealed: totalLength, settled: !streaming, hasPendingBacklog: false };
   }
 
-  const tailUnits = splitRevealUnits(source.slice(state.revealed), unit);
-  let revealableEnd = state.revealed;
-  for (const item of tailUnits) {
-    if (streaming && (unit === "phrase" || unit === "word") && !item.complete) break;
-    revealableEnd = state.revealed + item.end;
+  const remaining = totalLength - state.revealed;
+  const estimatedRate = streaming
+    ? Math.max(state.rate, remaining / STREAM_REVEAL_DEFAULTS.backlogWindowSec)
+    : Math.max(state.rate, remaining / STREAM_REVEAL_DEFAULTS.finishWindowSec);
+  const estimatedStep = Math.ceil(estimatedRate * dtSec + state.carry) + 16;
+
+  // Bound the slice fed into Intl.Segmenter so large bursts stay O(step) instead of O(backlog).
+  let sliceLen = remaining;
+  let revealableEnd = totalLength;
+  if (unit === "letter") {
+    sliceLen = Math.min(remaining, Math.max(64, estimatedStep * 2));
+  } else if (unit === "word") {
+    sliceLen = Math.min(remaining, Math.max(128, estimatedStep * 2 + 48));
+    if (streaming && sliceLen < remaining) {
+      // Only a trailing incomplete word at the end of `source` (<= 24 chars) is held back.
+      const tailEnd = source.slice(Math.max(state.revealed, totalLength - 32));
+      const endWords = splitRevealUnits(tailEnd, "word");
+      const lastWord = endWords[endWords.length - 1];
+      if (lastWord && !lastWord.complete) {
+        revealableEnd = totalLength - lastWord.text.length;
+      }
+    }
+  }
+
+  const tailUnits = splitRevealUnits(source.slice(state.revealed, state.revealed + sliceLen), unit);
+  if (sliceLen === remaining) {
+    revealableEnd = state.revealed;
+    for (const item of tailUnits) {
+      if (streaming && (unit === "phrase" || unit === "word") && !item.complete) break;
+      revealableEnd = state.revealed + item.end;
+    }
   }
 
   const backlog = Math.max(0, revealableEnd - state.revealed);
@@ -275,7 +301,6 @@ export function stepPaceState(
     state.rate += (target - state.rate) * Math.min(1, dtSec * STREAM_REVEAL_DEFAULTS.rateSmoothing);
     state.carry += state.rate * dtSec;
   } else {
-    const remaining = totalLength - state.revealed;
     if (state.finishRate === null) {
       state.finishRate = Math.max(state.rate, remaining / STREAM_REVEAL_DEFAULTS.finishWindowSec);
     }
@@ -283,9 +308,11 @@ export function stepPaceState(
     state.carry += state.rate * dtSec;
   }
 
+  const startRevealed = state.revealed;
   const maxUnitCost = Math.max(1, speedCps * (unit === "phrase" ? 0.12 : 0.35));
   for (const item of tailUnits) {
     if (streaming && (unit === "phrase" || unit === "word") && !item.complete) break;
+    if (startRevealed + item.end > revealableEnd) break;
     const unitLength = item.end - item.start;
     const cost = Math.min(unitLength, maxUnitCost);
     if (state.carry >= cost) {
