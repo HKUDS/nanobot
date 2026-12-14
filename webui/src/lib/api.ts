@@ -17,6 +17,7 @@ import type {
   FilePreviewPayload,
   FileReferenceMetadata,
   ImageGenerationSettingsUpdate,
+  AppsPayload,
   McpPresetsPayload,
   McpOAuthFlowPayload,
   MarketplaceProvider,
@@ -1059,7 +1060,7 @@ export async function fetchWorkspaceDirectories(
   return request(`/api/workspaces/directories?${params}`, token);
 }
 
-export const fetchCliApps = readEndpoint<CliAppsPayload>("/api/settings/cli-apps");
+export const fetchApps = readEndpoint<AppsPayload>("/api/settings/apps");
 export const fetchInstalledCliApps = readEndpoint<CliAppsPayload>("/api/settings/cli-apps?installed_only=1");
 export const fetchNanobotFeatures = readEndpoint<NanobotFeaturesPayload>("/api/settings/nanobot-features");
 
@@ -1271,8 +1272,8 @@ export async function runMcpPresetAction(
   action: "enable" | "disable" | "remove" | "test" | "reconnect" | "proxy",
   name: string,
   values: Record<string, string> = {},
-): Promise<McpPresetsPayload> {
-  return mutation<McpPresetsPayload>(
+): Promise<AppsPayload> {
+  return mutation<AppsPayload>(
     transport,
     `settings.mcp.${action}`,
     { name, ...compactMcpValues(values) },
@@ -1282,8 +1283,8 @@ export async function runMcpPresetAction(
 export async function saveCustomMcpServer(
   transport: WebUIMutationTransport,
   values: Record<string, string>,
-): Promise<McpPresetsPayload> {
-  return mutation<McpPresetsPayload>(
+): Promise<AppsPayload> {
+  return mutation<AppsPayload>(
     transport,
     "settings.mcp.custom",
     compactMcpValues(values),
@@ -1293,16 +1294,16 @@ export async function saveCustomMcpServer(
 export async function importMcpConfig(
   transport: WebUIMutationTransport,
   config: string,
-): Promise<McpPresetsPayload> {
-  return mutation<McpPresetsPayload>(transport, "settings.mcp.import", { config });
+): Promise<AppsPayload> {
+  return mutation<AppsPayload>(transport, "settings.mcp.import", { config });
 }
 
 export async function updateMcpServerTools(
   transport: WebUIMutationTransport,
   name: string,
   enabledTools: string[],
-): Promise<McpPresetsPayload> {
-  return mutation<McpPresetsPayload>(
+): Promise<AppsPayload> {
+  return mutation<AppsPayload>(
     transport,
     "settings.mcp.tools",
     { name, enabled_tools: enabledTools },

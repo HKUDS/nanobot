@@ -559,16 +559,22 @@ def _agent_plugin_payload(plugin: AgentPlugin, configured: Mapping[str, MCPServe
     }
 
 
-def apps_payload(*, config_path: Path | None, runtime_snapshot: MCPRuntimeSnapshot | None) -> dict[str, Any]:
-    """Use a single config and receipt read for both local entries and wrapper ownership."""
+def apps_payload(
+    *,
+    config_path: Path | None,
+    runtime_snapshot: MCPRuntimeSnapshot | None = None,
+    mcp_payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Reuse action results, including tool previews and post-reload runtime state."""
     config = load_config(config_path)
     cli = CliAppManager(workspace=config.workspace_path)
     apps = cli.payload()["apps"]
-    payload = _mcp_presets_payload(
-        config, cli.managed_plugin_owners(app["name"] for app in apps), runtime_snapshot=runtime_snapshot,
-    )
-    payload.pop("installed_count")
-    payload["items"] = app_cards(apps, payload.pop("presets"))
+    if mcp_payload is None:
+        mcp_payload = _mcp_presets_payload(
+            config, cli.managed_plugin_owners(app["name"] for app in apps), runtime_snapshot=runtime_snapshot,
+        )
+    payload = {k: v for k, v in mcp_payload.items() if k not in ("presets", "installed_count")}
+    payload["items"] = app_cards(apps, mcp_payload["presets"])
     return payload
 
 

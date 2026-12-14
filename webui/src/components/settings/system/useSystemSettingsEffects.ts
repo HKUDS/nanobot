@@ -8,7 +8,7 @@ import {
   fetchAutomations,
   fetchNanobotFeatures,
 } from "@/lib/api";
-import type { McpPresetInfo, RestartState, SettingsPayload } from "@/lib/types";
+import type { AppCard, RestartState, SettingsPayload } from "@/lib/types";
 
 interface SystemSettingsEffectsOptions {
   latestSettings: RefObject<SettingsPayload>;
@@ -20,7 +20,9 @@ interface SystemSettingsEffectsOptions {
 }
 
 const MCP_RUNTIME_STATUS_REFRESH_MS = 1_000;
-const mcpNeedsRefresh = (preset: McpPresetInfo) => preset.proxy_apply_status === "applying" || preset.runtime_status === "connecting";
+const mcpNeedsRefresh = (card: AppCard) => card.kind === "mcp" && (
+  card.preset.proxy_apply_status === "applying" || card.preset.runtime_status === "connecting"
+);
 
 export function useSystemSettingsEffects({
   state,
@@ -39,9 +41,8 @@ export function useSystemSettingsEffects({
     toolsCatalog,
     toolsCatalogInvalidation,
     setCliAppsError,
-    setCliAppsLoading,
+    setCatalogLoading,
     setMcpError,
-    setMcpPresetsLoading,
     setNanobotFeatures,
     setNanobotFeaturesError,
     setNanobotFeaturesLoading,
@@ -52,22 +53,7 @@ export function useSystemSettingsEffects({
     setMcpError(null);
   }, [toolsCatalog]);
 
-  const mcpConnecting = Boolean(state.mcpPresets?.presets.some(mcpNeedsRefresh));
-
-  useEffect(() => {
-    if (activeSection !== "apps") return;
-    setCliAppsLoading(!toolsCatalog.getSnapshot().cliApps);
-    if (toolsCatalog.cliFresh()) return;
-    let cancelled = false;
-    toolsCatalog.loadCliApps().then(() => {
-      if (!cancelled) setCliAppsError(null);
-    }, (err) => {
-      if (!cancelled) setCliAppsError(catalogRequestErrorMessage(err, t));
-    }).finally(() => {
-      if (!cancelled) setCliAppsLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, [activeSection, toolsCatalog, toolsCatalogInvalidation, t]);
+  const mcpConnecting = Boolean(state.catalog?.items.some(mcpNeedsRefresh));
 
   useEffect(() => {
     if (
@@ -130,16 +116,15 @@ export function useSystemSettingsEffects({
     let cancelled = false;
     let retry: number | null = null;
     let readFailed = false;
-    const loadMcpPresets = (showLoading: boolean) => {
-      if (showLoading) setMcpPresetsLoading(true);
-      toolsCatalog.loadMcpPresets()
+    const loadApps = (showLoading: boolean) => {
+      toolsCatalog.loadApps()
         .then(() => {
           if (cancelled) return;
           readFailed = false;
-          if (toolsCatalog.getSnapshot().mcpPresets?.presets.some(mcpNeedsRefresh)) {
+          if (toolsCatalog.getSnapshot().catalog?.items.some(mcpNeedsRefresh)) {
             retry = window.setTimeout(() => {
               retry = null;
-              loadMcpPresets(false);
+              loadApps(false);
             }, MCP_RUNTIME_STATUS_REFRESH_MS);
           }
         })
@@ -147,16 +132,16 @@ export function useSystemSettingsEffects({
           if (cancelled) return;
           if (!readFailed) setMcpError(catalogRequestErrorMessage(err, t));
           readFailed = true;
-          if (mcpConnecting) retry = window.setTimeout(() => loadMcpPresets(false), 5_000);
+          if (mcpConnecting) retry = window.setTimeout(() => loadApps(false), 5_000);
         })
         .finally(() => {
-          if (!cancelled && showLoading) setMcpPresetsLoading(false);
+          if (!cancelled && showLoading) setCatalogLoading(false);
         });
     };
-    const cached = toolsCatalog.getSnapshot().mcpPresets;
-    setMcpPresetsLoading(!cached);
-    if (!toolsCatalog.mcpFresh()) loadMcpPresets(!cached);
-    else if (mcpConnecting) retry = window.setTimeout(() => loadMcpPresets(false), MCP_RUNTIME_STATUS_REFRESH_MS);
+    const cached = toolsCatalog.getSnapshot().catalog;
+    setCatalogLoading(!cached);
+    if (!toolsCatalog.appsFresh()) loadApps(!cached);
+    else if (mcpConnecting) retry = window.setTimeout(() => loadApps(false), MCP_RUNTIME_STATUS_REFRESH_MS);
     return () => {
       cancelled = true;
       if (retry !== null) window.clearTimeout(retry);

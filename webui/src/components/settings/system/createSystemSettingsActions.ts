@@ -12,7 +12,7 @@ import {
   disableNanobotFeature,
   enableNanobotFeature,
   fetchMcpOAuthStatus,
-  fetchMcpPresets,
+  fetchApps,
   importMcpConfig,
   isRequestTimeout,
   runAutomationAction,
@@ -30,7 +30,7 @@ import type {
   AutomationChatUpdate,
   CliAppAction,
   McpOAuthFlowPayload,
-  McpPresetsPayload,
+  AppsPayload,
   NanobotFeatureInfo,
   NanobotFeaturesPayload,
   RestartState,
@@ -38,7 +38,7 @@ import type {
 } from "@/lib/types";
 
 function isExpectedMcpOAuthPendingReloadFailure(
-  payload: McpPresetsPayload,
+  payload: AppsPayload,
   expectedName?: string,
 ): boolean {
   if (
@@ -55,10 +55,10 @@ function isExpectedMcpOAuthPendingReloadFailure(
     || failed[0].trim().toLowerCase() !== normalizedName
   ) return false;
 
-  return payload.presets.some((preset) => (
-    preset.name.trim().toLowerCase() === normalizedName
-    && preset.auth === "oauth"
-    && preset.status === "authorization_required"
+  return payload.items.some((card) => (
+    card.kind === "mcp" && card.preset.name.trim().toLowerCase() === normalizedName
+    && card.preset.auth === "oauth"
+    && card.preset.status === "authorization_required"
   ));
 }
 
@@ -94,7 +94,6 @@ export function createSystemSettingsActions({
     setAutomationPendingEdit,
     setAutomations,
     setAutomationsError,
-    setCliApps,
     setCliAppsAction,
     setCliAppsError,
     setCliAppsFocusName,
@@ -110,7 +109,6 @@ export function createSystemSettingsActions({
     setMcpOAuthFlow,
     setMcpOAuthPopupBlocked,
     setMcpPresetAction,
-    setMcpPresets,
     setNanobotFeatureAction,
     setNanobotFeatureConfirm,
     setNanobotFeatures,
@@ -169,10 +167,9 @@ export function createSystemSettingsActions({
     setCliAppsError(null);
     try {
       const payload = await runCliAppAction(client, action, name);
-      setCliApps(payload);
       if (action === "detach") {
         notifyCliAppsChanged(payload);
-        state.toolsCatalog.invalidateMcpPresets();
+        state.toolsCatalog.detachCli(name);
       }
       setCliAppsMessage(payload.last_action?.message ?? null);
       setCliAppsFocusName(action === "test" ? name : null);
@@ -379,8 +376,8 @@ export function createSystemSettingsActions({
     applyRestartState(flow);
     if (flow.status === "connected") {
       try {
-        const payload = await fetchMcpPresets(getToken());
-        setMcpPresets(payload);
+        const payload = await fetchApps(getToken());
+        state.toolsCatalog.setApps(payload);
         retireMcpProxyDrafts([flow.name]);
         setMcpMessage(null);
         setMcpError(null);
@@ -530,11 +527,11 @@ export function createSystemSettingsActions({
   };
 
   const applyMcpActionResult = (
-    payload: McpPresetsPayload,
+    payload: AppsPayload,
     announceSuccess = false,
     expectedOAuthPendingName?: string,
   ) => {
-    setMcpPresets(payload);
+    state.toolsCatalog.setApps(payload);
     applyRestartState(payload);
     const expectedOAuthPending = isExpectedMcpOAuthPendingReloadFailure(
       payload,
@@ -572,7 +569,7 @@ export function createSystemSettingsActions({
       setMcpError(catalogRequestErrorMessage(err, t));
       if (action === "proxy" && isRequestTimeout(err)) {
         // Losing the reply does not mean the save failed. Read back; never replay it.
-        state.toolsCatalog.invalidateMcpPresets();
+        state.toolsCatalog.invalidate();
       }
     } finally {
       if (action === "proxy") retireMcpProxyDrafts([name]);

@@ -1,34 +1,40 @@
-import { fetchCliApps, fetchMcpPresets } from "./api";
-import type { CliAppsPayload, McpPresetsPayload } from "./types";
+import { fetchApps, fetchMcpPresets } from "./api";
+import type { AppsPayload, McpPresetsPayload } from "./types";
+
+type McpMetadata = Pick<McpPresetsPayload, "presets" | "plugin_server_icons">;
 
 export const TOOLS_CATALOG_TTL_MS = 30_000;
 
 function createToolsCatalog(token: string) {
-  let snapshot: { cliApps: CliAppsPayload | null; mcpPresets: McpPresetsPayload | null; invalidation: number } = {
-    cliApps: null, mcpPresets: null, invalidation: 0,
+  let snapshot: { catalog: AppsPayload | null; mcpPresets: McpMetadata | null; invalidation: number } = {
+    catalog: null, mcpPresets: null, invalidation: 0,
   };
-  let cliUpdated = 0;
+  let appsUpdated = 0;
   let mcpUpdated = 0;
-  let cliRevision = 0;
+  let appsRevision = 0;
   let mcpRevision = 0;
   let mcpRetryAfter = 0;
   let pendingRecheckAfter = 0;
-  let cliRequest: Promise<void> | null = null;
+  let appsRequest: Promise<void> | null = null;
   let mcpRequest: Promise<void> | null = null;
   const listeners = new Set<() => void>();
   const publish = () => listeners.forEach(listener => listener());
-  const setCliApps = (cliApps: CliAppsPayload) => {
-    cliRevision++;
-    cliUpdated = Date.now();
-    snapshot = { ...snapshot, cliApps };
-    publish();
-  };
-  const setMcpPresets = (mcpPresets: McpPresetsPayload) => {
+  const setMcpPresets = (mcpPresets: McpMetadata) => {
     mcpRevision++;
     mcpRetryAfter = 0;
     mcpUpdated = Date.now();
     snapshot = { ...snapshot, mcpPresets };
     publish();
+  };
+  const setApps = (catalog: AppsPayload) => {
+    appsRevision++;
+    appsUpdated = Date.now();
+    snapshot = { ...snapshot, catalog };
+    // Share the server metadata with chat without requesting a second list.
+    setMcpPresets({
+      presets: catalog.items.flatMap(card => card.kind === "cli" ? [] : [card.preset]),
+      plugin_server_icons: catalog.plugin_server_icons,
+    });
   };
   const mcpFresh = () => snapshot.mcpPresets !== null && Date.now() - mcpUpdated < TOOLS_CATALOG_TTL_MS;
   function loadMcpPresets(): Promise<void> {
@@ -51,41 +57,43 @@ function createToolsCatalog(token: string) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    setCliApps,
+    setApps,
     setMcpPresets,
+    detachCli(name: string) {
+      const { catalog } = snapshot;
+      if (catalog) {
+        const items = catalog.items.filter(card => card.kind !== "cli" || card.app.name !== name);
+        snapshot = { ...snapshot, catalog: { ...catalog, items } };
+      }
+      // A surviving plugin may now have its own card. Don't infer that on the client.
+      this.invalidate();
+    },
     invalidate() {
-      cliUpdated = mcpUpdated = -Infinity;
+      appsUpdated = mcpUpdated = -Infinity;
       pendingRecheckAfter = mcpRetryAfter = 0;
-      cliRevision++;
+      appsRevision++;
       mcpRevision++;
-      cliRequest = mcpRequest = null;
+      appsRequest = mcpRequest = null;
       snapshot = { ...snapshot, invalidation: snapshot.invalidation + 1 };
       publish();
     },
-    invalidateMcpPresets() {
-      mcpUpdated = -Infinity;
-      pendingRecheckAfter = mcpRetryAfter = 0;
-      mcpRevision++;
-      mcpRequest = null;
-      snapshot = { ...snapshot, invalidation: snapshot.invalidation + 1 };
-      publish();
-    },
-    cliFresh: () => snapshot.cliApps !== null && Date.now() - cliUpdated < TOOLS_CATALOG_TTL_MS,
+    appsFresh: () => snapshot.catalog !== null && Date.now() - appsUpdated < TOOLS_CATALOG_TTL_MS,
     mcpFresh,
-    loadCliApps(): Promise<void> {
-      if (cliRequest) return cliRequest;
-      const revision = cliRevision;
-      const request = fetchCliApps(token).then(payload => {
+    loadApps(): Promise<void> {
+      if (appsRequest) return appsRequest;
+      const revision = appsRevision;
+      const request = fetchApps(token).then(payload => {
         // A mutation response supersedes an earlier catalog read.
-        if (revision === cliRevision) setCliApps(payload);
+        if (revision === appsRevision) setApps(payload);
       }, error => {
-        if (revision === cliRevision) throw error;
-      }).finally(() => { if (cliRequest === request) cliRequest = null; });
-      cliRequest = request;
+        if (revision === appsRevision) throw error;
+      }).finally(() => { if (appsRequest === request) appsRequest = null; });
+      appsRequest = request;
       return request;
     },
     loadMcpPresets,
     async requestMcpPresets(userRequested: boolean): Promise<void> {
+      if (appsRequest) return appsRequest;
       if (mcpRequest) return mcpRequest;
       const now = Date.now();
       if (!userRequested && now < mcpRetryAfter) return;

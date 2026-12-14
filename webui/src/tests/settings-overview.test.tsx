@@ -290,12 +290,7 @@ describe("Settings overview and appearance", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(payload);
-        if (url === "/api/settings/cli-apps") {
-          return jsonResponse({ apps: [], installed_count: 0 });
-        }
-        if (url === "/api/settings/mcp-presets") {
-          return jsonResponse({ presets: [], installed_count: 0 });
-        }
+        if (url === "/api/settings/apps") return jsonResponse({ items: [] });
         return { ok: false, status: 404, json: async () => ({}) } as Response;
       }),
     );
@@ -339,8 +334,7 @@ describe("Settings overview and appearance", () => {
         const url = String(input);
         if (url === "/api/settings") return jsonResponse(usagePayload);
         if (url === "/api/settings/usage") return jsonResponse(usagePayload.usage);
-        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-        if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+        if (url === "/api/settings/apps") return jsonResponse({ items: [] });
         return { ok: false, status: 404, json: async () => ({}) } as Response;
       }),
     );

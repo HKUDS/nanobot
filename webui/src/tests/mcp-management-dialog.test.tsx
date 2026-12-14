@@ -11,7 +11,8 @@ import { useSystemSettingsState } from "@/components/settings/system/useSystemSe
 import i18n from "@/i18n";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { getToolsCatalog } from "@/lib/tools-catalog-cache";
-import type { McpPresetInfo, McpPresetsPayload } from "@/lib/types";
+import type { AppsPayload, McpPresetInfo } from "@/lib/types";
+import { mcpCard } from "@/tests/apps-fixtures";
 import {
   installSettingsViewTestHooks,
   jsonResponse,
@@ -354,8 +355,10 @@ describe("MCP connection draft lifecycle", () => {
   it("opens management from an uninstalled MCP body without connecting or materializing it", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === "/api/settings/mcp-presets") {
-        return jsonResponse({ presets: [{ ...metabasePreset, installed: false, configured: false, available: false, status: "not_installed" }], installed_count: 0 });
+      if (url === "/api/settings/apps") {
+        return jsonResponse({ items: [mcpCard({
+          ...metabasePreset, installed: false, configured: false, available: false, status: "not_installed",
+        }, false)] });
       }
       if (url === "/api/settings") return jsonResponse(settingsPayload());
       return { ok: false, status: 404, text: async () => "Not found" } as Response;
@@ -376,7 +379,7 @@ describe("MCP connection draft lifecycle", () => {
 
   it("reopens and reconnects without proxy after OAuth with proxy and a same-endpoint import", async () => {
     const endpoint = "https://app.xmind.com/api/mcp";
-    let preset: McpPresetInfo = {
+    let card = mcpCard<McpPresetInfo>({
       ...connectedPreset,
       name: "xmind",
       display_name: "Xmind",
@@ -389,7 +392,7 @@ describe("MCP connection draft lifecycle", () => {
       runtime_status: undefined,
       connection_summary: "",
       use_proxy: false,
-    };
+    }, false);
     const importedConfig = JSON.stringify({
       mcpServers: { Xmind: { url: endpoint, auth: "oauth", useProxy: false } },
     });
@@ -397,13 +400,10 @@ describe("MCP connection draft lifecycle", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/settings") return jsonResponse(settingsPayload());
-      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
-      if (url === "/api/settings/mcp-presets") {
-        return jsonResponse({ presets: [preset], installed_count: Number(preset.installed) });
-      }
+      if (url === "/api/settings/apps") return jsonResponse({ items: [card] });
       if (url === "/api/settings/mcp-oauth/status?flow_id=flow-proxy") {
-        preset = {
-          ...preset,
+        card = mcpCard({
+          ...card.preset,
           installed: true,
           configured: true,
           available: true,
@@ -411,7 +411,7 @@ describe("MCP connection draft lifecycle", () => {
           runtime_status: "connected",
           connection_summary: endpoint,
           use_proxy: true,
-        };
+        }, true);
         return jsonResponse({
           flow_id: "flow-proxy", name: "xmind", status: "connected", expires_in: 299,
         });
@@ -426,9 +426,9 @@ describe("MCP connection draft lifecycle", () => {
         };
       }
       if (action === "settings.mcp.import") {
-        preset = { ...preset, use_proxy: false };
+        card = mcpCard({ ...card.preset, use_proxy: false }, true);
         return {
-          presets: [preset], installed_count: 1,
+          items: [card],
           last_action: { ok: true, message: "Imported 1 MCP server(s)." },
         };
       }
@@ -490,10 +490,12 @@ describe("MCP connection draft lifecycle", () => {
       flow_id: "flow-connected", name: "docs", status: "connected", expires_in: 300,
     });
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({
-      presets: [{ ...connectedPreset, auth: "oauth", use_proxy: true }], installed_count: 1,
+      items: [mcpCard({ ...connectedPreset, auth: "oauth", use_proxy: true }, true)],
     })));
     await act(async () => oauthHook.result.current.actions.handleMcpOAuthConnect("docs", false, oauthDrafts.docs));
-    expect(oauthHook.result.current.state.mcpPresets?.presets[0].use_proxy).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith("/api/settings/apps", expect.anything());
+    expect(oauthHook.result.current.state.catalog?.items[0]).toMatchObject({ kind: "mcp", preset: { use_proxy: true } });
     expect(oauthHook.result.current.state.mcpFieldValues).toEqual({ docs: {}, metabase: oauthDrafts.metabase });
     cleanup();
     requestMutationMock.mockReset().mockResolvedValue(settingsPayload());
@@ -516,8 +518,7 @@ describe("MCP connection draft lifecycle", () => {
       expect(importHook.result.current.state.mcpConfigImport, `wrapped=${wrapped}`).toBe(config);
 
       requestMutationMock.mockResolvedValueOnce({
-        presets: [{ ...metabasePreset, use_proxy: false }, connectedPreset],
-        installed_count: 2,
+        items: [mcpCard({ ...metabasePreset, use_proxy: false }, true), mcpCard(connectedPreset, true)],
         last_action: { ok: true, message: "Imported 1 MCP server(s)." },
       });
       await act(async () => importHook.result.current.actions.handleImportMcpConfig());
@@ -540,8 +541,7 @@ describe("MCP connection draft lifecycle", () => {
       }));
     });
     requestMutationMock.mockResolvedValueOnce({
-      presets: [{ ...metabasePreset, configured: false, use_proxy: false, status: "authorization_required" }],
-      installed_count: 1,
+      items: [mcpCard({ ...metabasePreset, configured: false, use_proxy: false, status: "authorization_required" }, false)],
       last_action: { ok: true, message: "Saved MCP server metabase." },
       hot_reload: { ok: false, message: "Authorization required", failed: ["metabase"] },
     });
@@ -558,7 +558,7 @@ describe("MCP connection draft lifecycle", () => {
       metabase: { use_proxy: "true", mcp_url: "https://analytics.example.com/mcp" }, docs: { use_proxy: "true" },
     };
     await act(async () => actionHook.result.current.state.setMcpFieldValues(actionDrafts));
-    const payload: McpPresetsPayload = { presets: [{ ...metabasePreset, use_proxy: true }], installed_count: 1 };
+    const payload: AppsPayload = { items: [mcpCard({ ...metabasePreset, use_proxy: true }, true)] };
     requestMutationMock.mockRejectedValueOnce(new Error("Proxy could not be saved"));
     await act(async () => actionHook.result.current.actions.handleMcpPresetAction("proxy", "metabase", { use_proxy: "true" }));
     expect(actionHook.result.current.state.mcpFieldValues).toEqual({
@@ -573,7 +573,7 @@ describe("MCP connection draft lifecycle", () => {
 
     await act(async () => actionHook.result.current.state.setMcpFieldValues(actionDrafts));
     requestMutationMock.mockResolvedValueOnce({
-      presets: [], installed_count: 0, last_action: { ok: true, removed: true, message: "Removed MCP server metabase." },
+      items: [], last_action: { ok: true, removed: true, message: "Removed MCP server metabase." },
     });
     await act(async () => actionHook.result.current.actions.handleMcpPresetAction("remove", "metabase"));
     expect(actionHook.result.current.state.mcpFieldValues).toEqual({

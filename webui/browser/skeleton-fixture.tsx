@@ -13,7 +13,7 @@ import { WorkspaceProjectPicker } from "@/components/thread/WorkspaceControls";
 import { settings } from "@/dev/gallery/settings";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { fetchWorkspaceDirectories } from "@/lib/api";
-import type { MarketplaceProvider, McpPresetInfo, NanobotFeatureInfo } from "@/lib/types";
+import type { AppCard, MarketplaceProvider, McpPresetInfo, NanobotFeatureInfo } from "@/lib/types";
 
 const noop = () => {};
 const names = ["Search documentation", "Read repository", "List projects", "Inspect changes", "Review results", "Write notes"];
@@ -41,13 +41,18 @@ export function SkeletonFixture({ surface, loading }: { surface: string; loading
       controls={{ can_change_project: true, can_browse_directories: true }}
       onBrowseDirectories={(path, query, showHidden, allowPartial) => fetchWorkspaceDirectories("fixture", path, query, showHidden, allowPartial)}
       onChange={noop} /> : surface === "apps" || surface === "cli" ? <AppsCatalogSettings
-      cliApps={{ apps: surface === "cli" && !loading ? names.map((name, index) => ({
-        name: `app-${index}`, display_name: name, category: "Tools", description: "Search and inspect the project.",
-        requires: "", source: "local", entry_point: `app-${index}`, install_supported: false, installed: true,
-        available: true, status: "installed", skill_installed: false,
-      })) : [], installed_count: surface === "cli" && !loading ? names.length : 0 }}
-      mcpPresets={loading ? null : { presets: names.map((name, index) => ({ ...preset, name: `docs-${index}`, display_name: name })), installed_count: 6 }}
-      cliAppsLoading={loading} mcpPresetsLoading={loading} query="" filter={{ kind: surface === "cli" ? "cli" : "mcp", status: "all" }}
+      catalog={loading ? null : { items: names.map((name, index): AppCard => surface === "cli" ? {
+        id: `cli:app-${index}`, kind: "cli", ready: true,
+        app: {
+          name: `app-${index}`, display_name: name, category: "Tools", description: "Search and inspect the project.",
+          requires: "", source: "local", entry_point: `app-${index}`, install_supported: false, installed: true,
+          available: true, status: "installed", skill_installed: false,
+        },
+      } : {
+        id: `mcp:docs-${index}`, kind: "mcp", ready: false,
+        preset: { ...preset, name: `docs-${index}`, display_name: name },
+      }) }}
+      catalogLoading={loading} query="" filter={{ kind: surface === "cli" ? "cli" : "mcp", status: "all" }}
       cliActionKey={null} mcpActionKey={null} mcpOAuthFlow={null} mcpOAuthPopupBlocked={false}
       mcpOAuthCallbackUrl="" mcpOAuthCompleting={false} mcpOAuthCallbackError={null}
       cliMessage={null} cliError={null} cliFocusName={null} mcpMessage={null} mcpError={null}

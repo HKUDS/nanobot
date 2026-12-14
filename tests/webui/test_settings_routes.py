@@ -698,9 +698,10 @@ async def test_mcp_proxy_mutation_persists_reloads_and_keeps_oauth_credentials(
                 assert response.status_code == 200
                 payload = response.result
                 assert payload["requires_restart"] is False
-                row = next(row for row in payload["presets"] if row["name"] == "team-docs")
-                assert row["use_proxy"] is use_proxy
-                return row["proxy_apply_status"]
+                card = next(item for item in payload["items"] if item["id"] == "mcp:team-docs")
+                assert card["ready"] is False
+                assert card["preset"]["use_proxy"] is use_proxy
+                return card["preset"]["proxy_apply_status"]
 
             async def wait_status(expected):
                 async with asyncio.timeout(2):
@@ -733,8 +734,8 @@ async def test_mcp_proxy_mutation_persists_reloads_and_keeps_oauth_credentials(
                 )
                 assert response.status_code == 200
                 assert response.result["last_action"]["ok"] is False
-                row = next(row for row in response.result["presets"] if row["name"] == "team-docs")
-                assert row["use_proxy"] == (await read())["use_proxy"] == (not use_proxy)
+                card = next(item for item in response.result["items"] if item["id"] == "mcp:team-docs")
+                assert card["preset"]["use_proxy"] == (await read())["use_proxy"] == (not use_proxy)
             finally:
                 await provider.aclose()
                 await gateway.http.settings_routes.close()

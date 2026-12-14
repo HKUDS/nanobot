@@ -676,10 +676,8 @@ export function SettingsPage({
               onConfigureProxy={configureProxy}
               setupName={mcpSetupName}
               onSetupOpened={() => setMcpSetupName(null)}
-              cliApps={systemState.cliApps}
-              mcpPresets={systemState.mcpPresets}
-              cliAppsLoading={systemState.cliAppsLoading}
-              mcpPresetsLoading={systemState.mcpPresetsLoading}
+              catalog={systemState.catalog}
+              catalogLoading={systemState.catalogLoading}
               query={appsSearch.query} searchPending={appsSearch.pending} searchRef={catalogSearchRef}
               cliActionKey={systemState.cliAppsAction}
               mcpActionKey={systemState.mcpPresetAction}
