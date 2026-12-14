@@ -267,7 +267,7 @@ describe("MessageBubble", () => {
 
   it("keeps untimed source details accessible and explains fallback badges on focus and click", async () => {
     for (const entry of [
-      { name: "Review schedule", detail: "Triggered automatically", source: { kind: "cron", label: "Review schedule" } as const, responseSources: undefined },
+      { name: "Review schedule", detail: "trigger", source: { kind: "cron", label: "Review schedule" } as const, responseSources: undefined },
       {
         name: "This reply switched to a fallback model, answered by grok.", detail: "grok", source: undefined,
         responseSources: [{ provider: "xai", model: "grok-4.5", preset: "grok", fallback: true }],
@@ -851,9 +851,8 @@ describe("MessageBubble", () => {
       }} />,
     );
     const cronTime = screen.getByRole("time");
-    const automation = screen.getByText("Triggered automatically drink water");
+    const automation = screen.getByText("trigger drink water");
     expect(cronTime).toHaveTextContent(formatMessageEndTime(completedAt));
-    expect(automation).toHaveTextContent("Triggered automatically drink water");
     expect(cronTime.compareDocumentPosition(automation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     cleanup();
 

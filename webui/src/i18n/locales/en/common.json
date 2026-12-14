@@ -2389,7 +2389,7 @@
     "fileEditPreparing": "Preparing file edit",
     "openLink": "Open link: {{label}}",
     "automationSourceFallback": "Automation",
-    "automationTriggered": "Triggered automatically",
+    "automationTriggered": "trigger",
     "addQuote": "Add quote and keep reading",
     "quoteCount": "Quotes ({{count}})",
     "quoteUnavailable": "Original passage unavailable",

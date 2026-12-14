@@ -1485,7 +1485,7 @@ describe("ThreadMessages", () => {
       const side = within(sideActions(answer));
       const time = side.getByRole("time");
       expect(time, `kind=${kind}`).toHaveAttribute("datetime", new Date(2).toISOString());
-      expect(time.nextElementSibling, `kind=${kind}`).toHaveTextContent(/^Triggered automatically$/);
+      expect(time.nextElementSibling, `kind=${kind}`).toHaveTextContent(/^trigger$/);
       resetScenario();
     }
   });
