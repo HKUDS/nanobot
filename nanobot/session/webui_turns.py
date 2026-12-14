@@ -47,6 +47,7 @@ from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.webui.goal_state import goal_state_ws_blob
 from nanobot.webui.metadata import (
     WEBSOCKET_TURN_OWNER_METADATA_KEY,
+    WEBUI_SESSION_TOOLS_METADATA_KEY,
     WEBUI_TURN_METADATA_KEY,
 )
 from nanobot.webui.recovery import RecoveryCoordinator
@@ -285,6 +286,10 @@ class WebuiTurnRoutePolicy:
                     "_wants_stream": True,
                     WEBUI_TURN_METADATA_KEY: turn_id,
                 })
+                if isinstance(subagent_run_id, str) and subagent_run_id and is_webui_session_key(session_key):
+                    tools_scope = [route.chat_id, session_key]
+                    metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = tools_scope
+                    msg.metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = tools_scope
                 routed = replace(route, metadata=metadata, publish_lifecycle=True)
 
         if routed.channel == "websocket" and routed.publish_lifecycle:

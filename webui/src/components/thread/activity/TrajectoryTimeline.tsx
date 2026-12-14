@@ -1418,6 +1418,7 @@ function TrajectorySubagentRow({
 
   const presentation = describeGenericToolRun(items, t);
   const rawLabel = row.subagentLabel || presentation.detail;
+  const taskPrompt = items[0]?.trace.fields.find((f) => f.key === "task")?.value.trim();
   const matchedTask = useMemo(() => {
     const tasks = subagents?.tasks ?? [];
     if (!tasks.length) return undefined;
@@ -1425,11 +1426,16 @@ function TrajectorySubagentRow({
       const byId = tasks.find((task) => task.task_id === row.subagentTaskId);
       if (byId) return byId;
     }
+    if (taskPrompt) {
+      const byPrompt = tasks.find((task) => task.task_description.trim() === taskPrompt)
+        ?? tasks.find((task) => task.task_description.startsWith(taskPrompt) || taskPrompt.startsWith(task.task_description));
+      if (byPrompt) return byPrompt;
+    }
     if (!rawLabel) return undefined;
     return tasks.find((task) => task.task_id === rawLabel)
       ?? tasks.find((task) => task.label === rawLabel)
       ?? tasks.find((task) => task.label.includes(rawLabel) || rawLabel.includes(task.label));
-  }, [subagents?.tasks, row.subagentTaskId, rawLabel]);
+  }, [subagents?.tasks, row.subagentTaskId, taskPrompt, rawLabel]);
   const labelText = matchedTask?.label || rawLabel;
 
   const taskRunning = matchedTask ? isActiveSubagentTask(matchedTask) : (active && presentation.status === "running");

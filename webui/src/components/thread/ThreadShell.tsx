@@ -1193,13 +1193,21 @@ function ThreadShellContent({
       || pendingFirstMessage?.chatId !== chatId
       || consumedPendingFirstMessageIdRef.current === pendingFirstMessage.id
     ) return;
-    consumedPendingFirstMessageIdRef.current = pendingFirstMessage.id;
     const submitted = send(
       pendingFirstMessage.content,
       pendingFirstMessage.images,
       withWorkspaceScope(pendingFirstMessage.options),
     );
-    if (submitted && !submitted.sideChannel) {
+    if (!submitted) return;
+    consumedPendingFirstMessageIdRef.current = pendingFirstMessage.id;
+    if (submitted.delivery && pendingFirstMessage.images?.length && "turnId" in submitted) {
+      watchAttachmentDelivery(chatId, submitted.turnId, submitted.delivery, {
+        content: pendingFirstMessage.content,
+        images: pendingFirstMessage.images,
+        options: pendingFirstMessage.options,
+      });
+    }
+    if (!submitted.sideChannel) {
       activeViewportTurnByChatIdRef.current.set(chatId, submitted.turnId);
       setSubmittedViewportTurn({ chatId, turnId: submitted.turnId });
     }
@@ -1209,6 +1217,7 @@ function ThreadShellContent({
     onPendingFirstMessageConsumed,
     pendingFirstMessage,
     send,
+    watchAttachmentDelivery,
     withWorkspaceScope,
   ]);
 

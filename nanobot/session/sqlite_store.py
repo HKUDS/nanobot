@@ -947,6 +947,15 @@ class SqliteSessionStore:
                     ORDER BY updated_at DESC, rowid""", (session_type,),
             )]
 
+    def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
+        """Read all sessions (background or promoted) whose subagent_task is still queued or running."""
+        with self.transaction(write=False) as db:
+            return [(key, _object(metadata)) for key, metadata in db.execute(
+                """SELECT key, metadata FROM sessions
+                   WHERE json_extract(metadata, '$.subagent_task.state') IN ('queued', 'running')
+                   ORDER BY updated_at DESC, rowid""",
+            )]
+
     def _read_headers(self, query: str, params: tuple[str, ...]) -> list[SessionMetadataPayload]:
         with self.transaction(write=False) as db:
             return [{"key": key, "created_at": created, "updated_at": updated, "metadata": _object(metadata)}

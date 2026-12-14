@@ -48,7 +48,7 @@ GENERATION_HISTORY_KEYS = frozenset({
     "pending_user_turn", "pending_user_followups", "runtime_checkpoint", EDIT_RECEIPT_KEY,
 })
 _FORK_IDENTITY_KEYS = {
-    PARENT_SESSION_KEY, SESSION_TYPE_KEY, "session_handle", "title", "_compaction_route",
+    PARENT_SESSION_KEY, SESSION_TYPE_KEY, "session_handle", "title", "_compaction_route", "subagent_task",
 }
 
 

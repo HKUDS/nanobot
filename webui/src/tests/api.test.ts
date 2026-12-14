@@ -1485,7 +1485,6 @@ describe("webui API helpers", () => {
       partial: false,
       stop_reason: null,
       error: null,
-      tool_events: [],
     };
     vi.mocked(fetch).mockResolvedValueOnce({
       ok: true,

@@ -1874,6 +1874,7 @@
     "subagents": {
       "stopFailed": "Không thể dừng tác vụ này.",
       "stopTask": "Dừng {{label}}",
+      "openAsChat": "Mở trong cuộc trò chuyện",
       "openAsChatFailed": "Không thể mở tác vụ này trong cuộc trò chuyện.",
       "fromParent": "Từ {{parent}}",
       "states": {

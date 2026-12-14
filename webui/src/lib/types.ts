@@ -523,7 +523,6 @@ export interface SubagentTaskSnapshot {
   state: SubagentTaskState;
   promoted: boolean;
   elapsed_seconds: number;
-  tool_events: { name: string; status: string }[];
   result: string | null;
   partial: boolean;
   stop_reason: string | null;

@@ -34,7 +34,7 @@ from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.agent.pending_inputs import PendingInputs
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
-from nanobot.agent.subagent import SUBAGENT_TEMPERATURE_META, SubagentService
+from nanobot.agent.subagent import SubagentService
 from nanobot.agent.tools.context import (
     RequestContext,
     bind_request_context,
@@ -366,6 +366,8 @@ class AgentLoop:
             settings_store=self.settings_store,
             enqueue_turn=self._submit_subagent_turn,
             cancel_session=self._cancel_active_tasks,
+            cleanup_session_processes=self._exec_session_manager.terminate_by_owner,
+            resolve_preset=self._normalize_model_preset,
             max_concurrent_subagents=settings.max_concurrent_subagents,
         )
         # NANOBOT_MAX_CONCURRENT_REQUESTS: unset or <=0 means unlimited.
@@ -442,6 +444,9 @@ class AgentLoop:
         runtime = self.runtime_resolver.admit()
         self._publish_runtime_selection(runtime)
         return runtime
+
+    def _normalize_model_preset(self, name: str) -> str:
+        return preset_helpers.normalize_preset_name(name, dict(self.runtime_resolver.model_presets))
 
     def _resolve_session_runtime(
         self,
@@ -1172,13 +1177,18 @@ class AgentLoop:
                 has_cron=has_cron,
                 mcp_servers=mcp_server_directory(effective_tools),
             )
-            if initial_message is not None and turn_continuation.internal_continuation_inbound(initial_message.metadata):
+            hidden_marker = (
+                {"kind": "internal_continuation"}
+                if initial_message is not None and turn_continuation.internal_continuation_inbound(initial_message.metadata)
+                else (initial_message.metadata.get(HIDDEN_HISTORY_META) if initial_message is not None else None)
+            )
+            if hidden_marker is not None:
                 build_transcript = transcript_builder
 
                 def transcript_builder(transcript: TranscriptInput) -> list[dict[str, Any]]:
                     messages = build_transcript(transcript)
                     if transcript.current_message is not None:
-                        messages[-1][HIDDEN_HISTORY_META] = {"kind": "internal_continuation"}
+                        messages[-1][HIDDEN_HISTORY_META] = hidden_marker
                     return messages
 
             if not include_memory:
@@ -2137,10 +2147,6 @@ class AgentLoop:
             runtime = await self.runtime_for_session(
                 session, input_metadata=ctx.msg.metadata if ctx.kind is TurnKind.USER else None,
             )
-            ctx.runtime = runtime
-        subagent_temp = ctx.msg.metadata.get(SUBAGENT_TEMPERATURE_META)
-        if isinstance(subagent_temp, (int, float)) and not isinstance(subagent_temp, bool):
-            runtime = runtime.with_generation_overrides(temperature=float(subagent_temp))
             ctx.runtime = runtime
         if ctx.on_runtime_admitted is not None:
             await ctx.on_runtime_admitted(runtime)

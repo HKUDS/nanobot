@@ -1,4 +1,5 @@
 import {
+  ArrowUpRight,
   CancelledTaskIcon,
   ErrorTaskIcon,
   IncompleteTaskIcon,
@@ -339,35 +340,28 @@ export function SubagentTasksProvider({
     }
   }, [selectedTaskId]);
 
-  const sendInSubagentSheet = useCallback(async (
-    content: string,
-    images?: SendAttachment[],
-    options?: SendOptions,
+  const openTaskAsChat = useCallback(async (
+    task: SubagentTaskSnapshot,
+    initialMessage?: SubagentHandoffMessage,
   ): Promise<boolean> => {
-    if (!selected || !sessionKey || !onOpenPromotedChat) return false;
+    if (!sessionKey || !onOpenPromotedChat) return false;
     const generation = scopeGeneration.current;
-    setPromotingId(selected.task_id);
+    setPromotingId(task.task_id);
     try {
-      let targetSessionKey = selected.session_key;
-      if (!selected.promoted) {
-        const promoted = await promoteSubagentTask(client, sessionKey, selected.task_id);
+      let targetSessionKey = task.session_key;
+      if (!task.promoted) {
+        const promoted = await promoteSubagentTask(client, sessionKey, task.task_id);
         if (!mounted.current || generation !== scopeGeneration.current) return false;
         mergeTasks([promoted.task]);
         targetSessionKey = promoted.session_key;
       }
       const cached = latestThreadRef.current;
-      if (cached && cached.taskId === selected.task_id && cached.payload.revision) {
+      if (cached && cached.taskId === task.task_id && cached.payload.revision) {
         webuiThreadCache.set(targetSessionKey, cached.payload);
       }
       await onOpenPromotedChat(
         targetSessionKey,
-        {
-          content,
-          images,
-          options: isActiveSubagentTask(selected)
-            ? { ...options, continueActiveTurn: true }
-            : options,
-        },
+        initialMessage,
         () => {
           lastSelectedRef.current = undefined;
           setSuppressCloseAnimation(true);
@@ -388,7 +382,22 @@ export function SubagentTasksProvider({
     } finally {
       if (mounted.current && generation === scopeGeneration.current) setPromotingId(null);
     }
-  }, [client, mergeTasks, notifyDetailOpen, onOpenPromotedChat, selected, sessionKey, showToast, t]);
+  }, [client, mergeTasks, notifyDetailOpen, onOpenPromotedChat, sessionKey, showToast, t]);
+
+  const sendInSubagentSheet = useCallback(async (
+    content: string,
+    images?: SendAttachment[],
+    options?: SendOptions,
+  ): Promise<boolean> => {
+    if (!selected) return false;
+    return openTaskAsChat(selected, {
+      content,
+      images,
+      options: isActiveSubagentTask(selected)
+        ? { ...options, continueActiveTurn: true }
+        : options,
+    });
+  }, [openTaskAsChat, selected]);
 
   const onPanelKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape" && !event.defaultPrevented && !hasAnyOverlayMounted()) {
@@ -415,9 +424,12 @@ export function SubagentTasksProvider({
       <SubagentPanelHeader
         task={displayTask}
         canStop={canStopDisplay}
+        canOpenAsChat={Boolean(onOpenPromotedChat)}
         stopDisabled={stoppingId !== null || promotingId !== null}
         stopping={stoppingId === displayTask.task_id}
+        promoting={promotingId === displayTask.task_id}
         onStop={() => void stop(displayTask)}
+        onOpenAsChat={() => void openTaskAsChat(displayTask)}
         onClose={() => closeDetail(true)}
       />
       <div className="subagent-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pt-[52px] pb-3">
@@ -526,23 +538,31 @@ export function SubagentTasksProvider({
 function SubagentPanelHeader({
   task,
   canStop,
+  canOpenAsChat,
   stopDisabled,
   stopping,
+  promoting,
   onStop,
+  onOpenAsChat,
   onClose,
 }: {
   task: SubagentTaskSnapshot;
   canStop: boolean;
+  canOpenAsChat: boolean;
   stopDisabled: boolean;
   stopping: boolean;
+  promoting: boolean;
   onStop: () => void;
+  onOpenAsChat: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation("common");
   const titlePillRef = useRef<HTMLDivElement>(null);
+  const openBtnRef = useRef<HTMLButtonElement>(null);
   const stopBtnRef = useRef<HTMLButtonElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   useLiquidGlass(titlePillRef, { rim: "along", refract: false });
+  useLiquidGlass(openBtnRef, { rim: "along", refract: false, enabled: canOpenAsChat });
   useLiquidGlass(stopBtnRef, { rim: "along", refract: false, enabled: canStop });
   useLiquidGlass(closeBtnRef, { rim: "along", refract: false });
   const showStateText = task.state !== "done" && task.state !== "running";
@@ -572,6 +592,22 @@ function SubagentPanelHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {canOpenAsChat ? (
+          <HoverHint content={t("thread.subagents.openAsChat")} side="bottom">
+            <button
+              ref={openBtnRef}
+              type="button"
+              data-testid="subagent-open-as-chat"
+              className="liquid-glass-capsule touch-target pointer-events-auto inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground disabled:text-muted-foreground/50 motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={t("thread.subagents.openAsChat")}
+              aria-busy={promoting}
+              disabled={stopDisabled}
+              onClick={onOpenAsChat}
+            >
+              {promoting ? <LoadingRing className="h-3.5 w-3.5" /> : <ArrowUpRight className="h-4 w-4" aria-hidden />}
+            </button>
+          </HoverHint>
+        ) : null}
         {canStop ? (
           <HoverHint content={t("thread.subagents.stopTask", { label: task.label })} side="bottom">
             <button

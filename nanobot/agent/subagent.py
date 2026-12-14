@@ -15,8 +15,9 @@ from nanobot.bus.queue import MessageBus
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.schema import AgentDefaults
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY, WorkspaceScope
+from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import SessionManager, SessionPolicy
-from nanobot.session.model_selection import SESSION_MODEL_KEYS
+from nanobot.session.model_selection import SESSION_MODEL_KEYS, SessionModelPreset
 from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY, SessionType
 from nanobot.utils.cancellation import shield_and_drain
@@ -27,7 +28,6 @@ _WEBUI_CHANNEL = "websocket"
 SUBAGENT = SessionType("subagent", needs_handle=False, public_history=False)
 SUBAGENT_METADATA_KEY = "subagent_task"
 SUBAGENT_RUN_META = "_subagent_run_id"
-SUBAGENT_TEMPERATURE_META = "_subagent_temperature"
 SUBAGENT_SPAWN_SENDER = "subagent_spawn"
 
 SubagentState = Literal[
@@ -64,7 +64,6 @@ class SubagentRecord(TypedDict):
     partial: bool
     stop_reason: str | None
     error: str | None
-    tool_events: list[dict[str, str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,17 +83,24 @@ class _ActiveChild:
     session_generation: str
     parent_key: str
     parent_generation: str | None
-    label: str
     task_text: str
     workspace_scope: WorkspaceScope | None
-    temperature: float | None
     wait: bool
     turn_future: asyncio.Future[SubagentTurnOutcome]
+    origin_message_id: str | None = None
+    log_content: bool = True
     runner_task: asyncio.Task[str] | None = None
     dispatched: bool = False
     suppress_notice: bool = False
     cancelled: bool = False
     cancel_requested: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+def _preview_label(text: str) -> str:
+    compact = " ".join(text.split())
+    if not compact:
+        return "Subagent"
+    return compact[:30] + ("..." if len(compact) > 30 else "")
 
 
 def _as_optional_str(value: object) -> str | None:
@@ -130,6 +136,8 @@ class SubagentService:
         settings_store: SettingsStore,
         enqueue_turn: Callable[[InboundMessage], Awaitable[None]],
         cancel_session: Callable[[str], Awaitable[int]],
+        cleanup_session_processes: Callable[[str], Awaitable[int]] | None = None,
+        resolve_preset: Callable[[str], str] | None = None,
         max_concurrent_subagents: int | None = None,
     ) -> None:
         self.bus = bus
@@ -140,6 +148,8 @@ class SubagentService:
         self.settings_store = settings_store
         self._enqueue_turn = enqueue_turn
         self._cancel_session = cancel_session
+        self._cleanup_session_processes = cleanup_session_processes
+        self._resolve_preset = resolve_preset
         self.max_concurrent_subagents = (
             max_concurrent_subagents
             if max_concurrent_subagents is not None
@@ -182,10 +192,10 @@ class SubagentService:
         task_id = _as_optional_str(task.get("task_id")) or session_key.partition(":")[2]
         if not task_id:
             return None
+        task_description = _as_optional_str(task.get("task_description")) or ""
         label = (
             _as_optional_str(metadata.get("title"))
-            or _as_optional_str(task.get("label"))
-            or task_id
+            or (_preview_label(task_description) if task_description else task_id)
         )
         created_at = _as_float(task.get("created_at"))
         completed_raw = task.get("completed_at")
@@ -203,7 +213,7 @@ class SubagentService:
             "session_key": session_key,
             "parent_session_key": parent,
             "label": label,
-            "task_description": _as_optional_str(task.get("task_description")) or label,
+            "task_description": task_description or label,
             "state": state,
             "promoted": self.sessions.types.public_history(metadata),
             "revision": revision,
@@ -216,7 +226,6 @@ class SubagentService:
             "partial": state == "incomplete",
             "stop_reason": _as_optional_str(task.get("stop_reason")),
             "error": _as_optional_str(task.get("error")),
-            "tool_events": [],
         }
 
     async def _notify_parent_ui(self, parent_key: str) -> None:
@@ -256,11 +265,10 @@ class SubagentService:
         task: str,
         *,
         parent_key: str,
-        label: str | None = None,
         origin_turn_id: str | None = None,
         origin_message_id: str | None = None,
         workspace_scope: WorkspaceScope | None = None,
-        temperature: float | None = None,
+        preset: str | None = None,
         wait: bool = False,
         session_policy: SessionPolicy | None = None,
         parent_generation: str | None = None,
@@ -272,18 +280,12 @@ class SubagentService:
 
         task_id = str(uuid.uuid4())
         key = self.child_key(task_id, parent_key)
-        clean_label = (label.strip() if isinstance(label, str) and label.strip() else None) or (
-            task[:30] + ("..." if len(task) > 30 else "")
-        )
-        clean_label = clean_label[:256]
         now = time.time()
 
         metadata: dict[str, Any] = {
             SESSION_TYPE_KEY: SUBAGENT.name,
-            "title": clean_label,
             SUBAGENT_METADATA_KEY: {
                 "task_id": task_id,
-                "label": clean_label,
                 "task_description": task[:4000],
                 "state": "queued",
                 "revision": 1,
@@ -301,11 +303,24 @@ class SubagentService:
         if workspace_scope is not None:
             metadata[WORKSPACE_SCOPE_METADATA_KEY] = workspace_scope.metadata()
 
-        parent_header = await self.sessions.state.read_header(parent_key)
-        if parent_header is not None:
-            for model_key in SESSION_MODEL_KEYS:
-                if model_key in parent_header.metadata:
-                    metadata[model_key] = parent_header.metadata[model_key]
+        if preset is not None:
+            clean_preset = preset.strip()
+            if not clean_preset:
+                raise SubagentControlError("preset must be a non-empty string")
+            if self._resolve_preset is None:
+                raise SubagentControlError("model presets are not available")
+            try:
+                normalized_preset = self._resolve_preset(clean_preset)
+            except (KeyError, ValueError) as exc:
+                detail = str(exc.args[0]) if exc.args else str(exc)
+                raise SubagentControlError(detail) from exc
+            metadata.update(SessionModelPreset(base_preset=normalized_preset).metadata_update())
+        else:
+            parent_header = await self.sessions.state.read_header(parent_key)
+            if parent_header is not None:
+                for model_key in SESSION_MODEL_KEYS:
+                    if model_key in parent_header.metadata:
+                        metadata[model_key] = parent_header.metadata[model_key]
 
         self._admitting += 1
         try:
@@ -341,12 +356,12 @@ class SubagentService:
             session_generation=child.generation,
             parent_key=parent_key,
             parent_generation=parent_generation,
-            label=clean_label,
             task_text=task,
             workspace_scope=workspace_scope,
-            temperature=temperature,
             wait=wait,
             turn_future=loop.create_future(),
+            origin_message_id=origin_message_id,
+            log_content=child.policy.log_content,
         )
         self._active[task_id] = entry
         runner = asyncio.create_task(self._run_child(entry), name=f"subagent:{task_id}")
@@ -362,7 +377,7 @@ class SubagentService:
                 raise
 
         return (
-            f"Subagent [{clean_label}] started (id: {task_id}, session_key: {child.key}). "
+            f"Subagent started (id: {task_id}, session_key: {child.key}). "
             "I'll notify you when it completes. Don't duplicate its work."
         )
 
@@ -409,8 +424,6 @@ class SubagentService:
                         msg_metadata: dict[str, Any] = {SUBAGENT_RUN_META: entry.task_id}
                         if entry.workspace_scope is not None:
                             msg_metadata[WORKSPACE_SCOPE_METADATA_KEY] = entry.workspace_scope.metadata()
-                        if entry.temperature is not None:
-                            msg_metadata[SUBAGENT_TEMPERATURE_META] = entry.temperature
                         msg = InboundMessage(
                             channel="system",
                             sender_id=SUBAGENT_SPAWN_SENDER,
@@ -422,13 +435,21 @@ class SubagentService:
                             input_role="user",
                             metadata=msg_metadata,
                         )
-                        entry.dispatched = True
-                        await self._enqueue_turn(msg)
-                        outcome = await entry.turn_future
+                        if entry.cancelled:
+                            outcome = SubagentTurnOutcome(stop_reason="cancelled", cancelled=True)
+                        else:
+                            await self._enqueue_turn(msg)
+                            entry.dispatched = True
+                            if entry.cancelled:
+                                await self._cancel_session(entry.session_key)
+                                outcome = SubagentTurnOutcome(stop_reason="cancelled", cancelled=True)
+                            else:
+                                outcome = await entry.turn_future
         except asyncio.CancelledError:
+            await shield_and_drain(self._cancel_session(entry.session_key))
             outcome = SubagentTurnOutcome(stop_reason="cancelled", cancelled=True)
         except Exception as exc:
-            logger.opt(exception=True).error("Subagent [{}] failed", entry.task_id)
+            logger.opt(exception=entry.log_content).error("Subagent [{}] failed", entry.task_id)
             outcome = SubagentTurnOutcome(stop_reason="error", error=str(exc) or type(exc).__name__)
 
         assert outcome is not None
@@ -458,7 +479,15 @@ class SubagentService:
             err = None
 
         header = await self.sessions.state.read_header(entry.session_key)
-        still_background = header is not None and not self.sessions.types.public_history(header.metadata)
+        is_promoted = header is not None and self.sessions.types.public_history(header.metadata)
+        still_background = header is not None and not is_promoted
+        if not is_promoted and self._cleanup_session_processes is not None:
+            try:
+                await shield_and_drain(self._cleanup_session_processes(entry.session_key))
+            except Exception:
+                logger.opt(exception=entry.log_content).error(
+                    "Subagent [{}] process cleanup failed", entry.task_id,
+                )
         if header is not None and header.generation == entry.session_generation:
             preview = result_text[:2000] if state in {"done", "incomplete"} else None
             await self._update_task_fields(
@@ -473,17 +502,27 @@ class SubagentService:
             )
             await self._notify_parent_ui(entry.parent_key)
 
+        display_label = (
+            (_as_optional_str(header.metadata.get("title")) if header is not None else None)
+            or _preview_label(entry.task_text)
+        )
         if not still_background:
             # Once promoted to foreground (or deleted), never notify parent.
             if entry.wait:
                 return (
-                    f"Subagent [{entry.label}] was opened as a foreground chat "
+                    f"Subagent [{display_label}] was opened as a foreground chat "
                     f"(session_key: {entry.session_key}). Use read_session if you need its output."
                 )
             return result_text
 
         if not entry.wait and not entry.suppress_notice and not self._closed:
-            await self._announce_result(entry, state=state, stop_reason=stop_reason, result_chars=len(result_text))
+            await self._announce_result(
+                entry,
+                label=display_label,
+                state=state,
+                stop_reason=stop_reason,
+                result_chars=len(result_text),
+            )
 
         return result_text
 
@@ -491,6 +530,7 @@ class SubagentService:
         self,
         entry: _ActiveChild,
         *,
+        label: str,
         state: SubagentState,
         stop_reason: str | None,
         result_chars: int,
@@ -509,13 +549,27 @@ class SubagentService:
             "agent/subagent_announce.md",
             task_id=entry.task_id,
             session_key=entry.session_key,
-            label=entry.label,
+            label=label,
             state=state,
             status_text=status_text,
             result_chars=result_chars,
             stop_reason=stop_reason,
             partial_result=state == "incomplete",
         )
+        metadata: dict[str, Any] = {
+            "injected_event": "subagent_result",
+            "subagent_task_id": entry.task_id,
+            "subagent_session_key": entry.session_key,
+            "subagent_state": state,
+            "subagent_stop_reason": stop_reason,
+            "subagent_output_chars": result_chars,
+            HIDDEN_HISTORY_META: {
+                "kind": "subagent_result",
+                "subagent_task_id": entry.task_id,
+            },
+        }
+        if entry.origin_message_id:
+            metadata["origin_message_id"] = entry.origin_message_id
         await self.bus.publish_inbound(InboundMessage(
             channel="system",
             sender_id="subagent",
@@ -524,14 +578,7 @@ class SubagentService:
             session_key_override=entry.parent_key,
             session_generation=entry.parent_generation,
             require_existing_session=True,
-            metadata={
-                "injected_event": "subagent_result",
-                "subagent_task_id": entry.task_id,
-                "subagent_session_key": entry.session_key,
-                "subagent_state": state,
-                "subagent_stop_reason": stop_reason,
-                "subagent_output_chars": result_chars,
-            },
+            metadata=metadata,
         ))
 
     async def _cancel_entry(
@@ -659,8 +706,8 @@ class SubagentService:
         return await asyncio.to_thread(self.list_for_parent, parent_key)
 
     async def recover_interrupted(self) -> None:
-        """Mark unfinished background subagents interrupted after a gateway restart."""
-        for key, metadata in await self.sessions.state.typed_session_headers(SUBAGENT.name):
+        """Mark unfinished subagent tasks interrupted after a gateway restart (including promoted ones)."""
+        for key, metadata in await self.sessions.state.active_subagent_headers():
             projected = self._project_record(key, metadata)
             if projected is None or projected["state"] not in _ACTIVE_STATES:
                 continue

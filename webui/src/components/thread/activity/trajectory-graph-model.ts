@@ -328,6 +328,12 @@ function extractRawSteps(
 
       const action = first.trace.fields.find((f) => f.key === "action")?.value.toLowerCase();
       const labelField = first.trace.fields.find((f) => f.key === "label")?.value;
+      const taskField = first.trace.fields.find((f) => f.key === "task")?.value;
+      const taskPreview = taskField
+        ? (taskField.replace(/\s+/g, " ").trim().length > 36
+          ? `${taskField.replace(/\s+/g, " ").trim().slice(0, 35).trimEnd()}…`
+          : taskField.replace(/\s+/g, " ").trim())
+        : undefined;
       const rawArgs = (name === "subagent" || name === "read_session")
         ? (genericBufFirstEvent ? parseToolEventArgs(genericBufFirstEvent) : parseInlineTraceArgs(genericBufFirstLine, "mcp"))
         : null;
@@ -388,7 +394,7 @@ function extractRawSteps(
           spawnsSubagentKey: labelField || spawnedTaskId || `subagent:${suffix}`,
           ...(waitsForSubagent ? { waitsForSubagent: true } : {}),
           ...(spawnedTaskId ? { subagentTaskId: spawnedTaskId } : {}),
-          branchTag: labelField || "subagent",
+          branchTag: labelField || taskPreview || "subagent",
         } : {}),
         ...(isSubagentSend ? { sendsSubagentKey: labelField || "subagent", branchTag: labelField || "subagent" } : {}),
         ...(isSubagentMerge ? {

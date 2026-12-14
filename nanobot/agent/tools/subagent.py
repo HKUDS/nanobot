@@ -10,7 +10,6 @@ from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import current_request_context, current_request_session_key
 from nanobot.agent.tools.schema import (
     BooleanSchema,
-    NumberSchema,
     StringSchema,
     tool_parameters_schema,
 )
@@ -27,11 +26,9 @@ if TYPE_CHECKING:
         enum=("create", "cancel"),
     ),
     task=StringSchema("Required for create: the task for the subagent to complete.", min_length=1),
-    label=StringSchema("Short display label for create."),
-    temperature=NumberSchema(
-        description="Optional sampling temperature for create; omit to use the parent's default.",
-        minimum=0.0,
-        maximum=2.0,
+    preset=StringSchema(
+        "Optional model preset name for create; omit to inherit the parent session's model preset.",
+        min_length=1,
     ),
     wait=BooleanSchema(
         description=(
@@ -81,15 +78,14 @@ class SubagentTool(Tool):
         action: str,
         task_id: str | None = None,
         task: str | None = None,
-        label: str | None = None,
-        temperature: float | None = None,
+        preset: str | None = None,
         wait: bool = False,
         **kwargs: Any,
     ) -> str:
         if action == "create":
             if not task or not task.strip():
                 return ToolResult.error("Error: create requires a non-empty task")
-            return await self._create_task(task, label, temperature, wait)
+            return await self._create_task(task, preset, wait)
         if action != "cancel":
             return ToolResult.error("Error: unknown subagent action")
         if not task_id:
@@ -106,8 +102,7 @@ class SubagentTool(Tool):
     async def _create_task(
         self,
         task: str,
-        label: str | None,
-        temperature: float | None,
+        preset: str | None,
         wait: bool,
     ) -> str:
         request_ctx = current_request_context()
@@ -129,11 +124,10 @@ class SubagentTool(Tool):
             return await self._service.create(
                 task=task,
                 parent_key=session_key,
-                label=label,
                 origin_turn_id=request_ctx.turn_id,
                 origin_message_id=request_ctx.message_id,
                 workspace_scope=current_workspace_scope(),
-                temperature=temperature,
+                preset=preset,
                 wait=effective_wait,
                 session_policy=SessionPolicy(
                     persist=request_ctx.persist_session,

@@ -1081,6 +1081,12 @@ class SessionState:
             operation_name="typed_session_headers", write=False,
         )
 
+    async def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
+        return await self._execute(
+            None, self._store.active_subagent_headers,
+            operation_name="active_subagent_headers", write=False,
+        )
+
     async def recovery_candidates(self, key_prefix: str) -> list[tuple[str, bool]]:
         """Take one ordered read snapshot before startup admits new work."""
         return await self._execute(

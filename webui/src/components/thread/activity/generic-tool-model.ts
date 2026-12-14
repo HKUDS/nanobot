@@ -17,6 +17,7 @@ interface ToolField {
     | "action"
     | "key"
     | "label"
+    | "task"
     | "name"
     | "channel"
     | "chat_id"
@@ -186,6 +187,7 @@ function safeFields(args: unknown): ToolField[] {
     "action",
     "key",
     "label",
+    "task",
     "name",
     "channel",
     "chat_id",
@@ -350,7 +352,7 @@ function activityDetail(items: GenericToolRunItem[], family: ToolFamily, name: s
   switch (name) {
     case "spawn":
     case "subagent":
-      return safeText(fieldValue(trace, "label"));
+      return safeText(fieldValue(trace, "label") || compactDetail(fieldValue(trace, "task")));
     case "message":
       return safeText(fieldValue(trace, "channel"));
     case "learn_about_runtime":

@@ -28,7 +28,6 @@ function makeTask(overrides: Partial<SubagentTaskSnapshot> = {}): SubagentTaskSn
     partial: false,
     stop_reason: null,
     error: null,
-    tool_events: [],
     ...overrides,
   };
 }
@@ -162,7 +161,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
 
     const panel = await screen.findByRole("complementary", { name: "Audit config" });
     await waitFor(() => expect(within(panel).getByText("Config looks clean.")).toBeInTheDocument());
-    expect(within(panel).queryByRole("button", { name: "Open in chat" })).not.toBeInTheDocument();
+    expect(within(panel).getByTestId("subagent-open-as-chat")).toBeInTheDocument();
 
     const replyBox = within(panel).getByRole("textbox");
     fireEvent.change(replyBox, { target: { value: "Also check Osaka weather" } });
@@ -187,6 +186,74 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     fireEvent.change(replyBox2, { target: { value: "And Kyoto too" } });
     fireEvent.keyDown(replyBox2, { key: "Enter" });
     await waitFor(() => expect(onOpenPromotedChat).toHaveBeenCalledTimes(2));
+    expect(requestMutation).toHaveBeenCalledTimes(1);
+  });
+
+  it("promotes and opens full chat directly from the panel header button without sending a message", async () => {
+    const user = userEvent.setup();
+    const onOpenPromotedChat = vi.fn((_key, _msg, beforeNavigate) => {
+      beforeNavigate?.();
+    });
+    const runningTask = makeTask({ state: "running", promoted: false });
+
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/subagents")) return jsonResponse({ tasks: [runningTask] });
+      if (url.endsWith("/subagents/task-1/webui-thread")) {
+        return jsonResponse({
+          schemaVersion: 3,
+          sessionKey: "websocket:task-1",
+          projection: "events",
+          revision: "rev-1",
+          events: [
+            {
+              chat_id: "task-1",
+              turn_id: "subagent:task-1",
+              event: "message",
+              turn_phase: "answer",
+              text: "Config looks clean.",
+              created_at_ms: 102_000,
+            },
+          ],
+          page: { has_more_before: false, user_message_offset: 0 },
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    requestMutation.mockResolvedValueOnce({
+      chat_id: "task-1",
+      session_key: "websocket:task-1",
+      parent_session_key: "websocket:parent-1",
+      task: makeTask({ state: "running", promoted: true, revision: 2 }),
+    });
+
+    renderDock({ onOpenPromotedChat });
+
+    await user.click(await screen.findByTestId("subagent-task-dock-trigger"));
+    await user.click(await screen.findByRole("button", { name: /^Audit config/ }));
+
+    const panel = await screen.findByRole("complementary", { name: "Audit config" });
+    await user.click(within(panel).getByRole("button", { name: "Open in chat" }));
+
+    await waitFor(() => expect(requestMutation).toHaveBeenCalledWith(
+      "subagent.promote",
+      { session_key: "websocket:parent-1", task_id: "task-1" },
+      20_000,
+    ));
+    await waitFor(() => expect(onOpenPromotedChat).toHaveBeenCalledWith(
+      "websocket:task-1",
+      undefined,
+      expect.any(Function),
+    ));
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Audit config" })).not.toBeInTheDocument());
+
+    // Clicking Open in chat again after promotion opens directly without promoting a second time.
+    await user.click(await screen.findByRole("button", { name: /^Audit config/ }));
+    const promotedPanel = await screen.findByRole("complementary", { name: "Audit config" });
+    await user.click(within(promotedPanel).getByRole("button", { name: "Open in chat" }));
+    await waitFor(() => expect(onOpenPromotedChat).toHaveBeenCalledTimes(2));
+    expect(onOpenPromotedChat).toHaveBeenLastCalledWith("websocket:task-1", undefined, expect.any(Function));
     expect(requestMutation).toHaveBeenCalledTimes(1);
   });
 

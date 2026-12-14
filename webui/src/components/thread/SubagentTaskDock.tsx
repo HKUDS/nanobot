@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState 
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";
-import { ErrorTaskIcon, StopIcon } from "@/icons";
+import { StopIcon } from "@/icons";
 import { SubagentTaskButton, useSubagentTasks } from "@/components/thread/SubagentTasks";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
@@ -278,15 +278,6 @@ function TaskTree({ tasks, maxHeight }: { tasks: ObservedSubagentTask[]; maxHeig
             </Button>
           </HoverHint> : null}
         </div>
-        <AnimatedPresencePanel open={Boolean(isActiveSubagentTask(task) && task.tool_events.length)}>
-          {isActiveSubagentTask(task) && task.tool_events.length ? <ul className="ml-[21px] mr-2 space-y-1 border-l border-border/60 pb-2 pl-4 text-[11px] leading-4 text-muted-foreground">
-            {task.tool_events.map((tool, index) => <li key={`${index}:${tool.name}`} className="flex min-h-5 min-w-0 items-center gap-2">
-              {tool.status === "error" ? <ErrorTaskIcon className="h-3 w-3 shrink-0 text-destructive" aria-hidden />
-                : <span className="h-1 w-1 shrink-0 rounded-full bg-current opacity-50" aria-hidden />}
-              <span className="truncate font-mono">{tool.name}</span>
-            </li>)}
-          </ul> : null}
-        </AnimatedPresencePanel>
         <AnimatedPresencePanel open={Boolean(task.error || (task.state === "done" && task.result))}>
           {task.error ? <p className="ml-[38px] line-clamp-2 break-words pb-2 pr-3 text-xs leading-5 text-destructive">{task.error}</p>
             : task.state === "done" && task.result ? <div className="ml-[38px] min-w-0 pb-2 pr-3">

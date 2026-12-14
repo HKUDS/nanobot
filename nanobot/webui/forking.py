@@ -49,6 +49,8 @@ async def create_webui_chat_fork(
     """Return ``(chat_id, session_key)`` for a new fork, or ``None`` for bad input."""
     new_id = str(uuid.uuid4())
     source_key = webui_session_key(source_chat_id)
+    if await session_manager.state.is_private(source_key):
+        return None
     target_key = webui_session_key(new_id)
     label = " ".join(strip_think(title or "").split())
     forked = await session_manager.state.fork(

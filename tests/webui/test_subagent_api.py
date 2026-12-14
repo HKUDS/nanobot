@@ -14,10 +14,11 @@ from websockets.http11 import Request
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
-from nanobot.providers.base import LLMProvider, LLMResponse
+from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
 from nanobot.webui.gateway_services import build_gateway_services
+from nanobot.webui.mcp import register_nanobot_op_tools
 
 
 class _StaticProvider(LLMProvider):
@@ -43,12 +44,43 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path / "data")
     bus = MessageBus()
     child_done = asyncio.Event()
+    parent_wakeup = asyncio.Event()
+    child_step = 0
 
     def handle(messages: list[dict[str, Any]]) -> LLMResponse:
+        nonlocal child_step
         last_user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
         if "Draft summary" in str(last_user):
+            child_step += 1
+            if child_step == 1:
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[
+                        ToolCallRequest(
+                            id="call_search_rename",
+                            name="tool_search",
+                            arguments={"query": "rename"},
+                        )
+                    ],
+                )
+            if child_step == 2:
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[
+                        ToolCallRequest(
+                            id="call_rename",
+                            name="call_tool",
+                            arguments={
+                                "name": "mcp_nanobot_op_rename_session",
+                                "arguments": {"title": "Drafted Summary"},
+                            },
+                        )
+                    ],
+                )
             child_done.set()
             return LLMResponse(content="Summary complete.")
+        if "[Subagent" in str(last_user):
+            parent_wakeup.set()
         return LLMResponse(content="Parent ok.")
 
     workspace = tmp_path / "workspace"
@@ -58,6 +90,7 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
         bus=bus,
         provider=_StaticProvider(handle),
     )
+    register_nanobot_op_tools(loop.tools, loop.sessions, bus)
     loop.turn_delivery_factory = TurnDeliveryFactory(
         bus, route_policy=WebuiTurnRoutePolicy(loop.sessions),
     )
@@ -96,10 +129,12 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
 
         outbound_pump = asyncio.create_task(_pump_outbound())
         try:
-            await loop.subagents.create("Draft summary", parent_key=parent_key, label="Summary Task")
+            await loop.subagents.create("Draft summary", parent_key=parent_key)
             await asyncio.wait_for(child_done.wait(), timeout=5.0)
+            await asyncio.wait_for(parent_wakeup.wait(), timeout=5.0)
 
-            # Wait until child settles and outbound transcript delivery completes.
+            # Wait until child settles, outbound transcript delivery completes, and parent wakeup finishes.
+            parent_thread_events: list[dict[str, Any]] = []
             for _ in range(50):
                 resp = await gateway.http.dispatch(
                     connection, Request(f"/api/sessions/{parent_key}/subagents", headers),
@@ -111,11 +146,26 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
                         connection,
                         Request(f"/api/sessions/{parent_key}/subagents/{tasks[0]['task_id']}/webui-thread", headers),
                     )
-                    if sub_check is not None and sub_check.status_code == 200:
+                    parent_check = await gateway.http.dispatch(
+                        connection,
+                        Request(f"/api/sessions/{parent_key}/webui-thread", headers),
+                    )
+                    if (
+                        sub_check is not None and sub_check.status_code == 200
+                        and parent_check is not None and parent_check.status_code == 200
+                    ):
                         evs = json.loads(sub_check.body).get("events", [])
-                        if any("Summary complete." in str(ev.get("text", "")) for ev in evs):
+                        parent_thread_events = json.loads(parent_check.body).get("events", [])
+                        if (
+                            any("Summary complete." in str(ev.get("text", "")) for ev in evs)
+                            and any("Parent ok." in str(ev.get("text", "")) for ev in parent_thread_events)
+                        ):
                             break
                 await asyncio.sleep(0.05)
+
+            # Parent replay after background subagent wakeup must NOT render the internal announce as a user bubble.
+            assert any("Parent ok." in str(ev.get("text", "")) for ev in parent_thread_events)
+            assert not any("[Subagent 'Drafted Summary'" in str(ev.get("text", "")) for ev in parent_thread_events)
 
             assert len(tasks) == 1
             task = tasks[0]
@@ -123,6 +173,7 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             child_key = task["session_key"]
             child_chat_id = child_key.split(":", 1)[1]
             assert task["promoted"] is False
+            assert task["label"] == "Drafted Summary"
             assert task["task_description"] == "Draft summary"
             assert task["revision"] >= 2
             assert task["elapsed_seconds"] >= 0
@@ -157,7 +208,7 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             )
             assert thread_resp is not None and thread_resp.status_code == 404
 
-            # Private child rejected on WebSocket attach.
+            # Private child rejected on WebSocket attach and fork_chat.
             sent_events: list[dict[str, Any]] = []
 
             async def capture_send(_conn: Any, event: str, **fields: Any) -> None:
@@ -168,6 +219,14 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             await channel._commands.dispatch(ws_conn, "client-1", {"type": "attach", "chat_id": child_chat_id})
             assert sent_events[-1]["event"] == "error"
             assert sent_events[-1]["detail"] == "session_unavailable"
+
+            await channel._commands.dispatch(
+                ws_conn,
+                "client-1",
+                {"type": "fork_chat", "source_chat_id": child_chat_id, "before_user_index": 0},
+            )
+            assert sent_events[-1]["event"] == "error"
+            assert sent_events[-1]["detail"] == "invalid fork source or index"
 
             # Promote via WebUI mutation.
             promo_result = await gateway.http.dispatch_webui_mutation(
@@ -180,11 +239,12 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             assert promo_result.result["chat_id"] == child_chat_id
             assert promo_result.result["task"]["promoted"] is True
 
-            # After promotion: appears in /api/sessions with parent_session_key & parent_handle.
+            # After promotion: appears in /api/sessions with its renamed title, parent_session_key & parent_handle.
             list_resp2 = await gateway.http.dispatch(connection, Request("/api/sessions", headers))
             assert list_resp2 is not None and list_resp2.status_code == 200
             sessions_by_key = {s["key"]: s for s in json.loads(list_resp2.body)["sessions"]}
             assert child_key in sessions_by_key
+            assert sessions_by_key[child_key]["title"] == "Drafted Summary"
             assert sessions_by_key[child_key]["parent_session_key"] == parent_key
             assert sessions_by_key[child_key]["parent_handle"] == parent_handle.name
 
@@ -246,7 +306,7 @@ async def test_webui_subagent_cancel_mutation(
 
     worker = asyncio.create_task(loop.run())
     try:
-        await loop.subagents.create("Long background task", parent_key=parent_key, label="Cancelable")
+        await loop.subagents.create("Long background task", parent_key=parent_key)
         await asyncio.wait_for(started.wait(), timeout=5.0)
         tasks = await loop.subagents.alist_for_parent(parent_key)
         task_id = tasks[0]["task_id"]

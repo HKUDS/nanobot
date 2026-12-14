@@ -529,6 +529,30 @@ describe("trajectory-graph-model", () => {
       { lane: 2, fromRow: -1, toRow: 1 },
       { lane: 3, fromRow: -1, toRow: 2 },
     ]);
+
+    // 11. Label-less subagent(action="create", task=...) derives a compact fallback preview and merges by task_id.
+    const labellessMerge = build([
+      traceMessage("t-no-label", [
+        {
+          call_id: "nl1",
+          name: "subagent",
+          arguments: { action: "create", task: "Check Beijing weather", preset: "fast" },
+          phase: "end",
+          result: "Subagent started (id: task-nl-1, session_key: websocket:task-nl-1).",
+        },
+        {
+          call_id: "nl2",
+          name: "read_session",
+          arguments: { session_key: "websocket:task-nl-1" },
+          phase: "end",
+          result: JSON.stringify({ task_state: "done" }),
+        },
+      ]),
+    ]);
+    expect(labellessMerge.rows.map((r) => ({ kind: r.kind, lane: r.lane, label: r.subagentLabel, taskId: r.subagentTaskId }))).toEqual([
+      { kind: "subagent-fork", lane: 1, label: "Check Beijing weather", taskId: "task-nl-1" },
+      { kind: "subagent-merge", lane: 0, label: "Check Beijing weather", taskId: "task-nl-1" },
+    ]);
   });
 
   it("derives accurate live headers without double-counting an inherited single-lane async session as parallel", () => {
