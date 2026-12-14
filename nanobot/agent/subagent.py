@@ -49,14 +49,20 @@ class SubagentRecord(TypedDict):
     session_key: str
     parent_session_key: str
     label: str
+    task_description: str
     state: SubagentState
     promoted: bool
+    revision: int
     origin_turn_id: str | None
     origin_message_id: str | None
     created_at: float
     completed_at: float | None
+    elapsed_seconds: float
+    result: str | None
+    partial: bool
     stop_reason: str | None
     error: str | None
+    tool_events: list[dict[str, str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,20 +182,36 @@ class SubagentService:
             or _as_optional_str(task.get("label"))
             or task_id
         )
+        created_at = _as_float(task.get("created_at"))
         completed_raw = task.get("completed_at")
+        completed_at = float(completed_raw) if isinstance(completed_raw, (int, float)) else None
+        state = _as_state(task.get("state"))
+        revision_raw = task.get("revision")
+        revision = int(revision_raw) if isinstance(revision_raw, int) and revision_raw > 0 else 1
+        elapsed_seconds = (
+            max(0.0, (completed_at if completed_at is not None else time.time()) - created_at)
+            if created_at > 0
+            else 0.0
+        )
         return {
             "task_id": task_id,
             "session_key": session_key,
             "parent_session_key": parent,
             "label": label,
-            "state": _as_state(task.get("state")),
+            "task_description": _as_optional_str(task.get("task_description")) or label,
+            "state": state,
             "promoted": self.sessions.types.public_history(metadata),
+            "revision": revision,
             "origin_turn_id": _as_optional_str(task.get("origin_turn_id")),
             "origin_message_id": _as_optional_str(task.get("origin_message_id")),
-            "created_at": _as_float(task.get("created_at")),
-            "completed_at": float(completed_raw) if isinstance(completed_raw, (int, float)) else None,
+            "created_at": created_at,
+            "completed_at": completed_at,
+            "elapsed_seconds": elapsed_seconds,
+            "result": _as_optional_str(task.get("result")),
+            "partial": state == "incomplete",
             "stop_reason": _as_optional_str(task.get("stop_reason")),
             "error": _as_optional_str(task.get("error")),
+            "tool_events": [],
         }
 
     async def _notify_parent_ui(self, parent_key: str) -> None:
@@ -213,7 +235,10 @@ class SubagentService:
             raw = metadata.get(SUBAGENT_METADATA_KEY)
             if not isinstance(raw, dict):
                 return None
-            merged = {**cast(dict[str, Any], raw), **updates}
+            current = cast(dict[str, Any], raw)
+            rev = current.get("revision")
+            next_rev = (rev + 1) if isinstance(rev, int) and rev > 0 else 2
+            merged = {**current, **updates, "revision": next_rev}
             metadata[SUBAGENT_METADATA_KEY] = merged
             return self._project_record(session_key, metadata)
 
@@ -256,11 +281,14 @@ class SubagentService:
             SUBAGENT_METADATA_KEY: {
                 "task_id": task_id,
                 "label": clean_label,
+                "task_description": task[:4000],
                 "state": "queued",
+                "revision": 1,
                 "origin_turn_id": origin_turn_id,
                 "origin_message_id": origin_message_id,
                 "created_at": now,
                 "completed_at": None,
+                "result": None,
                 "stop_reason": None,
                 "error": None,
             },
@@ -429,11 +457,13 @@ class SubagentService:
         header = await self.sessions.state.read_header(entry.session_key)
         still_background = header is not None and not self.sessions.types.public_history(header.metadata)
         if header is not None and header.generation == entry.session_generation:
+            preview = result_text[:2000] if state in {"done", "incomplete"} else None
             await self._update_task_fields(
                 entry.session_key,
                 {
                     "state": state,
                     "completed_at": time.time(),
+                    "result": preview,
                     "stop_reason": stop_reason,
                     "error": err,
                 },
@@ -581,6 +611,11 @@ class SubagentService:
                 raise SessionConflictError("task unavailable")
             metadata.pop(SESSION_TYPE_KEY, None)
             metadata["webui"] = True
+            raw_task = metadata.get(SUBAGENT_METADATA_KEY)
+            if isinstance(raw_task, dict):
+                cur = cast(dict[str, Any], raw_task)
+                rev = cur.get("revision")
+                metadata[SUBAGENT_METADATA_KEY] = {**cur, "revision": (rev + 1) if isinstance(rev, int) and rev > 0 else 2}
             if workspace_scope_metadata is not None and WORKSPACE_SCOPE_METADATA_KEY not in metadata:
                 metadata[WORKSPACE_SCOPE_METADATA_KEY] = dict(workspace_scope_metadata)
             projected = self._project_record(key, metadata, expected_parent=owner)
@@ -594,6 +629,17 @@ class SubagentService:
             raise SubagentControlError(str(exc)) from exc
         await self._notify_parent_ui(owner)
         return key, record
+
+    async def aget(self, task_id: str, owner: str) -> SubagentRecord:
+        """Read a single subagent record owned by *owner*, or raise SubagentControlError."""
+        key = self.child_key(task_id, owner)
+        header = await self.sessions.state.read_header(key)
+        if header is None:
+            raise SubagentControlError("task unavailable")
+        projected = self._project_record(key, header.metadata, expected_parent=owner)
+        if projected is None:
+            raise SubagentControlError("task unavailable")
+        return projected
 
     def list_for_parent(self, parent_key: str) -> list[SubagentRecord]:
         """List all subagent child sessions owned by *parent_key*, newest first."""

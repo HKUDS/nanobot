@@ -1874,6 +1874,9 @@
     "subagents": {
       "stopFailed": "Could not stop this task.",
       "stopTask": "Stop {{label}}",
+      "openAsChat": "Open in chat",
+      "openAsChatFailed": "Could not open this task in chat.",
+      "fromParent": "From {{parent}}",
       "states": {
         "queued": "Queued",
         "running": "Running",
@@ -2671,25 +2674,6 @@
       "retry": "Try again",
       "cancel": "Cancel",
       "switchDirectory": "Switch directory"
-    }
-  },
-  "subagent": {
-    "title": "Subtasks ({{count}})",
-    "activeCount": "{{count}} active",
-    "openInChat": "Open in chat",
-    "stop": "Stop",
-    "openFailed": "Could not open subtask in chat",
-    "stopFailed": "Could not stop subtask",
-    "fromParent": "From {{parent}}",
-    "fromParentFallback": "From parent chat",
-    "state": {
-      "queued": "Queued",
-      "running": "Running",
-      "done": "Done",
-      "incomplete": "Incomplete",
-      "error": "Error",
-      "cancelled": "Cancelled",
-      "interrupted": "Interrupted"
     }
   }
 }

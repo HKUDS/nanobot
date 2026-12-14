@@ -58,9 +58,10 @@ interface CommittedRailState {
 }
 
 const isEdgeSettled = (edge: TrajectoryBranchEdge, rowY: number[]) =>
-  edge.kind === "parallel"
+  edge.kind === "sync-to-branch"
+  || (edge.kind === "parallel"
     ? (edge.outcome === "merged" || edge.outcome === "error") && rowY[edge.joinAfterRow ?? edge.fromRow] !== undefined
-    : edge.toRow !== null && rowY[edge.toRow] !== undefined;
+    : edge.toRow !== null && rowY[edge.toRow] !== undefined);
 
 /**
  * Precision single-SVG git graph overlay aligned to each row's exact measured header center Y.
@@ -109,7 +110,7 @@ export function TrajectoryGraphRail({
   const maxSettlingLane = settlingLanes.length >= 2 ? Math.max(...settlingLanes) : -1;
   const newForkLanes = geometrySynced && !isInitialPaint
     ? [...new Set(branches
-        .filter((e) => !prev.seenBranches.has(e.id))
+        .filter((e) => !prev.seenBranches.has(e.id) && e.kind !== "sync-to-branch")
         .map((e) => e.lane))].sort((a, b) => a - b)
     : [];
 
@@ -142,9 +143,11 @@ export function TrajectoryGraphRail({
     }
     if (isInitialPaint) {
       nextNodeDelays.set(row.id, initialDelayForRow(idx) + (row.lane > 0 ? 115 : 35));
-    } else if (row.kind === "command-merge") {
+    } else if (row.kind === "command-merge" || row.kind === "subagent-merge") {
       const mergeEdge = branches.find((e) => e.toRow === idx);
       nextNodeDelays.set(row.id, (mergeEdge ? mergeDelayForLane(mergeEdge.lane) : 0) + 165);
+    } else if (row.kind === "subagent-send") {
+      nextNodeDelays.set(row.id, 155);
     } else if (row.lane > 0) {
       nextNodeDelays.set(row.id, forkDelayForLane(row.lane, idx) + 150);
     } else {
@@ -256,6 +259,36 @@ export function TrajectoryGraphRail({
             : edge.color === "brand"
               ? 0.78
               : 0.7;
+
+        // 2A-sync. Main merges INTO active subagent branch (subagent.send)
+        if (edge.kind === "sync-to-branch") {
+          const ySync = rowY[edge.fromRow] ?? firstY;
+          const prevY = edge.fromRow > 0 ? (rowY[edge.fromRow - 1] ?? ySync - 26) : topY;
+          const syncDy = Math.min(18, Math.max(10, (ySync - prevY) * 0.62));
+          const syncStartY = ySync - syncDy;
+          const syncPath = `M ${x0} ${syncStartY} C ${x0} ${syncStartY + syncDy * 0.55}, ${xB} ${ySync - syncDy * 0.55}, ${xB} ${ySync}`;
+          return (
+            <GrowingPath
+              key={edge.id}
+              d={syncPath}
+              growthKey="sync"
+              delayMs={reducedMotion ? 0 : isInitialPaint ? initialDelayForRow(edge.fromRow) : 20}
+              durationMs={340}
+              reducedMotion={reducedMotion}
+              stroke={stroke}
+              strokeOpacity={0.78}
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              className="trajectory-edge-stroke"
+              cometColor={stroke}
+              cometHighlight={highlight}
+              cometOpacity={0.82}
+              glowFilterId={`${gradId}-glow`}
+              strokeKind="sync-to-branch"
+              edgeId={edge.id}
+            />
+          );
+        }
 
         // 2A. Simultaneous Parallel Tool-Call Batch Strand
         if (edge.kind === "parallel") {
@@ -496,7 +529,7 @@ export function TrajectoryGraphRail({
           );
         }
 
-        if (row.kind === "command-merge") {
+        if (row.kind === "command-merge" || row.kind === "subagent-merge" || row.kind === "subagent-send") {
           const color = isError ? "var(--traj-error)" : branchCssColor(row.mergeColor ?? row.branchColor);
           return (
             <g key={row.id} data-trajectory-node={row.id} className="trajectory-node-grow" style={{ animationDelay: delay }}>

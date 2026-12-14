@@ -1874,6 +1874,9 @@
     "subagents": {
       "stopFailed": "Tidak dapat menghentikan tugas ini.",
       "stopTask": "Hentikan {{label}}",
+      "openAsChat": "Buka di obrolan",
+      "openAsChatFailed": "Tidak dapat membuka tugas ini di obrolan.",
+      "fromParent": "Dari {{parent}}",
       "states": {
         "queued": "Dalam antrean",
         "running": "Berjalan",
@@ -2671,25 +2674,6 @@
       "retry": "Coba lagi",
       "cancel": "Batal",
       "switchDirectory": "Ganti direktori"
-    }
-  },
-  "subagent": {
-    "title": "Subtugas ({{count}})",
-    "activeCount": "{{count}} aktif",
-    "openInChat": "Buka di obrolan",
-    "stop": "Hentikan",
-    "openFailed": "Tidak dapat membuka subtugas di obrolan",
-    "stopFailed": "Tidak dapat menghentikan subtugas",
-    "fromParent": "Dari {{parent}}",
-    "fromParentFallback": "Dari obrolan induk",
-    "state": {
-      "queued": "Antre",
-      "running": "Berjalan",
-      "done": "Selesai",
-      "incomplete": "Belum selesai",
-      "error": "Kesalahan",
-      "cancelled": "Dibatalkan",
-      "interrupted": "Terputus"
     }
   }
 }

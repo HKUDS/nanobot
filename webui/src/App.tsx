@@ -1952,9 +1952,12 @@ function Shell({
 
   const onOpenSubagentChat = useCallback((sessionKey: string) => {
     pendingCreatedSessionKeyRef.current = sessionKey;
+    navigate(
+      { view: "chat", activeKey: sessionKey, settingsSection: "overview" },
+      { viewed: true, focusComposer: true },
+    );
     void refresh();
-    onSelectChat(sessionKey);
-  }, [onSelectChat, refresh]);
+  }, [navigate, refresh]);
 
   const onSelectSidebarTab = useCallback((tabKey: string) => {
     const tab = workbenchTab(workbenchState, tabKey);
@@ -2374,7 +2377,8 @@ function Shell({
                               onOpenModelSettings={onOpenModelSettings}
                               onInspectImagePreset={onInspectImagePreset}
                               onOpenSandboxSettings={onOpenSandboxSettings}
-                              onOpenSubagentChat={onOpenSubagentChat}
+                              onOpenSubagentChat={temporaryChatActive ? undefined : onOpenSubagentChat}
+                              onSelectSession={onSelectChat}
                               skills={skills}
                             />
                           );
@@ -2444,6 +2448,7 @@ function Shell({
                             onInspectImagePreset={onInspectImagePreset}
                             onOpenSandboxSettings={onOpenSandboxSettings}
                             onOpenSubagentChat={onOpenSubagentChat}
+                            onSelectSession={onSelectChat}
                             skills={skills}
                           />
                         );

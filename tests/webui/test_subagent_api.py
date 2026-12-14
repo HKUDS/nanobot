@@ -87,11 +87,19 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
 
     with coordinator.connected():
         worker = asyncio.create_task(loop.run())
+
+        async def _pump_outbound() -> None:
+            while True:
+                msg = await bus.consume_outbound()
+                if msg.channel == "websocket":
+                    await channel.send(msg)
+
+        outbound_pump = asyncio.create_task(_pump_outbound())
         try:
             await loop.subagents.create("Draft summary", parent_key=parent_key, label="Summary Task")
             await asyncio.wait_for(child_done.wait(), timeout=5.0)
 
-            # Wait until child settles.
+            # Wait until child settles and outbound transcript delivery completes.
             for _ in range(50):
                 resp = await gateway.http.dispatch(
                     connection, Request(f"/api/sessions/{parent_key}/subagents", headers),
@@ -99,7 +107,14 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
                 assert resp is not None and resp.status_code == 200
                 tasks = json.loads(resp.body)["tasks"]
                 if tasks and tasks[0]["state"] == "done":
-                    break
+                    sub_check = await gateway.http.dispatch(
+                        connection,
+                        Request(f"/api/sessions/{parent_key}/subagents/{tasks[0]['task_id']}/webui-thread", headers),
+                    )
+                    if sub_check is not None and sub_check.status_code == 200:
+                        evs = json.loads(sub_check.body).get("events", [])
+                        if any("Summary complete." in str(ev.get("text", "")) for ev in evs):
+                            break
                 await asyncio.sleep(0.05)
 
             assert len(tasks) == 1
@@ -108,8 +123,29 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             child_key = task["session_key"]
             child_chat_id = child_key.split(":", 1)[1]
             assert task["promoted"] is False
+            assert task["task_description"] == "Draft summary"
+            assert task["revision"] >= 2
+            assert task["elapsed_seconds"] >= 0
+            assert task["result"] == "Summary complete."
 
-            # Before promotion: hidden from /api/sessions and rejected on direct HTTP & WS access.
+            # Before promotion: hidden from /api/sessions and rejected on direct HTTP & WS access,
+            # while the parent-scoped subagent history endpoint returns the child's persisted thread.
+            sub_thread_resp = await gateway.http.dispatch(
+                connection,
+                Request(f"/api/sessions/{parent_key}/subagents/{task_id}/webui-thread", headers),
+            )
+            assert sub_thread_resp is not None and sub_thread_resp.status_code == 200
+            sub_thread_payload = json.loads(sub_thread_resp.body)
+            assert any("Draft summary" in str(ev.get("text", "")) for ev in sub_thread_payload.get("events", []))
+            assert any("Summary complete." in str(ev.get("text", "")) for ev in sub_thread_payload.get("events", []))
+
+            # Non-owner parent cannot inspect another parent's subagent thread.
+            other_thread_resp = await gateway.http.dispatch(
+                connection,
+                Request(f"/api/sessions/websocket:other-parent/subagents/{task_id}/webui-thread", headers),
+            )
+            assert other_thread_resp is not None and other_thread_resp.status_code == 404
+
             list_resp = await gateway.http.dispatch(connection, Request("/api/sessions", headers))
             assert list_resp is not None and list_resp.status_code == 200
             listed_keys = {s["key"] for s in json.loads(list_resp.body)["sessions"]}
@@ -168,6 +204,8 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             )
             assert cancel_promoted.status_code == 409
         finally:
+            outbound_pump.cancel()
+            await asyncio.gather(outbound_pump, return_exceptions=True)
             await stop_loop(loop, worker, timeout=5.0)
 
 

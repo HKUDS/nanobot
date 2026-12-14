@@ -1875,6 +1875,9 @@
     "subagents": {
       "stopFailed": "לא ניתן היה לעצור את המשימה הזו.",
       "stopTask": "עצירת {{label}}",
+      "openAsChat": "פתח בצ׳אט",
+      "openAsChatFailed": "לא ניתן לפתוח את המשימה הזו בצ׳אט.",
+      "fromParent": "מתוך {{parent}}",
       "states": {
         "queued": "בתור",
         "running": "פעילה",
@@ -2681,25 +2684,6 @@
       "retry": "ניסיון חוזר",
       "cancel": "ביטול",
       "switchDirectory": "החלפת תיקייה"
-    }
-  },
-  "subagent": {
-    "title": "משימות משנה ({{count}})",
-    "activeCount": "{{count}} פעילות",
-    "openInChat": "פתח בצ'אט",
-    "stop": "עצור",
-    "openFailed": "לא ניתן לפתוח את משימת המשנה בצ'אט",
-    "stopFailed": "לא ניתן לעצור את משימת המשנה",
-    "fromParent": "מתוך {{parent}}",
-    "fromParentFallback": "מצ'אט האב",
-    "state": {
-      "queued": "בתור",
-      "running": "פועל",
-      "done": "הושלם",
-      "incomplete": "לא הושלם",
-      "error": "שגיאה",
-      "cancelled": "בוטל",
-      "interrupted": "נקטע"
     }
   }
 }

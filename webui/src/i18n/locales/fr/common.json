@@ -1874,6 +1874,9 @@
     "subagents": {
       "stopFailed": "Impossible d’arrêter cette tâche.",
       "stopTask": "Arrêter {{label}}",
+      "openAsChat": "Ouvrir dans le chat",
+      "openAsChatFailed": "Impossible d’ouvrir cette tâche dans le chat.",
+      "fromParent": "Depuis {{parent}}",
       "states": {
         "queued": "En attente",
         "running": "En cours",
@@ -2671,25 +2674,6 @@
       "retry": "Réessayer",
       "cancel": "Annuler",
       "switchDirectory": "Changer de dossier"
-    }
-  },
-  "subagent": {
-    "title": "Sous-tâches ({{count}})",
-    "activeCount": "{{count}} actives",
-    "openInChat": "Ouvrir dans le chat",
-    "stop": "Arrêter",
-    "openFailed": "Impossible d'ouvrir la sous-tâche dans le chat",
-    "stopFailed": "Impossible d'arrêter la sous-tâche",
-    "fromParent": "Depuis {{parent}}",
-    "fromParentFallback": "Depuis le chat parent",
-    "state": {
-      "queued": "En attente",
-      "running": "En cours",
-      "done": "Terminée",
-      "incomplete": "Incomplète",
-      "error": "Erreur",
-      "cancelled": "Annulée",
-      "interrupted": "Interrompue"
     }
   }
 }

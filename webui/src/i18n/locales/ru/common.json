@@ -1876,6 +1876,9 @@
     "subagents": {
       "stopFailed": "Не удалось остановить эту задачу.",
       "stopTask": "Остановить {{label}}",
+      "openAsChat": "Открыть в чате",
+      "openAsChatFailed": "Не удалось открыть эту задачу в чате.",
+      "fromParent": "Из {{parent}}",
       "states": {
         "queued": "В очереди",
         "running": "Выполняется",
@@ -2691,25 +2694,6 @@
       "retry": "Попробовать снова",
       "cancel": "Отмена",
       "switchDirectory": "Сменить каталог"
-    }
-  },
-  "subagent": {
-    "title": "Подзадачи ({{count}})",
-    "activeCount": "Активно: {{count}}",
-    "openInChat": "Открыть в чате",
-    "stop": "Остановить",
-    "openFailed": "Не удалось открыть подзадачу в чате",
-    "stopFailed": "Не удалось остановить подзадачу",
-    "fromParent": "Из {{parent}}",
-    "fromParentFallback": "Из родительского чата",
-    "state": {
-      "queued": "В очереди",
-      "running": "Выполняется",
-      "done": "Готово",
-      "incomplete": "Не завершено",
-      "error": "Ошибка",
-      "cancelled": "Отменено",
-      "interrupted": "Прервано"
     }
   }
 }

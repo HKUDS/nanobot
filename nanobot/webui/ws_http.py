@@ -224,6 +224,7 @@ _SESSION_WEBUI_THREAD_RE = re.compile(r"^/api/sessions/([^/]+)/webui-thread$")
 _SESSION_CONTEXT_RE = re.compile(r"^/api/sessions/([^/]+)/context$")
 _SESSION_FILE_PREVIEW_RE = re.compile(r"^/api/sessions/([^/]+)/file-preview$")
 _SESSION_AUTOMATIONS_RE = re.compile(r"^/api/sessions/([^/]+)/automations$")
+_SESSION_SUBAGENT_THREAD_RE = re.compile(r"^/api/sessions/([^/]+)/subagents/([^/]+)/webui-thread$")
 _SESSION_SUBAGENTS_RE = re.compile(r"^/api/sessions/([^/]+)/subagents$")
 _SESSION_DELETE_RE = re.compile(r"^/api/sessions/([^/]+)/delete$")
 _MEDIA_ROUTE_RE = re.compile(r"^/api/media/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)$")
@@ -862,6 +863,10 @@ class GatewayHTTPHandler:
         if m:
             return await asyncio.to_thread(self._handle_session_automations, request, m.group(1))
 
+        m = _SESSION_SUBAGENT_THREAD_RE.fullmatch(got)
+        if m:
+            return await self._handle_subagent_thread_get(request, m.group(1), m.group(2))
+
         m = _SESSION_SUBAGENTS_RE.match(got)
         if m:
             return await self._handle_session_subagents_get(request, m.group(1))
@@ -1045,10 +1050,14 @@ class GatewayHTTPHandler:
     async def _project_session_history(
         self, request: WsRequest, key: str, project: _HistoryProjection[_ProjectionResult],
         *, channel: Literal["thread", "prompts"] | None = None,
+        authorized_key: str | None = None,
     ) -> _ProjectionResult | Response:
-        decoded = self._authorize_websocket_session(request, key, allow_channel_history=channel is not None)
-        if isinstance(decoded, Response):
-            return decoded
+        if authorized_key is not None:
+            decoded: str | Response = authorized_key
+        else:
+            decoded = self._authorize_websocket_session(request, key, allow_channel_history=channel is not None)
+            if isinstance(decoded, Response):
+                return decoded
         if channel is not None and (alias := channel_session_chat_id(decoded)) is not None:
             return await shield_and_drain(asyncio.to_thread(
                 self._handle_channel_history_get, request, decoded, alias, channel,
@@ -1134,7 +1143,13 @@ class GatewayHTTPHandler:
             extra_headers=headers,
         )
 
-    async def _handle_webui_thread_get_async(self, request: WsRequest, key: str) -> Response:
+    async def _handle_webui_thread_get_async(
+        self,
+        request: WsRequest,
+        key: str,
+        *,
+        authorized_key: str | None = None,
+    ) -> Response:
         diagnostics = _WebUIThreadDiagnostics()
         loop = asyncio.get_running_loop()
         expected_sample_at = loop.time() + 0.05
@@ -1156,7 +1171,9 @@ class GatewayHTTPHandler:
             return self._handle_webui_thread_get(request, key, history=history, diagnostics=diagnostics)
 
         try:
-            prepared = await self._project_session_history(request, key, project, channel="thread")
+            prepared = await self._project_session_history(
+                request, key, project, channel="thread", authorized_key=authorized_key,
+            )
             if isinstance(prepared, _PreparedThreadResponse):
                 response = await asyncio.to_thread(
                     _encode_thread_response, prepared.data,
@@ -1391,6 +1408,55 @@ class GatewayHTTPHandler:
             accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
         )
 
+    async def _handle_subagent_thread_get(self, request: WsRequest, key: str, task_id: str) -> Response:
+        from nanobot.agent.subagent import SubagentControlError
+
+        session_key = self._authorize_websocket_session(request, key)
+        if isinstance(session_key, Response):
+            return session_key
+        decoded_task_id = _decode_api_key(task_id)
+        if decoded_task_id is None:
+            return _http_error(400, "invalid task key")
+        if self.subagent_service is None:
+            return _http_error(503, "subagent service unavailable")
+        try:
+            record = await self.subagent_service.aget(decoded_task_id, session_key)
+        except SubagentControlError:
+            return _http_error(404, "task unavailable")
+        child_key = record["session_key"]
+        response = await self._handle_webui_thread_get_async(request, child_key, authorized_key=child_key)
+        if response.status_code != 404:
+            return response
+        turn_id = f"subagent:{decoded_task_id}"
+        base = {"chat_id": decoded_task_id, "turn_id": turn_id}
+        events: list[dict[str, Any]] = [{
+            **base,
+            "event": "user_message",
+            "turn_phase": "user",
+            "starts_turn": True,
+            "text": record["task_description"],
+            "created_at_ms": int(record["created_at"] * 1000),
+        }]
+        if record["result"]:
+            events.append({
+                **base,
+                "event": "message",
+                "turn_phase": "answer",
+                "text": record["result"],
+                "created_at_ms": int((record["completed_at"] or record["created_at"]) * 1000),
+            })
+        return _http_json_response(
+            {
+                "schemaVersion": 3,
+                "sessionKey": child_key,
+                "projection": "events",
+                "events": events,
+                "active_turn_id": turn_id if record["state"] in {"queued", "running"} else None,
+            },
+            accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+            extra_headers=_NO_STORE_HEADERS,
+        )
+
     async def _handle_session_subagents_get(self, request: WsRequest, key: str) -> Response:
         decoded_key = self._authorize_websocket_session(request, key)
         if isinstance(decoded_key, Response):
@@ -1407,10 +1473,10 @@ class GatewayHTTPHandler:
     def _validate_subagent_mutation_target(
         self, payload: dict[str, Any],
     ) -> tuple[str, str] | MutationResult:
-        parent_key = payload.get("parent_session_key")
+        parent_key = payload.get("session_key") or payload.get("parent_session_key")
         task_id = payload.get("task_id")
         if not isinstance(parent_key, str) or _API_KEY_RE.fullmatch(parent_key) is None:
-            return MutationResult.failure(400, "invalid parent_session_key")
+            return MutationResult.failure(400, "invalid session_key")
         if not _is_websocket_channel_session_key(parent_key) or self._is_private_session(parent_key):
             return MutationResult.failure(404, "session not found")
         if not isinstance(task_id, str) or not task_id.strip() or len(task_id) > 128:

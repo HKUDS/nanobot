@@ -1874,6 +1874,9 @@
     "subagents": {
       "stopFailed": "Não foi possível interromper esta tarefa.",
       "stopTask": "Interromper {{label}}",
+      "openAsChat": "Abrir na conversa",
+      "openAsChatFailed": "Não foi possível abrir esta tarefa na conversa.",
+      "fromParent": "De {{parent}}",
       "states": {
         "queued": "Na fila",
         "running": "Em execução",
@@ -2671,25 +2674,6 @@
       "retry": "Tentar novamente",
       "cancel": "Cancelar",
       "switchDirectory": "Trocar diretório"
-    }
-  },
-  "subagent": {
-    "title": "Subtarefas ({{count}})",
-    "activeCount": "{{count}} ativas",
-    "openInChat": "Abrir no chat",
-    "stop": "Parar",
-    "openFailed": "Não foi possível abrir a subtarefa no chat",
-    "stopFailed": "Não foi possível parar a subtarefa",
-    "fromParent": "De {{parent}}",
-    "fromParentFallback": "Do chat principal",
-    "state": {
-      "queued": "Na fila",
-      "running": "Em execução",
-      "done": "Concluída",
-      "incomplete": "Incompleta",
-      "error": "Erro",
-      "cancelled": "Cancelada",
-      "interrupted": "Interrompida"
     }
   }
 }

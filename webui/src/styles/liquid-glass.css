@@ -145,6 +145,17 @@ html[data-custom-background].dark {
     box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
   }
 
+  /* Subagent drawer attached seamlessly above the composer (no double bottom seam). */
+  .subagent-task-dock-surface {
+    background-color: var(--liquid-glass-dock-bg);
+    -webkit-backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
+    backdrop-filter: blur(var(--liquid-glass-surface-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
+    border-color: var(--liquid-glass-edge);
+    box-shadow:
+      inset 0 1px 0 var(--liquid-glass-specular-top),
+      var(--liquid-glass-dock-shadow);
+  }
+
   /* Soft borderless frosted-glass base behind the bottom meta row (model/usage/access/workspace)
    * so text scrolling behind the dock never collides with meta controls without stacking a second pill. */
   .thread-composer-dock:has(.thread-composer-meta) {
@@ -196,6 +207,7 @@ html[data-custom-background].dark {
   .liquid-glass-panel,
   .liquid-glass-modal,
   .thread-composer-surface.liquid-glass-surface,
+  .subagent-task-dock-surface,
   .toast-card {
     background-color: hsl(var(--popover));
     background-image: none;
@@ -216,7 +228,8 @@ html[data-custom-background].dark {
     mask-image: none;
   }
 
-  .thread-composer-surface.liquid-glass-surface {
+  .thread-composer-surface.liquid-glass-surface,
+  .subagent-task-dock-surface {
     background-color: hsl(var(--card));
   }
 }
@@ -226,6 +239,7 @@ html[data-custom-background].dark {
   .liquid-glass-panel,
   .liquid-glass-modal,
   .thread-composer-surface.liquid-glass-surface,
+  .subagent-task-dock-surface,
   .toast-card {
     outline: 1px solid color-mix(in srgb, currentColor 45%, transparent);
     outline-offset: -1px;
@@ -236,6 +250,7 @@ html[data-custom-background].dark {
   .liquid-glass-capsule,
   .liquid-glass-panel,
   .liquid-glass-modal,
+  .subagent-task-dock-surface,
   .toast-card {
     outline: 1px solid CanvasText;
   }

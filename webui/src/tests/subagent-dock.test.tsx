@@ -1,0 +1,217 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
+import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
+import { ToastProvider, ThreadToastViewport } from "@/components/ui/toast";
+import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
+import { resolveParentSession } from "@/lib/subagent-tasks";
+import type { SubagentTaskSnapshot } from "@/lib/types";
+
+function makeTask(overrides: Partial<SubagentTaskSnapshot> = {}): SubagentTaskSnapshot {
+  return {
+    task_id: "task-1",
+    session_key: "websocket:task-1",
+    parent_session_key: "websocket:parent-1",
+    label: "Audit config",
+    task_description: "Inspect configuration values",
+    state: "running",
+    promoted: false,
+    revision: 1,
+    origin_turn_id: "turn-1",
+    origin_message_id: null,
+    created_at: 100,
+    completed_at: null,
+    elapsed_seconds: 3,
+    result: null,
+    partial: false,
+    stop_reason: null,
+    error: null,
+    tool_events: [],
+    ...overrides,
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("SubagentTaskDock and SubagentTasksProvider", () => {
+  const sessionListeners = new Set<(chatId: string, scope: string) => void>();
+  const statusListeners = new Set<(status: "connecting" | "open" | "closed") => void>();
+  const requestMutation = vi.fn();
+  const client = {
+    requestMutation,
+    onSessionUpdate: (fn: (chatId: string, scope: string) => void) => {
+      sessionListeners.add(fn);
+      return () => { sessionListeners.delete(fn); };
+    },
+    onStatus: (fn: (status: "connecting" | "open" | "closed") => void) => {
+      statusListeners.add(fn);
+      return () => { statusListeners.delete(fn); };
+    },
+  };
+
+  beforeEach(() => {
+    sessionListeners.clear();
+    statusListeners.clear();
+    requestMutation.mockReset();
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function renderDock({
+    historyEnabled = true,
+    onOpenPromotedChat,
+  }: {
+    historyEnabled?: boolean;
+    onOpenPromotedChat?: (sessionKey: string) => void;
+  } = {}) {
+    return render(
+      <ToastProvider scopeKey="websocket:parent-1">
+        <ThreadToastViewport />
+        <ThreadVisibilityContext.Provider value={true}>
+          <SubagentTasksProvider
+            client={client}
+            sessionKey="websocket:parent-1"
+            token="tok"
+            enabled={true}
+            historyEnabled={historyEnabled}
+            active={true}
+            onOpenPromotedChat={onOpenPromotedChat}
+          >
+            <div className="thread-conversation">
+              <div className="thread-composer-stack">
+                <SubagentTaskDock inputKey="prompt-1" />
+                <textarea aria-label="Message" />
+              </div>
+            </div>
+          </SubagentTasksProvider>
+        </ThreadVisibilityContext.Provider>
+      </ToastProvider>,
+    );
+  }
+
+  it("opens the glass drawer, replays subagent thread in Sheet, promotes to chat, and hides Stop after promotion", async () => {
+    const user = userEvent.setup();
+    const onOpenPromotedChat = vi.fn();
+    const runningTask = makeTask({ state: "running", promoted: false });
+
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/subagents")) return jsonResponse({ tasks: [runningTask] });
+      if (url.endsWith("/subagents/task-1/webui-thread")) {
+        return jsonResponse({
+          schemaVersion: 3,
+          sessionKey: "websocket:task-1",
+          projection: "events",
+          events: [
+            {
+              chat_id: "task-1",
+              turn_id: "subagent:task-1",
+              event: "user_message",
+              turn_phase: "user",
+              starts_turn: true,
+              text: "Inspect configuration values",
+              created_at_ms: 100_000,
+            },
+            {
+              chat_id: "task-1",
+              turn_id: "subagent:task-1",
+              event: "message",
+              turn_phase: "answer",
+              text: "Config looks clean.",
+              created_at_ms: 102_000,
+            },
+          ],
+          page: { has_more_before: false, user_message_offset: 0 },
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    requestMutation.mockResolvedValueOnce({
+      chat_id: "task-1",
+      session_key: "websocket:task-1",
+      parent_session_key: "websocket:parent-1",
+      task: makeTask({ state: "running", promoted: true, revision: 2 }),
+    });
+
+    renderDock({ onOpenPromotedChat });
+
+    const trigger = await screen.findByTestId("subagent-task-dock-trigger");
+    await user.click(trigger);
+
+    const taskButton = await screen.findByRole("button", { name: /^Audit config/ });
+    await user.click(taskButton);
+
+    const dialog = await screen.findByRole("dialog", { name: "Audit config" });
+    await waitFor(() => expect(within(dialog).getByText("Config looks clean.")).toBeInTheDocument());
+    expect(within(dialog).getByRole("button", { name: "Stop Audit config" })).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Open in chat" }));
+    await waitFor(() => expect(requestMutation).toHaveBeenCalledWith(
+      "subagent.promote",
+      { session_key: "websocket:parent-1", task_id: "task-1" },
+      20_000,
+    ));
+    await waitFor(() => expect(onOpenPromotedChat).toHaveBeenCalledWith("websocket:task-1"));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Audit config" })).not.toBeInTheDocument());
+
+    // After promotion, Stop is hidden and clicking Open in chat navigates directly without re-promoting.
+    await user.click(await screen.findByRole("button", { name: /^Audit config/ }));
+    const promotedDialog = await screen.findByRole("dialog", { name: "Audit config" });
+    expect(within(promotedDialog).queryByRole("button", { name: "Stop Audit config" })).not.toBeInTheDocument();
+    await user.click(within(promotedDialog).getByRole("button", { name: "Open in chat" }));
+    expect(requestMutation).toHaveBeenCalledTimes(1);
+    expect(onOpenPromotedChat).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes tasks on session_updated(subagents) and reports stop errors via Toast", async () => {
+    const user = userEvent.setup();
+    let tasks: SubagentTaskSnapshot[] = [];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input).endsWith("/subagents")) return jsonResponse({ tasks });
+      return jsonResponse({ events: [], has_more_before: false, user_message_offset: 0 });
+    });
+    requestMutation.mockRejectedValueOnce(new Error("Gateway busy"));
+
+    renderDock();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
+
+    tasks = [makeTask({ task_id: "task-2", session_key: "websocket:task-2", label: "Scan logs" })];
+    for (const listener of sessionListeners) listener("parent-1", "subagents");
+
+    const trigger = await screen.findByTestId("subagent-task-dock-trigger");
+    await user.click(trigger);
+
+    await user.click(await screen.findByRole("button", { name: "Stop Scan logs" }));
+    expect(await screen.findByText("Could not stop this task.")).toBeInTheDocument();
+    expect(screen.getByText("Gateway busy")).toBeInTheDocument();
+  });
+
+  it("resolves parent provenance labels cleanly", () => {
+    expect(resolveParentSession(null, null)).toBeNull();
+    expect(resolveParentSession(
+      { parentSessionKey: "websocket:p1", parentHandle: "main" },
+      { handle: { name: "main" }, title: "Main chat" },
+    )).toEqual({ key: "websocket:p1", label: "@main", navigable: true });
+    expect(resolveParentSession(
+      { parentSessionKey: "websocket:p1", parentHandle: "main" },
+      null,
+    )).toEqual({ key: "websocket:p1", label: "@main", navigable: false });
+    expect(resolveParentSession(
+      { parentSessionKey: "websocket:p1", parentHandle: null },
+      { handle: null, title: "Main chat" },
+    )).toEqual({ key: "websocket:p1", label: "Main chat", navigable: true });
+  });
+});

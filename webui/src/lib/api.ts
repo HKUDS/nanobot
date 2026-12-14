@@ -34,6 +34,7 @@ import type {
   ProviderOAuthCompletionResult,
   ProviderOAuthLoginResult,
   ProviderSettingsUpdate,
+  PromotedSubagentChat,
   RecoveryState,
   SessionDeleteResult,
   SessionHandle,
@@ -48,8 +49,8 @@ import type {
   SkillsTrendsPayload,
   SkillsTrendingPayload,
   SlashCommand,
-  SubagentPromoteResult,
-  SubagentTask,
+  SubagentTaskSnapshot,
+  SubagentTasksPayload,
   SlashCommandLifecycle,
   TranscriptionSettingsUpdate,
   ThreadProjectionEvent,
@@ -64,6 +65,7 @@ import { fetchWithTimeout, RequestTimeoutError } from "./http";
 import { normalizeSessionHandle } from "./session-handle";
 import { collectHistoryMatches, type HistorySearchHit, type HistorySearchPage } from "./history-search";
 import { isChannelChatAlias, isSessionKey } from "./session-identity";
+import { isSubagentTask } from "./subagent-tasks";
 
 const API_MUTATION_TIMEOUT_MS = 20_000;
 const PACKAGE_MUTATION_TIMEOUT_MS = 150_000;
@@ -274,36 +276,75 @@ export async function fetchSubagentTasks(
   token: string,
   sessionKey: string,
   signal?: AbortSignal,
-): Promise<SubagentTask[]> {
-  const body = await request<{ tasks?: SubagentTask[] }>(
+): Promise<SubagentTasksPayload> {
+  const payload = await request<unknown>(
     `/api/sessions/${encodeURIComponent(sessionKey)}/subagents`,
     token,
-    { signal },
+    { signal, cache: "no-store" },
   );
-  return Array.isArray(body.tasks) ? body.tasks : [];
+  if (
+    !isRecord(payload)
+    || !Array.isArray(payload.tasks)
+    || !payload.tasks.every(isSubagentTask)
+    || new Set(payload.tasks.map((task) => task.task_id)).size !== payload.tasks.length
+  ) {
+    throw new Error("Invalid subagent tasks response");
+  }
+  return { tasks: payload.tasks };
+}
+
+export async function fetchSubagentThread(
+  token: string,
+  sessionKey: string,
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<WebuiThreadPersistedPayload> {
+  const payload = await request<unknown>(
+    `/api/sessions/${encodeURIComponent(sessionKey)}/subagents/${encodeURIComponent(taskId)}/webui-thread`,
+    token,
+    { signal, cache: "no-store" },
+  );
+  return parseWebuiThreadPayload(payload);
 }
 
 export async function promoteSubagentTask(
   transport: WebUIMutationTransport,
-  parentSessionKey: string,
+  sessionKey: string,
   taskId: string,
-): Promise<SubagentPromoteResult> {
-  return mutation<SubagentPromoteResult>(transport, "subagent.promote", {
-    parent_session_key: parentSessionKey,
+): Promise<PromotedSubagentChat> {
+  const res = await mutation<Record<string, unknown>>(transport, "subagent.promote", {
+    session_key: sessionKey,
     task_id: taskId,
   });
+  if (
+    !isRecord(res)
+    || typeof res.chat_id !== "string"
+    || !res.chat_id
+    || typeof res.session_key !== "string"
+    || !res.session_key
+    || typeof res.parent_session_key !== "string"
+    || !isSubagentTask(res.task)
+    || res.task.task_id !== taskId
+  ) {
+    throw new Error("Invalid subagent promotion response");
+  }
+  return res as unknown as PromotedSubagentChat;
 }
 
 export async function cancelSubagentTask(
   transport: WebUIMutationTransport,
-  parentSessionKey: string,
+  sessionKey: string,
   taskId: string,
-): Promise<SubagentTask> {
-  const body = await mutation<{ task: SubagentTask }>(transport, "subagent.cancel", {
-    parent_session_key: parentSessionKey,
+): Promise<SubagentTaskSnapshot> {
+  const body = await mutation<Record<string, unknown>>(transport, "subagent.cancel", {
+    session_key: sessionKey,
     task_id: taskId,
   });
-  return body.task;
+  const task = isRecord(body) ? body.task : body;
+  if (!isSubagentTask(task) || task.task_id !== taskId) {
+    throw new Error("Invalid subagent cancellation response");
+  }
+  return task;
 }
 
 /** Disk-backed WebUI display thread snapshot (separate from agent session). */

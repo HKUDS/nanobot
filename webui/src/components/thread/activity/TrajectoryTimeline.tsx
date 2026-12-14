@@ -3,12 +3,15 @@ import { useTranslation } from "react-i18next";
 
 import { splitFilePath } from "@/components/FileReferenceChip";
 import { MarkdownText } from "@/components/MarkdownText";
+import { TaskElapsed } from "@/components/thread/SubagentTaskElapsed";
+import { useSubagentTasks } from "@/components/thread/subagent-tasks-context";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { formControlFocusClassName } from "@/components/ui/form-control";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HoverHint } from "@/components/ui/tooltip";
 import { ArrowUpRight, Check, ChevronRight, Copy, ExternalLink } from "@/icons";
 import type { FileEditDisplayMode } from "@/lib/local-preferences";
+import { isActiveSubagentTask } from "@/lib/subagent-tasks";
 import type { CliAppInfo, ToolProgressEvent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -22,8 +25,10 @@ import { fileEditAction, isCancelledNoNetEdit, type FileEditSummary } from "./Fi
 import { describeGenericToolRun, type GenericToolRunItem } from "./generic-tool-model";
 import { McpActivityIcon } from "./McpActivityIcon";
 import { describeMcpActivity } from "./mcp-activity-model";
+import { NanoSubagentIcon } from "./NanoSubagentIcon";
 import { compactReasoningPreview } from "./reasoning-preview";
 import {
+  branchCssColor,
   formatBrandName,
   formatCliArgs,
   splitMcpToolName,
@@ -206,7 +211,7 @@ export const PinnedFileCommitsRail = memo(function PinnedFileCommitsRail({
     branches: [],
     maxLane: 0,
     hasBranches: false,
-    stats: { commands: 0, inspects: 0, edits: visibleEdits.length, totalAdded: 0, totalDeleted: 0, other: 0 },
+    stats: { commands: 0, inspects: 0, subagents: 0, edits: visibleEdits.length, totalAdded: 0, totalDeleted: 0, other: 0 },
   }), [visibleEdits, active]);
 
   if (!visibleEdits.length) return null;
@@ -407,6 +412,16 @@ function TrajectoryRowItem({
 
   if (payload.type === "generic-group") {
     const first = payload.items[0]?.trace;
+    if (first && (row.kind === "subagent-fork" || row.kind === "subagent-send" || row.kind === "subagent-wait" || row.kind === "subagent-merge" || first.name === "spawn" || first.name === "subagent")) {
+      return (
+        <TrajectorySubagentRow
+          anchorIndex={row.index}
+          row={row}
+          items={payload.items}
+          active={active}
+        />
+      );
+    }
     if (first?.family === "read") {
       return (
         <TrajectoryFileReadRow
@@ -1378,6 +1393,170 @@ function TrajectoryExecChecksRow({
         <TrajectoryExecSessionRow key={ev.call_id ?? i} anchorIndex={-1} event={ev} turnActive={turnActive} onLayoutChange={onLayoutChange} />
       )) : null}
       <TrajectoryExecSessionRow anchorIndex={anchorIndex} event={events[events.length - 1]} turnActive={turnActive} onLayoutChange={onLayoutChange} />
+    </div>
+  );
+}
+
+/**
+ * Fused Subagent branch node: integrates live/completed SubagentTaskSnapshot right onto the git branch,
+ * supporting inline stop, live elapsed time, and direct one-click opening of the Subagent Thread Sheet (↗).
+ */
+function TrajectorySubagentRow({
+  anchorIndex,
+  row,
+  items,
+  active,
+}: {
+  anchorIndex: number;
+  row: TrajectoryRow;
+  items: GenericToolRunItem[];
+  active: boolean;
+}) {
+  const { t } = useTranslation();
+  const subagents = useSubagentTasks();
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+
+  const presentation = describeGenericToolRun(items, t);
+  const rawLabel = row.subagentLabel || presentation.detail;
+  const matchedTask = useMemo(() => {
+    const tasks = subagents?.tasks ?? [];
+    if (!tasks.length) return undefined;
+    if (row.subagentTaskId) {
+      const byId = tasks.find((task) => task.task_id === row.subagentTaskId);
+      if (byId) return byId;
+    }
+    if (!rawLabel) return undefined;
+    return tasks.find((task) => task.task_id === rawLabel)
+      ?? tasks.find((task) => task.label === rawLabel)
+      ?? tasks.find((task) => task.label.includes(rawLabel) || rawLabel.includes(task.label));
+  }, [subagents?.tasks, row.subagentTaskId, rawLabel]);
+  const labelText = matchedTask?.label || rawLabel;
+
+  const taskRunning = matchedTask ? isActiveSubagentTask(matchedTask) : (active && presentation.status === "running");
+  const isError = presentation.status === "error" || matchedTask?.state === "error";
+  const canOpenSheet = Boolean(matchedTask && subagents?.open);
+
+  const setTriggerRef = useCallback((node: HTMLButtonElement | null) => {
+    if (matchedTask) subagents?.register(`trajectory:${matchedTask.task_id}`, node, buttonRef.current);
+    buttonRef.current = node;
+  }, [matchedTask, subagents]);
+
+  const handleRowClick = () => {
+    if (canOpenSheet && matchedTask && buttonRef.current) {
+      subagents?.open(matchedTask, buttonRef.current);
+    }
+  };
+
+  const branchTint = isError
+    ? "var(--traj-error)"
+    : row.status === "stopped"
+      ? "var(--traj-stopped)"
+      : branchCssColor(row.branchColor ?? row.mergeColor ?? "brand");
+
+  const accessibleTitle = [
+    presentation.label,
+    labelText,
+    canOpenSheet ? t("message.agentActivity.viewSubtaskDetail", { defaultValue: "Open subtask thread" }) : "",
+  ].filter(Boolean).join(" ");
+
+  const rowBody = (
+    <>
+      <span
+        className="inline-flex shrink-0 items-center"
+        style={{ color: branchTint }}
+      >
+        <NanoSubagentIcon active={taskRunning} className="h-3.5 w-3.5" />
+      </span>
+      {labelText ? (
+        <>
+          <span className="sr-only">{presentation.label}</span>
+          <span
+            data-sheen-text={taskRunning ? labelText : undefined}
+            className={cn(
+              "min-w-0 truncate font-normal leading-5 transition-colors",
+              taskRunning && "streaming-text-sheen",
+              isError
+                ? "text-destructive/85"
+                : row.kind === "subagent-merge" || row.kind === "subagent-wait"
+                  ? "text-muted-foreground"
+                  : "text-foreground/85",
+              canOpenSheet && "group-hover/sub:text-foreground",
+            )}
+          >
+            {labelText}
+          </span>
+        </>
+      ) : (
+        <span
+          data-sheen-text={taskRunning ? presentation.label : undefined}
+          className={cn(
+            "block min-w-0 truncate font-normal leading-5 transition-colors duration-150",
+            taskRunning && "streaming-text-sheen",
+            isError ? "text-destructive/85" : "text-foreground/85",
+            canOpenSheet && !isError && "group-hover/sub:text-foreground",
+          )}
+        >
+          {presentation.label}
+        </span>
+      )}
+      {matchedTask && (taskRunning || matchedTask.elapsed_seconds > 0) ? (
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/70">
+          <TaskElapsed task={matchedTask} />
+        </span>
+      ) : null}
+    </>
+  );
+
+  return (
+    <div
+      data-trajectory-anchor={anchorIndex}
+      data-testid="trajectory-subagent-row"
+      className={cn(TRAJECTORY_ROW_CLASS, "group/sub")}
+    >
+      {canOpenSheet ? (
+        <HoverHint
+          content={accessibleTitle}
+          enabled={Boolean(accessibleTitle)}
+          triggerRef={setTriggerRef}
+        >
+          <button
+            type="button"
+            data-subagent-id={matchedTask?.task_id}
+            data-subagent-surface="activity"
+            aria-label={accessibleTitle || undefined}
+            onClick={handleRowClick}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {rowBody}
+          </button>
+        </HoverHint>
+      ) : (
+        <HoverHint
+          content={accessibleTitle}
+          enabled={Boolean(accessibleTitle)}
+        >
+          <span
+            data-subagent-id={matchedTask?.task_id}
+            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          >
+            {rowBody}
+          </span>
+        </HoverHint>
+      )}
+
+      {matchedTask && taskRunning && !matchedTask.promoted && subagents?.stop ? (
+        <button
+          type="button"
+          disabled={subagents.stoppingId === matchedTask.task_id}
+          onClick={(event) => {
+            event.stopPropagation();
+            void subagents.stop(matchedTask);
+          }}
+          className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-px text-[11px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+        >
+          {t("message.agentActivity.stopSubtaskAction", { defaultValue: "Stop" })}
+        </button>
+      ) : null}
     </div>
   );
 }
