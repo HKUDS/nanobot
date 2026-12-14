@@ -15,7 +15,7 @@ from nanobot.agent.tools.context import RequestContext
 from nanobot.agent.tools.filesystem import ReadFileTool
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
-from nanobot.providers.base import LLMResponse
+from nanobot.providers.base import LLMProvider, LLMResponse
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import ModelAPICapabilities
 from nanobot.runtime_context import public_history_message
@@ -278,7 +278,9 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
     first.write_bytes(base64.b64decode(png))
     second.write_bytes(base64.b64decode(gif))
     expected = [
+        {"type": "text", "text": f"[image: {first}]"},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}},
+        {"type": "text", "text": f"[image: {second}]"},
         {"type": "image_url", "image_url": {"url": f"data:image/gif;base64,{gif}"}},
     ]
     if prompt:
@@ -314,7 +316,9 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
     finally:
         await loop.aclose()
 
+    # Changes on disk must not rewrite a previously sent model prefix.
     first.unlink()
+    second.write_bytes(b"GIF89a" + bytes(second.stat().st_size - 6))
     cold = new_loop()
     try:
         await cold.process_direct("What was in the first image?", session_key=key)
@@ -325,6 +329,10 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
         assert previous["content"] == first_request
         stored = cold.sessions.get_or_create(key).messages[0]
         assert stored["media"] == [str(first), str(second)]
+        assert str(second) not in repr(stored["content"])
         assert "base64," not in repr(stored)
+        fork = await cold.sessions.state.fork(key, "websocket:fork", 1)
+        assert fork is not None
+        assert LLMProvider._sanitize_empty_content(fork.get_history())[0]["content"] == expected
     finally:
         await cold.aclose()

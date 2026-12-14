@@ -661,8 +661,10 @@ class AgentLoop:
             user_content = await self.runner.prepare_prompt(
                 self.context.build_user_content, text, image_paths=media_paths,
             ) if media_paths else text
-            if isinstance(user_content, list) and session.policy.persist:
-                user_content = await shield_and_drain(asyncio.to_thread(persist_user_image_blocks, user_content))
+            if isinstance(user_content, list):
+                user_content = await shield_and_drain(asyncio.to_thread(
+                    persist_user_image_blocks, user_content, store_images=session.policy.persist,
+                ))
             content, runtime_context_meta = append_runtime_context(user_content, runtime_context_blocks or ())
             if runtime_context_meta is not None:
                 extra[RUNTIME_CONTEXT_HISTORY_META] = runtime_context_meta
@@ -2454,8 +2456,9 @@ class AgentLoop:
             elif role == "user" and isinstance(content, list):
                 if not content:
                     continue
-                if store_images and session.policy.persist:
-                    entry["content"] = persist_user_image_blocks(cast(list[object], content))
+                entry["content"] = persist_user_image_blocks(
+                    cast(list[object], content), store_images=store_images and session.policy.persist,
+                )
             entry.setdefault("timestamp", datetime.now().isoformat())
             session.messages.append(entry)
             if role == "user" and isinstance(followup_id, str) and followup_id:

@@ -20,6 +20,7 @@ from nanobot.runtime_context import (
     append_runtime_context,
 )
 from nanobot.security.workspace_access import WorkspaceScopeResolver
+from nanobot.session.image_attachments import image_source_block
 from nanobot.session.manager import Session
 from nanobot.session.summary import RecoveredToolBatch, SessionSummary, is_empty_summary
 from nanobot.utils.helpers import detect_image_mime, load_bundled_template, message_content_blocks
@@ -366,7 +367,7 @@ class ContextBuilder:
         media_blocks: list[dict[str, Any]] = []
         slots: list[tuple[str, bool]] = []
         has_references = "[Image #" in text
-        for path in image_paths or ():
+        for index, path in enumerate(image_paths or ()):
             p = Path(path)
             try:
                 raw = p.read_bytes() if p.is_file() else b""
@@ -382,9 +383,12 @@ class ContextBuilder:
             if not raw:
                 continue
             b64 = base64.b64encode(raw).decode()
+            media_blocks.append(image_source_block(str(p)))
             media_blocks.append({
                 "type": "image_url",
                 "image_url": {"url": f"data:{mime};base64,{b64}"},
+                # A skipped file still occupies its original slot in the message's media list.
+                "_meta": {"media_index": index},
             })
 
         # A borrowed file can disappear after inspection. Never let a later image silently take its number.

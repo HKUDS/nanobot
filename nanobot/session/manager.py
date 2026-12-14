@@ -365,6 +365,9 @@ class Session:
                 if positions is not None:
                     positions.append(position)
             entry: dict[str, Any] = {"role": message["role"], "content": content}
+            if view == "model" and role == "user" and isinstance(content, list):
+                # Resolve sources only after the replay window has been selected.
+                entry["media"] = message.get("media")
             if include_runtime_context and "input_id" in message and not is_hidden_history_message(message):
                 entry["_meta"] = {"input_id": message["input_id"]}
             marker = message.get(HIDDEN_HISTORY_META)
@@ -415,7 +418,10 @@ class Session:
             for entry in out:
                 content = entry["content"]
                 if entry["role"] == "user" and isinstance(content, list):
-                    entry["content"] = replay_user_image_blocks(cast(list[object], content))
+                    media = entry.pop("media", None)
+                    entry["content"] = replay_user_image_blocks(
+                        cast(list[object], content), cast(list[str], media) if isinstance(media, list) else (),
+                    )
         return out
 
     def invalidate_model_context(self) -> None:
