@@ -892,6 +892,11 @@ class ExecSessionTool(Tool):
         search_overlap = ""
         first = True
         matched = False
+        # stdin_closed is per manager.write call (set only on the poll that
+        # carried the close), but the returned poll is the LAST one — carry
+        # the flag forward so "Stdin closed." is not silently dropped when
+        # the wait target matches (or times out) on a later iteration.
+        stdin_closed_seen = False
 
         while True:
             remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
@@ -907,6 +912,7 @@ class ExecSessionTool(Tool):
             )
             first = False
             upstream_truncated += poll.truncated_chars
+            stdin_closed_seen = stdin_closed_seen or poll.stdin_closed
             if poll.output:
                 aggregate.append(poll.output)
                 if wait_for is not None:
@@ -920,6 +926,7 @@ class ExecSessionTool(Tool):
             if poll.done or matched or has_activity or expired:
                 poll.output, aggregate_truncated = aggregate.drain()
                 poll.truncated_chars = upstream_truncated + aggregate_truncated
+                poll.stdin_closed = poll.stdin_closed or stdin_closed_seen
                 result = format_session_poll(session_id, poll)
                 if wait_for is not None and not matched:
                     result += f"\nWait target not observed: {wait_for!r}"
