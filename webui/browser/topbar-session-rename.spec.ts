@@ -147,7 +147,7 @@ test("renames a lone session from its breadcrumb title and reopens the editor fr
 test.describe("mobile overflow menu", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("More shows its hint on Tab but not when focus returns after tapping Settings", async ({ page }) => {
+  test("More restores focus after opening Settings and keeps language choices on screen", async ({ page }) => {
     await openReview(page);
     const more = page.getByTestId("topbar-global-menu");
     await more.tap();
@@ -160,6 +160,20 @@ test.describe("mobile overflow menu", () => {
     await page.keyboard.press("Tab");
     await expect(more).toBeFocused();
     await expect(page.getByRole("tooltip")).toHaveText("More");
+
+    await more.tap();
+    const language = page.getByRole("menuitem", { name: /Language/ });
+    await language.tap();
+    const chinese = page.getByRole("menuitem", { name: "简体中文" });
+    await expect(page.getByRole("menu").filter({ has: chinese })).toBeInViewport({ ratio: 1 });
+    const back = page.getByRole("menuitem", { name: "Back" });
+    await back.tap();
+
+    await page.setViewportSize({ width: 568, height: 320 });
+    await language.tap();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await chinese.tap();
+    await expect(more).toHaveAccessibleName("更多");
   });
 
   test("moves search, prompt navigation, and host switcher into mobile More", async ({ page }) => {
