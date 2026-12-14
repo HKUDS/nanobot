@@ -210,13 +210,16 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         assert disabled["plugin_server_icons"] == {}
         assert next(row for row in disabled["presets"] if row["name"] == "plugin-desktop")["icons"] == []
 
-    # 3. CLI installer exposes managed plugin owner without claiming unrelated plugins
+    # 3. Only an intact generated wrapper belongs to a CLI, even if another path matches a receipt.
     cli_case = tmp_path / "cli_owner"
     with monkeypatch.context() as mp:
         _use_config(cli_case, mp)
         workspace = load_config().workspace_path
         manager = CliAppManager(workspace=workspace)
-        manager._save_installed({"example": {"entry_point": sys.executable, "source": "extensions"}})
+        manager._save_installed({
+            "example": {"entry_point": sys.executable, "source": "extensions"},
+            "unrelated": {"entry_point": "other"},
+        })
         plugin = workspace / "plugins/cli-app-example"
         skill = plugin / "skills/cli-app-example/SKILL.md"
         skill.parent.mkdir(parents=True)
