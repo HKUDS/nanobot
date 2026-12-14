@@ -701,3 +701,274 @@ async def test_fork_session_strips_subagent_task_metadata(tmp_path: Path) -> Non
         assert SESSION_TYPE_KEY not in forked.metadata
     finally:
         await loop.aclose()
+
+
+@pytest.mark.asyncio
+async def test_promoted_running_subagent_releases_slot_for_nested_wait_true(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NANOBOT_MAX_CONCURRENT_REQUESTS", "0")
+    bus = MessageBus()
+    child_started = asyncio.Event()
+    allow_nested = asyncio.Event()
+    parent_done = asyncio.Event()
+    root_spawned = False
+    child_spawned = False
+    inner_ran = False
+
+    async def handle(call: dict[str, Any]) -> LLMResponse:
+        nonlocal root_spawned, child_spawned, inner_ran
+        last_user = str(next((m["content"] for m in reversed(call["messages"]) if m.get("role") == "user"), ""))
+        if "ROOT_TASK" in last_user:
+            if not root_spawned:
+                root_spawned = True
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[ToolCallRequest(
+                        id="call_c0", name="subagent", arguments={"action": "create", "task": "CHILD_0", "wait": True},
+                    )],
+                )
+            parent_done.set()
+            return LLMResponse(content="PARENT_DONE")
+        if "INNER_0" in last_user:
+            inner_ran = True
+            return LLMResponse(content="INNER_DONE")
+        if "CHILD_0" in last_user:
+            child_started.set()
+            await allow_nested.wait()
+            if not child_spawned:
+                child_spawned = True
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[ToolCallRequest(
+                        id="call_i0", name="subagent", arguments={"action": "create", "task": "INNER_0", "wait": True},
+                    )],
+                )
+            return LLMResponse(content="CHILD_DONE")
+        return LLMResponse(content="ok")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    loop.subagents.max_concurrent_subagents = 1
+    loop.subagents._run_slots = asyncio.Semaphore(1)
+    parent_key = "websocket:parent-nested-slot"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+    worker = asyncio.create_task(loop.run())
+    try:
+        await bus.publish_inbound(InboundMessage(
+            channel="websocket", sender_id="user", chat_id="parent-nested-slot",
+            content="ROOT_TASK", metadata={"webui": True},
+        ))
+        await asyncio.wait_for(child_started.wait(), timeout=5.0)
+        tasks = await loop.subagents.alist_for_parent(parent_key)
+        await loop.subagents.promote(tasks[0]["task_id"], parent_key)
+        allow_nested.set()
+        await asyncio.wait_for(parent_done.wait(), timeout=5.0)
+        assert inner_ran is True
+    finally:
+        allow_nested.set()
+        await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_promoted_queued_subagent_bypasses_parent_global_concurrency_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NANOBOT_MAX_CONCURRENT_REQUESTS", "1")
+    bus = MessageBus()
+    kid1_started = asyncio.Event()
+    allow_finish = asyncio.Event()
+    parent_done = asyncio.Event()
+    root_spawned = False
+    kids_seen: list[str] = []
+
+    async def handle(call: dict[str, Any]) -> LLMResponse:
+        nonlocal root_spawned
+        last_user = str(next((m["content"] for m in reversed(call["messages"]) if m.get("role") == "user"), ""))
+        if "ROOT_GATE" in last_user:
+            if not root_spawned:
+                root_spawned = True
+                return LLMResponse(
+                    content=None,
+                    tool_calls=[
+                        ToolCallRequest(id="call_k1", name="subagent", arguments={"action": "create", "task": "KID_1", "wait": True}),
+                        ToolCallRequest(id="call_k2", name="subagent", arguments={"action": "create", "task": "KID_2", "wait": True}),
+                    ],
+                )
+            parent_done.set()
+            return LLMResponse(content="PARENT_DONE")
+        kids_seen.append(last_user)
+        kid1_started.set()
+        await allow_finish.wait()
+        return LLMResponse(content="KID_DONE")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    loop.subagents.max_concurrent_subagents = 1
+    loop.subagents._run_slots = asyncio.Semaphore(1)
+    parent_key = "websocket:parent-gate-promo"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+    worker = asyncio.create_task(loop.run())
+    try:
+        await bus.publish_inbound(InboundMessage(
+            channel="websocket", sender_id="user", chat_id="parent-gate-promo",
+            content="ROOT_GATE", metadata={"webui": True},
+        ))
+        await asyncio.wait_for(kid1_started.wait(), timeout=5.0)
+        for _ in range(50):
+            tasks = await loop.subagents.alist_for_parent(parent_key)
+            if len(tasks) == 2:
+                break
+            await asyncio.sleep(0.02)
+        queued = next(t for t in tasks if t["state"] == "queued")
+        await loop.subagents.promote(queued["task_id"], parent_key)
+        allow_finish.set()
+        await asyncio.wait_for(parent_done.wait(), timeout=5.0)
+        assert len(kids_seen) == 2
+    finally:
+        allow_finish.set()
+        await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_promote_queued_subagent_dispatches_original_task_before_followup(tmp_path: Path) -> None:
+    bus = MessageBus()
+    c0_started = asyncio.Event()
+    release_c0 = asyncio.Event()
+    c1_calls: list[list[str]] = []
+
+    async def handle(call: dict[str, Any]) -> LLMResponse:
+        users = [str(m.get("content", "")) for m in call["messages"] if m.get("role") == "user"]
+        last_user = users[-1] if users else ""
+        if "CHILD_0" in last_user:
+            c0_started.set()
+            await release_c0.wait()
+            return LLMResponse(content="C0_DONE")
+        if any("CHILD_1" in u or "FOLLOWUP_1" in u for u in users):
+            c1_calls.append(users)
+            if "FOLLOWUP_1" in last_user:
+                return LLMResponse(content="FOLLOWUP_ACK")
+            return LLMResponse(content="C1_DONE")
+        return LLMResponse(content="ok")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    loop.subagents.max_concurrent_subagents = 1
+    loop.subagents._run_slots = asyncio.Semaphore(1)
+    parent_key = "websocket:parent-queued-order"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+    worker = asyncio.create_task(loop.run())
+    try:
+        await loop.subagents.create("CHILD_0", parent_key=parent_key)
+        await asyncio.wait_for(c0_started.wait(), timeout=5.0)
+        await loop.subagents.create("CHILD_1", parent_key=parent_key)
+        tasks = await loop.subagents.alist_for_parent(parent_key)
+        c1 = next(t for t in tasks if t["task_description"] == "CHILD_1")
+        assert c1["state"] == "queued"
+
+        promoted_key, promoted_record = await loop.subagents.promote(c1["task_id"], parent_key)
+        assert promoted_record["promoted"] is True
+        assert promoted_record["state"] == "running"
+
+        # Immediately send a foreground follow-up to the promoted child while CHILD_0 still holds the slot.
+        await bus.publish_inbound(InboundMessage(
+            channel="websocket",
+            sender_id="user",
+            chat_id=promoted_key.split(":", 1)[1],
+            content="FOLLOWUP_1",
+            metadata={"webui": True},
+        ))
+        for _ in range(80):
+            replay = await loop.sessions.state.read_replay(promoted_key)
+            if replay is not None and any("FOLLOWUP_ACK" in str(m.get("content", "")) for m in replay.messages):
+                break
+            await asyncio.sleep(0.05)
+
+        assert c1_calls, "promoted child must run immediately even while CHILD_0 holds the single slot"
+        # First model call on promoted child must already have CHILD_1 first (never FOLLOWUP_1 alone).
+        assert "CHILD_1" in c1_calls[0][0]
+        replay = await loop.sessions.state.read_replay(promoted_key)
+        assert replay is not None
+        user_texts = [str(m.get("content", "")) for m in replay.messages if m.get("role") == "user"]
+        c1_idx = next(i for i, u in enumerate(user_texts) if "CHILD_1" in u)
+        fu_idx = next(i for i, u in enumerate(user_texts) if "FOLLOWUP_1" in u)
+        assert c1_idx < fu_idx
+    finally:
+        release_c0.set()
+        await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_promote_during_settle_cleanup_suppresses_parent_wakeup(tmp_path: Path) -> None:
+    bus = MessageBus()
+    cleanup_entered = asyncio.Event()
+    allow_cleanup = asyncio.Event()
+    wakes: list[str] = []
+
+    async def handle(call: dict[str, Any]) -> LLMResponse:
+        last_user = str(next((m["content"] for m in reversed(call["messages"]) if m.get("role") == "user"), ""))
+        if "[Subagent" in last_user:
+            wakes.append(last_user)
+        return LLMResponse(content="done")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    orig_cleanup = loop.subagents._cleanup_session_processes
+    assert orig_cleanup is not None
+
+    async def slow_cleanup(key: str) -> int:
+        cleanup_entered.set()
+        await allow_cleanup.wait()
+        return await orig_cleanup(key)
+
+    loop.subagents._cleanup_session_processes = slow_cleanup
+    parent_key = "websocket:parent-settle-race"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+    worker = asyncio.create_task(loop.run())
+    try:
+        await loop.subagents.create("Background cleanup race", parent_key=parent_key)
+        await asyncio.wait_for(cleanup_entered.wait(), timeout=5.0)
+        entry = next(iter(loop.subagents._active.values()))
+        _, record = await loop.subagents.promote(entry.task_id, parent_key)
+        assert record["promoted"] is True
+        allow_cleanup.set()
+        assert entry.runner_task is not None
+        await asyncio.wait_for(entry.runner_task, timeout=5.0)
+        await asyncio.sleep(0.2)
+        assert wakes == []
+    finally:
+        allow_cleanup.set()
+        await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_subagent_create_admission_respects_max_active_under_concurrent_burst(tmp_path: Path) -> None:
+    bus = MessageBus()
+    block = asyncio.Event()
+
+    async def handle(_call: dict[str, Any]) -> LLMResponse:
+        await block.wait()
+        return LLMResponse(content="done")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    loop.subagents.MAX_ACTIVE = 3
+    parent_key = "websocket:parent-burst-cap"
+    await loop.sessions.state.get_header(parent_key)
+    worker = asyncio.create_task(loop.run())
+    try:
+        await loop.subagents.create("t0", parent_key=parent_key)
+        await loop.subagents.create("t1", parent_key=parent_key)
+        results = await asyncio.gather(
+            *(loop.subagents.create(f"burst-{i}", parent_key=parent_key) for i in range(4)),
+            return_exceptions=True,
+        )
+        admitted = [r for r in results if isinstance(r, str)]
+        rejected = [r for r in results if isinstance(r, SubagentControlError)]
+        assert len(admitted) == 1
+        assert len(rejected) == 3
+        assert len(loop.subagents._active) == 3
+    finally:
+        block.set()
+        await stop_loop(loop, worker, timeout=5.0)

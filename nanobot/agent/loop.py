@@ -34,7 +34,7 @@ from nanobot.agent.model_runtime import ModelRuntimeResolver
 from nanobot.agent.pending_inputs import PendingInputs
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
-from nanobot.agent.subagent import SubagentService
+from nanobot.agent.subagent import SUBAGENT_RUN_META, SubagentService
 from nanobot.agent.tools.context import (
     RequestContext,
     bind_request_context,
@@ -365,7 +365,7 @@ class AgentLoop:
             sessions=self.sessions,
             settings_store=self.settings_store,
             enqueue_turn=self._submit_subagent_turn,
-            cancel_session=self._cancel_active_tasks,
+            cancel_session=self._cancel_subagent_session,
             cleanup_session_processes=self._exec_session_manager.terminate_by_owner,
             resolve_preset=self._normalize_model_preset,
             max_concurrent_subagents=settings.max_concurrent_subagents,
@@ -1484,6 +1484,12 @@ class AgentLoop:
             await self.runtime_event_publisher.user_input_accepted(msg, msg.session_key)
         await self._enqueue_session_message(msg)
 
+    async def _cancel_subagent_session(self, key: str) -> int:
+        try:
+            return await self._cancel_active_tasks(key)
+        except SessionExecutionClosedError:
+            return 0
+
     def _start_session_worker(self, session_key: str, inbox: SessionInbox) -> None:
         task = asyncio.create_task(self._run_session_queue(session_key, inbox))
         self._track_active_task(session_key, task)
@@ -1555,8 +1561,10 @@ class AgentLoop:
         recovery_admission = self._recovery_admission
         current_task: asyncio.Task[Any] | None = None
         lock = self._get_session_lock(session_key)
-        is_private = session is not None and not self._is_public_session(session)
-        gate = nullcontext() if is_private else (self._concurrency_gate or nullcontext())
+        is_subagent_turn = isinstance(msg.metadata.get(SUBAGENT_RUN_META), str) and bool(
+            msg.metadata.get(SUBAGENT_RUN_META)
+        )
+        gate = nullcontext() if is_subagent_turn else (self._concurrency_gate or nullcontext())
 
         delivery = self.turn_delivery_factory.unrouted(msg, session_key)
         silent_route = delivery.route.channel == "subagent"
