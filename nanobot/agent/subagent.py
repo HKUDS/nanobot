@@ -21,6 +21,11 @@ from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY, SessionType
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.prompt_templates import render_template
+from nanobot.webui.session_identity import (
+    is_webui_session_key,
+    webui_chat_id,
+    webui_session_key,
+)
 
 SUBAGENT = SessionType("subagent", needs_handle=False, public_history=False)
 SUBAGENT_METADATA_KEY = "subagent_task"
@@ -150,13 +155,12 @@ class SubagentService:
 
     @staticmethod
     def child_key(task_id: str, parent_key: str) -> str:
-        """WebUI parents spawn native ``websocket:<id>`` children; others spawn ``subagent:<id>``."""
-        channel, sep, _ = parent_key.partition(":")
-        return f"websocket:{task_id}" if sep and channel == "websocket" else f"subagent:{task_id}"
+        """WebUI parents spawn native WebUI children; others spawn ``subagent:<id>``."""
+        return webui_session_key(task_id) if is_webui_session_key(parent_key) else f"subagent:{task_id}"
 
     @staticmethod
     def _is_webui_key(key: str) -> bool:
-        return key.startswith("websocket:")
+        return is_webui_session_key(key)
 
     def _project_record(
         self,
@@ -215,9 +219,7 @@ class SubagentService:
         }
 
     async def _notify_parent_ui(self, parent_key: str) -> None:
-        if not self._is_webui_key(parent_key):
-            return
-        chat_id = parent_key.partition(":")[2]
+        chat_id = webui_chat_id(parent_key)
         if not chat_id:
             return
         await self.bus.publish_event(
