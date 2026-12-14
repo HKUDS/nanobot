@@ -892,7 +892,7 @@
       "customSize": "Custom text size",
       "customRange": "Enter a whole number from {{min}} to {{max}} px.\nCode scales with the text; the composer stays at least 16px.",
       "customInvalid": "Use a whole number from {{min}} to {{max}} px.\nYour text remains at {{size}} px.",
-      "previewText": "Clear words, comfortable reading. Make this space your own.",
+      "previewText": "The lighthouse had not been lit in forty years, yet every night at nine the keeper climbed the stairs. He wiped the glass, checked the brass, and watched the dark sea for a ship that never came. Tonight, far out, a light answered.",
       "previewPlaceholder": "Where should we begin?",
       "process": "Activity display",
       "processHelp": "Choose how much detail appears as nanobot works.",
@@ -905,7 +905,6 @@
       "streamLetterHelp": "Reveal streamed replies smoothly one character at a time.",
       "streamPhraseHelp": "Reveal each phrase together once complete. Code still streams smoothly by character.",
       "streamPreviewPrompt": "Write the opening of a short story about a lighthouse.",
-      "streamPreviewText": "The lighthouse had not been lit in forty years, yet every night at nine the keeper climbed the stairs. He wiped the glass, checked the brass, and watched the dark sea for a ship that never came. Tonight, far out, a light answered.",
       "streamPlay": "Play preview",
       "streamPause": "Pause preview"
     },

@@ -832,7 +832,7 @@
       "customSize": "Ukuran teks kustom",
       "customRange": "Masukkan bilangan bulat dari {{min}} hingga {{max}} px.\nKode mengikuti ukuran teks; kolom input tetap minimal 16px.",
       "customInvalid": "Gunakan bilangan bulat dari {{min}} hingga {{max}} px.\nTeks tetap berukuran {{size}} px.",
-      "previewText": "Kata-kata yang jelas, nyaman dibaca. Jadikan ruang ini milik Anda.",
+      "previewText": "Mercusuar itu sudah empat puluh tahun tidak menyala, namun setiap malam pukul sembilan penjaganya tetap menaiki tangga. Ia menyeka kaca, memeriksa kuningan, dan menatap laut gelap menanti kapal yang tak pernah datang. Malam ini, jauh di sana, secercah cahaya menjawab.",
       "previewPlaceholder": "Dari mana kita mulai?",
       "process": "Tampilan aktivitas",
       "processHelp": "Pilih seberapa banyak detail yang ditampilkan saat nanobot bekerja.",
@@ -845,7 +845,6 @@
       "streamLetterHelp": "Tampilkan balasan streaming dengan halus satu karakter setiap kali.",
       "streamPhraseHelp": "Tampilkan setiap frasa sekaligus setelah lengkap. Kode tetap muncul halus per karakter.",
       "streamPreviewPrompt": "Tulis pembuka cerita pendek tentang sebuah mercusuar.",
-      "streamPreviewText": "Mercusuar itu sudah empat puluh tahun tidak menyala, namun setiap malam pukul sembilan penjaganya tetap menaiki tangga. Ia menyeka kaca, memeriksa kuningan, dan menatap laut gelap menanti kapal yang tak pernah datang. Malam ini, jauh di sana, secercah cahaya menjawab.",
       "streamPlay": "Putar pratinjau",
       "streamPause": "Jeda pratinjau"
     },

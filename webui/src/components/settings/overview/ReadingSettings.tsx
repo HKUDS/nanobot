@@ -76,7 +76,7 @@ export function ReadingSettings({ preferences, onChange }: {
   const [errorCount, setErrorCount] = useState(0);
 
   const previewPrompt = t("settings.appearance.streamPreviewPrompt");
-  const fullPreviewText = t("settings.appearance.streamPreviewText");
+  const fullPreviewText = t("settings.appearance.previewText");
   const userPreviewMessage = useMemo<UIMessage>(
     () => ({
       id: "appearance-preview-user",
@@ -381,7 +381,6 @@ export function ReadingSettings({ preferences, onChange }: {
                   key={replayState?.runId ?? "settled"}
                   text={activePreviewText}
                   streaming={activePreviewStreaming}
-                  enabled
                   paced
                   unit={preferences.streamingTextMode}
                 />

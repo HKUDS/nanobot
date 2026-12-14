@@ -832,7 +832,7 @@
       "customSize": "自訂字級",
       "customRange": "支援 {{min}}–{{max}} px 整數。\n程式碼隨內文縮放，輸入框最小 16px。",
       "customInvalid": "請輸入 {{min}}–{{max}} px 的整數。\n目前仍使用 {{size}} px。",
-      "previewText": "清晰的文字，舒服的節奏。讓每一個想法，都有自在展開的空間。",
+      "previewText": "那座燈塔已經四十年沒有亮過了，但每晚九點，守塔人依然會沿著旋梯走上去。他擦淨玻璃，檢查黃銅燈座，望向漆黑的海面，等待一艘從未歸來的船。今晚，遙遠的海平線上，有一束光回應了他。",
       "previewPlaceholder": "接下來，想聊點什麼？",
       "process": "過程展示",
       "processHelp": "選擇 nanobot 工作時展示多少細節。",
@@ -845,7 +845,6 @@
       "streamLetterHelp": "串流回覆平滑逐字淡入，回應細密連貫。",
       "streamPhraseHelp": "等每個短句完整到達後整體柔化淡入；程式碼區塊仍按字平滑顯示。",
       "streamPreviewPrompt": "寫一段關於燈塔的故事開頭。",
-      "streamPreviewText": "那座燈塔已經四十年沒有亮過了，但每晚九點，守塔人依然會沿著旋梯走上去。他擦淨玻璃，檢查黃銅燈座，望向漆黑的海面，等待一艘從未歸來的船。今晚，遙遠的海平線上，有一束光回應了他。",
       "streamPlay": "播放預覽",
       "streamPause": "暫停預覽"
     },

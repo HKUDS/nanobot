@@ -27,7 +27,7 @@ export const STREAM_REVEAL_DEFAULTS = {
   initialBlurMaxChars: 80,
 } as const;
 
-export interface RevealUnit {
+interface RevealUnit {
   start: number;
   end: number;
   text: string;

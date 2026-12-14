@@ -892,7 +892,7 @@
       "customSize": "Tamanho de texto personalizado",
       "customRange": "Digite um número inteiro entre {{min}} e {{max}} px.\nO código acompanha o tamanho do texto; o campo de entrada mantém no mínimo 16px.",
       "customInvalid": "Use um número inteiro entre {{min}} e {{max}} px.\nO texto permanece em {{size}} px.",
-      "previewText": "Palavras claras, leitura confortável. Deixe este espaço com a sua cara.",
+      "previewText": "O farol não era aceso havia quarenta anos, mas toda noite às nove o guardião subia as escadas. Ele limpava o vidro, conferia o latão e observava o mar escuro à espera de um navio que nunca chegava. Esta noite, bem ao longe, uma luz respondeu.",
       "previewPlaceholder": "Por onde começamos?",
       "process": "Exibição de atividade",
       "processHelp": "Escolha o nível de detalhe exibido enquanto o nanobot trabalha.",
@@ -905,7 +905,6 @@
       "streamLetterHelp": "Revela respostas em streaming suavemente um caractere por vez.",
       "streamPhraseHelp": "Revela cada frase completa de uma vez. Código continua aparecendo caractere por caractere.",
       "streamPreviewPrompt": "Escreva a abertura de um conto sobre um farol.",
-      "streamPreviewText": "O farol não era aceso havia quarenta anos, mas toda noite às nove o guardião subia as escadas. Ele limpava o vidro, conferia o latão e observava o mar escuro à espera de um navio que nunca chegava. Esta noite, bem ao longe, uma luz respondeu.",
       "streamPlay": "Reproduzir prévia",
       "streamPause": "Pausar prévia"
     },

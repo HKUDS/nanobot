@@ -832,7 +832,7 @@
       "customSize": "Taille du texte personnalisée",
       "customRange": "Saisissez un nombre entier entre {{min}} et {{max}} px.\nLe code suit la taille du texte ; le champ de saisie reste à 16px minimum.",
       "customInvalid": "Utilisez un nombre entier entre {{min}} et {{max}} px.\nLe texte reste à {{size}} px.",
-      "previewText": "Des mots clairs, une lecture agréable. Faites de cet espace le vôtre.",
+      "previewText": "Le phare n'avait pas été allumé depuis quarante ans, pourtant chaque soir à neuf heures le gardien montait les marches. Il essuyait la vitre, vérifiait le laiton et scrutait la mer sombre pour un navire qui ne venait jamais. Ce soir, au loin, une lumière a répondu.",
       "previewPlaceholder": "Par où commencer ?",
       "process": "Affichage de l’activité",
       "processHelp": "Choisissez le niveau de détail affiché pendant que nanobot travaille.",
@@ -845,7 +845,6 @@
       "streamLetterHelp": "Affiche les réponses caractère par caractère avec une apparition fluide.",
       "streamPhraseHelp": "Affiche chaque segment complet en une fois. Le code continue d'apparaître caractère par caractère.",
       "streamPreviewPrompt": "Écris le début d'une courte histoire sur un phare.",
-      "streamPreviewText": "Le phare n'avait pas été allumé depuis quarante ans, pourtant chaque soir à neuf heures le gardien montait les marches. Il essuyait la vitre, vérifiait le laiton et scrutait la mer sombre pour un navire qui ne venait jamais. Ce soir, au loin, une lumière a répondu.",
       "streamPlay": "Lire l'aperçu",
       "streamPause": "Mettre en pause l'aperçu"
     },

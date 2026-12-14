@@ -214,7 +214,6 @@ export const CodeBlock = memo(function CodeBlock({
             <StreamingPlainText
               text={value}
               streaming={streamingBlur}
-              enabled
               paced={streamingPaced && !showLineNumbers}
             />
           )

@@ -56,7 +56,6 @@ import { remarkTexMath } from "@/lib/remark-tex-math";
 import {
   stabilizeStreamingMarkdown,
   STREAM_REVEAL_DEFAULTS,
-  type StreamRevealUnit,
 } from "@/lib/streaming-reveal";
 import { cn } from "@/lib/utils";
 
@@ -68,7 +67,7 @@ interface MarkdownTextRendererProps {
   highlightCode?: boolean;
   streaming?: boolean;
   preserveStreamingLayout?: boolean;
-  blurUnit?: StreamRevealUnit;
+  streamingBlur?: boolean;
   onOpenFilePreview?: (path: string) => void;
   /** Read-only documents must not load embedded resources or use chat routing. */
   documentPath?: string;
@@ -586,14 +585,14 @@ export default function MarkdownTextRenderer({
   highlightCode = true,
   streaming = false,
   preserveStreamingLayout = false,
-  blurUnit,
+  streamingBlur = false,
   onOpenFilePreview,
   documentPath,
 }: MarkdownTextRendererProps) {
   const { t } = useTranslation();
   const reducedMotion = useReducedMotion() === true;
   const skipAnimations = Boolean(MotionGlobalConfig.skipAnimations);
-  const blurConfigured = Boolean(blurUnit) && !skipAnimations;
+  const blurConfigured = streamingBlur && !skipAnimations;
   const [blurSettling, setBlurSettling] = useState(false);
   if (streaming && blurConfigured && !blurSettling) {
     setBlurSettling(true);

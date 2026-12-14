@@ -9,7 +9,6 @@ import {
 
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { useStreamingBuffer } from "@/hooks/useStreamingBuffer";
-import type { StreamRevealUnit } from "@/lib/streaming-reveal";
 import { cn } from "@/lib/utils";
 
 interface MarkdownTextProps {
@@ -30,7 +29,7 @@ const MemoizedMarkdownRenderer = memo(function MemoizedMarkdownRenderer({
   highlightCode,
   streaming,
   preserveStreamingLayout,
-  blurUnit,
+  streamingBlur,
   onOpenFilePreview,
   documentPath,
 }: {
@@ -39,7 +38,7 @@ const MemoizedMarkdownRenderer = memo(function MemoizedMarkdownRenderer({
   highlightCode: boolean;
   streaming: boolean;
   preserveStreamingLayout: boolean;
-  blurUnit?: StreamRevealUnit;
+  streamingBlur?: boolean;
   onOpenFilePreview?: (path: string) => void;
   documentPath?: string;
 }) {
@@ -49,7 +48,7 @@ const MemoizedMarkdownRenderer = memo(function MemoizedMarkdownRenderer({
       highlightCode={highlightCode}
       streaming={streaming}
       preserveStreamingLayout={preserveStreamingLayout}
-      blurUnit={blurUnit}
+      streamingBlur={streamingBlur}
       onOpenFilePreview={onOpenFilePreview}
       documentPath={documentPath}
     >
@@ -92,10 +91,9 @@ export function MarkdownText({
   documentPath,
 }: MarkdownTextProps) {
   const { streamingTextMode } = useLocalPreferences();
-  const revealUnit: StreamRevealUnit = streamingTextMode;
 
   const buffer = useStreamingBuffer(children, streaming, {
-    unit: revealUnit,
+    unit: streamingTextMode,
     enabled: true,
   });
 
@@ -143,7 +141,7 @@ export function MarkdownText({
           highlightCode={highlightCode}
           streaming={effectiveStreaming}
           preserveStreamingLayout={preserveStreamingLayout}
-          blurUnit={revealUnit}
+          streamingBlur
           onOpenFilePreview={onOpenFilePreview}
           documentPath={documentPath}
         />

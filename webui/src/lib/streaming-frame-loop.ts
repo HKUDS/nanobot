@@ -7,7 +7,7 @@
  * (https://github.com/kubai087).
  */
 
-export type StreamingFrameCallback = (now: number, dtSec: number) => boolean;
+type StreamingFrameCallback = (now: number, dtSec: number) => boolean;
 
 const MIN_DT_SEC = 0.001;
 const MAX_DT_SEC = 0.25;

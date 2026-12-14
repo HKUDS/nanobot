@@ -10,14 +10,14 @@ import {
   type StreamRevealUnit,
 } from "@/lib/streaming-reveal";
 
-export interface UseStreamingBufferOptions {
+interface UseStreamingBufferOptions {
   /** Reveal unit (letter, word, or phrase). */
   unit: StreamRevealUnit;
   /** Enable backlog-aware frame pacing. */
   enabled: boolean;
 }
 
-export interface StreamingBufferResult {
+interface StreamingBufferResult {
   /** Paced prefix of `source` to render on screen. */
   text: string;
   /** True while the upstream stream is active or buffered text is still draining. */

@@ -832,7 +832,7 @@
       "customSize": "Tamaño de texto personalizado",
       "customRange": "Introduce un número entero entre {{min}} y {{max}} px.\nEl código se escala con el texto; el campo de entrada mantiene un mínimo de 16px.",
       "customInvalid": "Usa un número entero entre {{min}} y {{max}} px.\nEl texto sigue en {{size}} px.",
-      "previewText": "Palabras claras, lectura cómoda. Haz tuyo este espacio.",
+      "previewText": "El faro llevaba cuarenta años apagado, pero cada noche a las nueve el guardián subía las escaleras. Limpiaba el cristal, revisaba el latón y miraba el mar oscuro esperando un barco que nunca llegaba. Esta noche, a lo lejos, una luz respondió.",
       "previewPlaceholder": "¿Por dónde empezamos?",
       "process": "Visualización de actividad",
       "processHelp": "Elige cuánto detalle se muestra mientras nanobot trabaja.",
@@ -845,7 +845,6 @@
       "streamLetterHelp": "Muestra las respuestas carácter por carácter con una entrada suave.",
       "streamPhraseHelp": "Muestra cada frase completa al llegar. El código sigue apareciendo carácter por carácter.",
       "streamPreviewPrompt": "Escribe el inicio de un relato corto sobre un faro.",
-      "streamPreviewText": "El faro llevaba cuarenta años apagado, pero cada noche a las nueve el guardián subía las escaleras. Limpiaba el cristal, revisaba el latón y miraba el mar oscuro esperando un barco que nunca llegaba. Esta noche, a lo lejos, una luz respondió.",
       "streamPlay": "Reproducir vista previa",
       "streamPause": "Pausar vista previa"
     },

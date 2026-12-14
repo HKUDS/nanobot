@@ -194,18 +194,16 @@ export function AnimatedInlineChildren({ children }: { children: ReactNode }) {
 export function StreamingPlainText({
   text,
   streaming,
-  enabled,
   paced = false,
   unit = "letter",
 }: {
   text: string;
   streaming: boolean;
-  enabled: boolean;
   paced?: boolean;
   unit?: StreamRevealUnit;
 }) {
   const reducedMotion = useReducedMotion() === true;
-  const blurEnabled = enabled && !MotionGlobalConfig.skipAnimations;
+  const blurEnabled = !MotionGlobalConfig.skipAnimations;
 
   const buffer = useStreamingBuffer(text, streaming, {
     unit,

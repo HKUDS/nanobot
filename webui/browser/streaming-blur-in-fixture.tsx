@@ -48,7 +48,7 @@ export function StreamingBlurInFixture({ parameters }: { parameters: URLSearchPa
 
   useEffect(() => clearTimers, [clearTimers]);
 
-  const startStream = useCallback((initialDelayMs: number) => {
+  const startStream = useCallback(() => {
     clearTimers();
     setMessageId((prev) => `stream-${Number(prev.split("-")[1] ?? 1) + 1}`);
     setContent("");
@@ -56,16 +56,16 @@ export function StreamingBlurInFixture({ parameters }: { parameters: URLSearchPa
 
     // Uneven burst schedule to exercise backlog pacing + completion drain.
     const schedule = [
-      { delay: initialDelayMs, text: SAMPLE_CHUNKS[0] },
-      { delay: initialDelayMs + 90, text: SAMPLE_CHUNKS[1] },
-      { delay: initialDelayMs + 280, text: SAMPLE_CHUNKS[2] },
-      { delay: initialDelayMs + 430, text: SAMPLE_CHUNKS[3] },
-      { delay: initialDelayMs + 680, text: SAMPLE_CHUNKS[4] },
-      { delay: initialDelayMs + 820, text: SAMPLE_CHUNKS[5] },
-      { delay: initialDelayMs + 920, text: SAMPLE_CHUNKS[6] },
-      { delay: initialDelayMs + 1020, text: SAMPLE_CHUNKS[7] },
-      { delay: initialDelayMs + 1250, text: SAMPLE_CHUNKS[8] },
-      { delay: initialDelayMs + 1500, text: SAMPLE_CHUNKS[9] },
+      { delay: 60, text: SAMPLE_CHUNKS[0] },
+      { delay: 150, text: SAMPLE_CHUNKS[1] },
+      { delay: 340, text: SAMPLE_CHUNKS[2] },
+      { delay: 490, text: SAMPLE_CHUNKS[3] },
+      { delay: 740, text: SAMPLE_CHUNKS[4] },
+      { delay: 880, text: SAMPLE_CHUNKS[5] },
+      { delay: 980, text: SAMPLE_CHUNKS[6] },
+      { delay: 1080, text: SAMPLE_CHUNKS[7] },
+      { delay: 1310, text: SAMPLE_CHUNKS[8] },
+      { delay: 1560, text: SAMPLE_CHUNKS[9] },
     ];
     let acc = "";
     for (const item of schedule) {
@@ -76,14 +76,14 @@ export function StreamingBlurInFixture({ parameters }: { parameters: URLSearchPa
     }
     timersRef.current.push(window.setTimeout(() => {
       setIsStreaming(false);
-    }, initialDelayMs + 1650));
+    }, 1710));
   }, [clearTimers]);
 
   const selectMode = useCallback((nextMode: StreamingTextMode) => {
     writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, streamingTextMode: nextMode });
     setMode(nextMode);
     if (content || isStreaming) {
-      startStream(60);
+      startStream();
     }
   }, [content, isStreaming, startStream]);
 
@@ -104,7 +104,7 @@ export function StreamingBlurInFixture({ parameters }: { parameters: URLSearchPa
               type="button"
               data-testid="start-fast-stream"
               className="cursor-pointer rounded-md border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent active:scale-95"
-              onClick={() => startStream(60)}
+              onClick={startStream}
             >
               Start / Replay
             </button>
