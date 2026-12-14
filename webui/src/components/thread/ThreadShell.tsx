@@ -1459,71 +1459,87 @@ function ThreadShellContent({
     [cancelGoal, currentGoalState, hasVisibleGoal, historyKey, narrowGoalViewport, online],
   );
 
-  const renderSubagentComposer = useCallback(({ task, onSend, disabled }: SubagentComposerSlotProps) => (
-    <ThreadComposer
-      key={task.session_key}
-      draftKey={`subagent:${task.session_key}`}
-      draftStore={activeDraftStore}
-      onSend={onSend}
-      autoFocus={false}
-      imageInputBlocked={imageInputBlocked}
-      onInspectImagePreset={inspectImagePreset}
-      disabled={disabled}
-      isStreaming={false}
-      modelLabel={modelBadgeLabel}
-      modelDetail={modelBadge.model}
-      modelPreset={activeModelPreset}
-      modelProvider={modelBadge.provider}
-      modelProviderLabel={modelBadge.providerLabel}
-      modelNeedsSetup={modelBadge.needsSetup}
-      onModelBadgeClick={modelBadge.needsSetup ? onOpenModelSettings : undefined}
-      variant="thread"
-      narrow
-      slashCommands={availableSlashCommands}
-      onMentionSearch={requestMentionCatalogs}
-      cliApps={cliApps}
-      mcpPresets={mcpPresets}
-      sessions={mentionSessions}
-      skills={skills}
-      userShellEnabled={!channelSession}
-      onInspectAttachment={inspectAttachment}
-      onTranscribeAudio={transcribeAudio}
-      hostOnline={online}
-      connectionOffline={connectionOffline}
-      workspaceScope={session ? pendingWorkspaceScope ?? workspaceScope : workspaceScope}
-      workspaceControlsHidden={temporary}
-      workspaceDefaultScope={workspaceDefaultScope}
-      workspaceControls={workspaceControls}
-      workspaceScopeDisabled
-      workspaceProjectLocked
-      transcriptionProvider={settingsSnapshot?.transcription?.provider}
-      ingressLimits={ingressLimits}
-    />
-  ), [
+  const renderSubagentComposer = useCallback(({ task, onSend, disabled }: SubagentComposerSlotProps) => {
+    const rawSubagentPreset = task.model_preset?.trim() || null;
+    const subagentModelPreset = (
+      (rawSubagentPreset && (!settings || configuredPresetNames.has(rawSubagentPreset))
+        ? rawSubagentPreset
+        : null)
+      || settings?.agent.model_preset
+      || "default"
+    );
+    const subagentBadge = toModelBadgeInfo(modelName, settings, subagentModelPreset);
+    const subagentBadgeLabel = subagentBadge.needsSetup
+      ? t("thread.composer.configureModel")
+      : subagentBadge.label;
+    const subagentImageBlocked = settings?.image_fallback_configured === false
+      && settings.model_presets.find((preset) => preset.name === subagentModelPreset)?.supports_images === false;
+    const inspectSubagentImagePreset = onInspectImagePreset
+      ? () => onInspectImagePreset(subagentModelPreset)
+      : onOpenModelSettings;
+    return (
+      <ThreadComposer
+        key={task.session_key}
+        draftKey={`subagent:${task.session_key}`}
+        draftStore={activeDraftStore}
+        onSend={onSend}
+        autoFocus={false}
+        imageInputBlocked={subagentImageBlocked}
+        onInspectImagePreset={inspectSubagentImagePreset}
+        disabled={disabled}
+        isStreaming={false}
+        modelLabel={subagentBadgeLabel}
+        modelDetail={subagentBadge.model}
+        modelPreset={subagentModelPreset}
+        modelProvider={subagentBadge.provider}
+        modelProviderLabel={subagentBadge.providerLabel}
+        modelNeedsSetup={subagentBadge.needsSetup}
+        onModelBadgeClick={subagentBadge.needsSetup ? onOpenModelSettings : undefined}
+        variant="thread"
+        narrow
+        slashCommands={availableSlashCommands}
+        onMentionSearch={requestMentionCatalogs}
+        cliApps={cliApps}
+        mcpPresets={mcpPresets}
+        sessions={mentionSessions}
+        skills={skills}
+        userShellEnabled={!channelSession}
+        onInspectAttachment={inspectAttachment}
+        onTranscribeAudio={transcribeAudio}
+        hostOnline={online}
+        connectionOffline={connectionOffline}
+        workspaceScope={session ? pendingWorkspaceScope ?? workspaceScope : workspaceScope}
+        workspaceControlsHidden={temporary}
+        workspaceDefaultScope={workspaceDefaultScope}
+        workspaceControls={workspaceControls}
+        workspaceScopeDisabled
+        workspaceProjectLocked
+        transcriptionProvider={settingsSnapshot?.transcription?.provider}
+        ingressLimits={ingressLimits}
+      />
+    );
+  }, [
     activeDraftStore,
-    activeModelPreset,
     availableSlashCommands,
     channelSession,
     cliApps,
+    configuredPresetNames,
     connectionOffline,
-    imageInputBlocked,
     ingressLimits,
     inspectAttachment,
-    inspectImagePreset,
     mcpPresets,
     mentionSessions,
-    modelBadge.model,
-    modelBadge.needsSetup,
-    modelBadge.provider,
-    modelBadge.providerLabel,
-    modelBadgeLabel,
+    modelName,
+    onInspectImagePreset,
     onOpenModelSettings,
     online,
     pendingWorkspaceScope,
     requestMentionCatalogs,
     session,
+    settings,
     settingsSnapshot?.transcription?.provider,
     skills,
+    t,
     temporary,
     transcribeAudio,
     workspaceControls,

@@ -40,7 +40,8 @@ export function isSubagentTask(value: unknown): value is SubagentTaskSnapshot {
     && typeof value.session_key === "string" && value.session_key.length > 0
     && typeof value.parent_session_key === "string" && value.parent_session_key.length > 0
     && (value.revision === undefined || (typeof value.revision === "number" && Number.isSafeInteger(value.revision) && value.revision >= 0))
-    && typeof value.label === "string" && typeof value.task_description === "string"
+    && typeof value.title === "string" && typeof value.task_description === "string"
+    && (value.model_preset === undefined || nullableText(value.model_preset))
     && typeof value.state === "string"
     && ["queued", "running", "stopping", "done", "incomplete", "error", "cancelled", "interrupted"].includes(value.state)
     && typeof value.promoted === "boolean"

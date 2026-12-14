@@ -100,7 +100,7 @@ async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -
         child_key = tasks[0]["session_key"]
         assert child_key.startswith("websocket:")
         assert tasks[0]["promoted"] is False
-        assert tasks[0]["label"] == "Collect facts"
+        assert tasks[0]["title"] == "Collect facts"
 
         await asyncio.wait_for(child_done.wait(), timeout=5.0)
         await asyncio.wait_for(parent_wakeup.wait(), timeout=5.0)
@@ -281,8 +281,9 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
         # Verify nested subagent tool was disabled for the private child.
         child_tool_names = {t["function"]["name"] for t in (child_call["tools"] or [])}
         assert "subagent" not in child_tool_names
-        # Verify child session persisted the preset selection in metadata.
+        # Verify child session persisted and projected the preset selection.
         child_tasks = await loop.subagents.alist_for_parent("websocket:parent-wait")
+        assert child_tasks[0]["model_preset"] == "fast"
         child_header = await loop.sessions.state.read_header(child_tasks[0]["session_key"])
         assert child_header is not None
         assert SessionModelPreset.from_metadata(child_header.metadata).base_preset == "fast"
@@ -376,7 +377,7 @@ async def test_promoted_child_survives_parent_stop_delete_and_skips_wakeup(tmp_p
             unpromoted_key,
             metadata={
                 SESSION_TYPE_KEY: SUBAGENT.name,
-                SUBAGENT_METADATA_KEY: {"task_id": "unpromoted-child", "label": "Temp", "state": "done"},
+                SUBAGENT_METADATA_KEY: {"task_id": "unpromoted-child", "state": "done"},
             },
             content=None,
             policy=SessionPolicy(),
@@ -457,7 +458,6 @@ async def test_recover_interrupted_marks_active_subagents_including_promoted(tmp
                 SESSION_TYPE_KEY: SUBAGENT.name,
                 SUBAGENT_METADATA_KEY: {
                     "task_id": "running-child",
-                    "label": "Running",
                     "state": "running",
                     "created_at": 1.0,
                 },
@@ -471,7 +471,6 @@ async def test_recover_interrupted_marks_active_subagents_including_promoted(tmp
             metadata={
                 SUBAGENT_METADATA_KEY: {
                     "task_id": "promoted-running-child",
-                    "label": "PromotedRunning",
                     "state": "running",
                     "created_at": 1.5,
                 },
@@ -486,7 +485,6 @@ async def test_recover_interrupted_marks_active_subagents_including_promoted(tmp
                 SESSION_TYPE_KEY: SUBAGENT.name,
                 SUBAGENT_METADATA_KEY: {
                     "task_id": "done-child",
-                    "label": "Done",
                     "state": "done",
                     "created_at": 2.0,
                 },
@@ -666,7 +664,6 @@ async def test_fork_session_strips_subagent_task_metadata(tmp_path: Path) -> Non
                 "webui": True,
                 SUBAGENT_METADATA_KEY: {
                     "task_id": "child-fork",
-                    "label": "Promoted",
                     "state": "done",
                     "created_at": 1.0,
                 },

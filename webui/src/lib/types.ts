@@ -518,8 +518,9 @@ export interface SubagentTaskSnapshot {
   origin_turn_id: string | null;
   created_at: number;
   completed_at: number | null;
-  label: string;
+  title: string;
   task_description: string;
+  model_preset: string | null;
   state: SubagentTaskState;
   promoted: boolean;
   elapsed_seconds: number;

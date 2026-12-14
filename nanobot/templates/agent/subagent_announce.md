@@ -1,4 +1,4 @@
-[Subagent '{{ label }}' {{ status_text }}]
+[Subagent '{{ title }}' {{ status_text }}]
 task_id: {{ task_id }}
 session_key: {{ session_key }}
 state: {{ state }}

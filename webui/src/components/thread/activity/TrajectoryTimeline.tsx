@@ -1433,10 +1433,10 @@ function TrajectorySubagentRow({
     }
     if (!rawLabel) return undefined;
     return tasks.find((task) => task.task_id === rawLabel)
-      ?? tasks.find((task) => task.label === rawLabel)
-      ?? tasks.find((task) => task.label.includes(rawLabel) || rawLabel.includes(task.label));
+      ?? tasks.find((task) => task.title === rawLabel)
+      ?? tasks.find((task) => task.title.includes(rawLabel) || rawLabel.includes(task.title));
   }, [subagents?.tasks, row.subagentTaskId, taskPrompt, rawLabel]);
-  const labelText = matchedTask?.label || rawLabel;
+  const labelText = matchedTask?.title || rawLabel;
 
   const taskRunning = matchedTask ? isActiveSubagentTask(matchedTask) : (active && presentation.status === "running");
   const isError = presentation.status === "error" || matchedTask?.state === "error";

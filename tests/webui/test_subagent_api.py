@@ -173,7 +173,7 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             child_key = task["session_key"]
             child_chat_id = child_key.split(":", 1)[1]
             assert task["promoted"] is False
-            assert task["label"] == "Drafted Summary"
+            assert task["title"] == "Drafted Summary"
             assert task["task_description"] == "Draft summary"
             assert task["revision"] >= 2
             assert task["elapsed_seconds"] >= 0

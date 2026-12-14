@@ -50,8 +50,9 @@ class SubagentRecord(TypedDict):
     task_id: str
     session_key: str
     parent_session_key: str
-    label: str
+    title: str
     task_description: str
+    model_preset: str | None
     state: SubagentState
     promoted: bool
     revision: int
@@ -96,7 +97,7 @@ class _ActiveChild:
     cancel_requested: asyncio.Event = field(default_factory=asyncio.Event)
 
 
-def _preview_label(text: str) -> str:
+def _preview_title(text: str) -> str:
     compact = " ".join(text.split())
     if not compact:
         return "Subagent"
@@ -193,9 +194,9 @@ class SubagentService:
         if not task_id:
             return None
         task_description = _as_optional_str(task.get("task_description")) or ""
-        label = (
+        title = (
             _as_optional_str(metadata.get("title"))
-            or (_preview_label(task_description) if task_description else task_id)
+            or (_preview_title(task_description) if task_description else task_id)
         )
         created_at = _as_float(task.get("created_at"))
         completed_raw = task.get("completed_at")
@@ -208,12 +209,17 @@ class SubagentService:
             if created_at > 0
             else 0.0
         )
+        try:
+            model_preset = SessionModelPreset.from_metadata(metadata).base_preset
+        except ValueError:
+            model_preset = None
         return {
             "task_id": task_id,
             "session_key": session_key,
             "parent_session_key": parent,
-            "label": label,
-            "task_description": task_description or label,
+            "title": title,
+            "task_description": task_description or title,
+            "model_preset": model_preset,
             "state": state,
             "promoted": self.sessions.types.public_history(metadata),
             "revision": revision,
@@ -502,15 +508,15 @@ class SubagentService:
             )
             await self._notify_parent_ui(entry.parent_key)
 
-        display_label = (
+        display_title = (
             (_as_optional_str(header.metadata.get("title")) if header is not None else None)
-            or _preview_label(entry.task_text)
+            or _preview_title(entry.task_text)
         )
         if not still_background:
             # Once promoted to foreground (or deleted), never notify parent.
             if entry.wait:
                 return (
-                    f"Subagent [{display_label}] was opened as a foreground chat "
+                    f"Subagent [{display_title}] was opened as a foreground chat "
                     f"(session_key: {entry.session_key}). Use read_session if you need its output."
                 )
             return result_text
@@ -518,7 +524,7 @@ class SubagentService:
         if not entry.wait and not entry.suppress_notice and not self._closed:
             await self._announce_result(
                 entry,
-                label=display_label,
+                title=display_title,
                 state=state,
                 stop_reason=stop_reason,
                 result_chars=len(result_text),
@@ -530,7 +536,7 @@ class SubagentService:
         self,
         entry: _ActiveChild,
         *,
-        label: str,
+        title: str,
         state: SubagentState,
         stop_reason: str | None,
         result_chars: int,
@@ -549,7 +555,7 @@ class SubagentService:
             "agent/subagent_announce.md",
             task_id=entry.task_id,
             session_key=entry.session_key,
-            label=label,
+            title=title,
             state=state,
             status_text=status_text,
             result_chars=result_chars,

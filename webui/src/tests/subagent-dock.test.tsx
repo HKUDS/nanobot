@@ -14,8 +14,9 @@ function makeTask(overrides: Partial<SubagentTaskSnapshot> = {}): SubagentTaskSn
     task_id: "task-1",
     session_key: "websocket:task-1",
     parent_session_key: "websocket:parent-1",
-    label: "Audit config",
+    title: "Audit config",
     task_description: "Inspect configuration values",
+    model_preset: null,
     state: "running",
     promoted: false,
     revision: 1,
@@ -270,7 +271,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId("subagent-task-dock")).not.toBeInTheDocument();
 
-    tasks = [makeTask({ task_id: "task-2", session_key: "websocket:task-2", label: "Scan logs" })];
+    tasks = [makeTask({ task_id: "task-2", session_key: "websocket:task-2", title: "Scan logs" })];
     for (const listener of sessionListeners) listener("parent-1", "subagents");
 
     const trigger = await screen.findByTestId("subagent-task-dock-trigger");
