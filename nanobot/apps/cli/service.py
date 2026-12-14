@@ -163,11 +163,13 @@ class CliAppManager:
         return sorted(str(name) for name in self._load_installed())
 
     def managed_plugin_owners(self) -> dict[Path, str]:
-        """Map the plugin directories managed by installed CLI Apps to their owners."""
-        return {
-            (self.workspace / _plugin_skill_relative_path(name)).parents[2].resolve(): name
-            for name in self.installed_names()
-        }
+        """Group only wrappers that would be safe to detach with their CLI."""
+        owners: dict[Path, str] = {}
+        for name in self.installed_names():
+            if wrapper := self._generated_wrapper(name):
+                _, manifest = wrapper
+                owners[manifest.parent.resolve()] = name
+        return owners
 
     def installed_skill_aliases(self) -> dict[str, str]:
         """Map pre-plugin CLI App skill names to their portable identities."""
@@ -331,35 +333,54 @@ class CliAppManager:
             logger.info("CLI Apps command output:\n{}", _truncate(output, 4000))
         return result
 
-    def _detach_local_skill(self, name: str) -> None:
-        # A local receipt does not confer ownership of a whole directory or a system package.
-        plugin_skill = self.workspace / _plugin_skill_relative_path(name)
-        legacy_skill = self.workspace / "skills" / _skill_name(name, legacy=True) / "SKILL.md"
-        for path in (plugin_skill, legacy_skill):
+    def _generated_skill(self, path: Path, name: str) -> bool:
+        try:
             if not path.is_file() or path.resolve() != self.workspace.resolve() / path.relative_to(self.workspace):
-                continue
-            try:
-                content = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeError):
-                continue
-            if "<!-- nanobot-cli-app-note -->" not in content or f'name="{name}"' not in content:
-                continue
-            files = [path]
-            if path == plugin_skill:
-                manifest = path.parents[2] / "plugin.json"
-                data = None if manifest.is_symlink() else _read_json(manifest)
-                if not (
-                    data and data.get("name") == _skill_name(name)
-                    and data.get("$schema") == AGENT_PLUGIN_SCHEMA
-                    and data.keys() <= {"$schema", "name", "version", "description"}
-                ):
-                    continue
-                files.append(manifest)
+                return False
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError, RuntimeError):
+            return False
+        return "<!-- nanobot-cli-app-note -->" in content and f'name="{name}"' in content
+
+    def _generated_wrapper(self, name: str) -> tuple[Path, Path] | None:
+        skill = self.workspace / _plugin_skill_relative_path(name)
+        if not self._generated_skill(skill, name):
+            return None
+        root = skill.parents[2]
+        manifest = root / "plugin.json"
+        if manifest.is_symlink() or not manifest.is_file():
+            return None
+        data = _read_json(manifest)
+        if not (
+            data and data.get("name") == _skill_name(name)
+            and data.get("$schema") == AGENT_PLUGIN_SCHEMA
+            and data.keys() <= {"$schema", "name", "version", "description"}
+        ):
+            return None
+        # Moving plugin.json would also deactivate any independently added servers or skills.
+        try:
+            if (
+                set(root.iterdir()) != {manifest, root / "skills"}
+                or set(skill.parents[1].iterdir()) != {skill.parent}
+                or set(skill.parent.iterdir()) != {skill}
+            ):
+                return None
+        except OSError:
+            return None
+        return skill, manifest
+
+    def _detach_local_skill(self, name: str) -> None:
+        wrapper = self._generated_wrapper(name)
+        legacy = self.workspace / "skills" / _skill_name(name, legacy=True) / "SKILL.md"
+        groups: list[tuple[Path, ...]] = [wrapper] if wrapper else []
+        if self._generated_skill(legacy, name):
+            groups.append((legacy,))
+        for files in groups:
             # Old receipts have no content hashes. Move wrappers out of discovery without losing edits.
             backup = Path(tempfile.mkdtemp(prefix=f".{_skill_name(name)}-detached-", dir=self.workspace))
             for file in files:
                 file.rename(backup / file.name)
-            for directory in path.parents[:3 if path == plugin_skill else 1]:
+            for directory in files[0].parents[:1 if files[0] == legacy else 3]:
                 with suppress(OSError):
                     directory.rmdir()
 

@@ -202,7 +202,7 @@ Open **Apps** (optionally toggle **Ready only**) and filter by **Agent Plugins**
 - **Agent Plugins:** Local packages under `<workspace>/plugins/` that bundle skills, MCP servers, or both. Enable them in **Apps** to activate them.
 - **CLI Apps:** Local command-line tools on the nanobot host. They run in a limited environment without your provider API keys.
   - nanobot has temporarily paused remote CLI listings, including CLI-Anything apps and HyperFrames. **Apps** shows only previously installed CLI apps. If the command is on the host's `PATH`, you can still test it and use `@` mentions. Update or uninstall packages outside nanobot.
-  - **Remove from nanobot** disconnects the app without uninstalling the command. It moves recognized skill files to `<workspace>/.cli-app-<name>-detached-*/` to preserve local edits. You cannot reconnect the app through Apps while the catalogs are paused.
+  - **Remove from nanobot** disconnects the app without uninstalling the command. It moves recognized skill files to `<workspace>/.cli-app-<name>-detached-*/` to preserve local edits. If you added files such as `mcp.json` or another skill to a generated plugin, Apps lists it separately and leaves it in place. You cannot reconnect the CLI through Apps while the catalogs are paused.
 - **MCP:** Add stdio, HTTP, or SSE Model Context Protocol servers, or pick from built-in presets (including OAuth presets like Notion, Linear, and Xmind, and keyless search presets like Firecrawl and Parallel Search).
 
 Once enabled, mention a CLI App or MCP server with `@` in the composer to use it in your next message, or invoke plugin skills with `$skill-name`.

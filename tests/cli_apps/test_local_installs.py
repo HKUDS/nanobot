@@ -100,14 +100,57 @@ def test_detach_preserves_an_independently_extended_plugin(manager: CliAppManage
     data = json.loads(manifest.read_text(encoding="utf-8"))
     data["extensions"] = {"dev.nanobot": {"displayName": "Custom plugin"}}
     manifest.write_text(json.dumps(data), encoding="utf-8")
+    assert manager.managed_plugin_owners() == {}
     manager.detach("sample")
     assert manager.installed_names() == []
     assert generated_skill.exists() and manifest.exists()
 
 
+@pytest.mark.parametrize("component", ["mcp.json", "skills/extra/SKILL.md", "skills/cli-app-sample/notes.txt"])
+def test_detach_leaves_a_plugin_with_extra_components_intact(
+    manager: CliAppManager, generated_skill: Path, component: str,
+) -> None:
+    plugin = generated_skill.parents[2]
+    extra = plugin / component
+    extra.parent.mkdir(parents=True, exist_ok=True)
+    extra.write_text("{}", encoding="utf-8")
+    assert manager.managed_plugin_owners() == {}
+    manager.detach("sample")
+    assert (plugin / "plugin.json").is_file() and generated_skill.is_file() and extra.is_file()
+    assert not list(manager.workspace.glob(".cli-app-sample-detached-*"))
+
+
+def test_ownership_requires_the_saved_name_even_when_skill_paths_collide(
+    manager: CliAppManager, generated_skill: Path,
+) -> None:
+    plugin = generated_skill.parents[2].rename(manager.workspace / "plugins/cli-app-photo-edit")
+    skill_dir = (plugin / "skills/cli-app-sample").rename(plugin / "skills/cli-app-photo-edit")
+    (plugin / "plugin.json").write_text(json.dumps({
+        "$schema": AGENT_PLUGIN_SCHEMA, "name": "cli-app-photo-edit",
+    }), encoding="utf-8")
+    (skill_dir / "SKILL.md").write_text(
+        '<!-- nanobot-cli-app-note -->\nUse `name="photo-edit"`.\n', encoding="utf-8",
+    )
+    manager._save_installed({"photo_edit": {"entry_point": "a"}, "photo-edit": {"entry_point": "b"}})
+    assert manager.managed_plugin_owners() == {plugin.resolve(): "photo-edit"}
+    manager.detach("photo_edit")
+    assert (skill_dir / "SKILL.md").is_file() and (plugin / "plugin.json").is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="directory symlinks can require elevated privileges")
+def test_detach_does_not_follow_a_link_to_another_package(manager: CliAppManager, generated_skill: Path) -> None:
+    root = generated_skill.parents[2]
+    target = root.rename(root.with_name("another"))
+    root.symlink_to(target, target_is_directory=True)
+    assert manager.managed_plugin_owners() == {}
+    manager.detach("sample")
+    assert generated_skill.is_file() and (target / "plugin.json").is_file()
+
+
 def test_detach_preserves_edits_to_generated_skill(manager: CliAppManager, generated_skill: Path) -> None:
     edited = generated_skill.read_bytes() + b"\nKeep my custom instructions.\n"
     generated_skill.write_bytes(edited)
+    assert manager.managed_plugin_owners() == {generated_skill.parents[2].resolve(): "sample"}
     manager.detach("sample")
     assert not generated_skill.exists()
     backup, = manager.workspace.glob(".cli-app-sample-detached-*/SKILL.md")
