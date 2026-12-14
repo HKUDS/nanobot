@@ -25,7 +25,7 @@ from nanobot.agent.tools.schema import (
     tool_parameters_schema,
 )
 from nanobot.agent.tools.shell_config import ExecToolConfig
-from nanobot.agent.tools.shell_output import ShellOutputFilter
+from nanobot.agent.tools.shell_output import ShellOutputFilter, filter_stderr_noise
 from nanobot.execution import processes
 
 DEFAULT_YIELD_MS = 1000
@@ -353,6 +353,7 @@ class _ExecSession:
     def read_poll(self, max_output_chars: int, *, stdin_closed: bool = False) -> _SessionPoll:
         stdout, stdout_truncated = self._stdout.drain()
         stderr, stderr_truncated = self._stderr.drain()
+        stderr = filter_stderr_noise(stderr)
 
         output_parts = [stdout] if stdout else []
         if stderr:
