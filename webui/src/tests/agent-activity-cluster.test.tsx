@@ -905,7 +905,7 @@ describe("AgentActivityCluster", () => {
       );
       openLiveActivity(/^Reading/);
       const header = within(getActivityDisclosure()).getByText(/^Reading/);
-      expect(header).toHaveAttribute("data-sheen-text", header.textContent);
+      expect(header).toHaveAttribute("data-sheen-text", "Reading");
       const content = screen.getByTestId("agent-activity-content");
       const readLabel = within(content).getByText("Read");
       expect(readLabel).not.toHaveAttribute("data-sheen-text");
@@ -2950,8 +2950,8 @@ describe("AgentActivityCluster", () => {
       for (let second = 1; second <= 5; second += 1) {
         act(() => { vi.advanceTimersByTime(1_000); });
         expect(disclosure).toHaveAttribute("aria-label", `Editing ${second}s`);
-        expect(headerLabel).toHaveTextContent(`Editing ${second}s`);
-        expect(headerLabel).toHaveAttribute("data-sheen-text", `Editing ${second}s`);
+        expect(headerLabel).toHaveAttribute("data-sheen-text", "Editing");
+        expect(within(headerLabel).getByText(`${second}s`)).toHaveClass("tabular-nums");
       }
 
       expect(renderCounts).toEqual({
@@ -2985,7 +2985,7 @@ describe("AgentActivityCluster", () => {
           `Editing ${second}s, Collapse activity`,
         );
         expect(headerLabel).toHaveTextContent(`Editing ${second}s`);
-        expect(headerLabel).toHaveAttribute("data-sheen-text", `Editing ${second}s`);
+        expect(headerLabel).toHaveAttribute("data-sheen-text", "Editing");
       }
 
       act(() => { vi.advanceTimersByTime(44_000); });

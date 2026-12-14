@@ -277,11 +277,7 @@ function FoldedAgentActivity({
     );
     const activityDuration = formatActivityDuration(durationMs);
     const activityLabel = isTurnStreaming
-      ? mobile
-        ? liveActivityVerb
-        : durationMs > 0
-          ? `${liveActivityVerb} ${activityDuration}`
-          : liveActivityVerb
+      ? liveActivityVerb
       : outcome === "stopped"
         ? durationMs <= 0
           ? t("message.activityStopped", { defaultValue: "Stopped" })
@@ -298,6 +294,9 @@ function FoldedAgentActivity({
 
     return {
       label: activityLabel,
+      elapsed: isTurnStreaming && !mobile && durationMs > 0
+        ? { text: activityDuration, ms: durationMs }
+        : undefined,
       summary: collapsedSummary,
     };
   }, [

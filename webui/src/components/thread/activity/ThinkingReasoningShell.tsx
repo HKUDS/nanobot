@@ -14,6 +14,7 @@ import {
 } from "react";
 import { ChevronRight } from "@/icons";
 
+import { RollingNumber } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
 import { DiffViewportContext } from "./DiffViewportContext";
 import { TrajectoryMiniGraph } from "./TrajectoryMiniGraph";
@@ -23,6 +24,7 @@ export type ThinkingReasoningStatus = "active" | "done" | "stopped" | "error";
 
 export interface ThinkingReasoningHeaderSnapshot {
   label: string;
+  elapsed?: { text: string; ms: number };
   accessibleLabel?: string;
   summary?: ReactNode;
 }
@@ -409,6 +411,7 @@ const ThinkingReasoningHeaderTrigger = memo(function ThinkingReasoningHeaderTrig
   const resolvedLabel = resolvedHeader ? resolvedHeader.label : (label ?? "");
   const resolvedAccessibleLabel = resolvedHeader ? resolvedHeader.accessibleLabel : accessibleLabel;
   const resolvedSummary = resolvedHeader ? resolvedHeader.summary : summary;
+  const elapsed = resolvedHeader?.elapsed;
 
   const headerClassName = cn(
     "group/activity-trigger touch-target inline-flex h-7 min-w-0 max-w-full items-center gap-2 rounded-compact px-1.5",
@@ -433,6 +436,7 @@ const ThinkingReasoningHeaderTrigger = memo(function ThinkingReasoningHeaderTrig
       )}
     >
       {resolvedLabel}
+      {elapsed && <> <RollingNumber value={elapsed.text} numericValue={elapsed.ms} /></>}
     </span>
   );
 
@@ -464,7 +468,7 @@ const ThinkingReasoningHeaderTrigger = memo(function ThinkingReasoningHeaderTrig
     </>
   );
 
-  const resolvedAriaLabel = resolvedAccessibleLabel ?? resolvedLabel;
+  const resolvedAriaLabel = resolvedAccessibleLabel ?? (elapsed ? `${resolvedLabel} ${elapsed.text}` : resolvedLabel);
 
   if (hasDetails) {
     return (
