@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useContext, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -33,7 +33,7 @@ import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel"
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import type { SettingsSectionKey } from "@/components/settings/contracts";
 import { currentLocale, setAppLanguage } from "@/i18n";
-import { persistLocale, supportedLocales, type SupportedLocale } from "@/i18n/config";
+import { persistLocale, supportedLocales } from "@/i18n/config";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -494,9 +494,6 @@ export function WorkspaceTopBar({
     </DropdownMenuContent>
   );
 
-  const activeLocaleCode = currentLocale();
-  const activeLocaleOption = supportedLocales.find((option) => option.code === activeLocaleCode) ?? supportedLocales[0];
-
   const breadcrumbArrowClass = "host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none";
   const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
   const hideSessionDetailAtRest = showHoverSessionDetail && activeDialoguesPinned;
@@ -920,7 +917,7 @@ export function WorkspaceTopBar({
                 </button>
               </DropdownMenuTrigger>
             </HoverHint>
-            <DropdownMenuContent align="end" sideOffset={8} className="w-56" onCloseAutoFocus={event => {
+            <GlobalMenuContent mobile={mobile} onCloseAutoFocus={event => {
               if (pendingMenuRename.current) {
                 event.preventDefault();
                 setEditingKey(pendingMenuRename.current);
@@ -1062,40 +1059,86 @@ export function WorkspaceTopBar({
                 <ThemeToggleIcon theme={theme} className="h-3.5 w-3.5" />
                 <span className="min-w-0 flex-1 truncate">{themeToggleLabel}</span>
               </DropdownMenuItem>
-
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger className="gap-2">
-                  <Globe2 className="h-3.5 w-3.5 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{t("settings.rows.language")}</span>
-                  <span className="shrink-0 text-[11px] text-muted-foreground/80">
-                    {activeLocaleOption?.nativeLabel}
-                  </span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="zen-no-scrollbar max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)] w-44">
-                  {supportedLocales.map((option) => {
-                    const selected = option.code === activeLocaleCode;
-                    return (
-                      <DropdownMenuItem
-                        key={option.code}
-                        onSelect={() => {
-                          if (selected) persistLocale(option.code);
-                          else void setAppLanguage(option.code as SupportedLocale);
-                        }}
-                        className={cn(selected && "font-medium text-foreground")}
-                      >
-                        <span className="min-w-0 flex-1 truncate">{option.nativeLabel}</span>
-                        {selected ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
-                      </DropdownMenuItem>
-                    );
-                  })}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            </DropdownMenuContent>
+            </GlobalMenuContent>
           </DropdownMenu>
           <HostSwitcherSheet open={hostSheetOpen} onOpenChange={setHostSheetOpen} />
         </div>
         </div>
       </div>
     </header>
+  );
+}
+
+function GlobalMenuContent({ mobile, children, onCloseAutoFocus }: {
+  mobile: boolean;
+  children: ReactNode;
+  onCloseAutoFocus: (event: Event) => void;
+}) {
+  const { t } = useTranslation();
+  const [showLanguages, setShowLanguages] = useState(false);
+  const languageToggle = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    languageToggle.current?.scrollIntoView({ block: "nearest" });
+  }, [showLanguages]);
+
+  const locale = currentLocale();
+  const languageLabel = (
+    <>
+      <Globe2 aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{t("settings.rows.language")}</span>
+      <span className="shrink-0 text-[11px] text-muted-foreground/80">
+        {supportedLocales.find(option => option.code === locale)?.nativeLabel}
+      </span>
+    </>
+  );
+  const languages = supportedLocales.map(({ code, nativeLabel }) => {
+    const selected = code === locale;
+    return (
+      <DropdownMenuItem
+        key={code}
+        onSelect={() => {
+          if (selected) persistLocale(code);
+          else void setAppLanguage(code);
+        }}
+        className={cn(selected && "font-medium text-foreground")}
+      >
+        <span className="min-w-0 flex-1 truncate">{nativeLabel}</span>
+        {selected && <Check aria-hidden />}
+      </DropdownMenuItem>
+    );
+  });
+
+  return (
+    <DropdownMenuContent align="end" sideOffset={8} className="w-56" onCloseAutoFocus={event => {
+      setShowLanguages(false);
+      onCloseAutoFocus(event);
+    }}>
+      {mobile ? (
+        <>
+          {!showLanguages && children}
+          <DropdownMenuItem ref={languageToggle} onSelect={event => {
+            event.preventDefault();
+            setShowLanguages(!showLanguages);
+          }}>
+            {showLanguages ? (
+              <><ArrowLeft aria-hidden />{t("common.back")}</>
+            ) : (
+              <>{languageLabel}<ChevronRight className="text-muted-foreground/50" aria-hidden /></>
+            )}
+          </DropdownMenuItem>
+          {showLanguages && <><DropdownMenuSeparator />{languages}</>}
+        </>
+      ) : (
+        <>
+          {children}
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>{languageLabel}</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="max-h-[min(var(--radix-dropdown-menu-content-available-height),20rem)] w-44">
+              {languages}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        </>
+      )}
+    </DropdownMenuContent>
   );
 }
