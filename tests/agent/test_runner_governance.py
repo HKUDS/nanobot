@@ -5,7 +5,6 @@ from copy import deepcopy
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-import tiktoken
 
 from agent.runner_helpers import make_run_spec
 from agent.session_helpers import make_agent_loop
@@ -756,7 +755,7 @@ async def test_native_provider_compaction_boundaries_and_failure_semantics(monke
             assert state.usage.input_tokens == expected_usage
 
 
-async def test_runner_recovers_oversized_file_read_delta(tmp_path, monkeypatch, byte_encoding):
+async def test_runner_recovers_oversized_file_read_delta(tmp_path, monkeypatch, byte_encoding, cl100k_encoding):
     cases = (
         (200_000, 1, True),
         (100_000, 2, True),
@@ -766,7 +765,7 @@ async def test_runner_recovers_oversized_file_read_delta(tmp_path, monkeypatch, 
         case_dir = tmp_path / f"case_{index}"
         case_dir.mkdir()
         with monkeypatch.context() as mp:
-            encoding = byte_encoding if use_bytes else tiktoken.get_encoding("cl100k_base")
+            encoding = byte_encoding if use_bytes else cl100k_encoding
             mp.setattr("nanobot.utils.token_encoding._encoding", encoding)
             paths = [case_dir / f"result-{file_idx}.json" for file_idx in range(3)]
             for path in paths:
@@ -829,7 +828,7 @@ async def test_runner_recovers_oversized_file_read_delta(tmp_path, monkeypatch, 
             assert not (case_dir / ".nanobot" / "tool-results").exists(), ctx
 
 
-async def test_file_reads_that_fit_each_round_are_not_omitted(tmp_path, monkeypatch, byte_encoding):
+async def test_file_reads_that_fit_each_round_are_not_omitted(tmp_path, monkeypatch, byte_encoding, cl100k_encoding):
     cases = (
         (False, True, 200_000),
         (False, False, 40_000),
@@ -839,7 +838,7 @@ async def test_file_reads_that_fit_each_round_are_not_omitted(tmp_path, monkeypa
         case_dir = tmp_path / f"case_{index}"
         case_dir.mkdir()
         with monkeypatch.context() as mp:
-            encoding = byte_encoding if use_bytes else tiktoken.get_encoding("cl100k_base")
+            encoding = byte_encoding if use_bytes else cl100k_encoding
             mp.setattr("nanobot.utils.token_encoding._encoding", encoding)
             paths = [case_dir / f"result-{file_idx}.json" for file_idx in range(3)]
             for path in paths:

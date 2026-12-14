@@ -5,7 +5,6 @@ from threading import Event
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-import tiktoken
 
 from nanobot.agent.context_governance import MeasuredArchivePrefix
 from nanobot.agent.memory import (
@@ -721,17 +720,16 @@ class TestConsolidatorArchiveErrorHandling:
         ]
 
     async def test_cold_tokenizer_admits_archive_that_fits_in_tokens_not_bytes(
-        self, consolidator, mock_provider, runtime, monkeypatch,
+        self, consolidator, mock_provider, runtime, monkeypatch, cl100k_encoding,
     ):
         loop = asyncio.get_running_loop()
-        encoding = tiktoken.get_encoding("cl100k_base")
 
         def load():
             # A cold archive must wait for the loader without blocking its event loop.
             release = Event()
             loop.call_soon_threadsafe(release.set)
             assert release.wait(5), "archive token counting blocked the event loop"
-            return encoding
+            return cl100k_encoding
 
         monkeypatch.setattr("nanobot.utils.token_encoding._encoding", None)
         monkeypatch.setattr("nanobot.utils.token_encoding._build_encoding", load)

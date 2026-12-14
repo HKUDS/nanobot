@@ -15,7 +15,7 @@ from loguru import logger
 
 @pytest.fixture(scope="session")
 def byte_encoding() -> tiktoken.Encoding:
-    """Exercise the tokenizer API without downloading an upstream vocabulary."""
+    """Give budget tests a predictable one-token-per-byte encoding."""
     return tiktoken.Encoding(
         name="test-bytes",
         pat_str=r"(?s).",
@@ -24,11 +24,16 @@ def byte_encoding() -> tiktoken.Encoding:
     )
 
 
+@pytest.fixture(scope="session")
+def cl100k_encoding() -> tiktoken.Encoding:
+    from nanobot.utils.token_encoding import _build_encoding
+
+    return _build_encoding()
+
+
 @pytest.fixture(autouse=True)
 def _isolate_tokenizer(monkeypatch: pytest.MonkeyPatch, byte_encoding: tiktoken.Encoding) -> None:
-    """Use a ready offline vocabulary except in tests exercising cold loads."""
     monkeypatch.setattr("nanobot.utils.token_encoding._encoding", byte_encoding)
-    monkeypatch.setattr("nanobot.utils.token_encoding._loading", None)
 
 
 @pytest.fixture(autouse=True)
