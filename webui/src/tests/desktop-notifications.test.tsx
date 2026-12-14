@@ -280,7 +280,12 @@ it("does not navigate to a deleted chat even if the transport remembers its ID",
   expect(window.location.hash).toBe("");
   // Explicit deletion also removes notifications sent before the catalog loaded.
   await act(async () => { stream.receive({ event: "turn_end", chat_id: "two", turn_id: "later" }); });
-  forgetTaskNotifications("websocket:two");
+  // Deleting while the status request is in flight must also drop the pending delivery.
+  await act(async () => {
+    stream.receive({ event: "turn_end", chat_id: "two", turn_id: "pending" });
+    forgetTaskNotifications("websocket:two");
+  });
+  expect(deliveries()).toHaveLength(2);
   view.rerender(<TaskNotifications client={stream.client} catalog={catalog} />);
   activate(deliveries()[1].id);
   expect(window.location.hash).toBe("");

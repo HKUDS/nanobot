@@ -98,7 +98,9 @@ export function desktopPreferences(command: PreferenceAction = { action: "status
 
 // Keep destinations in this document, never in system metadata. Forget them
 // when the client goes away, including during an outstanding permission check.
-const targets = new Map<string, { url: string; valid: () => boolean }>();
+interface Target { url: string; valid: () => boolean }
+const sending = new Set<Target>();
+const targets = new Map<string, Target>();
 const seen = new Set<string>();
 const threads = new Map<string, string>();
 
@@ -113,6 +115,7 @@ function threadFor(url: string) {
 
 export function forgetDesktopTopic(url: string) {
   threads.delete(url);
+  for (const target of sending) if (target.url === url) sending.delete(target);
   for (const [id, target] of targets) {
     if (target.url === url) targets.delete(id);
   }
@@ -139,6 +142,7 @@ export function watchDesktopNotifications() {
     source.removeEventListener(name, activate);
     revision++;
     pending = undefined;
+    sending.clear();
     targets.clear();
     seen.clear();
     threads.clear();
@@ -155,12 +159,14 @@ export async function showDesktopNotification(body: string, options: ShowNotific
   if (!globalThis.crypto?.randomUUID) return "systemFailed";
   if (optOut) return test ? "systemFailed" : "skipped";
   const current = revision;
+  const target = { url, valid };
+  sending.add(target);
+  const live = () => current === revision && sending.has(target) && valid();
   try {
     // The settings test has no private fields. The host always checks access
     // and focus at submission, including for tests and generic messages.
     const status = test ? undefined : await desktopPreferences();
-    if (current !== revision || !valid()) return "skipped";
-    if (status && (!status.state?.enabled || status.paused || status.failed)) return "skipped";
+    if (!live() || (status && (!status.state?.enabled || status.paused || status.failed))) return "skipped";
     const preview = status?.state?.preview ? options.readPreview?.() : undefined;
     const id = crypto.randomUUID();
     const response = await request({
@@ -168,10 +174,9 @@ export async function showDesktopNotification(body: string, options: ShowNotific
       ...(preview ? { threadId: threadFor(url) } : {}),
       title: preview?.title ?? "nanobot", body: preview?.body ?? body,
     }) as { result?: unknown } | null;
-    if (current !== revision) return "skipped";
+    if (!live()) return "skipped";
     if (response?.result === "submitted") {
-      if (!valid()) return "skipped";
-      targets.set(id, { url, valid });
+      targets.set(id, target);
       if (targets.size > 128) targets.delete(targets.keys().next().value!);
       return "systemSubmitted";
     }
@@ -179,4 +184,5 @@ export async function showDesktopNotification(body: string, options: ShowNotific
     if (!test) window.dispatchEvent(new Event(NOTIFICATION_STATUS_EVENT));
     return "systemFailed";
   } catch { return "systemFailed"; }
+  finally { sending.delete(target); }
 }
