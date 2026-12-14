@@ -209,6 +209,10 @@ class TestBuildUserContent:
     def test_image_media_encoding_provider_conversion_and_missing_numbering(self, tmp_path):
         from nanobot.providers.base import LLMProvider
         from nanobot.providers.openai_responses.converters import convert_user_message
+        from nanobot.session.image_attachments import (
+            persist_user_image_blocks,
+            replay_user_image_blocks,
+        )
 
         # Single valid PNG returns multimodal list with data URI
         single_dir = _subdir(tmp_path, "single")
@@ -246,15 +250,18 @@ class TestBuildUserContent:
         present = missing_dir / "chart.png"
         present.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(16))
         caption = "Keep [Image #1: chart.png], edit [Image #2: chart.png]."
-        source, image, text = _builder(missing_dir).build_user_content(
-            caption, [str(missing), str(present)]
-        )
+        media = [str(missing), str(present)]
+        content = _builder(missing_dir).build_user_content(caption, media)
+        source, image, text = content
         assert source["text"] == f"[image: {present}]"
         assert image["type"] == "image_url"
         assert (
             text["text"]
             == f"{caption}\n\nUnavailable: [Image #1: chart.png]. Supplied images, in order: [Image #2: chart.png]."
         )
+        for store_images in (False, True):
+            stored = persist_user_image_blocks(content, store_images=store_images)
+            assert replay_user_image_blocks(stored, media)[0] == source
 
 
 class TestBuildSystemPrompt:

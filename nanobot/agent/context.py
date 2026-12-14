@@ -367,7 +367,7 @@ class ContextBuilder:
         media_blocks: list[dict[str, Any]] = []
         slots: list[tuple[str, bool]] = []
         has_references = "[Image #" in text
-        for path in image_paths or ():
+        for index, path in enumerate(image_paths or ()):
             p = Path(path)
             try:
                 raw = p.read_bytes() if p.is_file() else b""
@@ -387,6 +387,8 @@ class ContextBuilder:
             media_blocks.append({
                 "type": "image_url",
                 "image_url": {"url": f"data:{mime};base64,{b64}"},
+                # A skipped file still occupies its original slot in the message's media list.
+                "_meta": {"media_index": index},
             })
 
         # A borrowed file can disappear after inspection. Never let a later image silently take its number.

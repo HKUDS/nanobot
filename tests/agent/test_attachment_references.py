@@ -368,7 +368,9 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
     finally:
         await loop.aclose()
 
+    # Changes on disk must not rewrite a previously sent model prefix.
     first.unlink()
+    second.write_bytes(b"GIF89a" + bytes(second.stat().st_size - 6))
     cold = new_loop()
     try:
         await cold.process_direct("What was in the first image?", session_key=key)
@@ -376,19 +378,13 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
         first_request = initial[-1]["content"]
         assert first_request[:len(expected)] == expected
         previous = next(message for message in following if message["role"] == "user")
-        # The snapshot outlives its source. Only the second file can still be forwarded.
-        assert previous["content"] == first_request[1:]
+        assert previous["content"] == first_request
         stored = cold.sessions.get_or_create(key).messages[0]
         assert stored["media"] == [str(first), str(second)]
         assert str(second) not in repr(stored["content"])
         assert "base64," not in repr(stored)
         fork = await cold.sessions.state.fork(key, "websocket:fork", 1)
         assert fork is not None
-        assert LLMProvider._sanitize_empty_content(fork.get_history())[0]["content"] == expected[1:]
-
-        # A different file at the same path must not be advertised as the original.
-        second.write_bytes(b"GIF89a" + bytes(second.stat().st_size - 6))
-        changed = LLMProvider._sanitize_empty_content(fork.get_history())[0]["content"]
-        assert changed == [expected[1], *expected[3:]]
+        assert LLMProvider._sanitize_empty_content(fork.get_history())[0]["content"] == expected
     finally:
         await cold.aclose()

@@ -259,6 +259,7 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
                 "Describe this image.", session_key="websocket:attachments",
                 channel="websocket", chat_id="attachments", media=[str(image)],
             )
+            image.unlink()  # A deleted source must not break previous_response_id continuation.
             second = await agent.process_direct(
                 "Summarize this PDF.", session_key="websocket:attachments",
                 channel="websocket", chat_id="attachments", media=[str(pdf)],
