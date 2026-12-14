@@ -63,7 +63,12 @@ from nanobot.utils.runtime import (
     build_truncated_tool_call_recovery_message,
     is_blank_text,
     lower_reasoning_effort,
+    repeated_command_notice,
 )
+
+
+def _internal_continuation(content: str) -> dict[str, Any]:
+    return {"role": "user", "content": content, HIDDEN_HISTORY_META: {"kind": "internal_continuation"}}
 
 
 def _empty_final_kind(response: LLMResponse) -> str:
@@ -512,6 +517,7 @@ class AgentRunner:
         workspace_violation_counts: dict[str, int] = {}
         empty_content_retries = 0
         length_recovery = _LengthRecoveryState()
+        command_notice_sent = False
         had_injections = False
         reply_delivered = False
         pending_stream_content: str | None = None
@@ -625,6 +631,9 @@ class AgentRunner:
             if drained_before_request:
                 had_injections = True
             await end_length_segment(interrupted=drained_before_request)
+            if not command_notice_sent and (notice := repeated_command_notice(messages, tool_events)):
+                messages.append(_internal_continuation(notice))
+                command_notice_sent = True
             response_input_ids = self._response_input_ids(messages)
             request_state.response_input_ids = response_input_ids
             if spec.events.accepts(ResponseInputsEvent):
@@ -952,10 +961,7 @@ class AgentRunner:
                 if ordinary_budget_remaining:
                     continuation_prompt = await self._continuation_prompt(spec)
                 if continuation_prompt is not None:
-                    admit_inputs([{
-                        "role": "user", "content": continuation_prompt,
-                        HIDDEN_HISTORY_META: {"kind": "internal_continuation"},
-                    }])
+                    admit_inputs([_internal_continuation(continuation_prompt)])
                     should_continue = True
                     logger.info("Injected caller-requested continuation after final response")
                 elif can_make_followup_request:

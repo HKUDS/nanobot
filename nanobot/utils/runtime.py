@@ -128,6 +128,32 @@ def lower_reasoning_effort(effort: str | None) -> str | None:
     return "low"
 
 
+def repeated_command_notice(
+    messages: list[dict[str, Any]], events: list[dict[str, str]],
+) -> str | None:
+    """Suggest reassessment only for consecutive silent exec calls in this run."""
+    steps = 3
+    if len(events) < steps or len(messages) < 2 * steps or messages[-1].get("name") != "exec":
+        return None
+
+    # Each step must end in an adjacent assistant/tool pair. A follow-up breaks the sequence.
+    previous = None
+    for i in range(-steps, 0):
+        request, result = messages[2 * i], messages[2 * i + 1]
+        if events[i]["status"] != "ok" or result.get("name") != "exec":
+            return None
+        if request.get("content") or request.get("reasoning_content") or request.get("thinking_blocks"):
+            return None
+        calls = request.get("tool_calls") or ()
+        if len(calls) != 1:
+            return None
+        current = calls[0]["function"], result["content"]
+        if previous is not None and previous != current:
+            return None
+        previous = current
+    return render_template("agent/repeated_command.md", strip=True)
+
+
 def external_lookup_signature(tool_name: str, arguments: Any) -> str | None:
     """Stable signature for repeated external lookups we want to throttle."""
     if not isinstance(arguments, dict):
