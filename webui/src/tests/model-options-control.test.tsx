@@ -31,6 +31,7 @@ it("shows preset values without writing them and saves a reselected value explic
   render(<Control onChange={onChange} />);
   fireEvent.click(screen.getByRole("button", { name: "Model" }));
   expect(screen.getByRole("option")).toHaveTextContent("Balanced");
+  expect(screen.queryByTitle("Balanced")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Fast" })).toHaveAttribute("aria-pressed", "true");
   expect(onChange).not.toHaveBeenCalled();
   select("Low (Light)");
