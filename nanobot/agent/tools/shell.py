@@ -41,6 +41,7 @@ from nanobot.security.workspace_access import current_scope_allows_loopback, cur
 from nanobot.security.workspace_policy import is_path_within
 
 _IS_WINDOWS = sys.platform == "win32"
+_UNIX_EXEC_PATH = "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin"
 
 
 _WORKSPACE_BOUNDARY_NOTE = (
@@ -419,6 +420,14 @@ class ExecTool(Tool):
                 env["PATH"] = self._compose_path(env.get("PATH", ""))
             else:
                 command = self._wrap_path_export(command, env)
+
+        # Bash's fallback PATH may include "." and isn't exported to child processes.
+        if isinstance(command, str) and not _IS_WINDOWS and not login and "PATH" not in env:
+            if self.sandbox:
+                # Apply the default inside the sandbox, after its bootstrap shell starts.
+                command = f"export PATH={_UNIX_EXEC_PATH}; {command}"
+            else:
+                env["PATH"] = _UNIX_EXEC_PATH
 
         shell_program, shell_error = self._resolve_shell(shell)
         if shell_error:

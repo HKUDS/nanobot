@@ -1,4 +1,5 @@
 import json
+import os
 import shlex
 import sys
 
@@ -57,6 +58,23 @@ async def test_exec_child_receives_filtered_env(monkeypatch, allowed_env_keys, e
 
 @_UNIX_ONLY
 @pytest.mark.asyncio
+async def test_exec_exports_a_clean_search_path_to_shell_children(monkeypatch, tmp_path):
+    parent_path = os.pathsep.join((str(tmp_path), os.defpath))
+    monkeypatch.setenv("PATH", parent_path)
+    result = await ExecTool().execute_to_completion("printenv PATH", str(tmp_path))
+    assert "Exit code: 0" in result, result
+    paths = result.splitlines()[0].split(os.pathsep)
+    assert all(os.path.isabs(path) for path in paths)
+    assert "/usr/local/bin" in paths
+    assert str(tmp_path) not in paths
+
+    configured = ExecTool(allowed_env_keys=["PATH"])
+    result = await configured.execute_to_completion("printenv PATH", str(tmp_path))
+    assert result.splitlines()[0] == parent_path
+
+
+@_UNIX_ONLY
+@pytest.mark.asyncio
 async def test_exec_path_append():
     tool = ExecTool(path_append="/opt/custom/bin")
     result = await tool.execute(command="echo $PATH")
@@ -86,7 +104,7 @@ async def test_exec_path_prepend_takes_lookup_precedence(tmp_path):
     fallback_tool.chmod(0o755)
 
     tool = ExecTool(path_prepend=str(preferred), path_append=str(fallback))
-    result = await tool.execute(command="pathprobe")
+    result = await tool.execute(command="pathprobe", yield_time_ms=5000)
 
     assert "preferred" in result
     assert "fallback" not in result
