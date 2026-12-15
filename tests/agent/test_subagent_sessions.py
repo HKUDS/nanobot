@@ -231,7 +231,7 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
                         arguments={
                             "action": "create",
                             "task": "Compute 2+2",
-                            "preset": "fast",
+                            "model_preset": "fast",
                             "wait": True,
                         },
                     )
@@ -288,9 +288,9 @@ async def test_subagent_wait_true_does_not_deadlock_under_concurrency_gate(
         assert child_header is not None
         assert SessionModelPreset.from_metadata(child_header.metadata).base_preset == "fast"
 
-        # Unknown preset is rejected cleanly with available presets.
+        # Unknown model_preset is rejected cleanly with available presets.
         with pytest.raises(SubagentControlError, match="not found.*fast"):
-            await loop.subagents.create("Bad preset", parent_key="websocket:parent-wait", preset="nonexistent")
+            await loop.subagents.create("Bad preset", parent_key="websocket:parent-wait", model_preset="nonexistent")
     finally:
         await stop_loop(loop, worker, timeout=5.0)
 

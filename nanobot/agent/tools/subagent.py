@@ -26,8 +26,11 @@ if TYPE_CHECKING:
         enum=("create", "cancel"),
     ),
     task=StringSchema("Required for create: the task for the subagent to complete.", min_length=1),
-    preset=StringSchema(
-        "Optional model preset name for create; omit to inherit the parent session's model preset.",
+    model_preset=StringSchema(
+        "Optional configured LLM model preset name for create (only when switching models). "
+        "Omit by default to inherit the parent session's model. "
+        "Do not pass role or skill names; call learn_about_runtime(key='model_presets') first "
+        "if you need a specific preset.",
         min_length=1,
     ),
     wait=BooleanSchema(
@@ -78,14 +81,14 @@ class SubagentTool(Tool):
         action: str,
         task_id: str | None = None,
         task: str | None = None,
-        preset: str | None = None,
+        model_preset: str | None = None,
         wait: bool = False,
         **kwargs: Any,
     ) -> str:
         if action == "create":
             if not task or not task.strip():
                 return ToolResult.error("Error: create requires a non-empty task")
-            return await self._create_task(task, preset, wait)
+            return await self._create_task(task, model_preset, wait)
         if action != "cancel":
             return ToolResult.error("Error: unknown subagent action")
         if not task_id:
@@ -102,7 +105,7 @@ class SubagentTool(Tool):
     async def _create_task(
         self,
         task: str,
-        preset: str | None,
+        model_preset: str | None,
         wait: bool,
     ) -> str:
         request_ctx = current_request_context()
@@ -127,7 +130,7 @@ class SubagentTool(Tool):
                 origin_turn_id=request_ctx.turn_id,
                 origin_message_id=request_ctx.message_id,
                 workspace_scope=current_workspace_scope(),
-                preset=preset,
+                model_preset=model_preset,
                 wait=effective_wait,
                 session_policy=SessionPolicy(
                     persist=request_ctx.persist_session,

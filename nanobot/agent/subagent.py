@@ -274,7 +274,7 @@ class SubagentService:
         origin_turn_id: str | None = None,
         origin_message_id: str | None = None,
         workspace_scope: WorkspaceScope | None = None,
-        preset: str | None = None,
+        model_preset: str | None = None,
         wait: bool = False,
         session_policy: SessionPolicy | None = None,
         parent_generation: str | None = None,
@@ -315,10 +315,10 @@ class SubagentService:
             if workspace_scope is not None:
                 metadata[WORKSPACE_SCOPE_METADATA_KEY] = workspace_scope.metadata()
 
-            if preset is not None:
-                clean_preset = preset.strip()
+            if model_preset is not None:
+                clean_preset = model_preset.strip()
                 if not clean_preset:
-                    raise SubagentControlError("preset must be a non-empty string")
+                    raise SubagentControlError("model_preset must be a non-empty string")
                 if self._resolve_preset is None:
                     raise SubagentControlError("model presets are not available")
                 try:

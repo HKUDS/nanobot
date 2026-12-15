@@ -2,12 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
 import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ToastProvider, ThreadToastViewport } from "@/components/ui/toast";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { resolveParentSession } from "@/lib/subagent-tasks";
-import type { SubagentTaskSnapshot } from "@/lib/types";
+import { formatToolCallTrace } from "@/lib/tool-traces";
+import type { SubagentTaskSnapshot, ToolProgressEvent } from "@/lib/types";
 
 function makeTask(overrides: Partial<SubagentTaskSnapshot> = {}): SubagentTaskSnapshot {
   return {
@@ -295,5 +298,88 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
       { parentSessionKey: "websocket:p1", parentHandle: null },
       { handle: null, title: "Main chat" },
     )).toEqual({ key: "websocket:p1", label: "Main chat", navigable: true });
+  });
+
+  it("does not bind a failed subagent(create) trajectory row without task_id to a retried task with the same prompt", async () => {
+    const prompt = "Check Beijing weather right now";
+    const retriedTask = makeTask({
+      task_id: "task-retry-1",
+      session_key: "websocket:task-retry-1",
+      title: "Beijing Forecast",
+      task_description: prompt,
+      state: "done",
+      completed_at: 138,
+      elapsed_seconds: 38,
+    });
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input).endsWith("/subagents")) return jsonResponse({ tasks: [retriedTask] });
+      return jsonResponse({ events: [], has_more_before: false, user_message_offset: 0 });
+    });
+
+    const events: ToolProgressEvent[] = [
+      {
+        call_id: "c-fail",
+        name: "subagent",
+        arguments: { action: "create", task: prompt, model_preset: "weather", wait: true },
+        phase: "error",
+        error: "Error: model_preset 'weather' not found.",
+      },
+      {
+        call_id: "c-ok",
+        name: "subagent",
+        arguments: { action: "create", task: prompt, wait: true },
+        phase: "end",
+        result: "Sunny -6.9C",
+      },
+    ];
+    const traces = events.map((event) => formatToolCallTrace(event)!).filter(Boolean);
+
+    render(
+      <TooltipProvider>
+        <ToastProvider>
+          <ThreadVisibilityContext.Provider value={true}>
+            <SubagentTasksProvider
+              client={client}
+              token="tok"
+              sessionKey="websocket:parent-1"
+              enabled
+              historyEnabled
+            >
+              <AgentActivityCluster
+                messages={[
+                  {
+                    id: "t-retry",
+                    role: "tool",
+                    kind: "trace",
+                    content: traces.at(-1) ?? "",
+                    traces,
+                    toolEvents: events,
+                    createdAt: 1000,
+                  },
+                ]}
+                isTurnStreaming={false}
+                hasBodyBelow
+                expanded
+                onExpandedChange={() => {}}
+              />
+            </SubagentTasksProvider>
+          </ThreadVisibilityContext.Provider>
+        </ToastProvider>
+      </TooltipProvider>,
+    );
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getAllByTestId("trajectory-subagent-row")).toHaveLength(2));
+
+    const [failedRow, succeededRow] = screen.getAllByTestId("trajectory-subagent-row");
+    // The failed create call must not adopt the retried task's title, 38s duration, or click button.
+    expect(failedRow).not.toHaveTextContent("Beijing Forecast");
+    expect(failedRow).not.toHaveTextContent("38s");
+    expect(within(failedRow).queryByRole("button")).not.toBeInTheDocument();
+
+    // The retried call matches cleanly and stays interactive.
+    expect(succeededRow).toHaveTextContent("Beijing Forecast");
+    expect(succeededRow).toHaveTextContent("38s");
+    expect(within(succeededRow).getByRole("button")).toBeInTheDocument();
   });
 });
