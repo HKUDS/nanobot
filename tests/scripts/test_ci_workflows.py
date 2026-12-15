@@ -76,9 +76,12 @@ def test_ci_concurrency_windows_jobs_and_sharding():
     ci = workflow("ci.yml")
     jobs = ci["jobs"]
 
-    # Distinct revisions do not cancel each other.
+    # Only first attempts on the same PR may cancel checks for another revision.
     concurrency = ci["concurrency"]
-    assert concurrency["group"] == "${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}"
+    assert concurrency["group"] == (
+        "${{ github.workflow }}-${{ github.ref }}-"
+        "${{ github.event_name == 'pull_request' && github.run_attempt == '1' && 'auto' || github.sha }}"
+    )
     assert concurrency["cancel-in-progress"] == "true"
 
     # Windows installer matrix is an independent required job.

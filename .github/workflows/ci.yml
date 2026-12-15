@@ -8,8 +8,9 @@ on:
     branches: [main]
 
 concurrency:
-  # Re-runs retain their original SHA; only checks of the same revision may supersede each other.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  # PR refs are stable across pushes. Keep re-runs keyed by SHA so retrying an
+  # older commit cannot cancel checks for the current head.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && 'auto' || github.sha }}
   cancel-in-progress: true
 
 permissions:
