@@ -66,6 +66,23 @@
           "false": "Off"
         }
       },
+      "coalesceToolHints": {
+        "label": "Merge consecutive tool hints",
+        "choices": {
+          "true": "On",
+          "false": "Off"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "AI titles for private topics",
+        "choices": {
+          "true": "On",
+          "false": "Off"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Topic title limit (1–128 characters)"
+      },
       "streamEditInterval": {
         "label": "Update interval (seconds)"
       },

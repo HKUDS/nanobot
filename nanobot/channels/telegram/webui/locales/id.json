@@ -66,6 +66,23 @@
           "false": "Mati"
         }
       },
+      "coalesceToolHints": {
+        "label": "Gabungkan notifikasi alat yang berurutan",
+        "choices": {
+          "true": "Aktif",
+          "false": "Mati"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "Judul dari AI untuk topik pribadi",
+        "choices": {
+          "true": "Aktif",
+          "false": "Mati"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Batas panjang judul topik (1–128 karakter)"
+      },
       "streamEditInterval": {
         "label": "Interval pembaruan (detik)"
       },

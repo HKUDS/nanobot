@@ -66,6 +66,23 @@
           "false": "Apagado"
         }
       },
+      "coalesceToolHints": {
+        "label": "Agrupar avisos consecutivos de herramientas",
+        "choices": {
+          "true": "encendido",
+          "false": "Apagado"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "Títulos con IA para temas privados",
+        "choices": {
+          "true": "encendido",
+          "false": "Apagado"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Límite del título del tema (1–128 caracteres)"
+      },
       "streamEditInterval": {
         "label": "Intervalo de actualización (segundos)"
       },

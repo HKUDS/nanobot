@@ -66,6 +66,23 @@
           "false": "Tắt"
         }
       },
+      "coalesceToolHints": {
+        "label": "Gộp các thông báo dùng công cụ liên tiếp",
+        "choices": {
+          "true": "Bật",
+          "false": "Tắt"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "Dùng AI đặt tên chủ đề trong chat riêng",
+        "choices": {
+          "true": "Bật",
+          "false": "Tắt"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Độ dài tối đa của tên chủ đề (1–128 ký tự)"
+      },
       "streamEditInterval": {
         "label": "Khoảng cập nhật (giây)"
       },
