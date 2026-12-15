@@ -14,11 +14,13 @@ from nanobot.agent.tools.image_generation import ImageGenerationTool, ImageGener
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import StreamDeltaEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.markdown_images import extract_reply_images
 from nanobot.config.loader import set_config_path
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import Config, ProviderConfig
 from nanobot.providers.base import LLMResponse, ToolCallRequest
 from nanobot.providers.image_generation import GeneratedImageResponse, image_gen_provider_configs
+from nanobot.webui.transcript import rewrite_local_markdown_images
 
 PNG_BYTES = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
@@ -95,7 +97,8 @@ async def test_generate_image_tool_stores_artifact_and_source_images(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    set_config_path(tmp_path / "config.json")
+    instance = tmp_path / ".nanobot test #1"
+    set_config_path(instance / "config.json")
     FakeImageClient.instances = []
     monkeypatch.setattr(
         "nanobot.agent.tools.image_generation.get_image_gen_provider",
@@ -118,10 +121,17 @@ async def test_generate_image_tool_stores_artifact_and_source_images(
     )
 
     payload = json.loads(result)
-    assert "![description](<path>)" in payload["next_step"]
+    assert "![description](<markdown_path>)" in payload["next_step"]
     artifacts = payload["artifacts"]
     assert len(artifacts) == 2
-    assert Path(artifacts[0]["path"]).is_file()
+    image = Path(artifacts[0]["path"])
+    assert image.is_file()
+    reply = f"![cat](<{artifacts[0]['markdown_path']}>)"
+    assert rewrite_local_markdown_images(
+        reply, workspace_path=tmp_path, media_dir=instance / "media",
+        sign_path=lambda p: {"url": "/api/media/cat"} if p == image else None,
+    ) == "![cat](/api/media/cat)"
+    assert extract_reply_images(reply, tmp_path, instance / "media") == ("", [str(image)])
     assert artifacts[0]["source_images"] == [str(ref.resolve())]
     assert artifacts[0]["model"] == "openai/gpt-5.4-image-2"
 

@@ -15,7 +15,7 @@ If the `generate_image` tool is not available in the current tool list, tell the
 - Image editing: pass the saved artifact path or user image path in `reference_images`.
 - Iterative edits in the same conversation: prefer the most recent generated image artifact if the user says things like "make it brighter", "change the background", or "try another version".
 - Ambiguous edits: ask a short clarifying question if multiple recent images could be the target.
-- Include the selected images in your final reply as `![description](<artifact path>)`. Omit drafts.
+- Include the selected images in your final reply as `![description](<markdown_path>)` using the artifact's `markdown_path` verbatim. Omit drafts.
 - For another recipient, use `message` with `media` instead of including the image in your reply.
 
 ## Prompt Rules
@@ -37,7 +37,7 @@ The tool stores generated images as persistent artifacts under nanobot's media d
 - `mime`: image MIME type.
 - `prompt`, `model`, and `source_images`: provenance for follow-up edits.
 
-Use the local path only as the Markdown image destination unless the user requests it explicitly. Never paste base64.
+Use `path` for follow-up tool calls, not as the Markdown destination. Never paste base64.
 
 For follow-up edits, pass the prior artifact `path` to `reference_images`. If the user provides a new uploaded image, use that path as the reference instead.
 
