@@ -3,15 +3,17 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from nanobot.agent.loop import AgentLoop
+from agent.session_helpers import make_agent_loop
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import GoalStatusEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel
 from nanobot.providers.base import GenerationSettings, LLMResponse
 from nanobot.session import webui_turns as wth
+from nanobot.session.manager import Session
 from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
 from nanobot.webui.metadata import WEBSOCKET_TURN_OWNER_METADATA_KEY
+from nanobot.webui.transcript import WebUITranscriptRecorder
 
 
 def _make_loop(tmp_path):
@@ -23,7 +25,7 @@ def _make_loop(tmp_path):
     response = LLMResponse(content="done", tool_calls=[])
     provider.chat_stream_with_retry = AsyncMock(return_value=response)
 
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=bus,
         provider=provider,
         workspace=tmp_path,
@@ -32,7 +34,6 @@ def _make_loop(tmp_path):
     WebuiTurnCoordinator(
         bus=bus,
         sessions=loop.sessions,
-        schedule_background=lambda coro: loop.schedule_background(coro),
     ).subscribe()
     loop.turn_delivery_factory.route_policy = WebuiTurnRoutePolicy(loop.sessions)
     loop.tools.get_definitions = MagicMock(return_value=[])
@@ -40,10 +41,15 @@ def _make_loop(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_process_direct_websocket_clears_run_status(tmp_path) -> None:
+@pytest.mark.parametrize("retire_destination", [False, True], ids=["current", "retired"])
+async def test_process_direct_websocket_clears_run_status(tmp_path, retire_destination) -> None:
     loop = _make_loop(tmp_path)
+    target_key = "websocket:chat-1"
+    loop.sessions.save(Session(key=target_key))
+    loop.turn_delivery_factory.route_admission = WebuiTurnRoutePolicy(loop.sessions).admit
     gateway = MagicMock()
-    gateway.transcripts.prepare_and_append = AsyncMock(return_value=True)
+    gateway.session_manager = loop.sessions
+    gateway.transcripts = WebUITranscriptRecorder(loop.sessions)
     channel = WebSocketChannel(
         {"enabled": True, "allowFrom": ["*"]},
         loop.bus,
@@ -60,6 +66,9 @@ async def test_process_direct_websocket_clears_run_status(tmp_path) -> None:
 
         assert response is not None
         assert response.content == "done"
+        if retire_destination:
+            # A queued status frame outlives the destination it was admitted to.
+            await loop.sessions.state.delete(target_key)
 
         events = []
         while loop.bus.outbound_size:

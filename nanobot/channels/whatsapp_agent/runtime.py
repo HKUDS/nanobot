@@ -60,7 +60,6 @@ from nanobot.channels.whatsapp_agent.protocol import (
 from nanobot.channels.whatsapp_agent.state import (
     WhatsAppAgentState,
     default_state_dir,
-    token_fingerprint,
 )
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
@@ -358,8 +357,6 @@ class WhatsAppAgentChannel(BaseChannel):
                     self.logger.warning("WhatsApp Agent poll transport error: {}", exc)
                     await asyncio.sleep(backoff)
                     backoff = min(backoff * 2, _BACKOFF_MAX_SECONDS)
-        except asyncio.CancelledError:
-            raise
         finally:
             self._running = False
             await self._stop_typing()
@@ -590,7 +587,7 @@ class WhatsAppAgentChannel(BaseChannel):
             return None
 
         limit = min(
-            media_limit_for(media.mime_type, message.kind),
+            media_limit_for(message.kind),
             self.config.max_media_mb * 1024 * 1024,
         )
         try:
@@ -667,8 +664,6 @@ class WhatsAppAgentChannel(BaseChannel):
         import base64
 
         try:
-            # Inbound payloads carry the digest Base64-encoded; the media
-            # metadata endpoint returns the same digest as hex.
             expected = base64.b64decode(media.sha256_base64, validate=True)
         except Exception:
             try:
@@ -789,7 +784,7 @@ class WhatsAppAgentChannel(BaseChannel):
             # outside the platform's list can only be generic documents.
             mime_type = "application/octet-stream"
         kind = outbound_kind_for_mime(mime_type)
-        limit = min(media_limit_for(mime_type, kind), self.config.max_media_mb * 1024 * 1024)
+        limit = min(media_limit_for(kind), self.config.max_media_mb * 1024 * 1024)
         if size > limit:
             self.logger.error(
                 "Skipping {} ({} bytes) for {}: exceeds the {}-byte limit",
@@ -856,5 +851,4 @@ __all__ = [
     "CREATOR_CHAT_ID",
     "WhatsAppAgentChannel",
     "WhatsAppAgentConfig",
-    "token_fingerprint",
 ]

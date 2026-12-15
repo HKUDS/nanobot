@@ -1,4 +1,3 @@
-import ast
 import json
 import re
 import subprocess
@@ -75,9 +74,9 @@ def _flatten_channel_fields(value: object, prefix: str = "") -> set[str]:
     return fields
 
 
-def test_channel_setup_spec_derives_route_and_secret_metadata() -> None:
+def test_channel_setup_specs_metadata_login_and_field_visibility() -> None:
+    # Route/secret metadata and defaults (slack)
     slack = channel_setup_spec("slack")
-
     assert slack is not None
     assert slack.secrets == {"appToken", "botToken"}
     assert slack.route_field_types["appToken"] == "secret"
@@ -95,11 +94,11 @@ def test_channel_setup_spec_derives_route_and_secret_metadata() -> None:
     )
     assert group_policy["default_value"] == "mention"
 
-
-def test_matrix_setup_requires_one_complete_login_method() -> None:
+    # Matrix login method validation and writable vs snapshot field separation
     matrix = channel_setup_spec("matrix")
-
+    discord = channel_setup_spec("discord")
     assert matrix is not None
+    assert discord is not None
     base = {
         "homeserver": "https://matrix.example",
         "userId": "@nanobot:matrix.example",
@@ -107,14 +106,6 @@ def test_matrix_setup_requires_one_complete_login_method() -> None:
     assert matrix.is_configured(base | {"password": "secret"})
     assert matrix.is_configured(base | {"accessToken": "token", "deviceId": "DEVICE"})
     assert not matrix.is_configured(base | {"accessToken": "token"})
-
-
-def test_channel_setup_spec_separates_writable_and_snapshot_fields() -> None:
-    matrix = channel_setup_spec("matrix")
-    discord = channel_setup_spec("discord")
-
-    assert matrix is not None
-    assert discord is not None
     assert "allowFrom" in matrix.route_field_types
     assert "allowFrom" in matrix.snapshot_fields
     assert matrix.route_field_types["replyToMessage"] == "bool"
@@ -123,11 +114,9 @@ def test_channel_setup_spec_separates_writable_and_snapshot_fields() -> None:
     assert "allowFrom" in discord.route_field_types
     assert "allowFrom" not in discord.snapshot_fields
 
-
-def test_webui_forms_have_writable_mattermost_and_whatsapp_contracts() -> None:
+    # Writable WebUI contracts for mattermost and whatsapp
     mattermost = channel_setup_spec("mattermost")
     whatsapp = channel_setup_spec("whatsapp")
-
     assert mattermost is not None
     assert whatsapp is not None
     assert mattermost.route_field_types["serverUrl"] == "string"
@@ -139,10 +128,8 @@ def test_webui_forms_have_writable_mattermost_and_whatsapp_contracts() -> None:
         {"mention", "open"},
     )
 
-
-def test_weixin_token_is_managed_only_by_qr_login() -> None:
+    # Weixin token is managed only by QR login
     weixin = channel_setup_spec("weixin")
-
     assert weixin is not None
     assert weixin.simple_required_fields == ("token",)
     assert "token" not in weixin.route_field_types
@@ -153,7 +140,7 @@ def test_weixin_token_is_managed_only_by_qr_login() -> None:
     )
 
 
-def test_every_channel_is_a_self_contained_package() -> None:
+def test_channel_packages_manifests_and_default_enabled() -> None:
     channel_dir = Path(channel_setup_module.__file__).parent
     package_names = {path.parent.name for path in channel_dir.glob("*/manifest.py")}
 
@@ -173,8 +160,44 @@ def test_every_channel_is_a_self_contained_package() -> None:
         if plugin.webui is not None:
             assert (package_dir / plugin.webui).is_file()
 
+    # Package-specific manifest contracts
+    feishu = load_channel_package("feishu")
+    assert feishu is not None
+    assert feishu.runtime == "nanobot.channels.feishu.runtime:FeishuChannel"
+    assert feishu.dependencies == ("lark-oapi>=1.5.0,<2.0.0",)
+    assert feishu.connector == "nanobot.channels.feishu.connect:FeishuConnectStore"
+    assert feishu.management.multi_instance is True
+    assert feishu.webui == "webui/index.tsx"
 
-def test_channel_locales_cover_authoritative_setup_contracts() -> None:
+    weixin = load_channel_package("weixin")
+    assert weixin is not None
+    assert weixin.runtime == "nanobot.channels.weixin.runtime:WeixinChannel"
+    assert weixin.dependencies == ("qrcode[pil]>=8.0", "pycryptodome>=3.20.0")
+    assert weixin.connector == "nanobot.channels.weixin.connect:WeixinConnectStore"
+    assert weixin.webui == "webui/index.tsx"
+
+    whatsapp = load_channel_package("whatsapp")
+    assert whatsapp is not None
+    assert whatsapp.connector == "nanobot.channels.whatsapp.connect:WhatsAppConnectStore"
+    assert whatsapp.webui == "webui/index.tsx"
+
+    mochat = load_channel_package("mochat")
+    assert mochat is not None
+    assert mochat.webui == "webui/index.ts"
+    assert mochat.settings_visible is True
+    assert mochat.setup is not None
+    assert mochat.setup.simple_required_fields == ("clawToken",)
+
+    # Only websocket is default-enabled
+    enabled = {
+        name
+        for name in EXPECTED_CHANNELS
+        if (plugin := load_channel_package(name)) is not None and plugin.default_enabled
+    }
+    assert enabled == {"websocket"}
+
+
+def test_channel_locales_and_runtime_fields_match_webui_contracts() -> None:
     channel_dir = Path(channel_setup_module.__file__).parent
     for name in EXPECTED_CHANNELS:
         plugin = load_channel_package(name)
@@ -201,8 +224,6 @@ def test_channel_locales_cover_authoritative_setup_contracts() -> None:
         if plugin.setup.official_url:
             assert setup_messages.get("officialLabel"), f"{name} has no localized official label"
 
-
-def test_every_runtime_channel_field_has_a_webui_contract() -> None:
     for name, plugin in discover_plugins().items():
         runtime_fields = _flatten_channel_fields(plugin.load_channel_class().default_config())
         runtime_fields.discard("enabled")
@@ -220,72 +241,6 @@ def test_every_runtime_channel_field_has_a_webui_contract() -> None:
             for field_name in runtime_fields - internal_fields
             if field_name not in setup.route_field_types
         }, f"{name} has user-configurable runtime fields that WebUI cannot save"
-
-
-def test_channel_manifests_only_import_contract_modules() -> None:
-    channel_dir = Path(channel_setup_module.__file__).parent
-    allowed_imports = {
-        "nanobot.channels._manifest",
-        "nanobot.channels.contracts",
-        "nanobot.channels.plugin",
-    }
-
-    for name in EXPECTED_CHANNELS:
-        manifest_path = channel_dir / name / "manifest.py"
-        tree = ast.parse(manifest_path.read_text(encoding="utf-8"))
-        imports: set[str] = set()
-        for node in tree.body:
-            if isinstance(node, ast.Import):
-                imports.update(alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.add(node.module)
-        allowed_channel_imports = {
-            module
-            for module in imports
-            if module.startswith(f"nanobot.channels.{name}.")
-            and not module.endswith(".runtime")
-        }
-        unexpected = imports - allowed_imports - allowed_channel_imports
-        assert not unexpected, f"{name} imports runtime dependencies: {unexpected}"
-
-
-def test_feishu_package_manifest_owns_runtime_and_webui_metadata() -> None:
-    plugin = load_channel_package("feishu")
-
-    assert plugin is not None
-    assert plugin.runtime == "nanobot.channels.feishu.runtime:FeishuChannel"
-    assert plugin.dependencies == ("lark-oapi>=1.5.0,<2.0.0",)
-    assert plugin.connector == "nanobot.channels.feishu.connect:FeishuConnectStore"
-    assert plugin.management.multi_instance is True
-    assert plugin.webui == "webui/index.tsx"
-
-
-def test_weixin_package_manifest_owns_runtime_and_webui_metadata() -> None:
-    plugin = load_channel_package("weixin")
-
-    assert plugin is not None
-    assert plugin.runtime == "nanobot.channels.weixin.runtime:WeixinChannel"
-    assert plugin.dependencies == ("qrcode[pil]>=8.0", "pycryptodome>=3.20.0")
-    assert plugin.connector == "nanobot.channels.weixin.connect:WeixinConnectStore"
-    assert plugin.webui == "webui/index.tsx"
-
-
-def test_whatsapp_package_manifest_owns_browser_connector() -> None:
-    plugin = load_channel_package("whatsapp")
-
-    assert plugin is not None
-    assert plugin.connector == "nanobot.channels.whatsapp.connect:WhatsAppConnectStore"
-    assert plugin.webui == "webui/index.tsx"
-
-
-def test_mochat_package_manifest_exposes_required_setup() -> None:
-    plugin = load_channel_package("mochat")
-
-    assert plugin is not None
-    assert plugin.webui == "webui/index.ts"
-    assert plugin.settings_visible is True
-    assert plugin.setup is not None
-    assert plugin.setup.simple_required_fields == ("clawToken",)
 
 
 def test_package_manifests_do_not_import_runtimes() -> None:
@@ -308,18 +263,15 @@ for name in {sorted(EXPECTED_CHANNELS)!r}:
     assert result.returncode == 0, result.stderr
 
 
-def test_channel_plugin_normalizes_webui_entry() -> None:
+def test_channel_plugin_validation_and_default_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     plugin = ChannelPlugin(
         name="demo",
         display_name="Demo",
         runtime="example.demo.runtime:DemoChannel",
         webui="webui\\index.tsx",
     )
-
     assert plugin.webui == "webui/index.tsx"
 
-
-def test_channel_plugin_name_must_match_package_identifier() -> None:
     with pytest.raises(ValueError, match="letters, digits, or underscores"):
         ChannelPlugin(
             name="google-chat",
@@ -327,8 +279,6 @@ def test_channel_plugin_name_must_match_package_identifier() -> None:
             runtime="example.google_chat.runtime:GoogleChatChannel",
         )
 
-
-def test_channel_plugin_rejects_invalid_runtime_import_path() -> None:
     with pytest.raises(ValueError, match="absolute import path"):
         ChannelPlugin(
             name="demo",
@@ -336,9 +286,7 @@ def test_channel_plugin_rejects_invalid_runtime_import_path() -> None:
             runtime="../runtime:DemoChannel",
         )
 
-
-def test_channel_default_enabled_uses_package_manifest(monkeypatch) -> None:
-    plugin = ChannelPlugin(
+    enabled_plugin = ChannelPlugin(
         name="demo",
         display_name="Demo",
         runtime="example.demo.runtime:DemoChannel",
@@ -347,18 +295,7 @@ def test_channel_default_enabled_uses_package_manifest(monkeypatch) -> None:
     monkeypatch.setattr(
         registry_module,
         "load_channel_plugin",
-        lambda name: plugin if name == "demo" else (_ for _ in ()).throw(ImportError()),
+        lambda name: enabled_plugin if name == "demo" else (_ for _ in ()).throw(ImportError()),
     )
-
     assert channel_default_enabled("demo") is True
     assert channel_default_enabled("missing") is False
-
-
-def test_websocket_manifest_declares_the_only_default_enabled_channel() -> None:
-    enabled = {
-        name
-        for name in EXPECTED_CHANNELS
-        if (plugin := load_channel_package(name)) is not None and plugin.default_enabled
-    }
-
-    assert enabled == {"websocket"}

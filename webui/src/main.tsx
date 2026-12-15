@@ -1,8 +1,11 @@
 import ReactDOM from "react-dom/client";
+import { MotionConfig } from "motion/react";
 
 import App from "./App";
+import { TooltipProvider } from "./components/ui/tooltip-primitives";
 import "./globals.css";
 import { initializeI18n } from "./i18n";
+import { prefetchInitialBootstrap } from "./lib/bootstrap-prefetch";
 import { installFocusModality } from "./lib/focus-modality";
 import { initializePairReturn } from "./lib/remote-pair-return";
 
@@ -30,6 +33,7 @@ initializePairReturn();
 window.addEventListener("hashchange", initializePairReturn);
 
 async function renderWebui(container: HTMLElement) {
+  prefetchInitialBootstrap();
   // The critical skeleton paints immediately; React must wait for the full stylesheet.
   const styles = [...document.querySelectorAll<HTMLLinkElement>("link[data-app-stylesheet]")]
     .map((link) => new Promise<void>((resolve, reject) => {
@@ -42,7 +46,11 @@ async function renderWebui(container: HTMLElement) {
     }));
   await Promise.all([initializeI18n(), ...styles]);
   /* StrictMode disabled: dev double-invokes state updaters; delta accumulation must stay pure — see useNanobotStream. */
-  ReactDOM.createRoot(container).render(<App />);
+  ReactDOM.createRoot(container).render(
+    <MotionConfig reducedMotion="user">
+      <TooltipProvider><App /></TooltipProvider>
+    </MotionConfig>,
+  );
 }
 
 void renderWebui(root);

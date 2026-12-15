@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { SandboxNotice } from "@/components/thread/SandboxNotice";
 import { useSandboxNotice } from "@/components/thread/useSandboxNotice";
+import { ThreadToastViewport } from "@/components/ui/toast";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { InboundEvent, ToolProgressEvent } from "@/lib/types";
 import { createStreamClient } from "./stream-client";
@@ -16,7 +17,9 @@ function Harness({ client, chatId = "sandbox-chat", enabled = true, onOpen = () 
   const notice = useSandboxNotice(client, chatId, enabled);
   return <>
     <input aria-label="Draft" defaultValue="Keep my draft" />
-    {notice.issue ? <SandboxNotice issue={notice.issue} onDismiss={notice.dismiss} onOpenSettings={onOpen} /> : null}
+    <ThreadToastViewport>
+      {notice.issue ? <SandboxNotice issue={notice.issue} onDismiss={notice.dismiss} onOpenSettings={onOpen} /> : null}
+    </ThreadToastViewport>
   </>;
 }
 
@@ -53,7 +56,7 @@ describe("Live sandbox guidance", () => {
     });
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     act(() => tool(receive));
-    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("status")).toBeVisible();
     expect(draft).toHaveFocus();
     expect(draft).toHaveValue("Keep my draft");
     expect(screen.getByRole("status")).toHaveTextContent("sandbox launcher");

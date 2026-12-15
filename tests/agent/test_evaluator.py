@@ -40,123 +40,84 @@ def _eval_tool_call(should_notify: bool, reason: str = "") -> LLMResponse:
 _EVAL_PROMPT = "You are a notification gate. Call evaluate_notification."
 
 
-def test_resolve_evaluator_prompt_uses_workspace_override(tmp_path) -> None:
-    path = evaluator_prompt_file(tmp_path)
+def test_resolve_evaluator_prompt_overrides_and_truncation(tmp_path) -> None:
+    # Valid workspace override is trimmed and used.
+    ws_valid = tmp_path / "valid"
+    ws_valid.mkdir()
+    path = evaluator_prompt_file(ws_valid)
     path.parent.mkdir()
     path.write_text("Custom evaluator prompt.\n", encoding="utf-8")
+    assert resolve_evaluator_prompt(ws_valid) == "Custom evaluator prompt."
 
-    assert resolve_evaluator_prompt(tmp_path) == "Custom evaluator prompt."
-
-
-def test_resolve_evaluator_prompt_uses_default_for_empty_override(tmp_path) -> None:
-    path = evaluator_prompt_file(tmp_path)
+    # Empty/whitespace override falls back to default.
+    ws_empty = tmp_path / "empty"
+    ws_empty.mkdir()
+    path = evaluator_prompt_file(ws_empty)
     path.parent.mkdir()
     path.write_text("  \n", encoding="utf-8")
+    assert resolve_evaluator_prompt(ws_empty) == default_evaluator_prompt()
 
-    assert resolve_evaluator_prompt(tmp_path) == default_evaluator_prompt()
-
-
-def test_resolve_evaluator_prompt_uses_default_for_undecodable_override(tmp_path) -> None:
-    path = evaluator_prompt_file(tmp_path)
+    # Undecodable UTF-16 override falls back to default.
+    ws_bad = tmp_path / "undecodable"
+    ws_bad.mkdir()
+    path = evaluator_prompt_file(ws_bad)
     path.parent.mkdir()
     path.write_bytes("Custom evaluator prompt.".encode("utf-16"))
+    assert resolve_evaluator_prompt(ws_bad) == default_evaluator_prompt()
 
-    assert resolve_evaluator_prompt(tmp_path) == default_evaluator_prompt()
-
-
-def test_resolve_evaluator_prompt_caps_workspace_override(tmp_path) -> None:
-    path = evaluator_prompt_file(tmp_path)
+    # Oversized override is capped and annotated as truncated.
+    ws_cap = tmp_path / "capped"
+    ws_cap.mkdir()
+    path = evaluator_prompt_file(ws_cap)
     path.parent.mkdir()
     path.write_text("x" * (EVALUATOR_PROMPT_MAX_CHARS + 1), encoding="utf-8")
-
-    prompt = resolve_evaluator_prompt(tmp_path)
-
+    prompt = resolve_evaluator_prompt(ws_cap)
     assert prompt.startswith("x" * EVALUATOR_PROMPT_MAX_CHARS)
     assert prompt.endswith("... (truncated)")
 
 
 @pytest.mark.asyncio
-async def test_should_notify_true() -> None:
-    provider = DummyProvider([_eval_tool_call(True, "user asked to be reminded")])
-    result = await evaluate_response(
-        "Task completed with results", "check emails", provider, "m",
+async def test_evaluate_response_boolean_decisions_and_invalid_defaults() -> None:
+    assert await evaluate_response(
+        "Task completed with results", "check emails",
+        DummyProvider([_eval_tool_call(True, "user asked to be reminded")]), "m",
         evaluator_prompt=_EVAL_PROMPT,
-    )
-    assert result is True
-
-
-@pytest.mark.asyncio
-async def test_should_notify_false() -> None:
-    provider = DummyProvider([_eval_tool_call(False, "routine check, nothing new")])
-    result = await evaluate_response(
-        "All clear, no updates", "check status", provider, "m",
+    ) is True
+    assert await evaluate_response(
+        "All clear, no updates", "check status",
+        DummyProvider([_eval_tool_call(False, "routine check, nothing new")]), "m",
         evaluator_prompt=_EVAL_PROMPT,
-    )
-    assert result is False
+    ) is False
+
+    for default_notify in (False, True):
+        for decision in ("false", "true", 0, 1, None, [], {"notify": True}):
+            response = LLMResponse(
+                content="",
+                tool_calls=[ToolCallRequest(
+                    id="eval_1", name="evaluate_notification",
+                    arguments={"should_notify": decision},
+                )],
+            )
+            result = await evaluate_response(
+                "All clear", "check status", DummyProvider([response]), "m",
+                evaluator_prompt=_EVAL_PROMPT, default_notify=default_notify,
+            )
+            assert result is default_notify, f"decision={decision!r}, default={default_notify}"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("decision", ["false", "true", 0, 1, None, [], {"notify": True}])
-@pytest.mark.parametrize("default_notify", [False, True])
-async def test_invalid_notification_decision_uses_default(decision, default_notify) -> None:
-    response = LLMResponse(
-        content="",
-        tool_calls=[ToolCallRequest(
-            id="eval_1", name="evaluate_notification",
-            arguments={"should_notify": decision},
-        )],
-    )
-    result = await evaluate_response(
-        "All clear", "check status", DummyProvider([response]), "m",
-        evaluator_prompt=_EVAL_PROMPT, default_notify=default_notify,
-    )
-
-    assert result is default_notify
-
-
-@pytest.mark.asyncio
-async def test_fallback_on_error() -> None:
+async def test_evaluate_response_error_and_no_tool_call_fallbacks() -> None:
     class FailingProvider(DummyProvider):
         async def chat(self, *args, **kwargs) -> LLMResponse:
             raise RuntimeError("provider down")
 
-    provider = FailingProvider([])
-    result = await evaluate_response(
-        "some response", "some task", provider, "m",
-        evaluator_prompt=_EVAL_PROMPT, default_notify=True,
-    )
-    assert result is True
-
-
-@pytest.mark.asyncio
-async def test_no_tool_call_fallback() -> None:
-    provider = DummyProvider([LLMResponse(content="I think you should notify", tool_calls=[])])
-    result = await evaluate_response(
-        "some response", "some task", provider, "m",
-        evaluator_prompt=_EVAL_PROMPT, default_notify=True,
-    )
-    assert result is True
-
-
-@pytest.mark.asyncio
-async def test_fail_closed_on_error() -> None:
-    class FailingProvider(DummyProvider):
-        async def chat(self, *args, **kwargs) -> LLMResponse:
-            raise RuntimeError("provider down")
-
-    provider = FailingProvider([])
-    result = await evaluate_response(
-        "some", "task", provider, "m",
-        evaluator_prompt=_EVAL_PROMPT, default_notify=False,
-    )
-    assert result is False
-
-
-@pytest.mark.asyncio
-async def test_fail_closed_on_no_tool_call() -> None:
-    provider = DummyProvider([LLMResponse(content="text only", tool_calls=[])])
-    result = await evaluate_response(
-        "some", "task", provider, "m",
-        evaluator_prompt=_EVAL_PROMPT, default_notify=False,
-    )
-    assert result is False
+    for default_notify in (True, False):
+        assert await evaluate_response(
+            "some response", "some task", FailingProvider([]), "m",
+            evaluator_prompt=_EVAL_PROMPT, default_notify=default_notify,
+        ) is default_notify
+        assert await evaluate_response(
+            "some response", "some task",
+            DummyProvider([LLMResponse(content="text only", tool_calls=[])]), "m",
+            evaluator_prompt=_EVAL_PROMPT, default_notify=default_notify,
+        ) is default_notify

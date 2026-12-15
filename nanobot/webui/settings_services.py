@@ -4,12 +4,15 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from filelock import FileLock
 
 from nanobot.config.loader import load_config, save_config
 from nanobot.config.schema import Config
+
+if TYPE_CHECKING:
+    from nanobot.webui.settings_apply import SettingsApplyState
 
 _T = TypeVar("_T")
 _WEBUI_OAUTH_MAX_FLOWS = 8
@@ -198,6 +201,7 @@ class WebUISettingsServices:
     oauth_flows: WebUIOAuthFlowRegistry
     rename_model_preset: Callable[[str, str], int] | None = None
     refresh_runtime_config: Callable[[], None] | None = None
+    apply_state: SettingsApplyState | None = None
 
     @classmethod
     def create(
@@ -206,12 +210,14 @@ class WebUISettingsServices:
         *,
         rename_model_preset: Callable[[str, str], int] | None = None,
         refresh_runtime_config: Callable[[], None] | None = None,
+        apply_state: SettingsApplyState | None = None,
     ) -> WebUISettingsServices:
         return cls(
             config=WebUISettingsConfig(config_path),
             oauth_flows=WebUIOAuthFlowRegistry(),
             rename_model_preset=rename_model_preset,
             refresh_runtime_config=refresh_runtime_config,
+            apply_state=apply_state,
         )
 
     def read(

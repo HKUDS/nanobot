@@ -17,8 +17,9 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Iterator, TypeVar
 
 from nanobot.agent.tools._search_content import ContentPage, MatchTooLargeError
-from nanobot.agent.tools.base import ToolResult
+from nanobot.agent.tools.base import ToolResult, tool_parameters
 from nanobot.agent.tools.filesystem import ListDirTool, _FsTool
+from nanobot.agent.tools.schema import BooleanSchema, IntegerSchema, ObjectSchema, StringSchema
 from nanobot.execution.files import FileSearch, NotRegularFileError
 from nanobot.utils.document import (
     DocumentLineSource,
@@ -206,11 +207,35 @@ def _matches_type(name: str, file_type: str | None) -> bool:
     return any(fnmatch.fnmatch(name.lower(), pattern.lower()) for pattern in patterns)
 
 
+_SEARCH_PATH = StringSchema(
+    "Search root (default '.'); set path explicitly to search skipped worktrees, builds or tool artifacts"
+)
+_FILE_FILTERS = {
+    "glob": StringSchema("Root-relative path glob, e.g. 'src/**/*.{ts,tsx}'; bare '*.py' matches any depth"),
+    "type": StringSchema("File type, e.g. 'py', 'ts', 'md', or 'json'"),
+}
+
+
+def _pagination_fields(items: str, default_limit: int) -> dict[str, IntegerSchema]:
+    return {
+        "head_limit": IntegerSchema(
+            description=f"Maximum {items} (default {default_limit}; 0 for all)", minimum=0, maximum=1000,
+        ),
+        "offset": IntegerSchema(
+            description=f"{items.capitalize()} to skip before head_limit", minimum=0, maximum=100000,
+        ),
+    }
+
+
 class _SearchTool(_FsTool):
     _IGNORE_DIRS = ListDirTool._IGNORE_DIRS | {".worktrees", ".worktree", ".nanobot"}
     _MAX_SCAN_PATHS = 500_000
     _MAX_SCAN_SECONDS = 30.0
     _MAX_RESULT_CHARS = 12_000
+
+    @property
+    def read_only(self) -> bool:
+        return True
 
     @classmethod
     def _ignore_directory(cls, name: str) -> bool:
@@ -245,6 +270,14 @@ class _SearchTool(_FsTool):
                 yield current / filename
 
 
+@tool_parameters(ObjectSchema({
+    "path": _SEARCH_PATH,
+    "query": StringSchema("Case-insensitive path terms; all must match"),
+    **_FILE_FILTERS,
+    "include_dirs": BooleanSchema(description="Include directories (default false)"),
+    "sort": {"type": "string", "enum": ["path", "modified"], "description": "Sort order (default path)"},
+    **_pagination_fields("paths", _DEFAULT_FILE_HEAD_LIMIT),
+}).to_json_schema())
 class FindFilesTool(_SearchTool):
     """Find files by path fragment, glob, or type."""
     _scopes = {"core", "subagent"}
@@ -259,55 +292,6 @@ class FindFilesTool(_SearchTool):
             "Find workspace paths by name, glob, or file type. "
             "Returns relative paths; skips dependencies, builds, worktrees and tool artifacts."
         )
-
-    @property
-    def read_only(self) -> bool:
-        return True
-
-    @property
-    def parameters(self) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "Search root (default '.'); set path explicitly to search skipped worktrees, builds or tool artifacts",
-                },
-                "query": {
-                    "type": "string",
-                    "description": "Case-insensitive path terms; all must match",
-                },
-                "glob": {
-                    "type": "string",
-                    "description": "Root-relative path glob, e.g. 'src/**/*.{ts,tsx}'; bare '*.py' matches any depth",
-                },
-                "type": {
-                    "type": "string",
-                    "description": "File type, e.g. 'py', 'ts', 'md', or 'json'",
-                },
-                "include_dirs": {
-                    "type": "boolean",
-                    "description": "Include directories (default false)",
-                },
-                "sort": {
-                    "type": "string",
-                    "enum": ["path", "modified"],
-                    "description": "Sort order (default path)",
-                },
-                "head_limit": {
-                    "type": "integer",
-                    "description": "Maximum paths (default 200; 0 for all)",
-                    "minimum": 0,
-                    "maximum": 1000,
-                },
-                "offset": {
-                    "type": "integer",
-                    "description": "Paths to skip before head_limit",
-                    "minimum": 0,
-                    "maximum": 100000,
-                },
-            },
-        }
 
     def _directory_entries(
         self,
@@ -540,6 +524,22 @@ class FindFilesTool(_SearchTool):
         return result
 
 
+@tool_parameters(ObjectSchema({
+    "pattern": StringSchema("Regex, or literal text when fixed_strings=true", min_length=1),
+    "path": _SEARCH_PATH,
+    **_FILE_FILTERS,
+    "pages": StringSchema("PDF page number or range, e.g. '7' or '101-200' (max 100 pages)"),
+    "case_insensitive": BooleanSchema(description="Ignore case (default false)"),
+    "fixed_strings": BooleanSchema(description="Treat pattern literally (default false)"),
+    "output_mode": {
+        "type": "string",
+        "enum": ["content", "files_with_matches", "count"],
+        "description": "content: matches with context (default); files_with_matches: paths; count: matches per file",
+    },
+    "context_before": IntegerSchema(description="Context lines before a match (default 5)", minimum=0, maximum=20),
+    "context_after": IntegerSchema(description="Context lines after a match (default 5)", minimum=0, maximum=20),
+    **_pagination_fields("matches or file entries", _DEFAULT_HEAD_LIMIT),
+}, required=["pattern"]).to_json_schema())
 class GrepTool(_SearchTool):
     """Search text and document contents using a regex-like pattern."""
     _scopes = {"core", "subagent"}
@@ -558,80 +558,6 @@ class GrepTool(_SearchTool):
             "Search text, PDF, DOCX, XLSX, and PPTX content. "
             "Returns matches with five context lines and source locators by default."
         )
-
-    @property
-    def read_only(self) -> bool:
-        return True
-
-    @property
-    def parameters(self) -> dict[str, Any]:
-        return {
-            "type": "object",
-            "properties": {
-                "pattern": {
-                    "type": "string",
-                    "description": "Regex, or literal text when fixed_strings=true",
-                    "minLength": 1,
-                },
-                "path": {
-                    "type": "string",
-                    "description": "Search root (default '.'); set path explicitly to search skipped worktrees, builds or tool artifacts",
-                },
-                "glob": {
-                    "type": "string",
-                    "description": "Root-relative path glob, e.g. 'src/**/*.{ts,tsx}'; bare '*.py' matches any depth",
-                },
-                "type": {
-                    "type": "string",
-                    "description": "File type, e.g. 'py', 'ts', 'md', or 'json'",
-                },
-                "pages": {
-                    "type": "string",
-                    "description": "PDF page number or range, e.g. '7' or '101-200' (max 100 pages)",
-                },
-                "case_insensitive": {
-                    "type": "boolean",
-                    "description": "Ignore case (default false)",
-                },
-                "fixed_strings": {
-                    "type": "boolean",
-                    "description": "Treat pattern literally (default false)",
-                },
-                "output_mode": {
-                    "type": "string",
-                    "enum": ["content", "files_with_matches", "count"],
-                    "description": (
-                        "content: matches with context (default); "
-                        "files_with_matches: paths; count: matches per file"
-                    ),
-                },
-                "context_before": {
-                    "type": "integer",
-                    "description": "Context lines before a match (default 5)",
-                    "minimum": 0,
-                    "maximum": 20,
-                },
-                "context_after": {
-                    "type": "integer",
-                    "description": "Context lines after a match (default 5)",
-                    "minimum": 0,
-                    "maximum": 20,
-                },
-                "head_limit": {
-                    "type": "integer",
-                    "description": "Maximum matches or file entries (default 250; 0 for all)",
-                    "minimum": 0,
-                    "maximum": 1000,
-                },
-                "offset": {
-                    "type": "integer",
-                    "description": "Matches or file entries to skip before head_limit",
-                    "minimum": 0,
-                    "maximum": 100000,
-                },
-            },
-            "required": ["pattern"],
-        }
 
     @staticmethod
     def _text_source(raw: bytes) -> DocumentLineSource | None:

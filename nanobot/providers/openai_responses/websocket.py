@@ -81,12 +81,12 @@ class ResponsesWebSocketError(RuntimeError):
             error_type=self.error_type,
             error_code=self.error_code,
         )
-        if self.status_code == 429:
-            self.should_retry = LLMProvider._is_retryable_429_response(error_response)
-        elif self.status_code is None:
+        if self.status_code is None:
             self.should_retry = LLMProvider.is_transient_response(error_response)
         else:
-            self.should_retry = self.status_code in {408, 409} or self.status_code >= 500
+            self.should_retry = LLMProvider.retryable_http_status(
+                self.status_code, self.error_type, self.error_code, error_response.content,
+            )
         self.should_retry |= self.error_code in {"previous_response_not_found", "websocket_connection_limit_reached"}
         self.request_id = (
             _error_token(cast(dict[str, Any], raw_headers).get("x-request-id"))

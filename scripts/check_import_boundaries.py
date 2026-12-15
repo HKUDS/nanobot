@@ -44,7 +44,6 @@ _TOOL_CONFIG_MODULES = (
     "nanobot.agent.tools.cli_apps_config",
     "nanobot.agent.tools.filesystem_config",
     "nanobot.agent.tools.image_generation_config",
-    "nanobot.agent.tools.self_config",
     "nanobot.agent.tools.shell_config",
     "nanobot.agent.tools.web_config",
 )
@@ -105,9 +104,33 @@ IMPORT_RULES = (
     ),
     ImportRule(
         "session-storage",
-        ("nanobot.session.manager", "nanobot.session.history", "nanobot.session.summary",
-         "nanobot.session.recovery"),
+        (
+            "nanobot.session.manager",
+            "nanobot.session.history",
+            "nanobot.session.summary",
+            "nanobot.session.recovery",
+            "nanobot.session.sqlite_store",
+            "nanobot.session.sqlite_catalog",
+            "nanobot.session.sqlite_archive",
+            "nanobot.session.state",
+        ),
         (*_ADAPTERS, "nanobot.agent"),
+    ),
+    ImportRule(
+        "cron-services",
+        ("nanobot.cron",),
+        _ADAPTERS,
+    ),
+    ImportRule(
+        "trigger-services",
+        ("nanobot.triggers",),
+        _ADAPTERS,
+        allowed_targets=("nanobot.channels.notification_routes",),
+    ),
+    ImportRule(
+        "core-utilities",
+        ("nanobot.utils",),
+        _ADAPTERS,
     ),
     ImportRule(
         "security-primitives",
@@ -233,8 +256,7 @@ class ImportCollector(ast.NodeVisitor):
                         self.builtin_import_calls.add(binding)
 
     def _add(self, target: str, line: int) -> None:
-        if _within(target, "nanobot"):
-            self.edges.append(ImportEdge(target, line, self.type_only))
+        self.edges.append(ImportEdge(target, line, self.type_only))
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:

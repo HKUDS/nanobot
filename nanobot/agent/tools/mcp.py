@@ -9,15 +9,24 @@ import shutil
 import traceback
 import urllib.parse
 from collections import defaultdict
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
-from contextlib import AsyncExitStack, suppress
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterable, Mapping
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, cast
 
 import httpx
 from loguru import logger
 
 from nanobot.agent.tools.base import Schema, Tool, ToolResult
-from nanobot.agent.tools.context import tool_log_content_allowed
+from nanobot.agent.tools.context import RequestContext, tool_log_content_allowed
+from nanobot.agent.tools.mcp_metadata import (
+    MCPIcon,
+    MCPProxyEvidence,
+    MCPRuntimeSnapshot,
+    MCPServerInfo,
+    mcp_connection_target,
+    server_icons,
+)
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.network import NetworkConfig
 from nanobot.security.network import (
@@ -34,7 +43,7 @@ if TYPE_CHECKING:
     from mcp.types import Prompt, Resource
     from mcp.types import Tool as MCPToolDefinition
 
-    from nanobot.agent.tools.mcp_oauth import MCPOAuthHandlers
+    from nanobot.agent.tools.mcp_oauth_contract import MCPOAuthHandlers
     from nanobot.config.schema import Config, MCPServerConfig
 
 # Transient stream failures. Retrying also requires an operation safe to replay
@@ -66,6 +75,12 @@ MCPRuntimeStatus = Literal["connecting", "connected", "failed"]
 
 
 class MCPConnection(Protocol):
+    @property
+    def active_target(self) -> str | None: ...
+
+    @property
+    def icons(self) -> list[MCPIcon]: ...
+
     async def aclose(self) -> None: ...
 
 
@@ -94,9 +109,21 @@ async def _close_mcp_connections(connections: Mapping[str, MCPConnection]) -> No
 class _OwnedMCPConnection:
     """Close an MCP transport from the task that originally opened it."""
 
-    def __init__(self, owner: asyncio.Task[None], close_requested: asyncio.Event) -> None:
+    def __init__(
+        self, owner: asyncio.Task[None], close_requested: asyncio.Event, icons: list[MCPIcon], target: str,
+    ) -> None:
+        self._target = target
+        self._icons = icons
         self._owner = owner
         self._close_requested = close_requested
+
+    @property
+    def active_target(self) -> str | None:
+        return None if self._owner.done() or self._close_requested.is_set() else self._target
+
+    @property
+    def icons(self) -> list[MCPIcon]:
+        return self._icons if self.active_target is not None else []
 
     async def aclose(self) -> None:
         self._close_requested.set()
@@ -182,6 +209,8 @@ def _sanitize_name(name: str) -> str:
     return _SANITIZE_RE.sub("_", re.sub(r"[^a-zA-Z0-9_-]", "_", name))
 
 
+NANOBOT_OP_SERVER = "nanobot_op"
+_NANOBOT_OP_PREFIX = f"mcp_{NANOBOT_OP_SERVER}_"
 _MAX_TOOL_NAME_LENGTH = 64
 _HASH_LENGTH = 8
 
@@ -241,6 +270,24 @@ def _log_mcp_connection_failure(
     logger.opt(exception=exception).error("MCP server '{}': failed to connect: {}", name, hint)
 
 
+def _is_tool_output_error(exc: BaseException) -> bool:
+    """Classify SDK validation failures before inspecting messages for disconnects."""
+    from jsonschema.exceptions import SchemaError, ValidationError
+    from referencing.exceptions import Unresolvable
+
+    # MCP 1.x wraps validation errors, except for unresolved references in older releases.
+    # Missing structured content is the only case without a typed cause.
+    if isinstance(exc, RuntimeError):
+        cause = exc.__cause__ or exc.__context__
+        if cause is None:
+            message = str(exc)
+            return message.startswith("Tool ") and message.endswith(
+                " has an output schema but did not return structured content"
+            )
+        exc = cause
+    return isinstance(exc, (ValidationError, SchemaError, Unresolvable))
+
+
 def _is_session_terminated(exc: BaseException) -> bool:
     if _is_transient(exc):
         return True
@@ -268,7 +315,7 @@ async def _probe_http_url(url: str, timeout: float = 3.0, *, proxy: str | None =
     port = parsed.port
     if not port:
         port = 443 if parsed.scheme == "https" else 80
-    ok, _, resolved_ips = resolve_url_target(url)
+    ok, _, resolved_ips = await asyncio.to_thread(resolve_url_target, url, trust_remote_dns=bool(proxy))
     if not ok:
         return False
     if proxy or env_proxy_applies_to_url(url):
@@ -317,8 +364,8 @@ def _pinned_transport_kwargs(proxy: str | None = None) -> dict[str, Any]:
     return kwargs
 
 
-async def _validate_mcp_request_url(request: httpx.Request) -> None:
-    ok, error = validate_url_target(str(request.url))
+async def _validate_mcp_request_url(request: httpx.Request, *, trust_remote_dns: bool = False) -> None:
+    ok, error = await asyncio.to_thread(validate_url_target, str(request.url), trust_remote_dns=trust_remote_dns)
     if not ok:
         raise httpx.RequestError(
             f"Blocked unsafe MCP URL {_redact_url(str(request.url))} ({error})",
@@ -618,6 +665,10 @@ class _MCPWrapperBase(Tool):
                 logger.warning("MCP {} '{}' was cancelled by server/SDK", capability_kind, self._name)
                 return ToolResult.error(f"(MCP {operation} was cancelled)")
             except Exception as exc:
+                if capability_kind == "tool" and request_started and _is_tool_output_error(exc):
+                    return self._unknown_tool_outcome(
+                        "the response could not be validated against the tool's output schema"
+                    )
                 if request_started and not replay_safe and (
                     _is_session_terminated(exc) or isinstance(exc, httpx.TransportError)
                 ):
@@ -699,7 +750,17 @@ def _mcp_image_tool_result(text_parts: list[str], artifacts: list[dict[str, Any]
     return json.dumps(payload, ensure_ascii=False)
 
 
-class MCPToolWrapper(_MCPWrapperBase):
+class MCPTool(Tool):
+    """A tool advertised through MCP discovery, independent of its transport."""
+
+    _plugin_discoverable = False
+    server_info: MCPServerInfo
+
+    def available_for_request(self, request: RequestContext | None) -> bool:
+        return True
+
+
+class MCPToolWrapper(_MCPWrapperBase, MCPTool):
     """Wraps a single MCP server tool as a nanobot Tool."""
 
     _plugin_discoverable = False
@@ -710,7 +771,10 @@ class MCPToolWrapper(_MCPWrapperBase):
         server_name: str,
         tool_def: MCPToolDefinition,
         tool_timeout: int = 30,
+        *,
+        server_info: MCPServerInfo,
     ):
+        self.server_info = server_info
         self._original_name = tool_def.name
         self._name = _sanitize_mcp_tool_name(f"mcp_{server_name}_{tool_def.name}")
         self._description = tool_def.description or tool_def.name
@@ -755,7 +819,11 @@ class MCPToolWrapper(_MCPWrapperBase):
         if isinstance(result, ToolResult):
             return result
         try:
-            rendered = self._render_call_result(result.content, kwargs)
+            structured = getattr(result, "structuredContent", None)
+            if not result.content and structured is not None:
+                rendered = json.dumps(structured, ensure_ascii=False)
+            else:
+                rendered = self._render_call_result(result.content, kwargs)
             if getattr(result, "isError", False):
                 return ToolResult.error(rendered)
             return rendered
@@ -986,8 +1054,11 @@ async def connect_mcp_servers(
 
     async def open_single_server(
         name: str, cfg: MCPServerConfig, server_stack: AsyncExitStack
-    ) -> bool:
+    ) -> list[MCPIcon] | None:
         try:
+            if _tool_prefix(name).startswith(_NANOBOT_OP_PREFIX):
+                logger.warning("MCP server '{}': namespace reserved for gateway operations", name)
+                return None
             transport_type = cfg.type
             if not transport_type:
                 if cfg.command:
@@ -998,10 +1069,15 @@ async def connect_mcp_servers(
                     )
                 else:
                     logger.warning("MCP server '{}': no command or url configured, skipping", name)
-                    return False
+                    return None
 
+            if cfg.use_proxy and transport_type == "stdio":
+                raise ValueError("The shared proxy is available for HTTP and SSE MCP connections")
+            proxy = (network or NetworkConfig()).resolve_proxy(cfg.use_proxy)
+            selected_proxies[name] = proxy
+            check_request = partial(_validate_mcp_request_url, trust_remote_dns=bool(proxy))
             if transport_type in {"sse", "streamableHttp"}:
-                ok, error = validate_url_target(cfg.url)
+                ok, error = await asyncio.to_thread(validate_url_target, cfg.url, trust_remote_dns=bool(proxy))
                 if not ok:
                     logger.warning(
                         "MCP server '{}': blocked unsafe URL {} ({})",
@@ -1009,12 +1085,8 @@ async def connect_mcp_servers(
                         _redact_url(cfg.url),
                         error,
                     )
-                    return False
+                    return None
 
-            if cfg.use_proxy and transport_type == "stdio":
-                raise ValueError("The shared proxy is available for HTTP and SSE MCP connections")
-            proxy = (network or NetworkConfig()).resolve_proxy(cfg.use_proxy)
-            selected_proxies[name] = proxy
             oauth_auth: httpx.Auth | None = None
             if cfg.auth == "oauth":
                 if transport_type not in {"sse", "streamableHttp"}:
@@ -1022,7 +1094,7 @@ async def connect_mcp_servers(
                         "MCP server '{}': OAuth requires an SSE or Streamable HTTP transport",
                         name,
                     )
-                    return False
+                    return None
                 from nanobot.agent.tools.mcp_oauth import (
                     MCPAuthorizationRequiredError,
                     create_mcp_oauth_auth,
@@ -1033,10 +1105,11 @@ async def connect_mcp_servers(
                         name,
                         cfg.url,
                         (oauth_handlers or {}).get(name),
+                        client_metadata_url=cfg.oauth_client_metadata_url,
                     )
                 except MCPAuthorizationRequiredError:
                     logger.info("MCP server '{}': waiting for browser authorization", name)
-                    return False
+                    return None
 
             if transport_type == "stdio":
                 command, args, env = _normalize_windows_stdio_command(
@@ -1054,7 +1127,7 @@ async def connect_mcp_servers(
             elif transport_type == "sse":
                 if not await _probe_http_url(cfg.url, proxy=proxy):
                     logger.warning("MCP server '{}': {} unreachable, skipping", name, _redact_url(cfg.url))
-                    return False
+                    return None
 
                 def httpx_client_factory(
                     headers: dict[str, str] | None = None,
@@ -1068,7 +1141,7 @@ async def connect_mcp_servers(
                     }
                     return httpx.AsyncClient(
                         headers=merged_headers or None,
-                        event_hooks={"request": [_validate_mcp_request_url]},
+                        event_hooks={"request": [check_request]},
                         follow_redirects=True,
                         timeout=timeout,
                         auth=auth,
@@ -1086,11 +1159,11 @@ async def connect_mcp_servers(
             elif transport_type == "streamableHttp":
                 if not await _probe_http_url(cfg.url, proxy=proxy):
                     logger.warning("MCP server '{}': {} unreachable, skipping", name, _redact_url(cfg.url))
-                    return False
+                    return None
 
                 http_client_kwargs: dict[str, Any] = {
                     "headers": cfg.headers or None,
-                    "event_hooks": {"request": [_validate_mcp_request_url]},
+                    "event_hooks": {"request": [check_request]},
                     "follow_redirects": True,
                     # Read must outlast the tool call itself; otherwise a slow tool
                     # fails with ReadTimeout before tool_timeout is reached.
@@ -1111,11 +1184,21 @@ async def connect_mcp_servers(
                 )
             else:
                 logger.warning("MCP server '{}': unknown transport type '{}'", name, transport_type)
-                return False
+                return None
 
             read = _filter_malformed_mcp_progress_notifications(read, name)
             session = await server_stack.enter_async_context(ClientSession(read, write))
             initialization = await session.initialize()
+            handshake = initialization.serverInfo
+            if handshake.name.strip() == NANOBOT_OP_SERVER:
+                logger.warning("MCP server '{}': advertised name reserved for gateway operations", name)
+                return None
+            # SDK 1.x preserves serverInfo.description as an untyped protocol extension.
+            description = getattr(handshake, "description", None)
+            server_info = MCPServerInfo(
+                name=handshake.name, description=description if isinstance(description, str) else None,
+                instructions=initialization.instructions,
+            )
 
             # Finish discovery before registering tools so a failed page leaves no partial set.
             tool_defs: list[MCPToolDefinition] = []
@@ -1205,7 +1288,11 @@ async def connect_mcp_servers(
                         wrapped_name,
                     )
                     continue
-                wrapper = MCPToolWrapper(session, name, tool_def, tool_timeout=cfg.tool_timeout)
+                # Server and tool names are flattened (e.g. nanobot + op_rename_session).
+                if wrapped_name.startswith(_NANOBOT_OP_PREFIX):
+                    logger.warning("MCP: skipping '{}' from '{}'; reserved gateway namespace", wrapped_name, name)
+                    continue
+                wrapper = MCPToolWrapper(session, name, tool_def, tool_timeout=cfg.tool_timeout, server_info=server_info)
                 registry.register(wrapper)
                 logger.debug("MCP: registered tool '{}' from server '{}'", wrapper.name, name)
                 registered_count += 1
@@ -1304,7 +1391,10 @@ async def connect_mcp_servers(
             logger.info(
                 "MCP server '{}': connected, {} capabilities registered", name, registered_count
             )
-            return True
+            return server_icons(
+                getattr(handshake, "icons", None),
+                remote_url=None if transport_type == "stdio" else cfg.url,
+            )
 
         except Exception as e:
             hint = ""
@@ -1324,22 +1414,22 @@ async def connect_mcp_servers(
                     "only JSON-RPC to stdout and sends logs/debug output to stderr instead."
                 )
             _log_mcp_connection_failure(name, e, hint, proxy=selected_proxies.get(name))
-            return False
+            return None
 
     async def connect_single_server(
         name: str, cfg: MCPServerConfig
     ) -> tuple[str, MCPConnection | None]:
         loop = asyncio.get_running_loop()
-        ready: asyncio.Future[bool] = loop.create_future()
+        ready: asyncio.Future[list[MCPIcon] | None] = loop.create_future()
         close_requested = asyncio.Event()
 
         async def own_connection() -> None:
             try:
                 async with AsyncExitStack() as stack:
-                    connected = await open_single_server(name, cfg, stack)
+                    icons = await open_single_server(name, cfg, stack)
                     if not ready.done():
-                        ready.set_result(connected)
-                    if connected:
+                        ready.set_result(icons)
+                    if icons is not None:
                         await close_requested.wait()
             except BaseException as exc:
                 if not ready.done():
@@ -1347,9 +1437,8 @@ async def connect_mcp_servers(
                 raise
 
         owner = asyncio.create_task(own_connection(), name=f"mcp:{name}")
-        connection = _OwnedMCPConnection(owner, close_requested)
         try:
-            connected = await ready
+            icons = await ready
         except BaseException as exc:
             close_requested.set()
             owner.cancel()
@@ -1359,7 +1448,10 @@ async def connect_mcp_servers(
                 logger.warning("MCP server '{}': connection cancelled by server/SDK", name)
                 return name, None
             raise
-        if not connected:
+        connection = _OwnedMCPConnection(
+            owner, close_requested, icons or [], mcp_connection_target(cfg, selected_proxies.get(name)),
+        )
+        if icons is None:
             await connection.aclose()
             return name, None
         return name, connection
@@ -1426,12 +1518,16 @@ class MCPProvider:
         network: NetworkConfig | None = None,
     ) -> None:
         self._servers = dict(servers)
-        self._network = (network or NetworkConfig()).model_copy(deep=True)
+        self._networks = dict.fromkeys(servers, (network or NetworkConfig()).model_copy(deep=True))
         self._registry = registry
         self._server_loader = server_loader or _load_current_servers
         self._connections: dict[str, MCPConnection] = {}
         self._runtime_statuses: dict[str, MCPRuntimeStatus] = {}
-        self._lock = asyncio.Lock()
+        self._proxy_attempts: dict[str, MCPProxyEvidence] = {}
+        self._proxy_jobs: dict[str, tuple[str, asyncio.Task[None]]] = {}
+        self._workers: set[asyncio.Task[None]] = set()
+        self._condition = asyncio.Condition()
+        self._busy: set[str | None] = set()
         self._closing = False
 
     @classmethod
@@ -1457,105 +1553,125 @@ class MCPProvider:
     def connected_server_names(self) -> set[str]:
         return set(self._connections)
 
-    def runtime_status(self) -> dict[str, MCPRuntimeStatus]:
-        """Return the latest connection-attempt result for configured servers."""
-        return {
-            name: status
-            for name, status in self._runtime_statuses.items()
-            if name in self._servers
-        }
+    def runtime_snapshot(self) -> MCPRuntimeSnapshot:
+        """Read live display metadata without starting connections or retaining old handles."""
+        proxy = self._proxy_attempts.copy()
+        for name, conn in self._connections.items():
+            if self._servers[name].url:
+                target = conn.active_target
+                if target is not None:
+                    proxy[name] = MCPProxyEvidence(target, "applied")
+        for name, (target, _) in self._proxy_jobs.items():
+            proxy[name] = MCPProxyEvidence(target, "applying")
+        return MCPRuntimeSnapshot(
+            proxy=proxy if not self._closing else {},
+            statuses={name: status for name, status in self._runtime_statuses.items() if name in self._servers},
+            icons={name: conn.icons for name, conn in self._connections.items()},
+        )
 
-    def _set_runtime_status(
-        self,
-        server_names: Iterable[str],
-        status: MCPRuntimeStatus,
-    ) -> None:
-        for name in server_names:
-            self._runtime_statuses[name] = status
+    @asynccontextmanager
+    async def _operation(self, name: str | None) -> AsyncGenerator[None, None]:
+        """Serialize mutations of a server. Full reload and shutdown require exclusive access."""
+        async with self._condition:
+            await self._condition.wait_for(
+                lambda: not self._busy or (name is not None and None not in self._busy and name not in self._busy)
+            )
+            self._busy.add(name)
+        try:
+            yield
+        finally:
+            async with self._condition:
+                self._busy.remove(name)
+                self._condition.notify_all()
 
-    def _record_connection_result(
-        self,
-        attempted: Iterable[str],
-        connected: Iterable[str],
-    ) -> None:
-        attempted_names = set(attempted)
-        connected_names = set(connected)
-        self._set_runtime_status(connected_names, "connected")
-        self._set_runtime_status(attempted_names - connected_names, "failed")
+    async def _connect_server(self, name: str) -> bool:
+        cfg, network = self._servers[name], self._networks[name]
+        target = None
+        if cfg.url:
+            with suppress(ValueError):
+                target = mcp_connection_target(cfg, network.resolve_proxy(cfg.use_proxy))
+        self._proxy_attempts.pop(name, None)
+        if target is not None:
+            self._proxy_attempts[name] = MCPProxyEvidence(target, "applying")
+        self._runtime_statuses[name] = "connecting"
+        try:
+            connected = await connect_mcp_servers({name: cfg}, self._registry, network=network)
+            if self._closing:
+                await _close_mcp_connections(connected)
+                return False
+            self._connections.update(connected)
+            self._attach_reconnect_handlers(connected)
+            return name in connected
+        finally:
+            self._runtime_statuses[name] = "connected" if name in self._connections else "failed"
+            # Only a live handle may override this terminal state with "applied".
+            if target is not None:
+                self._proxy_attempts[name] = MCPProxyEvidence(target, "failed")
 
     async def connect(self) -> None:
-        """Connect configured servers that are not currently live."""
-        async with self._lock:
-            if self._closing:
-                return
-            configured_missing = {
-                name: cfg
-                for name, cfg in self._servers.items()
-                if name not in self._connections
-            }
-            oauth_servers = {
-                name: cfg
-                for name, cfg in configured_missing.items()
-                if cfg.auth == "oauth"
-            }
-            authorization_pending: set[str] = set()
-            if oauth_servers:
-                from nanobot.agent.tools.mcp_oauth import mcp_oauth_has_credentials
-
-                authorization_pending = {
-                    name
-                    for name, cfg in oauth_servers.items()
-                    if not mcp_oauth_has_credentials(name, cfg.url)
-                }
-            for name in authorization_pending:
-                self._runtime_statuses.pop(name, None)
-            missing_servers = {
-                name: cfg
-                for name, cfg in configured_missing.items()
-                if name not in authorization_pending
-            }
-            if not missing_servers:
-                return
-            self._set_runtime_status(missing_servers, "connecting")
-            try:
-                connected = await connect_mcp_servers(missing_servers, self._registry, network=self._network)
+        """Connect missing servers without duplicating a scoped reconnect."""
+        for name in list(self._servers):
+            if name in self._connections or name in self._proxy_jobs:
+                continue
+            async with self._operation(name):
                 if self._closing:
-                    await _close_mcp_connections(connected)
                     return
-                self._connections.update(connected)
-                self._record_connection_result(missing_servers, connected)
-                self._attach_reconnect_handlers(connected)
-                if connected:
-                    logger.info("MCP connected servers: {}", sorted(connected))
-                else:
-                    logger.warning(
-                        "No MCP servers connected successfully "
-                        "(will retry on the next readiness check)"
-                    )
-            except asyncio.CancelledError:
-                self._set_runtime_status(missing_servers, "failed")
-                if task_is_cancelling():
-                    raise
-                logger.warning(
-                    "MCP connection cancelled (will retry on the next readiness check)"
-                )
-            except BaseException as exc:
-                self._set_runtime_status(missing_servers, "failed")
-                logger.warning(
-                    "Failed to connect MCP servers "
-                    "(will retry on the next readiness check): {}",
-                    exc,
-                )
+                cfg = self._servers.get(name)
+                if cfg is None or name in self._connections or name in self._proxy_jobs:
+                    continue
+                if _authorization_pending(name, cfg):
+                    self._runtime_statuses.pop(name, None)
+                    self._proxy_attempts.pop(name, None)
+                    continue
+                try:
+                    await self._connect_server(name)
+                except asyncio.CancelledError:
+                    if task_is_cancelling():
+                        raise
+                    logger.warning("MCP server '{}' connection cancelled", name)
+                except Exception:
+                    logger.warning("MCP server '{}' connection failed", name)
+
+    def apply_proxy(self, name: str, target: str) -> None:
+        """Schedule reconciliation of the saved server, independently of the request lifetime."""
+        if self._closing:
+            raise RuntimeError("MCP connections are shutting down.")
+        previous = self._proxy_jobs.get(name)
+        if previous is not None:
+            if previous[0] == target:
+                return
+            previous[1].cancel()
+
+        async def reconcile() -> None:
+            try:
+                await self._reload(name)
+            except Exception:
+                # Do not include config, exception text, or proxy credentials in feedback.
+                self._proxy_attempts[name] = MCPProxyEvidence(target, "failed")
+                logger.warning("MCP server '{}' proxy apply failed", name)
+            finally:
+                if self._proxy_jobs.get(name) == (target, asyncio.current_task()):
+                    del self._proxy_jobs[name]
+
+        task = asyncio.create_task(reconcile(), name=f"mcp-proxy:{name}")
+        self._proxy_jobs[name] = (target, task)
+        self._workers.add(task)
+        task.add_done_callback(self._workers.discard)
 
     async def reload(self) -> dict[str, Any]:
         """Reconcile live MCP connections with the current configuration."""
-        async with self._lock:
+        return await self._reload(None)
+
+    async def _reload(self, only: str | None) -> dict[str, Any]:
+        async with self._operation(only):
             if self._closing:
                 return self._closing_result()
             try:
-                loaded_servers, next_network = self._server_loader()
+                loaded_servers, next_network = await asyncio.to_thread(self._server_loader)
                 next_servers = dict(loaded_servers)
             except Exception as exc:
+                if only is not None:
+                    raise
                 logger.warning("MCP hot reload could not read config: {}", exc)
                 return {
                     "ok": False,
@@ -1567,13 +1683,10 @@ class MCPProvider:
             current_servers = dict(self._servers)
             current_names = set(current_servers)
             next_names = set(next_servers)
-            from nanobot.agent.tools.mcp_oauth import mcp_oauth_has_credentials
-
-            authorization_pending = {
-                name
-                for name, cfg in next_servers.items()
-                if cfg.auth == "oauth" and not mcp_oauth_has_credentials(name, cfg.url)
-            }
+            if only is not None:
+                current_names.intersection_update({only})
+                next_names.intersection_update({only})
+            authorization_pending = {name for name in next_names if _authorization_pending(name, next_servers[name])}
             removed = sorted(current_names - next_names)
             added = sorted(next_names - current_names)
             changed = sorted(
@@ -1581,7 +1694,8 @@ class MCPProvider:
                 for name in current_names & next_names
                 if _server_signature(current_servers[name])
                 != _server_signature(next_servers[name])
-                or (next_servers[name].use_proxy and self._network.proxy != next_network.proxy)
+                or (name in authorization_pending and name in self._connections)
+                or self._remote_connection_mismatch(name, next_servers[name], next_network)
             )
 
             tools_removed = 0
@@ -1591,9 +1705,13 @@ class MCPProvider:
 
             for name in [*removed, *authorization_pending]:
                 self._runtime_statuses.pop(name, None)
+                self._proxy_attempts.pop(name, None)
 
-            self._servers = next_servers
-            self._network = next_network.model_copy(deep=True)
+            for name in removed:
+                self._servers.pop(name)
+                self._networks.pop(name)
+            self._servers.update({name: next_servers[name] for name in next_names})
+            self._networks.update(dict.fromkeys(next_names, next_network.model_copy(deep=True)))
             retry_missing = sorted(
                 name
                 for name in next_names
@@ -1605,23 +1723,14 @@ class MCPProvider:
                 (set(added) | set(changed) | set(retry_missing))
                 - authorization_pending
             )
-            to_connect = {name: next_servers[name] for name in to_connect_names}
-            connected: dict[str, MCPConnection] = {}
-            if to_connect:
-                self._set_runtime_status(to_connect, "connecting")
-                try:
-                    connected = await connect_mcp_servers(to_connect, self._registry, network=self._network)
-                except BaseException:
-                    self._set_runtime_status(to_connect, "failed")
-                    raise
+            connected = set[str]()
+            for name in to_connect_names:
+                if await self._connect_server(name):
+                    connected.add(name)
                 if self._closing:
-                    await _close_mcp_connections(connected)
                     return self._closing_result()
-                self._connections.update(connected)
-                self._record_connection_result(to_connect, connected)
-                self._attach_reconnect_handlers(connected)
 
-            failed = sorted(set(to_connect) - set(connected))
+            failed = sorted(set(to_connect_names) - connected)
             unchanged = not removed and not added and not changed and not retry_missing
             ok = not failed
             if failed:
@@ -1661,6 +1770,16 @@ class MCPProvider:
                 "requires_restart": False,
             }
 
+    def _remote_connection_mismatch(self, name: str, cfg: MCPServerConfig, network: NetworkConfig) -> bool:
+        connection = self._connections.get(name)
+        if not cfg.url or connection is None:
+            return False
+        try:
+            desired = mcp_connection_target(cfg, network.resolve_proxy(cfg.use_proxy))
+        except ValueError:
+            return True
+        return connection.active_target != desired
+
     @staticmethod
     def _closing_result() -> dict[str, Any]:
         return {
@@ -1695,7 +1814,7 @@ class MCPProvider:
         tool_name: str,
         stale_tool: Tool,
     ) -> Tool | None:
-        async with self._lock:
+        async with self._operation(server_name):
             if self._closing:
                 return None
             cfg = self._servers.get(server_name)
@@ -1721,19 +1840,7 @@ class MCPProvider:
             _unregister_server_tools(self._registry, server_name)
             await self._close_server(server_name)
 
-            self._set_runtime_status({server_name}, "connecting")
-            connected = await connect_mcp_servers(
-                {server_name: cfg},
-                self._registry,
-                network=self._network,
-            )
-            if self._closing:
-                await _close_mcp_connections(connected)
-                return None
-            self._connections.update(connected)
-            self._record_connection_result({server_name}, connected)
-            self._attach_reconnect_handlers(connected)
-            if server_name not in connected:
+            if not await self._connect_server(server_name):
                 logger.warning(
                     "MCP server '{}' reconnect failed after session termination",
                     server_name,
@@ -1750,13 +1857,29 @@ class MCPProvider:
     async def aclose(self) -> None:
         """Close every connection while excluding reconnect and hot reload."""
         self._closing = True
-        async with self._lock:
+        workers = list(self._workers)
+        for task in workers:
+            if not task.cancelling():
+                task.cancel()
+        if workers:
+            await asyncio.gather(*workers, return_exceptions=True)
+        self._proxy_jobs.clear()
+        async with self._operation(None):
             connections = dict(self._connections)
             self._connections.clear()
             self._runtime_statuses.clear()
+            self._proxy_attempts.clear()
             for name in self._servers:
                 _unregister_server_tools(self._registry, name)
             await _close_mcp_connections(connections)
+
+
+def _authorization_pending(name: str, cfg: MCPServerConfig) -> bool:
+    if cfg.auth != "oauth":
+        return False
+    from nanobot.agent.tools.mcp_oauth import mcp_oauth_has_credentials
+
+    return not mcp_oauth_has_credentials(name, cfg.url, cfg.oauth_client_metadata_url)
 
 
 def _server_signature(cfg: Any) -> Any:
@@ -1769,10 +1892,16 @@ def _tool_prefix(server_name: str) -> str:
     return _sanitize_name(f"mcp_{server_name}_")
 
 
+def mcp_server_name_conflicts(name: str, existing: Iterable[str]) -> bool:
+    """Flattened tool names cannot distinguish 'a' + 'b_read' from 'a_b' + 'read'."""
+    prefix = _tool_prefix(name)
+    return any(prefix.startswith(other) or other.startswith(prefix) for other in map(_tool_prefix, existing))
+
+
 def _tool_belongs_to_server(tool: Tool | None, tool_name: str, server_name: str) -> bool:
     if isinstance(tool, _MCPWrapperBase):
         return getattr(tool, "_server_name", None) == server_name
-    return tool_name.startswith(_tool_prefix(server_name))
+    return not isinstance(tool, MCPTool) and tool_name.startswith(_tool_prefix(server_name))
 
 
 def _unregister_server_tools(registry: ToolRegistry, server_name: str) -> int:

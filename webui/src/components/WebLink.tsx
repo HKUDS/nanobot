@@ -1,4 +1,5 @@
 import type { ComponentPropsWithoutRef } from "react";
+import { LinkPreview } from "@/components/LinkPreview";
 
 function parseWebLink(value: string): URL | null {
   if (value.length > 8192 || value.includes("\\")
@@ -16,6 +17,10 @@ export function WebLink({ href = "", children, ...props }: ComponentPropsWithout
   // Keep the renderer's relative media/document and mail links unchanged.
   const relative = !/^[a-z][a-z\d+.-]*:/i.test(href)
     && !href.includes("\\") && !Array.from(href).some((char) => char.charCodeAt(0) < 32);
-  return url || relative || /^(mailto:|tel:|#)/i.test(href)
-    ? <a {...props} href={href} target="_blank" rel="noreferrer noopener">{children}</a> : <>{children}</>;
+  const anchor = <a {...props} href={href} target="_blank" rel="noreferrer noopener">{children}</a>;
+  if (url) {
+    url.hash = "";
+    return <LinkPreview key={url.href} href={url.href}>{anchor}</LinkPreview>;
+  }
+  return relative || /^(mailto:|tel:|#)/i.test(href) ? anchor : <>{children}</>;
 }

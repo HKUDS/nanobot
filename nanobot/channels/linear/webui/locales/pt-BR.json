@@ -105,7 +105,7 @@
     "working": "Salvando…",
     "saved": "Salvo",
     "retry": "Atualize os membros para conferir o estado atual e tente novamente.",
-    "empty": "Nenhum membro ativo correspondente.",
+    "empty": "Nenhum membro ativo correspondente",
     "allow": "Permitir que {{name}} use nanobot",
     "saveUnconfirmed": "O acesso não foi confirmado. Atualize os membros antes de tentar novamente.",
     "guide": "Use Acesso de membros para aprovar colegas sem códigos. Aprovações existentes continuam válidas até serem desativadas. Conecte o Linear MCP para buscar ou editar issues.",

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TokenUsageOverview } from "@/components/settings/TokenUsageOverview";
+import { TokenUsagePage } from "@/components/settings/TokenUsagePage";
 
 const client = {};
 const getToken = () => "tok";
@@ -63,7 +64,11 @@ describe("Token usage loading", () => {
 
   it("aborts a pending request when hidden and refreshes once when visible again", async () => {
     let visibility = "visible";
-    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility as DocumentVisibilityState);
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility as DocumentVisibilityState,
+    });
     const signals: AbortSignal[] = [];
     const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
       const signal = init!.signal!;
@@ -71,20 +76,96 @@ describe("Token usage loading", () => {
       signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
     }));
     vi.stubGlobal("fetch", fetchMock);
-    render(<TokenUsageOverview />);
+    try {
+      render(<TokenUsageOverview />);
+      await settle();
+      fireEvent(window, new Event("focus"));
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      visibility = "hidden";
+      fireEvent(document, new Event("visibilitychange"));
+      await settle();
+      expect(signals[0].aborted).toBe(true);
+      await act(async () => vi.advanceTimersByTimeAsync(10000));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      visibility = "visible";
+      fireEvent(document, new Event("visibilitychange"));
+      await settle();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      if (original) Object.defineProperty(document, "visibilityState", original);
+      else Reflect.deleteProperty(document, "visibilityState");
+    }
+  });
+
+  it("shows a loading skeleton before first usage response and recovers via retry toast on failure in TokenUsagePage", async () => {
+    let resolveFirst!: (res: Response) => void;
+    let resolveRetry!: (res: Response) => void;
+    let calls = 0;
+    const fetchMock = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return await new Promise<Response>((resolve) => { resolveFirst = resolve; });
+      if (calls === 2) return { ok: false, status: 503, json: async () => ({}) } as Response;
+      return await new Promise<Response>((resolve) => { resolveRetry = resolve; });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = render(<TokenUsagePage timeZone="UTC" />);
+    expect(screen.getByRole("status", { name: "Loading token usage" })).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelector('[data-usage-studio-skeleton="loading"]')).toBeInTheDocument();
+    expect(screen.queryByText("Usage data is unavailable.")).not.toBeInTheDocument();
+
+    // First fetch fails -> static placeholder + persistent error toast with Retry.
+    resolveFirst({ ok: false, status: 503, json: async () => ({}) } as Response);
     await settle();
-    fireEvent(window, new Event("focus"));
+    expect(container.querySelector('[data-usage-studio-skeleton="static"]')).toBeInTheDocument();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("Usage data is unavailable.");
+
+    // Silent 5s background poll still fails -> keeps calm static placeholder and toast without pulsing.
     await act(async () => vi.advanceTimersByTimeAsync(5000));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    visibility = "hidden";
-    fireEvent(document, new Event("visibilitychange"));
-    await settle();
-    expect(signals[0].aborted).toBe(true);
-    await act(async () => vi.advanceTimersByTimeAsync(10000));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    visibility = "visible";
-    fireEvent(document, new Event("visibilitychange"));
-    await settle();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[data-usage-studio-skeleton="static"]')).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Usage data is unavailable.");
+
+    // Manual Retry shows loading skeleton while pending, then renders live studio on success.
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(container.querySelector('[data-usage-studio-skeleton="loading"]')).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    resolveRetry(json(models));
+    await settle();
+    expect(screen.getByText("30-day volume")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows a card skeleton while overview usage loads, surfaces dismissible retry toast on error, and recovers on poll", async () => {
+    let resolveFirst!: (res: Response) => void;
+    let calls = 0;
+    const fetchMock = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return await new Promise<Response>((resolve) => { resolveFirst = resolve; });
+      return json(overview);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = render(<TokenUsageOverview timeZone="UTC" />);
+    expect(container.querySelector('[data-usage-card-skeleton="loading"]')).toBeInTheDocument();
+    expect(screen.queryByText("Usage data is unavailable.")).not.toBeInTheDocument();
+
+    resolveFirst({ ok: false, status: 503, json: async () => ({}) } as Response);
+    await settle();
+    expect(container.querySelector('[data-usage-card-skeleton="static"]')).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Usage data is unavailable.");
+
+    // Dismissing the overview toast falls back to the quiet unavailable state inside the card.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Usage data is unavailable.");
+
+    // Subsequent background poll recovers automatically.
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByRole("status")).toHaveTextContent("No token usage in the last 30 days.");
   });
 });

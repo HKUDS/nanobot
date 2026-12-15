@@ -1,14 +1,16 @@
-import { useId, useMemo, useState, type ComponentProps } from "react";
-import { ChevronRight } from "lucide-react";
+import { useCallback, useId, useMemo, useState, type ComponentProps } from "react";
+import { ChevronRight } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { toolEventName } from "@/components/thread/activity/exec-session-model";
 import { SubagentTaskButton, useSubagentTasks } from "@/components/thread/SubagentTasks";
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
+import { DisclosureContent } from "@/components/ui/disclosure";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import type { UIMessage } from "@/lib/types";
 
 /** Exact initiating prompts win; replayed IDs fall back to the turn's first user message. */
-function groupResults(messages: UIMessage[], tasks: ObservedSubagentTask[]) {
+function groupResults(messages: UIMessage[], tasks: readonly ObservedSubagentTask[]) {
   const promptsById = new Map<string, UIMessage>();
   const firstPromptByTurn = new Map<string, UIMessage>();
   for (const message of messages) {
@@ -19,9 +21,21 @@ function groupResults(messages: UIMessage[], tasks: ObservedSubagentTask[]) {
     }
   }
 
+  const subagentTurnsInTrajectory = new Set<string>();
+  for (const message of messages) {
+    if (message.kind !== "trace" || !message.turnId) continue;
+    if (message.toolEvents?.some((ev) => {
+      const name = toolEventName(ev);
+      return name === "subagent" || name === "spawn";
+    })) {
+      subagentTurnsInTrajectory.add(message.turnId);
+    }
+  }
+
   const byMessage = new Map<string, ObservedSubagentTask[]>();
   for (const task of tasks) {
     if (isActiveSubagentTask(task)) continue;
+    if (task.origin_turn_id && subagentTurnsInTrajectory.has(task.origin_turn_id)) continue;
     const prompt = (task.origin_message_id ? promptsById.get(task.origin_message_id) : undefined)
       ?? (task.origin_turn_id ? firstPromptByTurn.get(task.origin_turn_id) : undefined);
     if (!prompt) continue;
@@ -32,7 +46,10 @@ function groupResults(messages: UIMessage[], tasks: ObservedSubagentTask[]) {
   return byMessage;
 }
 
-export function SubagentThreadMessages(props: ComponentProps<typeof ThreadMessages>) {
+export function SubagentThreadMessages({
+  onActivityToggle,
+  ...props
+}: ComponentProps<typeof ThreadMessages> & { onActivityToggle?: () => void }) {
   const context = useSubagentTasks();
   const sessionKey = context?.sessionKey;
   const groups = useMemo(() => groupResults(props.messages, context?.tasks ?? []), [props.messages, context?.tasks]);
@@ -43,7 +60,7 @@ export function SubagentThreadMessages(props: ComponentProps<typeof ThreadMessag
   }
   const expanded = (results: ObservedSubagentTask[]) => results.some(task => archive.expanded.has(task.task_id));
   const toggle = (results: ObservedSubagentTask[]) => {
-    props.onActivityToggle?.();
+    onActivityToggle?.();
     setArchive(current => {
       const next = new Set(current.expanded);
       const close = results.some(task => current.expanded.has(task.task_id));
@@ -73,6 +90,14 @@ function SubagentResults({ tasks, expanded, onToggle }: {
 }) {
   const { t } = useTranslation("common");
   const rowsId = useId();
+  const [closing, setClosing] = useState(false);
+  const [prevExpanded, setPrevExpanded] = useState(expanded);
+  if (prevExpanded !== expanded) {
+    setPrevExpanded(expanded);
+    if (prevExpanded && !expanded) setClosing(true);
+    else if (expanded) setClosing(false);
+  }
+  const release = useCallback(() => setClosing(false), []);
   const completed = tasks.filter((task) => task.state === "done").length;
   const attention = tasks.filter((task) => task.state === "error" || task.state === "incomplete" || task.state === "interrupted").length;
   const title = t("thread.subagents.workTitle");
@@ -93,12 +118,21 @@ function SubagentResults({ tasks, expanded, onToggle }: {
       </span>
       <ChevronRight className={`col-start-4 row-start-1 h-3.5 w-3.5 shrink-0 justify-self-end transition-transform motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`} aria-hidden />
     </button>
-    <div id={rowsId} hidden={!expanded} className={`col-span-full grid-cols-subgrid pb-1 ${expanded ? "grid" : "hidden"}`}>
-      <ol className="col-span-full grid grid-cols-subgrid">
-        {tasks.map((task) => <li key={task.task_id} className="col-span-full grid min-w-0 grid-cols-subgrid">
-          <SubagentTaskButton task={task} surface="archive" />
-        </li>)}
-      </ol>
+    <div className="col-span-full">
+      <DisclosureContent id={rowsId} open={expanded} onExitComplete={release} className="pb-1">
+        <ol
+          hidden={!expanded && !closing}
+          className={
+            !expanded && !closing
+              ? "hidden"
+              : "grid grid-cols-[1rem_minmax(0,1fr)_minmax(6rem,max-content)_3rem] items-center gap-x-2.5"
+          }
+        >
+          {tasks.map((task) => <li key={task.task_id} className="col-span-full grid min-w-0 grid-cols-subgrid">
+            <SubagentTaskButton task={task} surface="archive" />
+          </li>)}
+        </ol>
+      </DisclosureContent>
     </div>
   </section>;
 }

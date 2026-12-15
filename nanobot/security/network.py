@@ -14,19 +14,28 @@ import httpx
 _BLOCKED_NETWORKS = [
     ipaddress.ip_network("0.0.0.0/8"),
     ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("100.64.0.0/10"),   # carrier-grade NAT
+    ipaddress.ip_network("100.64.0.0/10"),    # carrier-grade NAT
     ipaddress.ip_network("127.0.0.0/8"),
     ipaddress.ip_network("169.254.0.0/16"),   # link-local / cloud metadata
     ipaddress.ip_network("172.16.0.0/12"),
     ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("::/128"),            # unspecified; may route to local host
-    ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("fc00::/7"),          # unique local
-    ipaddress.ip_network("fe80::/10"),         # link-local v6
+    ipaddress.ip_network("224.0.0.0/4"),      # multicast v4
+    ipaddress.ip_network("240.0.0.0/4"),      # reserved v4 (includes 255.255.255.255)
+    ipaddress.ip_network("::/96"),            # unspecified, loopback ::1, deprecated IPv4-compatible
+    ipaddress.ip_network("::ffff:0:0:0/96"),  # SIIT IPv4-translated (RFC 2765)
+    ipaddress.ip_network("64:ff9b::/96"),     # NAT64 well-known prefix (RFC 6052)
+    ipaddress.ip_network("64:ff9b:1::/48"),   # NAT64 local-use prefix (RFC 8215)
+    ipaddress.ip_network("2001::/32"),        # Teredo (RFC 4380)
+    ipaddress.ip_network("2002::/16"),        # 6to4 (RFC 3056)
+    ipaddress.ip_network("fc00::/7"),         # unique local
+    ipaddress.ip_network("fe80::/10"),        # link-local v6
+    ipaddress.ip_network("fec0::/10"),        # deprecated site-local v6
+    ipaddress.ip_network("ff00::/8"),         # multicast v6
 ]
 
 _URL_RE = re.compile(r"https?://[^\s\"'`;|<>]+", re.IGNORECASE)
 _URL_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_NUMERIC_IP_LABEL_RE = re.compile(r"^(?:0x[0-9a-f]+|[0-9]+)$")
 _allowed_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
 
 
@@ -71,7 +80,24 @@ def _is_private(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     normalized = _normalize_addr(addr)
     if _allowed_networks and any(normalized in net for net in _allowed_networks):
         return False
+    if normalized.is_multicast or normalized.is_reserved:
+        return True
     return any(normalized in net for net in _BLOCKED_NETWORKS)
+
+
+def _is_non_canonical_ip_literal(hostname: str) -> bool:
+    """Return True for non-canonical IP literals rejected by ipaddress.ip_address()."""
+    if not hostname or ":" in hostname:
+        return True
+    try:
+        socket.inet_aton(hostname)
+        return True
+    except OSError:
+        pass
+    labels = hostname.split(".")
+    if any(not label for label in labels):
+        return True
+    return all(_NUMERIC_IP_LABEL_RE.fullmatch(label) is not None for label in labels) or labels[-1].isdigit()
 
 
 def resolve_url_target(
@@ -129,6 +155,8 @@ def resolve_url_target(
         try:
             literal_addr = ipaddress.ip_address(normalized_hostname)
         except ValueError:
+            if _is_non_canonical_ip_literal(normalized_hostname):
+                return False, f"Blocked non-canonical IP address literal: {hostname}", ()
             return True, "", ()
         if _is_private(literal_addr):
             return False, f"Blocked private/internal address: {literal_addr}", ()
@@ -138,9 +166,11 @@ def resolve_url_target(
     for info in infos:
         try:
             addr = ipaddress.ip_address(info[4][0])
-        except ValueError:
+        except (ValueError, IndexError, TypeError):
             continue
         addrs.append(addr)
+    if not addrs:
+        return False, f"Cannot resolve hostname: {hostname}", ()
     if allow_loopback and _is_allowed_loopback_target(hostname, addrs):
         return True, "", tuple(dict.fromkeys(str(_normalize_addr(addr)) for addr in addrs))
     for addr in addrs:
@@ -150,9 +180,9 @@ def resolve_url_target(
     return True, "", tuple(dict.fromkeys(str(_normalize_addr(addr)) for addr in addrs))
 
 
-def validate_url_target(url: str, *, allow_loopback: bool = False) -> tuple[bool, str]:
+def validate_url_target(url: str, *, allow_loopback: bool = False, trust_remote_dns: bool = False) -> tuple[bool, str]:
     """Validate a URL is safe to fetch: scheme, hostname, and resolved IPs."""
-    ok, error, _ = resolve_url_target(url, allow_loopback=allow_loopback)
+    ok, error, _ = resolve_url_target(url, allow_loopback=allow_loopback, trust_remote_dns=trust_remote_dns)
     return ok, error
 
 
@@ -176,9 +206,17 @@ def env_proxy_applies_to_url(url: str) -> bool:
     return not proxy_bypass(host)
 
 
-def httpx_env_proxy_mounts() -> dict[str, httpx.AsyncBaseTransport | None]:
-    """Build HTTPX proxy mounts while leaving direct routes to the base transport."""
+def httpx_env_proxy_mounts(
+    *, shared_proxy: str | None = None,
+) -> dict[str, httpx.AsyncBaseTransport | None]:
+    """A shared proxy replaces environment proxies, but not NO_PROXY exclusions."""
     proxies = getproxies()
+    no_proxy = proxies.get("no", "")
+    if no_proxy.strip() == "*":
+        return {}
+    if shared_proxy:
+        proxies = {"all": shared_proxy}
+
     mounts: dict[str, httpx.AsyncBaseTransport | None] = {}
     for scheme in ("http", "https", "all"):
         proxy_url = proxies.get(scheme)
@@ -190,9 +228,6 @@ def httpx_env_proxy_mounts() -> dict[str, httpx.AsyncBaseTransport | None]:
     if not mounts:
         return {}
 
-    no_proxy = proxies.get("no", "")
-    if no_proxy == "*":
-        return {}
     for entry in no_proxy.split(","):
         pattern = _no_proxy_mount_pattern(entry.strip())
         if pattern:
@@ -267,6 +302,43 @@ class UnsafeURLRequestError(httpx.RequestError):
     """Raised when an outgoing request is rejected by URL safety validation."""
 
 
+def _is_public_unicast(ip: str) -> bool:
+    addr = _normalize_addr(ipaddress.ip_address(ip))
+    if isinstance(addr, ipaddress.IPv6Address):
+        # Only native global unicast, not translated/tunneled IPv4 targets.
+        if addr.packed[0] >> 5 != 1 or addr.sixtofour or addr.teredo:
+            return False
+    return addr.is_global and not addr.is_multicast and not addr.is_reserved
+
+
+async def _require_public_ips(request: httpx.Request) -> tuple[str, ...]:
+    ok, error, ips = await asyncio.to_thread(resolve_url_target, str(request.url))
+    if not ok:
+        raise UnsafeURLRequestError(error, request=request)
+    # A tool whitelist is not authorization for public-only callers. Reject
+    # mixed answers and require a local DNS answer even for proxied requests.
+    if not ips or not all(_is_public_unicast(ip) for ip in ips):
+        raise UnsafeURLRequestError("Public addresses required", request=request)
+    return ips
+
+
+class PublicProxyTransport(httpx.AsyncHTTPTransport):
+    """Public targets via an explicit trusted proxy (which owns final DNS/egress)."""
+
+    def __init__(self, proxy: str) -> None:
+        try:
+            super().__init__(proxy=httpx.Proxy(proxy), trust_env=False)
+        except ImportError as exc:
+            raise ValueError("Configured proxy transport is unavailable") from exc
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        await _require_public_ips(request)
+        # Keep the original authority for HTTP forwarding, CONNECT, SOCKS,
+        # Host and TLS certificate verification. Local pinning cannot constrain
+        # a proxy's resolver; it must enforce public-only egress on its side.
+        return await super().handle_async_request(request)
+
+
 class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
     """HTTPX transport that pins each request to the IPs validated for its URL."""
 
@@ -277,52 +349,26 @@ class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
         *,
         allow_loopback: bool = False,
         inner: httpx.AsyncBaseTransport | None = None,
+        public_only: bool = False,
     ) -> None:
+        self._public_only = public_only
         self._allow_loopback = allow_loopback
         self._inner = inner or httpx.AsyncHTTPTransport()
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        ok, error, resolved_ips = resolve_url_target(url, allow_loopback=self._allow_loopback)
-        if not ok:
-            raise UnsafeURLRequestError(error, request=request)
+        if self._public_only:
+            resolved_ips = await _require_public_ips(request)
+        else:
+            ok, error, resolved_ips = await asyncio.to_thread(resolve_url_target, url, allow_loopback=self._allow_loopback)
+            if not ok:
+                raise UnsafeURLRequestError(error, request=request)
         async with self._resolver_lock:
             with pin_resolved_url_dns(url, resolved_ips):
                 return await self._inner.handle_async_request(request)
 
     async def aclose(self) -> None:
         await self._inner.aclose()
-
-
-def validate_resolved_url(url: str) -> tuple[bool, str]:
-    """Validate an already-fetched URL (e.g. after redirect). Only checks the IP, skips DNS."""
-    try:
-        p = urlparse(url)
-    except Exception:
-        return True, ""
-
-    hostname = p.hostname
-    if not hostname:
-        return True, ""
-
-    try:
-        addr = ipaddress.ip_address(hostname)
-        if _is_private(addr):
-            return False, f"Redirect target is a private address: {addr}"
-    except ValueError:
-        try:
-            infos = socket.getaddrinfo(hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
-        except socket.gaierror:
-            return True, ""
-        for info in infos:
-            try:
-                addr = ipaddress.ip_address(info[4][0])
-            except ValueError:
-                continue
-            if _is_private(addr):
-                return False, f"Redirect target {hostname} resolves to private address {addr}"
-
-    return True, ""
 
 
 def contains_internal_url(command: str, *, allow_loopback: bool = False) -> bool:

@@ -1,12 +1,47 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { motion } from "motion/react";
+import { ChevronLeft, ChevronRight, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { MOTION_EASE } from "@/components/ui/motion-presets";
+import { RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
 import type { UIImage } from "@/lib/types";
 import { ZoomableImage } from "@/components/ZoomableImage";
+
+function LightboxSlideStage({
+  slideKey,
+  direction,
+  children,
+}: {
+  slideKey: string;
+  direction: number;
+  children: ReactNode;
+}) {
+  const allowed = useMotionAllowed();
+  const mountedRef = useRef(false);
+  const shouldAnimate = allowed && mountedRef.current;
+  useEffect(() => {
+    mountedRef.current = true;
+  }, []);
+  if (!shouldAnimate) {
+    return <div className="relative size-full">{children}</div>;
+  }
+  const shift = direction >= 0 ? 24 : -24;
+  return (
+    <motion.div
+      key={slideKey}
+      initial={{ opacity: 0, x: shift, filter: "blur(2px)" }}
+      animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
+      transition={{ duration: 0.18, ease: MOTION_EASE }}
+      className="relative size-full"
+    >
+      {children}
+    </motion.div>
+  );
+}
 
 interface ImageLightboxProps {
   images: UIImage[];
@@ -35,15 +70,25 @@ export function ImageLightbox({
   onOpenChange,
 }: ImageLightboxProps) {
   const { t } = useTranslation();
-  const open = index !== null;
   const total = images.length;
-  const current = index !== null ? images[index] : null;
+  const selected = useMemo(() => {
+    const image = index !== null ? images[index] : null;
+    return index !== null && image?.url ? { url: image.url, name: image.name, index, total } : null;
+  }, [images, index, total]);
+  const open = selected !== null;
+  // The controlled index closes immediately; Radix still paints the last view until exit.
+  const lastView = useRef(selected);
+  useLayoutEffect(() => {
+    if (selected) lastView.current = selected;
+  }, [selected]);
   const opener = useRef<HTMLElement | null>(null);
   const surfaceRef = useOverlaySurfaceRef<HTMLDivElement>("dialog");
+  const [direction, setDirection] = useState(1);
 
   const go = useCallback(
     (delta: number) => {
       if (index === null || total <= 1) return;
+      setDirection(delta >= 0 ? 1 : -1);
       const next = (index + delta + total) % total;
       onIndexChange(next);
     },
@@ -61,9 +106,11 @@ export function ImageLightbox({
         go(1);
       } else if (e.key === "Home") {
         e.preventDefault();
+        setDirection(-1);
         onIndexChange(0);
       } else if (e.key === "End") {
         e.preventDefault();
+        setDirection(1);
         onIndexChange(total - 1);
       }
     };
@@ -78,10 +125,9 @@ export function ImageLightbox({
     return [prev, next].filter((i) => i && i.url);
   }, [images, index, total]);
 
-  if (!current || !current.url) return null;
-
-  const hasMany = total > 1;
-  const counter = hasMany ? `${index! + 1} / ${total}` : null;
+  const current = selected ?? lastView.current;
+  if (!current) return null;
+  const hasMany = current.total > 1;
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -96,11 +142,14 @@ export function ImageLightbox({
         />
         <DialogPrimitive.Content
           ref={surfaceRef}
+          {...(!open ? { inert: "" } : {})}
           aria-label={current.name ?? t("lightbox.title")}
           aria-describedby={undefined}
           onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
           onCloseAutoFocus={(event) => {
-            if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); }
+            lastView.current = null;
+            event.preventDefault();
+            if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
           }}
           className={cn(
             "fixed inset-0 z-50 flex items-center justify-center overflow-hidden",
@@ -115,7 +164,14 @@ export function ImageLightbox({
             {current.name ?? t("lightbox.title")}
           </DialogPrimitive.Title>
 
-          <ZoomableImage key={`${index}:${current.url}`} src={current.url} alt={current.name ?? ""} />
+          <div className="size-full [&>*]:size-full">
+            <LightboxSlideStage
+              slideKey={`${current.index}:${current.url}`}
+              direction={direction}
+            >
+              <ZoomableImage key={`${current.index}:${current.url}`} src={current.url} alt={current.name ?? ""} />
+            </LightboxSlideStage>
+          </div>
 
           {hasMany ? (
             <>
@@ -135,8 +191,8 @@ export function ImageLightbox({
                   go(1);
                 }}
               />
-              <div className="pointer-events-none absolute left-4 top-5 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-white/90 tabular-nums">
-                {counter}
+              <div className="pointer-events-none absolute left-4 top-5 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-[color:var(--media-paper)] tabular-nums">
+                <RollingNumber value={`${current.index + 1} / ${current.total}`} numericValue={current.index + 1} />
               </div>
             </>
           ) : null}
@@ -145,7 +201,7 @@ export function ImageLightbox({
             aria-label={t("lightbox.close")}
             className={cn(
               "touch-target absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full",
-              "bg-black/55 text-white/90 hover:text-white",
+              "bg-black/55 text-[color:var(--media-paper)] hover:bg-black/70",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
               "transition-colors motion-reduce:transition-none",
             )}
@@ -179,9 +235,9 @@ function NavButton({ side, label, onClick }: NavButtonProps) {
       aria-label={label}
       className={cn(
         "absolute top-1/2 -translate-y-1/2 grid h-11 w-11 place-items-center rounded-full",
-        "bg-black/55 text-white/90 hover:text-white",
+        "bg-black/55 text-[color:var(--media-paper)] hover:bg-black/70",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
-        "transition-colors motion-reduce:transition-none",
+        "transition-[background-color,transform] duration-150 motion-safe:active:scale-95 motion-reduce:transition-none",
         side === "left" ? "left-4" : "right-4",
       )}
     >

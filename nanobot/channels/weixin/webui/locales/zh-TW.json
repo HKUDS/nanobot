@@ -60,6 +60,7 @@
   "custom": {
     "qrAlt": "微信登入QR Code",
     "scanTitle": "使用微信掃描 QR Code",
+    "scanDescription": "使用微信掃一掃連線。",
     "waiting": "等待使用微信掃描 QR Code…",
     "connected": "微信已連接。",
     "stopped": "微信登入已停止。",

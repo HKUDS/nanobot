@@ -6,7 +6,6 @@ import asyncio
 import hashlib
 import importlib.util
 import json
-import os
 import re
 import ssl
 from collections.abc import Awaitable, Callable
@@ -20,6 +19,8 @@ from oauth_cli_kit.storage import FileTokenStorage
 
 from nanobot import __version__
 from nanobot.events import NO_EVENTS
+from nanobot.providers import langfuse as tracing
+from nanobot.providers import oauth_catalog_parsing as catalog
 from nanobot.providers.base import (
     CONTEXT_SAFETY_BUFFER,
     LLMProvider,
@@ -34,11 +35,12 @@ from nanobot.providers.compaction import (
     provider_compaction_scope,
 )
 from nanobot.providers.images import prepare_inline_images
-from nanobot.providers.model_options import CodexFastMode
+from nanobot.providers.model_options import CodexFastMode, codex_supports_ultrafast
 from nanobot.providers.oauth_catalog_cache import (
     OAuthCatalogAuthRequiredError,
     OAuthModelCatalog,
     OAuthModelCatalogSnapshot,
+    catalog_account_key,
     oauth_catalog_auth_rejected,
 )
 from nanobot.providers.openai_responses import (
@@ -55,7 +57,7 @@ from nanobot.providers.openai_responses.state import (
     without_response_item_ids,
 )
 from nanobot.providers.openai_responses.websocket import ResponsesWebSocketError
-from nanobot.providers.registry import ProviderModelSpec, find_by_name
+from nanobot.providers.registry import ProviderModelSpec
 from nanobot.utils.helpers import estimate_prompt_tokens
 
 DEFAULT_CODEX_URL = "https://chatgpt.com/backend-api/codex/responses"
@@ -141,7 +143,9 @@ def _start_codex_langfuse_generation(
     ``find_spec`` can't fail the Codex request itself.
     """
     try:
-        if os.environ.get("LANGFUSE_SECRET_KEY") and importlib.util.find_spec("langfuse"):
+        if not tracing.requested():
+            return _CodexGenerationTracer(None)
+        if importlib.util.find_spec("langfuse"):
             from langfuse import get_client
 
             langfuse = get_client()
@@ -162,11 +166,10 @@ def _start_codex_langfuse_generation(
             )
             return _CodexGenerationTracer(generation)
 
-        if os.environ.get("LANGFUSE_SECRET_KEY"):
-            logger.warning(
-                "LANGFUSE_SECRET_KEY is set but langfuse is not installed; "
-                "run `nanobot plugins enable langfuse` to enable tracing"
-            )
+        logger.warning(
+            "LANGFUSE_SECRET_KEY is set but langfuse is not installed; "
+            "run `nanobot plugins enable langfuse` to enable tracing"
+        )
         return _CodexGenerationTracer(None)
     except Exception as exc:
         logger.warning(_LANGFUSE_TRACE_WARNING, exc)
@@ -175,6 +178,8 @@ def _start_codex_langfuse_generation(
 
 class OpenAICodexProvider(LLMProvider):
     """Use Codex OAuth to call the Responses API."""
+
+    _chat_accepts_provider_context = True
 
     def __init__(
         self,
@@ -277,11 +282,10 @@ class OpenAICodexProvider(LLMProvider):
             body.pop("service_tier", None)
         effective_cache_key = body.get("prompt_cache_key")
         request_model = _diagnostic_token(body.get("model"))
-        effective_reasoning = body.get("reasoning")
-        request_effort = _diagnostic_token(
-            cast(dict[object, object], effective_reasoning).get("effort")
-            if isinstance(effective_reasoning, dict) else None
-        )
+        raw_effort = catalog.mapping(body.get("reasoning")).get("effort")
+        selected_effort = raw_effort.strip().lower() if isinstance(raw_effort, str) else None
+        client_mode = selected_effort in ("ultra", "persistent")
+        ultrafast = body.get("service_tier") == "ultrafast"
 
         stage = "oauth_token"
         accepted = provider_context.accepted_compaction if provider_context and replayed else None
@@ -317,6 +321,28 @@ class OpenAICodexProvider(LLMProvider):
                     provider_context.context_window_tokens - max_tokens - CONTEXT_SAFETY_BUFFER,
                 )
         try:
+            if client_mode or ultrafast:
+                snapshot = await asyncio.to_thread(get_openai_codex_model_catalog, self.proxy)
+                wire_model = str(body["model"])
+                metadata = snapshot.find(wire_model) or catalog.fallback_by_wire_id("openai_codex").get(wire_model)
+                if ultrafast and codex_supports_ultrafast(wire_model, metadata) is False:
+                    return LLMResponse(
+                        content=f"{wire_model} does not support Ultrafast. Select Fast or turn the speed boost off.",
+                        finish_reason="error", error_should_retry=False,
+                    )
+                if client_mode:
+                    assert selected_effort is not None
+                    if metadata is None and snapshot.source == "fallback":
+                        return LLMResponse(
+                            content=f"Could not load the Codex model catalog to resolve {selected_effort} reasoning for {wire_model}.",
+                            finish_reason="error", error_kind="unavailable", error_should_retry=False,
+                        )
+                    if metadata is None or selected_effort not in {effort.lower() for effort in metadata.reasoning_efforts}:
+                        return LLMResponse(
+                            content=f"{wire_model} does not support {selected_effort} reasoning. Select a supported reasoning effort.",
+                            finish_reason="error", error_should_retry=False,
+                        )
+                    body["reasoning"] = {**body["reasoning"], "effort": _codex_wire_effort(selected_effort, metadata)}
             token = await asyncio.to_thread(get_codex_token, proxy=self.proxy)
             headers = _build_headers(
                 cast(str, token.account_id),
@@ -413,7 +439,7 @@ class OpenAICodexProvider(LLMProvider):
                         )
 
             if input_budget is not None:
-                estimated = estimate_prompt_tokens([{
+                estimated = await asyncio.to_thread(estimate_prompt_tokens, [{
                     "role": "user", "content": json.dumps(body, ensure_ascii=False),
                 }])
                 if input_budget <= 0 or estimated > input_budget:
@@ -451,7 +477,7 @@ class OpenAICodexProvider(LLMProvider):
                 response.retry_after,
                 _codex_log_summary(exc_type, response),
                 request_model,
-                request_effort,
+                _diagnostic_token(catalog.mapping(body.get("reasoning")).get("effort")),
                 replayed,
                 native_compaction_state is not None,
                 getattr(e, "error_param", None),
@@ -481,17 +507,6 @@ class OpenAICodexProvider(LLMProvider):
             provider_context=provider_context,
         )
 
-    async def chat_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat(
-            **kwargs,
-            provider_context=provider_context,
-        )
-
     async def chat_stream(
         self,
         messages: list[dict[str, Any]],
@@ -516,17 +531,6 @@ class OpenAICodexProvider(LLMProvider):
             on_content_delta=on_content_delta,
             on_thinking_delta=on_thinking_delta,
             on_tool_call_delta=on_tool_call_delta,
-            provider_context=provider_context,
-        )
-
-    async def chat_stream_with_context(
-        self,
-        *,
-        provider_context: ProviderCallContext,
-        **kwargs: Any,
-    ) -> LLMResponse:
-        return await self.chat_stream(
-            **kwargs,
             provider_context=provider_context,
         )
 
@@ -570,6 +574,17 @@ def _build_reasoning_options(reasoning_effort: str | None) -> dict[str, str] | N
     if reasoning_effort:
         options["effort"] = reasoning_effort
     return options
+
+
+def _codex_wire_effort(mode: str, metadata: ProviderModelSpec) -> str:
+    # Codex advertises client modes alongside its fixed wire effort levels.
+    if mode == "persistent":
+        return "disabled"
+    fixed = [effort for effort in metadata.reasoning_efforts if effort.lower() not in ("ultra", "persistent")]
+    preferred = metadata.multi_agent_reasoning_effort
+    if preferred and preferred in fixed:
+        return preferred
+    return "max" if "max" in fixed else fixed[-1] if fixed else "medium"
 
 
 def _build_headers(
@@ -645,7 +660,7 @@ def _build_codex_http_error(status_code: int, headers: httpx.Headers, raw: str) 
     return _CodexHTTPError(
         _friendly_error(status_code), status_code=status_code,
         retry_after=retry_after, error_type=error_type, error_code=error_code,
-        should_retry=_should_retry_status(status_code, error_type, error_code, raw),
+        should_retry=LLMProvider.retryable_http_status(status_code, error_type, error_code, raw),
         compaction_unsupported=compaction_unsupported,
         error_param=error_param, error_message=error_message,
         request_id=_diagnostic_token(headers.get("x-request-id")),
@@ -732,7 +747,7 @@ def _codex_error_response(exc: Exception) -> LLMResponse:
         retry_content = (
             None if int(status_code) == 429 and isinstance(exc, _CodexHTTPError) else detail
         )
-        should_retry = _should_retry_status(
+        should_retry = LLMProvider.retryable_http_status(
             int(status_code),
             getattr(exc, "error_type", None),
             getattr(exc, "error_code", None),
@@ -771,36 +786,21 @@ def _codex_log_summary(exc_type: str, response: LLMResponse) -> str:
     return exc_type
 
 
-def _should_retry_status(
-    status_code: int,
-    error_type: str | None,
-    error_code: str | None,
-    content: str | None,
-) -> bool:
-    if status_code == 429:
-        return LLMProvider._is_retryable_429_response(
-            LLMResponse(
-                content=content or "",
-                finish_reason="error",
-                error_status_code=status_code,
-                error_type=error_type,
-                error_code=error_code,
-            )
-        )
-    return status_code in LLMProvider._RETRYABLE_STATUS_CODES or status_code >= 500
+def _codex_catalog_key(proxy: str | None, *, import_cli_token: bool = True) -> str:
+    storage = FileTokenStorage(token_filename=OPENAI_CODEX_PROVIDER.token_filename, import_codex_cli=import_cli_token)
+    account_key = catalog_account_key(getattr(storage.load(), "account_id", None))
+    return f"{storage.get_token_path()}\0{account_key}\0{proxy or ''}"
 
 
-def get_openai_codex_model_catalog(
-    proxy: str | None = None,
-    *,
-    refresh: bool = False,
-) -> OAuthModelCatalogSnapshot:
-    storage = FileTokenStorage(token_filename=OPENAI_CODEX_PROVIDER.token_filename)
-    token = storage.load()
-    account_id = getattr(token, "account_id", None)
-    account_key = _catalog_account_key(account_id)
-    cache_key = f"{storage.get_token_path()}\0{account_key}\0{proxy or ''}"
-    return _OPENAI_CODEX_MODEL_CATALOG.get(cache_key=cache_key, proxy=proxy, refresh=refresh)
+def get_openai_codex_model_catalog(proxy: str | None = None, *, refresh: bool = False) -> OAuthModelCatalogSnapshot:
+    return _OPENAI_CODEX_MODEL_CATALOG.get(cache_key=_codex_catalog_key(proxy), proxy=proxy, refresh=refresh)
+
+
+def peek_openai_codex_model_catalog(proxy: str | None = None) -> OAuthModelCatalogSnapshot:
+    key = _codex_catalog_key(proxy, import_cli_token=False)
+    return _OPENAI_CODEX_MODEL_CATALOG.peek(cache_key=key) or OAuthModelCatalogSnapshot(
+        catalog.fallback_models("openai_codex"), "fallback", 0,
+    )
 
 
 def invalidate_openai_codex_model_catalog() -> None:
@@ -855,20 +855,25 @@ def _fetch_openai_codex_models(proxy: str | None) -> tuple[ProviderModelSpec, ..
     return _parse_openai_codex_models(response.json())
 
 
-def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
-    rows = cast(dict[str, Any], payload).get("models") if isinstance(payload, dict) else None
-    if not isinstance(rows, list):
-        return ()
+def _catalog_ultrafast(row: dict[str, Any], fallback: ProviderModelSpec | None) -> bool | None:
+    tiers: list[str] = []
+    seen = False
+    for key in ("service_tiers", "additional_speed_tiers"):
+        if isinstance(row.get(key), list):
+            seen = True
+            tiers.extend(catalog.text_values(row[key], "id", "value", "tier"))
+    if seen:
+        return any(tier.lower() == "ultrafast" for tier in tiers)
+    return fallback.supports_ultrafast if fallback else None
 
-    fallback_models = _oauth_fallback_models("openai_codex")
-    fallback_by_id = {model.id.split("/", 1)[-1]: model for model in fallback_models}
+
+def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
+    rows = catalog.mapping(payload).get("models")
+    fallback_by_id = catalog.fallback_by_wire_id("openai_codex")
     parsed: list[tuple[int, ProviderModelSpec]] = []
     seen: set[str] = set()
-    for value in cast(list[object], rows):
-        if not isinstance(value, dict):
-            continue
-        row = cast(dict[str, Any], value)
-        wire_id = _catalog_first_text(row, "slug", "id")
+    for row in catalog.model_rows(rows):
+        wire_id = catalog.first_text(row, "slug", "id")
         if not wire_id or wire_id in seen or row.get("visibility") in {"hide", "none"}:
             continue
         seen.add(wire_id)
@@ -880,20 +885,23 @@ def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
                 ProviderModelSpec(
                     id=f"openai-codex/{wire_id}",
                     label=(
-                        _catalog_first_text(row, "display_name", "name")
+                        catalog.first_text(row, "display_name", "name")
                         or (fallback.label if fallback is not None else wire_id)
                     ),
                     description=(
-                        _catalog_first_text(row, "description")
+                        catalog.first_text(row, "description")
                         or (fallback.description if fallback is not None else "")
                     ),
                     owned_by="OpenAI Codex",
+                    supports_ultrafast=_catalog_ultrafast(row, fallback),
+                    multi_agent_reasoning_effort=(catalog.first_text(row, "multi_agent_reasoning_effort")
+                                                  or (fallback.multi_agent_reasoning_effort if fallback else None)),
                     context_window=(
-                        _catalog_positive_int(row, "context_window")
+                        catalog.positive_int(row, "context_window")
                         or (fallback.context_window if fallback is not None else None)
                     ),
                     reasoning_efforts=(
-                        _catalog_reasoning_efforts(row.get("supported_reasoning_levels"))
+                        catalog.text_values(row.get("supported_reasoning_levels"), "effort", "value", "id")
                         or (fallback.reasoning_efforts if fallback is not None else ())
                     ),
                 ),
@@ -903,50 +911,7 @@ def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
     return tuple(model for _, model in parsed)
 
 
-def _oauth_fallback_models(provider_name: str) -> tuple[ProviderModelSpec, ...]:
-    spec = find_by_name(provider_name)
-    assert spec is not None
-    return spec.builtin_models
-
-
-def _catalog_account_key(account_id: object) -> str:
-    value = account_id if isinstance(account_id, str) else ""
-    return hashlib.sha256(value.encode()).hexdigest()[:16] if value else "anonymous"
-
-
-def _catalog_first_text(row: dict[str, Any], *keys: str) -> str:
-    for key in keys:
-        value = row.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
-
-
-def _catalog_positive_int(row: dict[str, Any], *keys: str) -> int | None:
-    for key in keys:
-        value = row.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-            return int(value)
-    return None
-
-
-def _catalog_reasoning_efforts(value: Any) -> tuple[str, ...]:
-    if not isinstance(value, list):
-        return ()
-    efforts: list[str] = []
-    for item in cast(list[object], value):
-        if isinstance(item, str):
-            effort = item.strip()
-        elif isinstance(item, dict):
-            effort = _catalog_first_text(cast(dict[str, Any], item), "effort", "value", "id")
-        else:
-            effort = ""
-        if effort and effort not in efforts:
-            efforts.append(effort)
-    return tuple(efforts)
-
-
 _OPENAI_CODEX_MODEL_CATALOG = OAuthModelCatalog(
-    fallback_models=_oauth_fallback_models("openai_codex"),
+    fallback_models=catalog.fallback_models("openai_codex"),
     fetch=_fetch_openai_codex_models,
 )

@@ -105,7 +105,7 @@
     "working": "Saving…",
     "saved": "Saved",
     "retry": "Refresh members to check the current state and try again.",
-    "empty": "No matching active members.",
+    "empty": "No matching active members",
     "allow": "Allow {{name}} to use nanobot",
     "saveUnconfirmed": "Access was not confirmed. Refresh members before trying again.",
     "guide": "Use Member access to approve teammates without pairing codes. Existing approvals still work unless switched off. Connect Linear MCP to search or edit issues.",

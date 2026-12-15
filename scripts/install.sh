@@ -266,7 +266,9 @@ EOF
 
   if ! command -v nanobot >/dev/null 2>&1; then
     info "Installed a nanobot launcher at $wrapper."
-    info "Add $bin_dir to PATH to run nanobot directly."
+    info "Add $bin_dir to PATH to run nanobot directly:"
+    info "  export PATH=\"$bin_dir:\$PATH\""
+    info "Add that line to your shell profile (~/.zshrc or ~/.bashrc) to keep it across terminals."
   fi
 }
 

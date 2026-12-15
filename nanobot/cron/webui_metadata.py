@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from nanobot.webui.metadata import WEBUI_MESSAGE_SOURCE_METADATA_KEY, WEBUI_TURN_METADATA_KEY
+from nanobot.bus.events import INBOUND_META_MESSAGE_SOURCE, INBOUND_META_TURN_ID
 
 
 def cron_proactive_delivery_metadata(
@@ -15,11 +15,11 @@ def cron_proactive_delivery_metadata(
 ) -> dict[str, Any]:
     """Return channel metadata for a fresh proactive cron delivery turn."""
     out = dict(metadata or {})
-    out.pop(WEBUI_TURN_METADATA_KEY, None)
+    out.pop(INBOUND_META_TURN_ID, None)
     if channel == "websocket":
-        out[WEBUI_TURN_METADATA_KEY] = f"{turn_seed}:{uuid.uuid4().hex}"
+        out[INBOUND_META_TURN_ID] = f"{turn_seed}:{uuid.uuid4().hex}"
         source: dict[str, str] = {"kind": "cron"}
         if source_label:
             source["label"] = source_label
-        out[WEBUI_MESSAGE_SOURCE_METADATA_KEY] = source
+        out[INBOUND_META_MESSAGE_SOURCE] = source
     return out

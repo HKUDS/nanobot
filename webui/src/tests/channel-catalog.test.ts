@@ -7,26 +7,29 @@ const SLACK_SOCKET_MODE_MANIFEST = channelUiPresentation("slack")?.setup?.action
 )?.copyText;
 
 describe("Slack setup manifest", () => {
-  it.each(["app_mention", "message.channels", "message.groups", "message.im", "message.mpim"])(
-    "subscribes to %s",
-    (event) => expect(SLACK_SOCKET_MODE_MANIFEST).toContain(`      - ${event}`),
-  );
+  it("subscribes to required Socket Mode events", () => {
+    for (const event of ["app_mention", "message.channels", "message.groups", "message.im", "message.mpim"]) {
+      expect(SLACK_SOCKET_MODE_MANIFEST, `missing event ${event}`).toContain(`      - ${event}`);
+    }
+  });
 
-  it.each([
-    "app_mentions:read",
-    "channels:history",
-    "channels:read",
-    "chat:write",
-    "files:read",
-    "files:write",
-    "groups:history",
-    "groups:read",
-    "im:history",
-    "im:write",
-    "mpim:history",
-    "reactions:write",
-    "users:read",
-  ])("requests the %s scope", (scope) => {
-    expect(SLACK_SOCKET_MODE_MANIFEST).toContain(`      - ${scope}`);
+  it("requests required bot OAuth scopes", () => {
+    for (const scope of [
+      "app_mentions:read",
+      "channels:history",
+      "channels:read",
+      "chat:write",
+      "files:read",
+      "files:write",
+      "groups:history",
+      "groups:read",
+      "im:history",
+      "im:write",
+      "mpim:history",
+      "reactions:write",
+      "users:read",
+    ]) {
+      expect(SLACK_SOCKET_MODE_MANIFEST, `missing scope ${scope}`).toContain(`      - ${scope}`);
+    }
   });
 });

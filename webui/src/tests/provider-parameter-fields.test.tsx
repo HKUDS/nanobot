@@ -30,13 +30,25 @@ it.each([
   expect(screen.queryByRole("dialog", { name: title })).not.toBeInTheDocument();
 });
 
-it("lets the gateway preserve an existing masked secret without rejecting it in the editor", async () => {
+it.each([
+  { field: "extra_headers", formKey: "extraHeaders", title: "Headers" },
+  { field: "extra_query", formKey: "extraQuery", title: "Query parameters" },
+] as const)("lets the gateway preserve an existing masked secret in $field", async ({ field, formKey, title }) => {
   const masked = '{"X-Token":"••••••••"}';
   const save = vi.fn().mockResolvedValue(undefined);
-  render(<ProviderParameterFields inherit fields={["extra_headers"]} form={{ ...form, extraHeaders: masked }} onChange={vi.fn()} onSave={save} />);
-  fireEvent.click(screen.getByRole("button", { name: "Headers Entries: 1 Edit" }));
+  render(<ProviderParameterFields inherit fields={[field]} form={{ ...form, [formKey]: masked }} onChange={vi.fn()} onSave={save} />);
+  fireEvent.click(screen.getByRole("button", { name: `${title} Entries: 1 Edit` }));
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
-  expect(save).toHaveBeenCalledWith({ extraHeaders: masked });
+  expect(save).toHaveBeenCalledWith({ [formKey]: masked });
+  expect(screen.queryByRole("dialog", { name: title })).not.toBeInTheDocument();
+});
+
+it("closes an unchanged unmasked parameter editor without saving", () => {
+  const save = vi.fn();
+  render(<ProviderParameterFields fields={["extra_headers"]} form={{ ...form, extraHeaders: '{"X-Route":"demo"}' }} onChange={vi.fn()} onSave={save} />);
+  fireEvent.click(screen.getByRole("button", { name: "Headers Entries: 1 Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(save).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog", { name: "Headers" })).not.toBeInTheDocument();
 });
 

@@ -2,7 +2,6 @@
 EXTENDS Naturals, FiniteSets
 CONSTANT ActiveTail
 Chats == {1,2}
-Turns == {1,2}
 VARIABLES ledger, selected, owner, switches, phase, response,
           admitted, cached, ownReadSuperseded, ownReadOwner,
           learned, lateRejected, otherOriginal, soleActor
@@ -83,7 +82,6 @@ SoleCanonicalActor == soleActor
 RawExplicitCompletionsSettle == phase < 2 \/ learned \cap ledger[1].open = {}
 ExplicitCompletionsSettle == RawExplicitCompletionsSettle
 OtherChatUnchanged == ledger[2] = otherOriginal
-NoAnonymousClearedByNamedCompletion == ~ledger[1].anonymous
 StaleOwnReadCannotOverwrite == phase < 5 \/ lateRejected \/ (selected = 1 /\ ~ownReadSuperseded /\ owner = ownReadOwner)
 EventuallyIdle == <>[] (ledger[1].open = {} /\ ledger[1].clock = 0 /\ ~ledger[1].anonymous)
 =============================================================================

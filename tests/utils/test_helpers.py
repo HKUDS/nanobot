@@ -1,6 +1,7 @@
 import errno
 import os
 from collections.abc import Callable
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -15,126 +16,97 @@ from nanobot.utils.helpers import (
 )
 
 
-def test_split_message_no_code_blocks_unchanged():
-    content = "alpha beta gamma delta"
-
-    assert split_message(content, max_len=12) == ["alpha beta", "gamma delta"]
-
-
-def test_split_message_preserves_indentation_after_newline():
-    content = "header\n    indented code"
-
-    assert split_message(content, max_len=18) == ["header", "    indented code"]
-
-
-def test_split_message_preserves_indentation_across_hard_break():
-    content = "head\n    abcdefghij"
-
-    assert split_message(content, max_len=8) == ["head", "    abcd", "efghij"]
-
-
-def test_split_message_preserves_indentation_when_newline_is_at_hard_break():
-    content = "abcdefgh\n    code"
-
-    assert split_message(content, max_len=8) == ["abcdefgh", "    code"]
-    assert split_message(content.replace("\n", "\r\n"), max_len=8) == [
-        "abcdefgh",
-        "    code",
+def test_split_message_preserves_indentation_and_crlf_across_breaks():
+    cases = [
+        ("plain", "alpha beta gamma delta", 12, ["alpha beta", "gamma delta"]),
+        ("indent_after_newline", "header\n    indented code", 18, ["header", "    indented code"]),
+        ("indent_across_hard_break", "head\n    abcdefghij", 8, ["head", "    abcd", "efghij"]),
+        ("newline_at_hard_break_lf", "abcdefgh\n    code", 8, ["abcdefgh", "    code"]),
+        ("newline_at_hard_break_crlf", "abcdefgh\r\n    code", 8, ["abcdefgh", "    code"]),
+        ("crlf_after_newline", "header\r\n    indented code", 18, ["header", "    indented code"]),
+        ("crlf_before_hard_break", "abcdefg\r\n    code", 8, ["abcdefg", "    code"]),
+        ("space_then_lf_boundary", "abcdef \n    code", 7, ["abcdef", "    cod", "e"]),
+        ("space_then_crlf_boundary", "abcdef \r\n    code", 7, ["abcdef", "    cod", "e"]),
     ]
 
-
-def test_split_message_handles_crlf_before_hard_break():
-    content = "header\r\n    indented code"
-
-    assert split_message(content, max_len=18) == ["header", "    indented code"]
-    assert split_message("abcdefg\r\n    code", max_len=8) == [
-        "abcdefg",
-        "    code",
-    ]
+    for label, content, max_len, expected in cases:
+        assert split_message(content, max_len=max_len) == expected, label
 
 
-def test_split_message_preserves_indent_after_space_then_newline_boundary():
-    content = "abcdef \n    code"
+def test_split_message_whitespace_and_nonpositive_maxlen_boundaries():
+    long_indent_chunks = split_message("head\n" + " " * 20 + "x", max_len=8)
+    assert long_indent_chunks == ["head", "    x"]
+    assert all(chunk.strip() for chunk in long_indent_chunks)
 
-    assert split_message(content, max_len=7) == ["abcdef", "    cod", "e"]
-    assert split_message(content.replace("\n", "\r\n"), max_len=7) == [
-        "abcdef",
-        "    cod",
-        "e",
-    ]
+    assert split_message("    \nhello world", max_len=8) == ["hello", "world"]
 
-
-def test_split_message_drops_blank_chunks_from_long_indentation():
-    content = "head\n" + " " * 20 + "x"
-
-    chunks = split_message(content, max_len=8)
-
-    assert chunks == ["head", "    x"]
-    assert all(chunk.strip() for chunk in chunks)
-
-
-def test_split_message_drops_whitespace_only_line_at_boundary():
-    content = "    \nhello world"
-
-    assert split_message(content, max_len=8) == ["hello", "world"]
-
-
-def test_split_message_drops_whitespace_only_tail_after_hard_break():
     prefix = "abcdefgh"
-
     assert split_message(prefix + "\n", max_len=8) == [prefix]
     assert split_message(prefix + " ", max_len=8) == [prefix]
 
+    assert split_message(" " * 10, max_len=4) == [" " * 4]
 
-def test_split_message_keeps_one_chunk_for_all_whitespace_input():
-    content = " " * 10
-
-    assert split_message(content, max_len=4) == [" " * 4]
-
-
-def test_split_message_nonpositive_maxlen_returns_unsplit():
     content = "alpha beta gamma delta"
-
     assert split_message(content, max_len=0) == [content]
     assert split_message(content, max_len=-1) == [content]
 
 
-def test_truncate_text_to_tokens_keeps_text_within_budget():
-    text = "hello world " * 100
+def test_split_message_exhaustive_invariants():
+    for size in range(5):
+        for chars in product(("a", "兔", "🙂", " ", "\t", "\r", "\n", "\u00a0"), repeat=size):
+            text = "".join(chars)
+            payload = "".join(c for c in text if not c.isspace())
+            for limit in range(-1, size + 2):
+                chunks = split_message(text, limit)
+                if not text or limit <= 0 or size <= limit:
+                    assert chunks == ([text] if text else [])
+                elif not payload:
+                    assert chunks == [text[:limit]]
+                else:
+                    assert all(0 < len(chunk) <= limit and chunk.strip() for chunk in chunks)
+                    assert "".join(c for chunk in chunks for c in chunk if not c.isspace()) == payload
 
-    result = truncate_text_to_tokens(text, 10_000)
+    for newline in ("\n", "\r\n"):
+        for limit, indent in product(range(7, 33), (" ", "\t", "  \t ")):
+            line = indent + "文🙂"
+            for length, gap in ((limit - 2, ""), (limit - 1, ""), (limit, ""),
+                                (limit - 1, " "), (limit, " \t")):
+                first = "x" * length
+                assert split_message(first + gap + newline + line, limit) == [first, line]
 
-    assert result == text
+    for limit in range(1, 19):
+        head = "h" * limit
+        for padding in range(3 * limit + 1):
+            text = head + "\r\n" + " " * padding + "x"
+            assert split_message(text, limit) == [head, " " * (padding % limit) + "x"]
 
 
-def test_truncate_text_to_tokens_truncates_over_budget(monkeypatch, byte_encoding):
-    monkeypatch.setattr(token_encoding, "_encoding", byte_encoding)
-    text = "word " * 1_000
+def test_truncate_text_to_tokens_respects_budget(monkeypatch, byte_encoding):
+    within_budget = "hello world " * 100
+    assert truncate_text_to_tokens(within_budget, 10_000) == within_budget
 
-    result = truncate_text_to_tokens(text, 50)
+    assert truncate_text_to_tokens("anything", 0) == "anything"
+
+    with monkeypatch.context() as mp:
+        mp.setattr(token_encoding, "_encoding", byte_encoding)
+        result = truncate_text_to_tokens("word " * 1_000, 50)
 
     assert result.endswith("\n... (truncated)")
     assert len(byte_encoding.encode_ordinary(result)) <= 50
 
 
-def test_truncate_text_to_tokens_non_positive_budget_returns_text():
-    text = "anything"
-
-    assert truncate_text_to_tokens(text, 0) == text
-
-
-def test_write_text_atomic_fsyncs_file_and_parent_directory(
-    tmp_path: Path, monkeypatch
+def test_write_text_atomic_fsync_behavior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = tmp_path / "pairing.json"
+    # Fsyncs both file and parent directory when directory open succeeds.
+    dir_supported = tmp_path / "supported"
+    dir_supported.mkdir()
+    target = dir_supported / "pairing.json"
     fsync_calls: list[int] = []
     closed_fds: list[int] = []
 
-    def fake_fsync(fd: int) -> None:
-        fsync_calls.append(fd)
-
     with monkeypatch.context() as patch:
-        patch.setattr(file_io.os, "fsync", fake_fsync)
+        patch.setattr(file_io.os, "fsync", lambda fd: fsync_calls.append(fd))
         patch.setattr(file_io.os, "open", lambda path, flags: 12345)
         patch.setattr(file_io.os, "close", lambda fd: closed_fds.append(fd))
 
@@ -146,201 +118,204 @@ def test_write_text_atomic_fsyncs_file_and_parent_directory(
     assert fsync_calls[1] == 12345
     assert closed_fds == [12345]
 
-
-def test_write_text_atomic_keeps_file_when_directory_fsync_is_unsupported(
-    tmp_path: Path, monkeypatch
-) -> None:
-    target = tmp_path / "pairing.json"
-    fsync_calls: list[int] = []
+    # Keeps file when directory fsync is unsupported.
+    dir_unsupported = tmp_path / "unsupported"
+    dir_unsupported.mkdir()
+    target2 = dir_unsupported / "pairing.json"
+    fsync_calls_unsupported: list[int] = []
 
     def fake_open(path, flags):
         raise OSError("directory fsync unsupported")
 
     with monkeypatch.context() as patch:
-        patch.setattr(file_io.os, "fsync", lambda fd: fsync_calls.append(fd))
+        patch.setattr(file_io.os, "fsync", lambda fd: fsync_calls_unsupported.append(fd))
         patch.setattr(file_io.os, "open", fake_open)
 
-        _write_text_atomic(target, '{"pending": {}}')
+        _write_text_atomic(target2, '{"pending": {}}')
 
-    assert target.read_text(encoding="utf-8") == '{"pending": {}}'
-    assert len(fsync_calls) == 1
-
-
-@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
-def test_atomic_write_text_creates_parent_and_replaces_exact_content(
-    tmp_path: Path, newline: str,
-) -> None:
-    target = tmp_path / "runs" / "record.json"
-    atomic_write_text(target, "old")
-    assert target.read_text(encoding="utf-8") == "old"
-
-    content = f'{{{newline}  "message": "café"{newline}}}{newline}'
-    atomic_write_text(target, content)
-    assert target.read_bytes() == content.encode("utf-8")
-
-    atomic_write_text(target, "")
-    assert target.read_text(encoding="utf-8") == ""
+    assert target2.read_text(encoding="utf-8") == '{"pending": {}}'
+    assert len(fsync_calls_unsupported) == 1
 
 
-def test_atomic_write_lines_round_trip_replaces_target(tmp_path: Path) -> None:
-    target = tmp_path / "history.jsonl"
+def test_atomic_write_text_and_lines_round_trip_and_siblings(tmp_path: Path) -> None:
+    # atomic_write_text creates parent and preserves exact newline bytes.
+    for index, newline in enumerate(["\n", "\r\n", "\r"]):
+        case_dir = tmp_path / f"text_{index}"
+        target = case_dir / "runs" / "record.json"
+        atomic_write_text(target, "old")
+        assert target.read_text(encoding="utf-8") == "old"
+
+        content = f'{{{newline}  "message": "café"{newline}}}{newline}'
+        atomic_write_text(target, content)
+        assert target.read_bytes() == content.encode("utf-8"), repr(newline)
+
+        atomic_write_text(target, "")
+        assert target.read_text(encoding="utf-8") == ""
+
+    # atomic_write_lines round-trip replaces target and cleans temp files.
+    lines_dir = tmp_path / "lines_round_trip"
+    lines_dir.mkdir()
+    target = lines_dir / "history.jsonl"
     target.write_text("old\n", encoding="utf-8")
-
     atomic_write_lines(target, ['{"a": 1}', "café"])
-
     assert target.read_text(encoding="utf-8") == '{"a": 1}\ncafé\n'
     assert target.read_bytes() == '{"a": 1}\ncafé\n'.encode("utf-8")
-    assert list(tmp_path.glob("*.tmp")) == []
+    assert list(lines_dir.glob("*.tmp")) == []
 
+    # Empty lines input replaces target with empty file.
+    empty_dir = tmp_path / "lines_empty"
+    empty_dir.mkdir()
+    empty_target = empty_dir / "history.jsonl"
+    empty_target.write_text("old\n", encoding="utf-8")
+    atomic_write_lines(empty_target, [])
+    assert empty_target.read_text(encoding="utf-8") == ""
+    assert list(empty_dir.glob("*.tmp")) == []
 
-@pytest.mark.parametrize("name", ["status.json", "更新状态-🐈.json"])
-def test_atomic_record_reader_does_not_block_concurrent_replacement(tmp_path: Path, name: str) -> None:
-    from nanobot.utils.atomic_file import _open_snapshot, read_atomic_bytes
-
-    target = tmp_path / name
-    atomic_write_lines(target, ['{"phase":"checking"}'])
-    with _open_snapshot(target) as previous:
-        atomic_write_lines(target, ['{"phase":"stopping"}'])
-        assert previous.read() == b'{"phase":"checking"}\n'
-        assert read_atomic_bytes(target) == b'{"phase":"stopping"}\n'
-    assert read_atomic_bytes(target, max_bytes=2) == b'{"'
-
-
-def test_atomic_write_lines_empty_input_replaces_file_with_empty(tmp_path: Path) -> None:
-    target = tmp_path / "history.jsonl"
-    target.write_text("old\n", encoding="utf-8")
-
-    atomic_write_lines(target, [])
-
-    assert target.read_text(encoding="utf-8") == ""
-    assert list(tmp_path.glob("*.tmp")) == []
-
-
-@pytest.mark.parametrize("error_type", [RuntimeError, KeyboardInterrupt])
-@pytest.mark.parametrize(
-    "write",
-    [atomic_write_text, lambda path, text: atomic_write_lines(path, [text])],
-    ids=["text", "lines"],
-)
-def test_atomic_writes_clean_temp_when_replace_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error_type: type[BaseException],
-    write: Callable[[Path, str], None],
-) -> None:
-    target = tmp_path / "history.jsonl"
-    target.write_text("kept\n", encoding="utf-8")
-
-    def fail_replace(*_args: object, **_kwargs: object) -> None:
-        raise error_type("replace failed")
-
-    monkeypatch.setattr("nanobot.utils.atomic_file.replace_atomic", fail_replace)
-
-    with pytest.raises(error_type, match="replace failed"):
-        write(target, "new")
-
-    assert target.read_text(encoding="utf-8") == "kept\n"
-    assert list(tmp_path.glob("*.tmp")) == []
-
-
-def test_atomic_write_lines_leaves_unrelated_tmp_sibling(tmp_path: Path) -> None:
-    target = tmp_path / "history.jsonl"
-    stale = target.with_name(target.name + ".tmp")
+    # Leaves unrelated .tmp sibling untouched.
+    sibling_dir = tmp_path / "lines_sibling"
+    sibling_dir.mkdir()
+    sibling_target = sibling_dir / "history.jsonl"
+    stale = sibling_target.with_name(sibling_target.name + ".tmp")
     stale.write_text("stale", encoding="utf-8")
-
-    atomic_write_lines(target, ["fresh"])
-
-    assert target.read_text(encoding="utf-8") == "fresh\n"
+    atomic_write_lines(sibling_target, ["fresh"])
+    assert sibling_target.read_text(encoding="utf-8") == "fresh\n"
     assert stale.read_text(encoding="utf-8") == "stale"
 
 
-def test_atomic_write_lines_skips_fsync_when_disabled(
+def test_atomic_record_reader_does_not_block_concurrent_replacement(tmp_path: Path) -> None:
+    from nanobot.utils.atomic_file import _open_snapshot, read_atomic_bytes
+
+    for index, name in enumerate(["status.json", "更新状态-🐈.json"]):
+        case_dir = tmp_path / f"case_{index}"
+        case_dir.mkdir()
+        target = case_dir / name
+        atomic_write_lines(target, ['{"phase":"checking"}'])
+        with _open_snapshot(target) as previous:
+            atomic_write_lines(target, ['{"phase":"stopping"}'])
+            assert previous.read() == b'{"phase":"checking"}\n', name
+            assert read_atomic_bytes(target) == b'{"phase":"stopping"}\n', name
+        assert read_atomic_bytes(target, max_bytes=2) == b'{"', name
+
+
+def test_atomic_writes_clean_temp_when_replace_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = tmp_path / "session.jsonl"
-    fsync_calls: list[int] = []
-    monkeypatch.setattr(atomic_file.os, "fsync", lambda fd: fsync_calls.append(fd))
+    writers: list[tuple[str, Callable[[Path, str], None]]] = [
+        ("text", atomic_write_text),
+        ("lines", lambda path, text: atomic_write_lines(path, [text])),
+    ]
+    for label, write in writers:
+        for error_type in (RuntimeError, KeyboardInterrupt):
+            case_dir = tmp_path / f"{label}_{error_type.__name__}"
+            case_dir.mkdir()
+            target = case_dir / "history.jsonl"
+            target.write_text("kept\n", encoding="utf-8")
 
-    atomic_write_lines(target, ["line"], fsync=False)
+            def fail_replace(*_args: object, _err: type[BaseException] = error_type, **_kwargs: object) -> None:
+                raise _err("replace failed")
 
-    assert target.read_text(encoding="utf-8") == "line\n"
-    assert fsync_calls == []
+            with monkeypatch.context() as mp:
+                mp.setattr("nanobot.utils.atomic_file.replace_atomic", fail_replace)
+                with pytest.raises(error_type, match="replace failed"):
+                    write(target, "new")
+
+            assert target.read_text(encoding="utf-8") == "kept\n", (label, error_type)
+            assert list(case_dir.glob("*.tmp")) == [], (label, error_type)
 
 
-def test_atomic_write_lines_suppresses_directory_permission_error(
+def test_atomic_writes_fsync_options_and_directory_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = tmp_path / "history.jsonl"
-    opened: list[tuple[object, int]] = []
+    """Covers disabled fsync, directory open PermissionError suppression, and directory fsync errors.
+
+    The directory fd is faked in the directory-fsync cases so that path runs where ``os.open``
+    of a directory raises ``PermissionError`` (Windows).
+    """
+    # Skips fsync when disabled.
+    no_fsync_dir = tmp_path / "no_fsync"
+    no_fsync_dir.mkdir()
+    no_fsync_target = no_fsync_dir / "session.jsonl"
+    disabled_fsync_calls: list[int] = []
+    with monkeypatch.context() as mp:
+        mp.setattr(atomic_file.os, "fsync", lambda fd: disabled_fsync_calls.append(fd))
+        atomic_write_lines(no_fsync_target, ["line"], fsync=False)
+    assert no_fsync_target.read_text(encoding="utf-8") == "line\n"
+    assert disabled_fsync_calls == []
+
+    # Suppresses directory PermissionError on os.open.
+    perm_dir = tmp_path / "perm_denied"
+    perm_dir.mkdir()
+    perm_target = perm_dir / "history.jsonl"
+    perm_opened: list[tuple[object, int]] = []
     real_open = atomic_file.os.open
 
     def open_directory(path: object, flags: int, *args: object, **kwargs: object) -> int:
-        opened.append((path, flags))
+        perm_opened.append((path, flags))
         if flags == os.O_RDONLY:
             raise PermissionError("directory open denied")
         return real_open(path, flags, *args, **kwargs)
 
-    monkeypatch.setattr(atomic_file.os, "open", open_directory)
+    with monkeypatch.context() as mp:
+        mp.setattr(atomic_file.os, "open", open_directory)
+        atomic_write_lines(perm_target, ["ok"])
+    assert perm_target.read_text(encoding="utf-8") == "ok\n"
+    assert perm_opened == [(str(atomic_file.io_path(perm_dir)), os.O_RDONLY)]
 
-    atomic_write_lines(target, ["ok"])
+    # Only unsupported directory fsync errors are ignored; descriptors always close.
+    writers: list[tuple[str, Callable[[Path, str], None], str]] = [
+        ("text", atomic_write_text, "ok"),
+        ("lines", lambda path, text: atomic_write_lines(path, [text]), "ok\n"),
+    ]
+    for label, write, expected_content in writers:
+        for error_number in (errno.EINVAL, errno.EIO):
+            case_dir = tmp_path / f"{label}_{error_number}"
+            case_dir.mkdir()
+            target = case_dir / "session.jsonl"
+            directory_fd = 12345
+            fsync_calls = 0
+            real_fsync = atomic_file.os.fsync
+            real_close = atomic_file.os.close
+            opened: list[tuple[object, int]] = []
+            closed: list[int] = []
 
-    assert target.read_text(encoding="utf-8") == "ok\n"
-    assert opened == [(str(atomic_file.io_path(tmp_path)), os.O_RDONLY)]
+            def tracking_open(
+                path: object,
+                flags: int,
+                *args: object,
+                _opened: list[tuple[object, int]] = opened,
+                **kwargs: object,
+            ) -> int:
+                if flags == os.O_RDONLY:
+                    _opened.append((path, directory_fd))
+                    return directory_fd
+                return real_open(path, flags, *args, **kwargs)
 
+            def tracking_close(fd: int, _closed: list[int] = closed) -> None:
+                _closed.append(fd)
+                if fd != directory_fd:
+                    real_close(fd)
 
-@pytest.mark.parametrize("error_number", [errno.EINVAL, errno.EIO], ids=["unsupported", "io-error"])
-@pytest.mark.parametrize(
-    ("write", "expected_content"),
-    [(atomic_write_text, "ok"), (lambda path, text: atomic_write_lines(path, [text]), "ok\n")],
-    ids=["text", "lines"],
-)
-def test_atomic_writes_directory_fsync_errors(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error_number: int,
-    write: Callable[[Path, str], None], expected_content: str,
-) -> None:
-    """Only unsupported directory fsync errors are ignored; descriptors always close.
+            def fsync_then_error(fd: int, _errno: int = error_number) -> None:
+                nonlocal fsync_calls
+                fsync_calls += 1
+                if fsync_calls == 1:
+                    real_fsync(fd)
+                    return
+                raise OSError(_errno, "directory fsync failed")
 
-    The directory fd is faked so this path runs where ``os.open`` of a directory
-    raises ``PermissionError`` (Windows). That suppress path has its own test.
-    """
-    target = tmp_path / "session.jsonl"
-    directory_fd = 12345
-    fsync_calls = 0
-    real_fsync = atomic_file.os.fsync
-    real_open = atomic_file.os.open
-    real_close = atomic_file.os.close
-    opened: list[tuple[object, int]] = []
-    closed: list[int] = []
+            with monkeypatch.context() as mp:
+                mp.setattr(atomic_file.os, "open", tracking_open)
+                mp.setattr(atomic_file.os, "close", tracking_close)
+                mp.setattr(atomic_file.os, "fsync", fsync_then_error)
 
-    def tracking_open(path: object, flags: int, *args: object, **kwargs: object) -> int:
-        if flags == os.O_RDONLY:
-            opened.append((path, directory_fd))
-            return directory_fd
-        return real_open(path, flags, *args, **kwargs)
+                if error_number == errno.EINVAL:
+                    write(target, "ok")
+                else:
+                    with pytest.raises(OSError) as exc_info:
+                        write(target, "ok")
+                    assert exc_info.value.errno == error_number
 
-    def tracking_close(fd: int) -> None:
-        closed.append(fd)
-        if fd != directory_fd:
-            real_close(fd)
-
-    def fsync_then_error(fd: int) -> None:
-        nonlocal fsync_calls
-        fsync_calls += 1
-        if fsync_calls == 1:
-            real_fsync(fd)
-            return
-        raise OSError(error_number, "directory fsync failed")
-
-    monkeypatch.setattr(atomic_file.os, "open", tracking_open)
-    monkeypatch.setattr(atomic_file.os, "close", tracking_close)
-    monkeypatch.setattr(atomic_file.os, "fsync", fsync_then_error)
-
-    if error_number == errno.EINVAL:
-        write(target, "ok")
-    else:
-        with pytest.raises(OSError) as exc_info:
-            write(target, "ok")
-        assert exc_info.value.errno == error_number
-
-    assert target.read_text(encoding="utf-8") == expected_content
-    assert fsync_calls == 2
-    assert opened == [(str(atomic_file.io_path(tmp_path)), directory_fd)]
-    assert closed == [directory_fd]
+            assert target.read_text(encoding="utf-8") == expected_content, (label, error_number)
+            assert fsync_calls == 2, (label, error_number)
+            assert opened == [(str(atomic_file.io_path(case_dir)), directory_fd)], (label, error_number)
+            assert closed == [directory_fd], (label, error_number)

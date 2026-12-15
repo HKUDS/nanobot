@@ -33,5 +33,5 @@ Preserve locale keys, interpolation variables and their occurrences, formatting 
 
 - Review an original-copy → new-copy table. List existing detailed rules separately when useful, and identify any unresolved meaning instead of guessing.
 - Compare against the PR base: a copy-only change should contain existing string replacements and necessary updates to existing test selectors or copy assertions. Confirm that no locale keys or UI behavior were added or removed.
-- Check the supported locale inventory, key structure, interpolation occurrences, and preserved prompts. Review semantics as well as structural parity.
+- The [common](../webui/src/tests/i18n.test.tsx) and [channel](../webui/src/tests/channel-locale-registry.test.ts) locale tests compare translations to English. A passing comparison does not prove the English source, translations, or prompts kept their meaning.
 - Update tests that look for changed labels without weakening their behavior assertions or changing unrelated fixture text. Run the relevant existing localization and interface tests, lint, and build checks for the affected surface. Follow [test selection guidance](simplify.md) and [verification evidence guidance](workflow.md); do not add tests solely to prove that words changed.

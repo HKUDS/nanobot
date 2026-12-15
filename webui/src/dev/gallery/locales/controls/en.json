@@ -501,9 +501,7 @@
     "error": "Could not get version information. Try again.",
     "state": "Version state",
     "selectedLink": "GitHub link selected",
-    "preferenceSaved": "Sample preference saved; nothing will be installed or restarted.",
-    "updateRequested": "Update review selected; this preview does not install or restart anything.",
-    "dismissed": "Update notice dismissed"
+    "updateRequested": "Update review selected; this preview does not install or restart anything."
   },
   "appearance": {
     "title": "Appearance preferences",

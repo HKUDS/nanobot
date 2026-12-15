@@ -48,7 +48,6 @@ export type ChannelUiContribution = {
   Panel?: ComponentType<ChannelPluginPanelProps>;
   HelpContent?: ComponentType<ChannelPluginHelpProps>;
   ConnectFlow?: ComponentType<ChannelPluginConnectFlowProps>;
-  canConnectBeforeConfigured?: boolean;
 };
 
 export type RegisteredChannelUiContribution = {

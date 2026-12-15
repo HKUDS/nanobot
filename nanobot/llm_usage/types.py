@@ -1,7 +1,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Any, Literal, cast
+
+# The constructor validates every numeric field, including data read from disk.
+_COUNTERS = (
+    "input_tokens", "output_tokens", "total_tokens", "reported_tokens", "estimated_tokens",
+    "generation_ms", "measured_output_tokens", "ttft_ms", "timed_requests", "request_count",
+)
+_OPTIONAL_COUNTS = ("cache_read_tokens", "cache_write_tokens", "context_tokens")
+_SERIALIZED_FIELDS = frozenset((*_COUNTERS, *_OPTIONAL_COUNTS, "source"))
+
+
+def _nonnegative_integer(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,37 +45,12 @@ class LLMUsage:
     request_count: int = 0
 
     def __post_init__(self) -> None:
-        token_fields = {
-            "input_tokens": self.input_tokens,
-            "output_tokens": self.output_tokens,
-            "total_tokens": self.total_tokens,
-            "reported_tokens": self.reported_tokens,
-            "estimated_tokens": self.estimated_tokens,
-            "generation_ms": self.generation_ms,
-            "measured_output_tokens": self.measured_output_tokens,
-            "ttft_ms": self.ttft_ms,
-            "timed_requests": self.timed_requests,
-            "request_count": self.request_count,
-        }
-        for name, value in token_fields.items():
-            runtime_value = cast(object, value)
-            if (
-                not isinstance(runtime_value, int)
-                or isinstance(runtime_value, bool)
-                or runtime_value < 0
-            ):
+        for name in _COUNTERS:
+            if not _nonnegative_integer(getattr(self, name)):
                 raise ValueError(f"{name} must be a non-negative integer")
-        for name, value in (
-            ("cache_read_tokens", self.cache_read_tokens),
-            ("cache_write_tokens", self.cache_write_tokens),
-            ("context_tokens", self.context_tokens),
-        ):
-            runtime_value = cast(object, value)
-            if runtime_value is not None and (
-                not isinstance(runtime_value, int)
-                or isinstance(runtime_value, bool)
-                or runtime_value < 0
-            ):
+        for name in _OPTIONAL_COUNTS:
+            value = getattr(self, name)
+            if value is not None and not _nonnegative_integer(value):
                 raise ValueError(f"{name} must be None or a non-negative integer")
 
         visible_total = self.input_tokens + self.output_tokens
@@ -112,6 +99,15 @@ class LLMUsage:
             context_tokens=input_tokens,
             request_count=1,
         )
+
+    @staticmethod
+    def combine(left: LLMUsage | None, right: LLMUsage | None) -> LLMUsage | None:
+        """Accumulate available measurements without inventing an empty request."""
+        if left is None:
+            return right
+        if right is None:
+            return left
+        return left + right
 
     @classmethod
     def empty_request(cls) -> LLMUsage:
@@ -230,60 +226,14 @@ class LLMUsage:
         if not isinstance(value, dict):
             return None
         data = cast(dict[object, object], value)
-        integer_fields = (
-            "input_tokens",
-            "output_tokens",
-            "reported_tokens",
-            "estimated_tokens",
-            "generation_ms",
-            "measured_output_tokens",
-            "ttft_ms",
-            "timed_requests",
-            "request_count",
-        )
-        serialized_fields = {
-            *integer_fields,
-            "total_tokens",
-            "cache_read_tokens",
-            "cache_write_tokens",
-            "context_tokens",
-            "source",
-        }
-        if set(data) != serialized_fields:
+        if data.keys() != _SERIALIZED_FIELDS:
             return None
-        if any(
-            not isinstance(item := data.get(name), int) or isinstance(item, bool)
-            for name in integer_fields
-        ):
-            return None
-        cache_read = data.get("cache_read_tokens")
-        cache_write = data.get("cache_write_tokens")
-        context_tokens = data.get("context_tokens")
-        total = data.get("total_tokens")
-        source = data.get("source")
-        if any(
-            item is not None and (not isinstance(item, int) or isinstance(item, bool))
-            for item in (cache_read, cache_write, context_tokens)
-        ) or not isinstance(total, int) or isinstance(total, bool):
-            return None
+        # The exact-key check protects the constructor signature; __post_init__
+        # checks the incoming values and the relationships among token counts.
+        fields = dict(cast(dict[str, Any], data))
+        source = fields.pop("source")
         try:
-            usage = cls(
-                input_tokens=cast(int, data["input_tokens"]),
-                output_tokens=cast(int, data["output_tokens"]),
-                total_tokens=total,
-                cache_read_tokens=cast(int | None, cache_read),
-                cache_write_tokens=cast(int | None, cache_write),
-                reported_tokens=cast(int, data["reported_tokens"]),
-                estimated_tokens=cast(int, data["estimated_tokens"]),
-                generation_ms=cast(int, data["generation_ms"]),
-                measured_output_tokens=cast(int, data["measured_output_tokens"]),
-                ttft_ms=cast(int, data["ttft_ms"]),
-                timed_requests=cast(int, data["timed_requests"]),
-                context_tokens=cast(int | None, context_tokens),
-                request_count=cast(int, data["request_count"]),
-            )
-        except (KeyError, ValueError):
+            usage = cls(**fields)
+        except ValueError:
             return None
-        if source != usage.source:
-            return None
-        return usage
+        return usage if source == usage.source else None

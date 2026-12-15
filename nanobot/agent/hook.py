@@ -23,6 +23,7 @@ class AgentHookContext:
     tool_calls: list[ToolCallRequest] = field(default_factory=list)
     tool_results: list[Any] = field(default_factory=list)
     tool_events: list[dict[str, str]] = field(default_factory=list)
+    tool_batch_id: str | None = None
     streamed_content: bool = False
     # Raw segments observed this round, retained only if its terminal response fails.
     streamed_content_parts: list[str] = field(default_factory=list, repr=False)
@@ -47,6 +48,7 @@ class AgentRunHookContext:
     tool_events: list[dict[str, str]] = field(default_factory=list)
     had_injections: bool = False
     exception: BaseException | None = None
+    failure_error_kind: str | None = None
 
 
 @dataclass(slots=True)
@@ -323,6 +325,7 @@ class SDKCaptureHook(AgentHook):
         self.usage: LLMUsage | None = None
         self.stop_reason: str | None = None
         self.error: str | None = None
+        self.failure_error_kind: str | None = None
         self.tool_events: list[dict[str, str]] = []
         self.had_injections: bool = False
 
@@ -343,3 +346,4 @@ class SDKCaptureHook(AgentHook):
         self.error = context.error
         self.tool_events = list(context.tool_events)
         self.had_injections = context.had_injections
+        self.failure_error_kind = context.failure_error_kind

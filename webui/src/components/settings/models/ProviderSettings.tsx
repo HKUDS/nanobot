@@ -1,29 +1,31 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import {
   ChevronDown,
   ChevronLeft,
   Clipboard,
-  Eye,
-  EyeOff,
   ExternalLink,
   Globe2,
-  Loader2,
-  Pencil,
   Plus,
   Zap,
-} from "lucide-react";
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import type { ProviderOperation } from "@/components/settings/models/useModelSettingsState";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
+import { ProviderEndpointPicker } from "@/components/settings/models/ProviderEndpointPicker";
 import { ProviderSearchList } from "@/components/settings/models/ProviderSearchList";
-export { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
+import { ApiKeyField } from "@/components/settings/shared/ApiKeyField";
 import { CapabilityInstallNotice } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ModelAPIControl } from "@/components/settings/models/ModelAPIControl";
 import { ProviderAPIControl } from "@/components/settings/models/ProviderAPIControl";
 import { Button } from "@/components/ui/button";
+import { PersistentToast, type ToastNotice } from "@/components/ui/toast";
+import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon, SlideSwap } from "@/components/ui/motion-primitives";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
 import {
@@ -48,61 +50,59 @@ import { ProviderParameterFields } from "@/components/settings/models/ProviderPa
 import {
   CUSTOM_PROVIDER_CREATION_KEY,
   emptyCustomProviderDraft,
+  selectedEndpoint,
   parseProviderObject,
   providerFormFromRow,
   providerJsonValue,
+  providerSetupChoices,
   type CustomProviderDraft,
   type ProviderAdvancedField,
   type ProviderForm,
 } from "@/components/settings/models/providerForm";
-export type { CustomProviderDraft, ProviderForm } from "@/components/settings/models/providerForm";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import type {
   NanobotFeaturesPayload,
   ModelAPIConfig,
+  ProviderConnectionTestPayload,
+  ProviderConnectionTestRequest,
   ProviderOAuthAuthorizationRequired,
   SettingsPayload,
 } from "@/lib/types";
+import {
+  applyProviderRequestOption,
+  isProviderRequestOptionEnabled,
+  providerRequestOptions,
+  type ProviderRequestOptionId,
+  type ProviderRequestOptionSpec,
+} from "../../../../../packages/client-events/provider-catalog";
 
 const OAUTH_PROXY_PROVIDERS = new Set(["openai_codex", "xai_grok"]);
-type ProviderRequestOption = {
-  kind: "priority" | "hosted_tool";
+const PROVIDER_REQUEST_OPTION_COPY: Record<ProviderRequestOptionId, {
   titleKey: string;
   title: string;
   helpKey: string;
   help: string;
-  toolType?: "web_search" | "x_search";
-  defaultEnabled?: boolean;
-  forceResponses?: boolean;
-};
-const PROVIDER_REQUEST_OPTIONS: Partial<Record<string, ProviderRequestOption[]>> = {
-  openai_codex: [{
-    kind: "priority",
+}> = {
+  codex_fast: {
     titleKey: "settings.providers.capabilityFastMode",
     title: "Fast",
     helpKey: "settings.providers.capabilityFastModeHelp",
     help: "Faster responses, increased usage.",
-  }],
-  openai: [{
-    kind: "hosted_tool",
+  },
+  openai_search: {
     titleKey: "settings.providers.capabilityOpenAISearch",
     title: "OpenAI web search",
     helpKey: "settings.providers.capabilityOpenAISearchHelp",
     help: "Allow compatible Responses API models to search the web. Search activity appears in chat.",
-    toolType: "web_search",
-    forceResponses: true,
-  }],
-  xai_grok: [{
-    kind: "hosted_tool",
+  },
+  grok_x_search: {
     titleKey: "settings.providers.capabilityXSearch",
     title: "X Search",
     helpKey: "settings.providers.capabilityXSearchHelp",
     help: "Allow supported Grok models to use xAI-hosted X Search. Search activity appears in chat.",
-    toolType: "x_search",
-    defaultEnabled: true,
-  }],
+  },
 };
 const CUSTOM_PROVIDER_ADVANCED_FIELDS: ProviderAdvancedField[] = [
   "extra_headers",
@@ -112,56 +112,59 @@ const CUSTOM_PROVIDER_ADVANCED_FIELDS: ProviderAdvancedField[] = [
   "thinking_style",
 ];
 
-function isHostedSearchTool(tool: unknown, toolType: "web_search" | "x_search"): boolean {
-  if (!tool || typeof tool !== "object" || Array.isArray(tool)) return false;
-  const configuredType = (tool as Record<string, unknown>).type;
-  if (typeof configuredType !== "string") return false;
-  return configuredType === toolType
-    || (toolType === "web_search" && configuredType.startsWith("web_search_"));
-}
-
-function hasHostedSearchTool(value: unknown, toolType: "web_search" | "x_search"): boolean {
-  return Array.isArray(value) && value.some((tool) => isHostedSearchTool(tool, toolType));
-}
-
-function providerRequestOptionEnabled(
-  option: ProviderRequestOption,
-  extraBody: Record<string, unknown>,
-): boolean {
-  if (option.kind === "priority") return extraBody.service_tier === "priority";
-  if (Object.prototype.hasOwnProperty.call(extraBody, "tools")) {
-    return hasHostedSearchTool(extraBody.tools, option.toolType!);
-  }
-  return option.defaultEnabled === true;
-}
-
 function updateProviderRequestOption(
-  option: ProviderRequestOption,
+  option: ProviderRequestOptionSpec,
   enabled: boolean,
   form: ProviderForm,
 ): Partial<ProviderForm> {
-  const extraBody = { ...(parseProviderObject(form.extraBody) ?? {}) };
-  if (option.kind === "priority") {
-    if (enabled) extraBody.service_tier = "priority";
-    else if (extraBody.service_tier === "priority") delete extraBody.service_tier;
-  } else {
-    const toolType = option.toolType!;
-    const tools = Array.isArray(extraBody.tools)
-      ? extraBody.tools.filter((tool) => !isHostedSearchTool(tool, toolType))
-      : [];
-    if (enabled) tools.push({ type: toolType });
-    if (tools.length || option.defaultEnabled) {
-      extraBody.tools = tools;
-    } else {
-      delete extraBody.tools;
-    }
-  }
+  const applied = applyProviderRequestOption(option, parseProviderObject(form.extraBody), enabled);
   return {
-    extraBody: providerJsonValue(extraBody),
-    ...(option.forceResponses && enabled
+    extraBody: providerJsonValue(applied.extraBody),
+    ...(applied.forceResponses
       ? { api: { supported_apis: ["responses"], preferred_api: "responses" } satisfies ModelAPIConfig }
       : {}),
   };
+}
+
+function ProviderApiKeyLabel({ optional }: { optional: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <span className="flex items-center justify-between gap-2 px-3 text-[12px] font-medium text-muted-foreground">
+      <span>{t("settings.byok.apiKey")}</span>
+      {optional ? (
+        <span className="font-normal text-muted-foreground/80">
+          {t("settings.providers.optional", { defaultValue: "Optional" })}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function ProviderTestConnectionButton({
+  testing,
+  disabled,
+  onClick,
+}: {
+  testing: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      onClick={onClick}
+      disabled={disabled || testing}
+      className="mr-auto rounded-full"
+    >
+      {testing ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
+      {testing
+        ? t("settings.providers.testingConnection", { defaultValue: "Testing..." })
+        : t("settings.providers.testConnection", { defaultValue: "Test connection" })}
+    </Button>
+  );
 }
 
 export function ProviderOAuthLoginDialog({
@@ -191,6 +194,8 @@ export function ProviderOAuthLoginDialog({
   const expectsCallbackUrl = flow?.completion_input === "callback_url";
   const isDeviceCode = flow?.completion_input === "device_code";
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [attemptedFlow, setAttemptedFlow] = useState<typeof flow>(null);
+  const missingResponse = Boolean(flow && attemptedFlow === flow && !authorizationResponse.trim());
   const inputId = expectsCallbackUrl ? "provider-oauth-callback" : "provider-oauth-code";
   const inputLabel = expectsCallbackUrl
     ? t("settings.oauth.callbackUrl")
@@ -208,6 +213,8 @@ export function ProviderOAuthLoginDialog({
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
+            if (completing || isDeviceCode || !flow) return;
+            if (!authorizationResponse.trim()) { setAttemptedFlow(flow); document.getElementById(inputId)?.focus(); return; }
             onComplete();
           }}
         >
@@ -229,7 +236,7 @@ export function ProviderOAuthLoginDialog({
             {expectsCallbackUrl && remoteBrowserAccess ? (
               <Clipboard className="h-3.5 w-3.5 shrink-0" aria-hidden />
             ) : (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+              <LoadingRing className="h-3.5 w-3.5 shrink-0" />
             )}
             <span>
               {isDeviceCode
@@ -257,8 +264,10 @@ export function ProviderOAuthLoginDialog({
                     setCopiedCode(flow.flow_id);
                   }
                 }}>
-                  <Clipboard className="mr-2 h-4 w-4" aria-hidden />
-                  {copiedCode === flow?.flow_id ? t("code.copied") : t("code.copy")}
+                  <MorphCopyIcon icon={Clipboard} copied={copiedCode === flow?.flow_id} className="mr-2 h-4 w-4" />
+                  <BlurMorph contentKey={copiedCode === flow?.flow_id ? "copied" : "copy"} inline>
+                    {copiedCode === flow?.flow_id ? t("code.copied") : t("code.copy")}
+                  </BlurMorph>
                 </Button>
               </div>
             </div>
@@ -271,7 +280,7 @@ export function ProviderOAuthLoginDialog({
             </label>
             {expectsCallbackUrl ? (
               <Textarea
-                id={inputId}
+                id={inputId} aria-invalid={missingResponse} aria-describedby={missingResponse ? `${inputId}-error` : undefined}
                 value={authorizationResponse}
                 onChange={(event) => onAuthorizationResponseChange(event.target.value)}
                 placeholder={t("settings.oauth.callbackUrlPlaceholder")}
@@ -282,7 +291,7 @@ export function ProviderOAuthLoginDialog({
               />
             ) : (
               <Input
-                id={inputId}
+                id={inputId} aria-invalid={missingResponse} aria-describedby={missingResponse ? `${inputId}-error` : undefined}
                 value={authorizationResponse}
                 onChange={(event) => onAuthorizationResponseChange(event.target.value)}
                 placeholder={inputLabel}
@@ -292,10 +301,11 @@ export function ProviderOAuthLoginDialog({
               />
             )}
           </div>}
+          {missingResponse && <p id={`${inputId}-error`} role="alert" className="text-xs leading-5 text-destructive">{t("common.enterField", { field: inputLabel, defaultValue: "Enter {{field}}." })}</p>}
           {error ? (
             <p
               role="alert"
-              className="rounded-control border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-[12px] text-destructive"
+              className="text-xs leading-5 text-destructive"
             >
               {error}
             </p>
@@ -309,7 +319,7 @@ export function ProviderOAuthLoginDialog({
                 ? t("settings.oauth.openChatGPT")
                 : t("settings.oauth.signIn")}
             </Button>
-            {!isDeviceCode ? <Button type="submit" disabled={!authorizationResponse.trim() || completing}>
+            {!isDeviceCode ? <Button type="submit" disabled={completing}>
               {completing ? t("settings.oauth.signingIn") : t("settings.oauth.finishSignIn")}
             </Button> : null}
           </DialogFooter>
@@ -331,8 +341,7 @@ function ProviderRequestOptions({
   onChange: (value: Partial<ProviderForm>) => void;
 }) {
   const { t } = useTranslation();
-  const options = (PROVIDER_REQUEST_OPTIONS[providerName] ?? [])
-    .filter((option) => !option.forceResponses || apiConfigurable);
+  const options = providerRequestOptions(providerName, apiConfigurable);
   if (options.length === 0) return null;
   const extraBody = parseProviderObject(form.extraBody) ?? {};
 
@@ -341,13 +350,14 @@ function ProviderRequestOptions({
   return (
     <div className="overflow-hidden rounded-floating border border-border/45 bg-background/75">
       {options.map((option) => {
-        const title = tx(option.titleKey, option.title);
+        const copy = PROVIDER_REQUEST_OPTION_COPY[option.id];
+        const title = tx(copy.titleKey, copy.title);
         const Icon = option.kind === "priority" ? Zap : Globe2;
-        const checked = providerRequestOptionEnabled(option, extraBody);
+        const checked = isProviderRequestOptionEnabled(option, extraBody);
         return (
           <div
-            key={option.titleKey}
-            className="flex items-center justify-between gap-4 rounded-control px-4 py-3 transition-colors settings-hover focus-within:bg-sidebar-accent/60"
+            key={copy.titleKey}
+            className="flex items-center justify-between gap-4 px-4 py-3"
           >
             <div className="flex min-w-0 items-center gap-3">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted/70 text-muted-foreground">
@@ -356,12 +366,12 @@ function ProviderRequestOptions({
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-foreground">
                   {option.kind === "priority"
-                    ? <SettingsHint description={tx(option.helpKey, option.help)}>{title}</SettingsHint>
+                    ? <SettingsHint description={tx(copy.helpKey, copy.help)}>{title}</SettingsHint>
                     : title}
                 </div>
                 {option.kind !== "priority" ? (
                   <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">
-                    {tx(option.helpKey, option.help)}
+                    {tx(copy.helpKey, copy.help)}
                   </p>
                 ) : null}
               </div>
@@ -442,7 +452,7 @@ function ProviderAdvancedOptions({
                     <Button
                       type="button"
                       variant="outline"
-                      className="h-9 w-full justify-between rounded-full px-3 text-[13px]"
+                      className="h-9 w-full justify-between rounded-full ps-4 pe-3 text-[13px]"
                     >
                       <span className="font-mono text-[12px]">
                         {thinkingStyleOptions.find(
@@ -550,6 +560,7 @@ export function ProvidersSettings({
   onChangeProviderForm,
   onSaveProvider,
   onCreateCustomProvider,
+  onTestProvider,
   providerOperation,
   onProviderOAuthLogin,
   onProviderOAuthLogout,
@@ -575,6 +586,7 @@ export function ProvidersSettings({
   onChangeProviderForm: (provider: string, value: Partial<ProviderForm>) => void;
   onSaveProvider: (provider: string) => Promise<boolean>;
   onCreateCustomProvider: (draft: CustomProviderDraft) => Promise<SettingsPayload | null>;
+  onTestProvider?: (params: ProviderConnectionTestRequest) => Promise<ProviderConnectionTestPayload | null>;
   providerOperation?: ProviderOperation | null;
   onProviderOAuthLogin: (provider: string) => void;
   onProviderOAuthLogout: (provider: string) => void;
@@ -584,24 +596,89 @@ export function ProvidersSettings({
   const [view, setView] = useState<ProviderSettingsView>(() => entry.kind === "edit"
     ? { kind: "provider", name: entry.provider, adding: false }
     : { kind: entry.kind === "manage" ? "list" : "picker" });
+  const [stepDirection, setStepDirection] = useState(1);
+  const navigateView = (next: ProviderSettingsView, direction: number) => {
+    setStepDirection(direction);
+    setView(next);
+  };
   const lastProvider = useRef<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const scrollTop = useRef({ list: 0, picker: 0 });
+  const lastChoice = useRef<string>();
+  useLayoutEffect(() => {
+    if (listRef.current && (view.kind === "list" || view.kind === "picker")) {
+      listRef.current.scrollTop = scrollTop.current[view.kind];
+    }
+  }, [view.kind]);
   const [providerSearch, setProviderSearch] = useState("");
   const [customProviderKeyVisible, setCustomProviderKeyVisible] = useState(false);
   const [customProviderDraft, setCustomProviderDraft] = useState<CustomProviderDraft>(
     emptyCustomProviderDraft,
   );
-  const configuredProviders = settings.providers.filter((provider) => provider.configured);
-  const unconfiguredProviders = useMemo(
-    () =>
-      settings.providers.filter(
-        (provider) => !provider.configured && provider.name !== "custom",
-      ),
-    [settings.providers],
+  const [providerTesting, setProviderTesting] = useState(false);
+  const [providerTestResult, setProviderTestResult] = useState<Pick<ToastNotice, "tone" | "message"> | null>(null);
+  const testRequestIdRef = useRef(0);
+  const clearTestResult = () => {
+    testRequestIdRef.current += 1;
+    setProviderTesting(false);
+    setProviderTestResult(null);
+  };
+  const runConnectionTest = async (form: ProviderForm, provider?: SettingsPayload["providers"][number]) => {
+    if (!onTestProvider || providerTesting || providerSaving) return;
+    const requestId = ++testRequestIdRef.current;
+    setProviderTestResult(null);
+    setProviderTesting(true);
+    try {
+      const savedBase = (provider?.api_base || provider?.default_api_base || "").replace(/\/+$/, "");
+      const nextBase = (form.apiBase.trim() || provider?.default_api_base || "").replace(/\/+$/, "");
+      const clearOptionalKey = !!provider?.api_key_hint
+        && !(provider.api_key_required ?? true)
+        && nextBase !== savedBase
+        && !form.apiKey.trim();
+      const result = await onTestProvider({
+        provider: provider?.name ?? "custom",
+        apiKey: form.apiKey.trim() || (clearOptionalKey ? "" : undefined),
+        apiBase: form.apiBase.trim(),
+        api: !provider || provider.provider_api_configurable ? form.api : undefined,
+        use_proxy: form.useProxy,
+        extraHeaders: form.extraHeaders.trim(),
+        extraQuery: form.extraQuery.trim(),
+      });
+      if (testRequestIdRef.current !== requestId || !result) return;
+      const message = result.verification ? t(`settings.providers.connectionTest.${result.verification}`)
+        : result.ok ? (result.model_count > 0
+          ? t("settings.providers.connectionSucceededModels", { count: result.model_count })
+          : t("settings.providers.connectionSucceeded"))
+        : t("settings.providers.connectionFailed");
+      setProviderTestResult({
+        tone: result.verification === "reachable" ? "info" : result.ok ? "success" : "error",
+        message,
+      });
+    } catch {
+      if (testRequestIdRef.current !== requestId) return;
+      setProviderTestResult({ tone: "error", message: t("settings.providers.connectionTest.failed") });
+    } finally {
+      if (testRequestIdRef.current === requestId) setProviderTesting(false);
+    }
+  };
+  const connectionNotice = (
+    <AnimatedPresencePanel open={!!providerTestResult}>
+      {providerTestResult ? (
+        <div className="[&_[role=alert]]:whitespace-normal [&_[role=status]]:whitespace-normal">
+          <PersistentToast {...providerTestResult} />
+        </div>
+      ) : null}
+    </AnimatedPresencePanel>
   );
+  const configuredProviders = settings.providers.filter((provider) => provider.configured);
+  const unconfiguredProviders = useMemo(() => providerSetupChoices(settings.providers), [settings.providers]);
   const customProviderSaving = providerSaving === CUSTOM_PROVIDER_CREATION_KEY;
   const selectedProvider = view.kind === "provider"
     ? settings.providers.find((provider) => provider.name === view.name)
     : null;
+  const setupChoice = view.kind === "provider" && view.adding
+    ? unconfiguredProviders.find((choice) => choice.variants.some((row) => row.name === view.name))
+    : undefined;
   useEffect(() => {
     if (view.kind === "provider" && view.adding && selectedProvider?.auth_type === "oauth"
       && selectedProvider.configured && !providerSaving && onProviderAdded) {
@@ -611,26 +688,31 @@ export function ProvidersSettings({
     }
   }, [view, selectedProvider?.auth_type, selectedProvider?.configured, providerSaving, onProviderAdded, onResetProviderDraft, onClose]);
   const closePanel = () => {
+    clearTestResult();
     if (view.kind === "provider") onResetProviderDraft(view.name);
     onClose();
   };
   const returnToOrigin = () => {
-    if (entry.kind === "manage") setView({ kind: "list" });
+    clearTestResult();
+    if (entry.kind === "manage") navigateView({ kind: "list" }, -1);
     else onClose();
   };
   const returnFromEditor = () => {
+    clearTestResult();
     if (view.kind === "provider") onResetProviderDraft(view.name);
     returnToOrigin();
   };
   const goBack = () => {
+    clearTestResult();
     if (view.kind === "provider") onResetProviderDraft(view.name);
-    setView({ kind: view.kind === "custom" || (view.kind === "provider" && view.adding)
-      ? "picker" : "list" });
+    navigateView({ kind: view.kind === "custom" || (view.kind === "provider" && view.adding)
+      ? "picker" : "list" }, -1);
   };
   const editProvider = (provider: string, adding: boolean) => {
+    clearTestResult();
     lastProvider.current = provider;
     onResetProviderDraft(provider);
-    setView({ kind: "provider", name: provider, adding });
+    navigateView({ kind: "provider", name: provider, adding }, 1);
   };
   const saveProvider = async (provider: string) => {
     if (await onSaveProvider(provider)) {
@@ -640,9 +722,10 @@ export function ProvidersSettings({
     }
   };
   const beginCustomProviderCreation = () => {
+    clearTestResult();
     setCustomProviderDraft(emptyCustomProviderDraft());
     setCustomProviderKeyVisible(false);
-    setView({ kind: "custom" });
+    navigateView({ kind: "custom" }, 1);
   };
   const saveCustomProvider = async () => {
     if (customProviderSaving) return;
@@ -655,16 +738,49 @@ export function ProvidersSettings({
   };
   const renderProviderForm = (provider: SettingsPayload["providers"][number]) => {
     const form = providerForms[provider.name] ?? providerFormFromRow(provider);
+    const savedForm = providerFormFromRow(provider);
+    const changedFields = (Object.keys(savedForm) as Array<keyof ProviderForm>).filter(key =>
+      key === "api" ? JSON.stringify(form.api) !== JSON.stringify(savedForm.api) : form[key] !== savedForm[key]);
+    const unchanged = provider.configured && !changedFields.length;
     const saving = providerSaving === provider.name;
     const isOauthProvider = provider.auth_type === "oauth";
     const oauthAuthenticated = provider.configured;
     const supportsOauthAdvancedSettings =
       isOauthProvider && OAUTH_PROXY_PROVIDERS.has(provider.name);
     const keyVisible = !!visibleProviderKeys[provider.name];
-    const editingKey = !provider.api_key_hint || !!editingProviderKeys[provider.name];
     const apiKeyRequired = provider.api_key_required ?? true;
     const apiKey = form.apiKey.trim();
     const apiBase = form.apiBase.trim();
+    const destinationChanged = !!provider.api_key_hint &&
+      (apiBase || provider.default_api_base || "").replace(/\/+$/, "") !== savedForm.apiBase.replace(/\/+$/, "");
+    const needsNewKey = destinationChanged && apiKeyRequired && !apiKey;
+    const editingKey = destinationChanged || !!apiKey || !provider.api_key_hint || !!editingProviderKeys[provider.name];
+    const endpoints = provider.endpoint_presets;
+    const endpoint = endpoints && selectedEndpoint(endpoints, apiBase);
+    const variants = setupChoice?.variants ?? [provider];
+    const choices = endpoints?.protocol ? endpoints.choices
+      : variants.flatMap((row) => row.endpoint_presets?.choices ?? []);
+    const changeVariant = (name: string, apiBase?: string) => {
+      const next = setupChoice?.variants.find((row) => row.name === name);
+      if (!next?.endpoint_presets || next.name === provider.name || saving) return;
+      const mappedBase = apiBase ?? next.endpoint_presets.choices.find((choice) =>
+        choice.region === endpoint?.region && choice.plan === endpoint.plan)?.api_base;
+      // Only carry draft edits. Each adapter may already have its own headers and proxy settings.
+      const edits = Object.fromEntries(changedFields.map((key) => [key, form[key]]));
+      onResetProviderDraft(provider.name);
+      editProvider(next.name, true);
+      onChangeProviderForm(next.name, {
+        ...edits,
+        ...(mappedBase && { apiBase: mappedBase }),
+      });
+    };
+    const changeEndpoint = (apiBase: string) => {
+      clearTestResult();
+      const target = !endpoints?.protocol && variants.find((row) =>
+        row.endpoint_presets && selectedEndpoint(row.endpoint_presets, apiBase));
+      if (target && target.name !== provider.name) changeVariant(target.name, apiBase);
+      else onChangeProviderForm(provider.name, { apiBase });
+    };
     const advancedFields = provider.advanced_fields ?? [];
     const oauthSettingsDirty = isOauthProvider && (
       form.useProxy !== (provider.use_proxy ?? false)
@@ -765,7 +881,7 @@ export function ProvidersSettings({
                       className="rounded-full"
                     >
                       {oauthActionBusy ? (
-                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                        <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
                       ) : null}
                       {oauthActionBusy
                         ? tx("settings.oauth.signingIn", "Signing in...")
@@ -795,18 +911,38 @@ export function ProvidersSettings({
                     {t("settings.actions.cancel")}
                   </Button>
                   {supportsOauthAdvancedSettings ? (
-                    <Button size="sm" variant="outline" onClick={() => saveProvider(provider.name)}
-                      disabled={saving || !oauthSettingsDirty} className="rounded-full">
-                      {oauthSettingsSaving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+                    <SettingsSaveButton size="sm" variant="outline" onSave={() => saveProvider(provider.name)}
+                      disabled={saving} reason={!oauthSettingsDirty && t("common.noChanges", "No changes to save.")} className="rounded-full">
+                      {oauthSettingsSaving ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
                       {oauthSettingsSaving
                         ? t("settings.actions.saving")
                         : tx("settings.providers.saveProvider", "Save provider")}
-                    </Button>
+                    </SettingsSaveButton>
                   ) : null}
                 </div>
               </>
             ) : (
               <>
+                {endpoints && choices.length > 1 ? (
+                  <fieldset disabled={saving} className="min-w-0 space-y-4">
+                    <ProviderEndpointPicker choices={choices} selected={endpoint} custom={!!apiBase}
+                      onChange={changeEndpoint} />
+                    {endpoints.protocol && variants.length > 1 ? (
+                      <div className="space-y-1.5">
+                        <span className="block px-3 text-[12px] font-medium text-muted-foreground">
+                          {t("settings.providers.apiProtocol")}
+                        </span>
+                        <SegmentedControl mode="radio" ariaLabel={t("settings.providers.apiProtocol")}
+                          className="w-full" itemClassName="min-h-8 flex-1 text-[13px]"
+                          value={provider.name}
+                          options={variants.map((row) => ({
+                            value: row.name, label: row.endpoint_presets?.protocol,
+                          }))}
+                          onChange={changeVariant} />
+                      </div>
+                    ) : null}
+                  </fieldset>
+                ) : null}
                 {provider.is_custom ? (
                   <label className="block space-y-1.5">
                     <span className="block px-3 text-[12px] font-medium text-muted-foreground">
@@ -822,62 +958,19 @@ export function ProvidersSettings({
                   </label>
                 ) : null}
                 <label className="block space-y-1.5">
-                  <span className="block px-3 text-[12px] font-medium text-muted-foreground">
-                    {t("settings.byok.apiKey")}
-                  </span>
-                  <div className="relative">
-                    {editingKey ? (
-                      <>
-                        <Input
-                          type={keyVisible ? "text" : "password"}
-                          value={form.apiKey}
-                          onChange={(event) =>
-                            onChangeProviderForm(provider.name, { apiKey: event.target.value })
-                          }
-                          placeholder={
-                            provider.api_key_hint
-                              ? t("settings.byok.apiKeyConfiguredPlaceholder")
-                              : t("settings.byok.apiKeyPlaceholder")
-                          }
-                          className="h-9 rounded-full pr-11 text-[13px]"
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => onToggleProviderKey(provider.name)}
-                          aria-label={
-                            keyVisible
-                              ? t("settings.byok.hideApiKey")
-                              : t("settings.byok.showApiKey")
-                          }
-                          className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
-                        >
-                          {keyVisible ? (
-                            <EyeOff className="h-3.5 w-3.5" aria-hidden />
-                          ) : (
-                            <Eye className="h-3.5 w-3.5" aria-hidden />
-                          )}
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <div className="flex h-9 items-center rounded-full border border-input bg-background px-3 pr-11 text-[13px] text-muted-foreground">
-                          {provider.api_key_hint ?? t("settings.byok.configuredKeyHint")}
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => onToggleProviderKeyEditing(provider.name)}
-                          aria-label={t("settings.actions.edit")}
-                          className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden />
-                        </Button>
-                      </>
-                    )}
-                  </div>
+                  <ProviderApiKeyLabel optional={!apiKeyRequired} />
+                  <ApiKeyField value={form.apiKey} hint={destinationChanged ? null : provider.api_key_hint} visible={keyVisible}
+                    onChange={(apiKey) => {
+                      clearTestResult();
+                      onChangeProviderForm(provider.name, { apiKey });
+                    }}
+                    onToggle={() => onToggleProviderKey(provider.name)}
+                    onEdit={editingKey ? undefined : () => onToggleProviderKeyEditing(provider.name)} />
+                  {needsNewKey ? (
+                    <span className="block px-3 text-[12px] text-muted-foreground">
+                      {t("settings.providers.connectionTest.reenter")}
+                    </span>
+                  ) : null}
                 </label>
                 <label className="block space-y-1.5">
                   <span className="block px-3 text-[12px] font-medium text-muted-foreground">
@@ -885,10 +978,9 @@ export function ProvidersSettings({
                   </span>
                   <Input
                     value={form.apiBase}
-                    onChange={(event) =>
-                      onChangeProviderForm(provider.name, { apiBase: event.target.value })
-                    }
-                    placeholder={provider.default_api_base ?? t("settings.byok.apiBasePlaceholder")}
+                    onChange={(event) => changeEndpoint(event.target.value)}
+                    placeholder={endpoints ? t("settings.providers.chooseEndpoint")
+                      : provider.default_api_base ?? t("settings.byok.apiBasePlaceholder")}
                     className="h-9 rounded-full text-[13px]"
                   />
                 </label>
@@ -902,7 +994,10 @@ export function ProvidersSettings({
                   onConfigureProxy={onConfigureProxy}
                   fields={advancedFields}
                   form={form}
-                  onChange={(value) => onChangeProviderForm(provider.name, value)}
+                  onChange={(value) => {
+                    clearTestResult();
+                    onChangeProviderForm(provider.name, value);
+                  }}
                 >
                   {provider.provider_api_configurable && (provider.name === "openai" ? (
                     <ModelAPIControl
@@ -910,16 +1005,25 @@ export function ProvidersSettings({
                       title={t("settings.providers.defaultAPI")}
                       description={t("settings.providers.openaiDefaultAPIDescription")}
                       value={form.api}
-                      onChange={(api) => onChangeProviderForm(provider.name, { api })}
+                      onChange={(api) => { clearTestResult(); onChangeProviderForm(provider.name, { api }); }}
                     />
                   ) : (
                     <ProviderAPIControl
                       value={form.api}
-                      onChange={(api) => onChangeProviderForm(provider.name, { api })}
+                      onChange={(api) => { clearTestResult(); onChangeProviderForm(provider.name, { api }); }}
                     />
                   ))}
                 </ProviderAdvancedOptions>
+                {connectionNotice}
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  {onTestProvider && provider.connection_test_supported ? (
+                    <ProviderTestConnectionButton
+                      testing={providerTesting}
+                      disabled={saving || needsNewKey || (apiKeyRequired && editingKey && !apiKey)
+                        || (!!endpoints?.require_selection && !apiBase) || (!!provider.is_custom && !apiBase)}
+                      onClick={() => void runConnectionTest(form, provider)}
+                    />
+                  ) : null}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -929,16 +1033,15 @@ export function ProvidersSettings({
                   >
                     {t("settings.actions.cancel")}
                   </Button>
-                  <Button
+                  <SettingsSaveButton
                     size="sm"
                     variant="outline"
-                    onClick={() => saveProvider(provider.name)}
-                    disabled={
-                      saving
-                      || missingRequiredApiKey
-                      || missingOptionalCredential
-                      || (provider.is_custom && !form.displayName.trim())
-                    }
+                    onSave={() => saveProvider(provider.name)} disabled={saving || needsNewKey}
+                    reason={unchanged ? t("common.noChanges", "No changes to save.")
+                      : endpoints?.require_selection && !apiBase ? t("settings.providers.chooseEndpoint")
+                      : missingRequiredApiKey ? t("settings.providers.enterApiKey", "Enter an API key.")
+                      : missingOptionalCredential ? t("settings.providers.enterConfiguration", "Enter a credential or configure a provider setting.")
+                      : provider.is_custom && !form.displayName.trim() && t("common.nameRequired", "Enter a name.")}
                     className="rounded-full"
                   >
                     {saving
@@ -946,7 +1049,7 @@ export function ProvidersSettings({
                       : provider.configured
                         ? tx("settings.providers.saveProvider", "Save provider")
                         : tx("settings.providers.addProvider", "Add provider")}
-                  </Button>
+                  </SettingsSaveButton>
                 </div>
               </>
             )}
@@ -981,12 +1084,13 @@ export function ProvidersSettings({
           </span>
           <Input
             value={customProviderDraft.apiBase}
-            onChange={(event) =>
+            onChange={(event) => {
+              clearTestResult();
               setCustomProviderDraft((current) => ({
                 ...current,
                 apiBase: event.target.value,
-              }))
-            }
+              }));
+            }}
             placeholder="https://api.example.com/v1"
             autoCapitalize="none"
             autoComplete="off"
@@ -996,62 +1100,38 @@ export function ProvidersSettings({
           />
         </label>
         <label className="block space-y-1.5">
-          <span className="block px-3 text-[12px] font-medium text-muted-foreground">
-            {t("settings.byok.apiKey")}
-          </span>
-          <div className="relative">
-            <Input
-              type={customProviderKeyVisible ? "text" : "password"}
-              value={customProviderDraft.apiKey}
-              onChange={(event) =>
-                setCustomProviderDraft((current) => ({
-                  ...current,
-                  apiKey: event.target.value,
-                }))
-              }
-              placeholder={t("settings.byok.apiKeyPlaceholder")}
-              autoCapitalize="none"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              className="h-9 rounded-full pr-11 text-[13px]"
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => setCustomProviderKeyVisible((visible) => !visible)}
-              aria-label={
-                customProviderKeyVisible
-                  ? t("settings.byok.hideApiKey")
-                  : t("settings.byok.showApiKey")
-              }
-              className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
-            >
-              {customProviderKeyVisible ? (
-                <EyeOff className="h-3.5 w-3.5" aria-hidden />
-              ) : (
-                <Eye className="h-3.5 w-3.5" aria-hidden />
-              )}
-            </Button>
-          </div>
+          <ProviderApiKeyLabel optional />
+          <ApiKeyField value={customProviderDraft.apiKey} visible={customProviderKeyVisible}
+            autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false}
+            onChange={(apiKey) => {
+              clearTestResult();
+              setCustomProviderDraft((current) => ({ ...current, apiKey }));
+            }}
+            onToggle={() => setCustomProviderKeyVisible((visible) => !visible)} />
         </label>
         <ProviderAdvancedOptions
           onConfigureProxy={onConfigureProxy}
           fields={CUSTOM_PROVIDER_ADVANCED_FIELDS}
           form={customProviderDraft}
-          onChange={(value) =>
-            setCustomProviderDraft((current) => ({ ...current, ...value }))
-          }
+          onChange={(value) => {
+            clearTestResult();
+            setCustomProviderDraft((current) => ({ ...current, ...value }));
+          }}
         >
-          {settings.provider_api_configuration_supported && (
-            <ProviderAPIControl
-              value={customProviderDraft.api}
-              onChange={(api) => setCustomProviderDraft((current) => ({ ...current, api }))}
-            />
-          )}
+          <ProviderAPIControl
+            value={customProviderDraft.api}
+            onChange={(api) => { clearTestResult(); setCustomProviderDraft((current) => ({ ...current, api })); }}
+          />
         </ProviderAdvancedOptions>
-        <div className="flex items-center justify-end gap-2">
+        {connectionNotice}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {onTestProvider ? (
+            <ProviderTestConnectionButton
+              testing={providerTesting}
+              disabled={customProviderSaving || !customProviderDraft.apiBase.trim()}
+              onClick={() => void runConnectionTest(customProviderDraft)}
+            />
+          ) : null}
           <Button
             size="sm"
             variant="ghost"
@@ -1061,21 +1141,18 @@ export function ProvidersSettings({
           >
             {t("settings.actions.cancel")}
           </Button>
-          <Button
+          <SettingsSaveButton
             size="sm"
             variant="outline"
-            onClick={saveCustomProvider}
-            disabled={
-              customProviderSaving ||
-              !customProviderDraft.name.trim() ||
-              !customProviderDraft.apiBase.trim()
-            }
+            onSave={saveCustomProvider} disabled={customProviderSaving}
+            reason={!customProviderDraft.name.trim() ? t("common.nameRequired", "Enter a name.")
+              : !customProviderDraft.apiBase.trim() && t("settings.providers.enterApiUrl", "Enter the provider API URL.")}
             className="rounded-full"
           >
             {customProviderSaving
               ? t("settings.actions.saving")
               : tx("settings.providers.addProvider", "Add provider")}
-          </Button>
+          </SettingsSaveButton>
         </div>
       </div>
   ) : null;
@@ -1083,13 +1160,16 @@ export function ProvidersSettings({
     ? t("settings.providers.manageProviders")
     : view.kind === "custom"
       ? t("settings.providers.customProvider")
-      : selectedProvider?.label ?? t("settings.providers.addProvider");
+      : setupChoice?.label ?? selectedProvider?.label ?? t("settings.providers.addProvider");
   const canGoBack = view.kind === "custom"
     || (view.kind === "provider" && (view.adding || entry.kind === "manage"))
     || (view.kind === "picker" && entry.kind === "manage");
+  const viewKey = view.kind === "provider" ? `provider:${setupChoice?.name ?? view.name}` : view.kind;
   return (
     <ProviderSetupPanel
       view={view.kind}
+      viewKey={viewKey}
+      direction={stepDirection}
       title={title}
       busy={Boolean(providerSaving)}
       onClose={closePanel}
@@ -1097,7 +1177,8 @@ export function ProvidersSettings({
       onBack={canGoBack ? goBack : undefined}
     >
       {view.kind === "list" ? (
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
+        <div key="list" ref={listRef} onScroll={(event) => { scrollTop.current.list = event.currentTarget.scrollTop; }}
+          className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
           <div className="space-y-1">
             {configuredProviders.map((provider) => (
               <button key={provider.name} type="button" aria-label={provider.label}
@@ -1119,8 +1200,10 @@ export function ProvidersSettings({
             <Button type="button" variant="outline" size="sm"
               className="h-11 gap-2 text-[13px] font-normal sm:h-9"
               data-provider-add onClick={() => {
+                scrollTop.current.picker = 0;
+                lastChoice.current = undefined;
                 setProviderSearch("");
-                setView({ kind: "picker" });
+                navigateView({ kind: "picker" }, 1);
               }}>
               <Plus className="h-4 w-4 text-muted-foreground" aria-hidden />
               {t("settings.providers.addProvider")}
@@ -1129,8 +1212,9 @@ export function ProvidersSettings({
         </div>
       ) : view.kind === "picker" ? (
         <ProviderSearchList providers={unconfiguredProviders} showBrandLogos={showBrandLogos}
+          listRef={listRef} onScroll={(top) => { scrollTop.current.picker = top; }} selectedValue={lastChoice.current}
           query={providerSearch} onQueryChange={setProviderSearch}
-          onSelect={(name) => editProvider(name, true)}
+          onSelect={(name) => { lastChoice.current = name; editProvider(name, true); }}
           onCustom={beginCustomProviderCreation} onClose={entry.kind === "manage" ? goBack : closePanel} />
       ) : (
         <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-5 pb-5">
@@ -1141,8 +1225,10 @@ export function ProvidersSettings({
   );
 }
 
-function ProviderSetupPanel({ view, onClose, onCloseAutoFocus, title, busy, onBack, children }: {
+function ProviderSetupPanel({ view, viewKey, direction, onClose, onCloseAutoFocus, title, busy, onBack, children }: {
   view: ProviderSettingsView["kind"];
+  viewKey: string;
+  direction: number;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
   title: string;
@@ -1154,14 +1240,16 @@ function ProviderSetupPanel({ view, onClose, onCloseAutoFocus, title, busy, onBa
   const mobile = useMediaQuery("(max-width: 639px)");
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
+    const scope = Array.from(container?.querySelectorAll<HTMLElement>("[data-provider-view]") ?? [])
+      .find((element) => element.dataset.providerView === viewKey) ?? container;
     const target = view === "list"
-      ? container?.querySelector<HTMLElement>("[data-provider-return-focus]")
-        ?? container?.querySelector<HTMLElement>("[data-provider-add]")
+      ? scope?.querySelector<HTMLElement>("[data-provider-return-focus]")
+        ?? scope?.querySelector<HTMLElement>("[data-provider-add]")
       : (view === "picker" && !mobile) || view === "custom"
-        ? container?.querySelector<HTMLInputElement>("input")
+        ? scope?.querySelector<HTMLInputElement>("input")
         : null;
     (target ?? container)?.focus({ preventScroll: true });
-  }, [view, title, container, mobile]);
+  }, [view, viewKey, title, container, mobile]);
   const content = <>
     <div className="flex h-16 shrink-0 items-center gap-2 px-5 pr-12">
       {onBack ? <Button type="button" variant="ghost" size="icon" onClick={onBack} disabled={busy}
@@ -1169,9 +1257,17 @@ function ProviderSetupPanel({ view, onClose, onCloseAutoFocus, title, busy, onBa
         className="-ml-2 h-9 w-9 shrink-0 rounded-full">
         <ChevronLeft className="h-4 w-4" aria-hidden />
       </Button> : null}
-      <DialogTitle className="truncate text-base font-semibold">{title}</DialogTitle>
+      <DialogTitle className="truncate text-base font-semibold">
+        <BlurMorph contentKey={title} inline>{title}</BlurMorph>
+      </DialogTitle>
     </div>
-    {children}
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col">
+      <SlideSwap contentKey={viewKey} direction={direction} className="flex min-h-0 flex-1 flex-col">
+        <div data-provider-view={viewKey} className="flex min-h-0 flex-1 flex-col">
+          {children}
+        </div>
+      </SlideSwap>
+    </div>
   </>;
   const onEscapeKeyDown = (event: KeyboardEvent) => {
     if (onBack) {

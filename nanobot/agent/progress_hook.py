@@ -162,7 +162,10 @@ class AgentProgressHook(AgentHook):
                     self._tool_workspaces[call.id] = directory
             payloads = (
                 build_tool_event_finish_payloads(context) if finished
-                else [build_tool_event_start_payload(tc) for tc in context.tool_calls]
+                else [
+                    build_tool_event_start_payload(tc, batch_id=context.tool_batch_id)
+                    for tc in context.tool_calls
+                ]
             )
             for payload in payloads:
                 call_id = payload["call_id"]

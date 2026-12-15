@@ -78,10 +78,16 @@ async def test_source_identity_survives_restart_move_delete_and_reinstall(
     tmp_path: Path, catalog: None, installer: list[Path],
 ) -> None:
     workspace = tmp_path / "workspace"
+    project_skill = Path(".agents") / "skills" / NAME / "SKILL.md"
+    (workspace / project_skill).parent.mkdir(parents=True)
+    project_content = f"---\nname: {NAME}\ndescription: Project override\n---\nUse project instructions."
+    (workspace / project_skill).write_text(project_content, encoding="utf-8")
     await install_marketplace_skill(SOURCE, NAME, workspace)
+    assert SkillsLoader(workspace).load_skill(NAME) == project_content
     original = webui_skill_detail_payload(workspace, NAME)
     assert original and SOURCE in original["raw_markdown"]
-    assert any(skill["name"] == NAME for skill in webui_skills_payload(workspace)["skills"])
+    entry = next(skill for skill in webui_skills_payload(workspace)["skills"] if skill["name"] == NAME)
+    assert entry["source"] == "workspace" and entry["deletable"]
 
     for payload in (
         await search_marketplace_skills(NAME, workspace),
@@ -116,6 +122,8 @@ async def test_source_identity_survives_restart_move_delete_and_reinstall(
     save_config(Config(), config_path)
     delete_webui_skill(moved, NAME, disabled_skills=set(), config_path=config_path)
     assert not receipt.exists()
+    assert webui_skill_detail_payload(moved, NAME) is None
+    assert (moved / project_skill).read_text(encoding="utf-8") == project_content
     assert all(not skill["installed"] for skill in (await search_marketplace_skills(NAME, moved))["skills"])
     await install_marketplace_skill("101-skills/superpowers", NAME, moved)
     rows = (await search_marketplace_skills(NAME, moved))["skills"]

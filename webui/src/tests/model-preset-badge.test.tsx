@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ModelPresetBadge } from "@/components/thread/ModelPresetBadge";
 
@@ -9,94 +9,100 @@ const presets = [
   { name: "codex", model: "openai-codex/gpt-5.5", provider: "openai_codex" },
 ];
 
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
 describe("ModelPresetBadge setup tooltip", () => {
-  it.each([true, false])("keeps setup actionable without repeating its prompt in a tooltip (hero: %s)", async (isHero) => {
-    const user = userEvent.setup();
-    const onClick = vi.fn();
-    render(
-      <ModelPresetBadge
-        label="Choose your AI"
-        modelDetail="claude-opus-4-5"
-        provider="anthropic"
-        providerLabel="Anthropic"
-        needsSetup
-        onClick={onClick}
-        isHero={isHero}
-      />,
-    );
-
-    const trigger = screen.getByRole("button", { name: "Choose your AI" });
-    await user.hover(trigger);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-    await user.unhover(trigger);
-    fireEvent.keyDown(trigger, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
-    fireEvent.focus(trigger);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-    await user.click(trigger);
-    expect(onClick).toHaveBeenCalledTimes(1);
-  });
-
-  it(
-    "keeps the localized setup prompt instead of an available preset",
-    async () => {
+  it("keeps setup actionable without repeating its prompt in a tooltip across hero modes and localized prompts", async () => {
+    for (const isHero of [true, false]) {
+      cleanup();
+      const user = userEvent.setup();
+      const onClick = vi.fn();
       render(
         <ModelPresetBadge
-          label="选择你的 AI"
+          label="Choose your AI"
           modelDetail="claude-opus-4-5"
+          provider="anthropic"
           providerLabel="Anthropic"
-          modelPresets={presets}
           needsSetup
-          onClick={vi.fn()}
-          isHero={false}
+          onClick={onClick}
+          isHero={isHero}
         />,
       );
 
-      const trigger = screen.getByRole("button", { name: "选择你的 AI" });
-      expect(trigger).toHaveTextContent("选择你的 AI");
-      expect(trigger.querySelector("[data-fallback]")).toBeNull();
+      const trigger = screen.getByRole("button", { name: "Choose your AI" });
+      await user.hover(trigger);
+      expect(screen.queryByRole("tooltip"), `hero=${isHero}`).not.toBeInTheDocument();
+      await user.unhover(trigger);
+      fireEvent.keyDown(trigger, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
       fireEvent.focus(trigger);
-      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-    },
-  );
+      expect(screen.queryByRole("tooltip"), `hero=${isHero}`).not.toBeInTheDocument();
+      await user.click(trigger);
+      expect(onClick, `hero=${isHero}`).toHaveBeenCalledTimes(1);
+    }
+
+    cleanup();
+    render(
+      <ModelPresetBadge
+        label="选择你的 AI"
+        modelDetail="claude-opus-4-5"
+        providerLabel="Anthropic"
+        modelPresets={presets}
+        needsSetup
+        onClick={vi.fn()}
+        isHero={false}
+      />,
+    );
+
+    const localizedTrigger = screen.getByRole("button", { name: "选择你的 AI" });
+    expect(localizedTrigger).toHaveTextContent("选择你的 AI");
+    expect(localizedTrigger.querySelector("[data-fallback]")).toBeNull();
+    fireEvent.focus(localizedTrigger);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
 });
 
 describe("ModelPresetBadge selected preset tooltip", () => {
-  it.each([true, false])("keeps the single-preset menu and management reachable (hero: %s)", async (isHero) => {
-    const user = userEvent.setup();
-    const onPresetChange = vi.fn();
-    const onManageModels = vi.fn();
-    render(
-      <ModelPresetBadge
-        label="deepseek-flash"
-        modelPreset="deepseek-flash"
-        modelDetail="deepseek/deepseek-v4-flash"
-        modelPresets={[{ name: "deepseek-flash", provider: "deepseek" }]}
-        onPresetChange={onPresetChange}
-        onManageModels={onManageModels}
-        isHero={isHero}
-      />,
-    );
-    const trigger = screen.getByRole("button", { name: "deepseek-flash" });
-    expect(trigger).not.toHaveClass("cursor-grab");
-    await user.tab();
-    expect(trigger).toHaveFocus();
-    await user.keyboard("{Enter}");
-    const selected = await screen.findByRole("option", { name: "deepseek-flash" });
-    expect(selected).toHaveAttribute("aria-selected", "true");
-    expect(selected).toHaveFocus();
-    expect(screen.getAllByRole("option")).toHaveLength(1);
-    await user.click(selected);
-    expect(onPresetChange).not.toHaveBeenCalled();
-    await user.click(trigger);
-    await user.tab();
-    expect(screen.getByRole("button", { name: "Manage presets" })).toHaveFocus();
-    await user.keyboard("{Enter}");
-    expect(onManageModels).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
+  it("keeps single-preset and implicit-default menus reachable without starting drag switching", async () => {
+    for (const isHero of [true, false]) {
+      cleanup();
+      const user = userEvent.setup();
+      const onPresetChange = vi.fn();
+      const onManageModels = vi.fn();
+      render(
+        <ModelPresetBadge
+          label="deepseek-flash"
+          modelPreset="deepseek-flash"
+          modelDetail="deepseek/deepseek-v4-flash"
+          modelPresets={[{ name: "deepseek-flash", provider: "deepseek" }]}
+          onPresetChange={onPresetChange}
+          onManageModels={onManageModels}
+          isHero={isHero}
+        />,
+      );
+      const trigger = screen.getByRole("button", { name: "deepseek-flash" });
+      expect(trigger, `hero=${isHero}`).not.toHaveClass("cursor-grab");
+      await user.tab();
+      expect(trigger, `hero=${isHero}`).toHaveFocus();
+      await user.keyboard("{Enter}");
+      const selected = await screen.findByRole("option", { name: "deepseek-flash" });
+      expect(selected, `hero=${isHero}`).toHaveAttribute("aria-selected", "true");
+      expect(selected, `hero=${isHero}`).toHaveFocus();
+      expect(screen.getAllByRole("option"), `hero=${isHero}`).toHaveLength(1);
+      await user.click(selected);
+      expect(onPresetChange, `hero=${isHero}`).not.toHaveBeenCalled();
+      await user.click(trigger);
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Manage presets" }), `hero=${isHero}`).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(onManageModels, `hero=${isHero}`).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("dialog"), `hero=${isHero}`).not.toBeInTheDocument();
+    }
 
-  it("does not start drag switching with only one preset", () => {
+    cleanup();
     vi.useFakeTimers();
     try {
       render(<ModelPresetBadge label="only" modelPreset="only" onPresetChange={vi.fn()} onManageModels={vi.fn()} isHero />);
@@ -110,37 +116,34 @@ describe("ModelPresetBadge selected preset tooltip", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
 
-  it("offers management for an implicit default without inventing a named preset", async () => {
-    const onPresetChange = vi.fn();
-    const onManageModels = vi.fn();
-    render(<ModelPresetBadge label="deepseek-chat" provider="deepseek" onPresetChange={onPresetChange} onManageModels={onManageModels} isHero />);
+    cleanup();
+    const onDefaultPresetChange = vi.fn();
+    const onDefaultManageModels = vi.fn();
+    render(<ModelPresetBadge label="deepseek-chat" provider="deepseek" onPresetChange={onDefaultPresetChange} onManageModels={onDefaultManageModels} isHero />);
     fireEvent.click(screen.getByRole("button", { name: "deepseek-chat" }));
     const current = screen.getByRole("option", { name: "deepseek-chat" });
     expect(current).toHaveAttribute("aria-selected", "true");
     fireEvent.click(current);
-    expect(onPresetChange).not.toHaveBeenCalled();
+    expect(onDefaultPresetChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "deepseek-chat" }));
     fireEvent.click(screen.getByRole("button", { name: "Manage presets" }));
-    expect(onManageModels).toHaveBeenCalledTimes(1);
+    expect(onDefaultManageModels).toHaveBeenCalledTimes(1);
   });
 
-  it("moves focus within an open picker without changing the model until selection", async () => {
+  it("shows selected preset tooltips on hover or focus and supports keyboard and pointer picker selection", async () => {
     const user = userEvent.setup();
-    const onPresetChange = vi.fn();
-    render(<ModelPresetBadge label="zhipu" modelPreset="zhipu" modelPresets={presets} onPresetChange={onPresetChange} isHero />);
+    const onKeyboardPresetChange = vi.fn();
+    render(<ModelPresetBadge label="zhipu" modelPreset="zhipu" modelPresets={presets} onPresetChange={onKeyboardPresetChange} isHero />);
     await user.click(screen.getByRole("button", { name: "zhipu" }));
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("option", { name: "codex" })).toHaveFocus();
-    expect(onPresetChange).not.toHaveBeenCalled();
+    expect(onKeyboardPresetChange).not.toHaveBeenCalled();
     await user.keyboard("{Enter}");
-    expect(onPresetChange).toHaveBeenCalledWith("codex");
-  });
+    expect(onKeyboardPresetChange).toHaveBeenCalledWith("codex");
 
-  it("shows the selected preset on hover and preserves the preset picker", async () => {
-    const user = userEvent.setup();
-    const onPresetChange = vi.fn();
+    cleanup();
+    const onHoverPresetChange = vi.fn();
     const { container } = render(
       <ModelPresetBadge
         label="zhipu"
@@ -148,25 +151,24 @@ describe("ModelPresetBadge selected preset tooltip", () => {
         modelDetail="glm-5"
         provider="zhipu"
         modelPresets={presets}
-        onPresetChange={onPresetChange}
+        onPresetChange={onHoverPresetChange}
         isHero={false}
       />,
     );
 
-    const trigger = screen.getByRole("button", { name: "zhipu" });
+    const hoverTrigger = screen.getByRole("button", { name: "zhipu" });
     expect(container.querySelector("[title]")).toBeNull();
-    await user.hover(trigger);
+    await user.hover(hoverTrigger);
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip).toHaveTextContent("zhipu glm-5 1M high");
     expect(tooltip).not.toHaveTextContent("codex");
-    await user.click(trigger);
+    await user.click(hoverTrigger);
     expect(await screen.findByRole("listbox")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
     await user.click(screen.getByRole("option", { name: "codex" }));
-    expect(onPresetChange).toHaveBeenCalledWith("codex");
-  });
+    expect(onHoverPresetChange).toHaveBeenCalledWith("codex");
 
-  it("exposes the current preset to keyboard focus without a picker", async () => {
+    cleanup();
     render(
       <ModelPresetBadge
         label="zhipu"
@@ -175,52 +177,48 @@ describe("ModelPresetBadge selected preset tooltip", () => {
         isHero
       />,
     );
-    const trigger = screen.getByLabelText("zhipu");
-    expect(trigger).toHaveAttribute("tabindex", "0");
-    fireEvent.focus(trigger);
+    const readonlyTrigger = screen.getByLabelText("zhipu");
+    expect(readonlyTrigger).toHaveAttribute("tabindex", "0");
+    fireEvent.focus(readonlyTrigger);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "zhipu glm-5",
     );
-    fireEvent.keyDown(trigger, { key: "Escape" });
+    fireEvent.keyDown(readonlyTrigger, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
   });
 });
 
 describe("ModelPresetBadge dismissal focus", () => {
-  it("does not request composer focus for an outside click", async () => {
+  it("manages focus on outside click, Escape dismissal, and preset selection", async () => {
     const user = userEvent.setup();
-    const onRequestComposerFocus = vi.fn();
+    const onOutsideFocus = vi.fn();
     render(<><ModelPresetBadge label="zhipu" modelPreset="zhipu" modelPresets={presets}
-      onPresetChange={vi.fn()} onRequestComposerFocus={onRequestComposerFocus} isHero /><input aria-label="Other field" /></>);
+      onPresetChange={vi.fn()} onRequestComposerFocus={onOutsideFocus} isHero /><input aria-label="Other field" /></>);
     await user.click(screen.getByRole("button", { name: "zhipu" }));
     const outside = screen.getByRole("textbox", { name: "Other field" });
     await user.click(outside);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(outside).toHaveFocus();
-    expect(onRequestComposerFocus).not.toHaveBeenCalled();
-  });
+    expect(onOutsideFocus).not.toHaveBeenCalled();
 
-  it("returns keyboard Escape to the picker rather than requesting composer focus", async () => {
-    const user = userEvent.setup();
-    const onRequestComposerFocus = vi.fn();
+    cleanup();
+    const onEscapeFocus = vi.fn();
     render(<ModelPresetBadge label="zhipu" modelPreset="zhipu" modelPresets={presets}
-      onPresetChange={vi.fn()} onRequestComposerFocus={onRequestComposerFocus} isHero />);
+      onPresetChange={vi.fn()} onRequestComposerFocus={onEscapeFocus} isHero />);
     const trigger = screen.getByRole("button", { name: "zhipu" });
     await user.tab();
     await user.keyboard("{Enter}{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(trigger).toHaveFocus());
-    expect(onRequestComposerFocus).not.toHaveBeenCalled();
-  });
+    expect(onEscapeFocus).not.toHaveBeenCalled();
 
-  it("requests composer focus once after a picker selection closes", async () => {
-    const user = userEvent.setup();
-    const onRequestComposerFocus = vi.fn();
+    cleanup();
+    const onSelectFocus = vi.fn();
     render(<ModelPresetBadge label="zhipu" modelPreset="zhipu" modelPresets={presets}
-      onPresetChange={vi.fn()} onRequestComposerFocus={onRequestComposerFocus} isHero />);
+      onPresetChange={vi.fn()} onRequestComposerFocus={onSelectFocus} isHero />);
     await user.click(screen.getByRole("button", { name: "zhipu" }));
     await user.click(screen.getByRole("option", { name: "codex" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(onRequestComposerFocus).toHaveBeenCalledTimes(1);
+    expect(onSelectFocus).toHaveBeenCalledTimes(1);
   });
 });

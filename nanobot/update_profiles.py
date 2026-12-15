@@ -30,7 +30,7 @@ from nanobot.gateway.runtime import (
     GatewayRuntimePaths,
     GatewayStartOptions,
 )
-from nanobot.installation_lock import installation_state_dir
+from nanobot.installation_lock import ensure_lock_directory, installation_state_dir
 from nanobot.utils.atomic_file import atomic_write_lines, read_atomic_bytes
 
 
@@ -177,7 +177,7 @@ def record_gateway_profile(instance: GatewayInstance, runtime: GatewayRuntime, *
     """Record an already-claimed gateway and retain its profile after shutdown."""
     state_path = str(instance.paths.state_path.resolve())
     directory = installation_state_dir() / "profiles"
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    ensure_lock_directory(directory)
     status = runtime.status()
     if not status.running or status.pid != os.getpid():
         raise ValueError("Only the gateway that claimed this runtime may record its profile")

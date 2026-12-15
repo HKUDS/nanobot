@@ -19,6 +19,7 @@ from nanobot.channels._setup import channel_setup_spec
 from nanobot.channels.contracts import (
     ChannelSetupSpec,
     ChannelValidationContext,
+    assign_channel_field,
     channel_field_value,
     channel_instance_config,
     channel_value_present,
@@ -138,7 +139,7 @@ def _merge_form_values(
         field = raw_key[len(prefix):] if raw_key.startswith(prefix) else raw_key
         if field in secrets and raw_value is not None and not _str(raw_value):
             continue
-        _assign(merged, field, "" if field in secrets and raw_value is None else raw_value)
+        assign_channel_field(merged, field, "" if field in secrets and raw_value is None else raw_value)
     return merged
 
 
@@ -272,18 +273,6 @@ def _check(
     if action_url:
         payload["action_url"] = action_url
     return payload
-
-
-def _assign(values: dict[str, Any], field: str, value: Any) -> None:
-    target = values
-    parts = field.split(".")
-    for part in parts[:-1]:
-        current = target.get(part)
-        if not isinstance(current, dict):
-            current = {}
-            target[part] = current
-        target = cast(dict[str, Any], current)
-    target[parts[-1]] = value
 
 
 def _get(values: dict[str, Any], field: str) -> Any:

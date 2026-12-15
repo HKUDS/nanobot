@@ -1,5 +1,7 @@
 import { lazy } from "react";
 
+import { BotLargeIcon } from "@/icons";
+
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
 
@@ -19,6 +21,7 @@ export default {
   },
   presentation: {
     displayName: "Feishu",
+    icon: BotLargeIcon,
     initials: "FS",
     color: "#3370FF",
     setup: {

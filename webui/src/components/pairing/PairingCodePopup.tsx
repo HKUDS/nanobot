@@ -1,10 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ShieldCheck, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ShieldCheck, X } from "@/icons";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 
+import { channelTranslator } from "@/channel-plugins/i18n";
 import { channelUiPresentation } from "@/channel-plugins/registry";
 import { Button } from "@/components/ui/button";
 import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surface";
+import { HoverHint } from "@/components/ui/hover-hint";
+import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import {
+  AnimatedPresencePanel,
+  BlurMorph,
+  RollingNumber,
+  SegmentedHighlight,
+  ShakeBox,
+  useMotionAllowed,
+} from "@/components/ui/motion-primitives";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import type { PairingRequestInfo } from "@/lib/types";
@@ -16,6 +28,7 @@ export function PairingCodePopup({
   busyCode,
   error,
   onApprove,
+  onDeny,
   onDismiss,
 }: {
   requests: PairingRequestInfo[];
@@ -23,6 +36,7 @@ export function PairingCodePopup({
   busyCode: string | null;
   error: string | null;
   onApprove: (code: string) => void;
+  onDeny?: (code: string) => void;
   onDismiss: (request: PairingRequestInfo) => void;
 }) {
   const { t } = useTranslation();
@@ -60,6 +74,10 @@ export function PairingCodePopup({
 
   if (!firstRequest) return null;
 
+  const senderId = displayRequest.sender_id?.trim();
+  const displayChannelName = localizedPairingChannelLabel(displayRequest.channel, t);
+  const snoozeLabel = t("app.pairing.snooze", { defaultValue: "Handle later" });
+
   const codeInput = (
     <PairingCodeSlots
       value={value}
@@ -81,11 +99,11 @@ export function PairingCodePopup({
       aria-live="polite"
       aria-label={t("app.pairing.title", { defaultValue: "Pair a chat user" })}
       className={cn(
-        "fixed right-4 top-[calc(0.75rem+env(safe-area-inset-top))] z-[70]",
+        "fixed right-4 top-[calc(3.75rem+env(safe-area-inset-top))] z-[70]",
         "w-[min(calc(100vw-2rem),24rem)] rounded-modal",
         floatingSurfaceElevationClassName,
         "p-4",
-        "animate-in fade-in-0 slide-in-from-top-2 duration-200",
+        "motion-safe:animate-in fade-in-0 slide-in-from-top-2 duration-200",
       )}
     >
       <div className="flex items-start gap-3">
@@ -96,6 +114,11 @@ export function PairingCodePopup({
               <p className="text-[15px] font-semibold tracking-[-0.01em]">
                 {t("app.pairing.title", { defaultValue: "Pair a chat user" })}
               </p>
+              {senderId ? (
+                <p className="mt-0.5 truncate select-text text-[12px] leading-4 text-muted-foreground">
+                  {`${displayChannelName}: ${senderId}`}
+                </p>
+              ) : null}
               <p
                 className="mt-1 text-pretty text-[13px] leading-5 text-muted-foreground"
                 role={displayRequest.delivery_status === "failed" ? "alert" : undefined}
@@ -109,23 +132,24 @@ export function PairingCodePopup({
                 })}
               </p>
             </div>
-            <button
-              type="button"
-              aria-label={t("common.close", { defaultValue: "Close" })}
-              onClick={() => onDismiss(displayRequest)}
-              className="rounded-full p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
-            >
-              <X className="h-4 w-4" aria-hidden />
-            </button>
+            <HoverHint content={snoozeLabel} side="bottom">
+              <button
+                type="button"
+                aria-label={snoozeLabel}
+                onClick={() => onDismiss(displayRequest)}
+                className="rounded-full p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            </HoverHint>
           </div>
 
           {deliveryBlocked ? (
-            <details className="mt-3 text-[12.5px] text-muted-foreground">
-              <summary className="cursor-pointer">
-                {t("app.pairing.haveCode", { defaultValue: "Already received a code?" })}
-              </summary>
+            <PairingDetailsDisclosure
+              summary={t("app.pairing.haveCode", { defaultValue: "Already received a code?" })}
+            >
               {codeInput}
-            </details>
+            </PairingDetailsDisclosure>
           ) : (
             <>
               <label className="mt-4 block text-[12.5px] font-medium text-foreground">
@@ -135,53 +159,78 @@ export function PairingCodePopup({
             </>
           )}
 
-          {!deliveryBlocked || total > 1 ? (
+          {!deliveryBlocked || total > 1 || onDeny ? (
             <div className="mt-3 flex items-center justify-between gap-3 text-[12.5px] text-muted-foreground">
-              <span>
-                {matchedRequest && busyCode === matchedRequest.code
-                  ? t("app.pairing.matched", {
-                      defaultValue: "Matched {{channel}}. Connecting...",
-                      channel: channelLabel(matchedRequest.channel),
-                    })
-                  : deliveryBlocked ? null : t("app.pairing.expiresInline", {
-                      defaultValue: "Code expires {{expires}}.",
-                      expires,
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                {(matchedRequest && busyCode === matchedRequest.code) || !deliveryBlocked ? (
+                  <BlurMorph
+                    contentKey={
+                      matchedRequest && busyCode === matchedRequest.code
+                        ? `matched:${matchedRequest.code}`
+                        : `expires:${expires}`
+                    }
+                    className="justify-start"
+                  >
+                    {matchedRequest && busyCode === matchedRequest.code
+                      ? t("app.pairing.matched", {
+                        defaultValue: "Matched {{channel}}. Connecting...",
+                        channel: localizedPairingChannelLabel(matchedRequest.channel, t),
+                      })
+                      : t("app.pairing.expiresInline", {
+                        defaultValue: "Code expires {{expires}}.",
+                        expires,
+                      })}
+                  </BlurMorph>
+                ) : null}
+                {total > 1 ? (
+                  <RollingNumber
+                    value={t("app.pairing.queueCount", {
+                      defaultValue: "{{count}} pending",
+                      count: total,
                     })}
-              </span>
-              {total > 1 ? (
-                <span className="shrink-0">
-                  {t("app.pairing.queueCount", {
-                    defaultValue: "{{count}} pending",
-                    count: total,
-                  })}
-                </span>
+                    numericValue={total}
+                    className="shrink-0"
+                  />
+                ) : null}
+              </div>
+              {onDeny ? (
+                <button
+                  type="button"
+                  disabled={Boolean(busyCode)}
+                  onClick={() => onDeny(displayRequest.code)}
+                  className="shrink-0 rounded px-1.5 py-0.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                >
+                  {t("app.pairing.deny", { defaultValue: "Deny" })}
+                </button>
               ) : null}
             </div>
           ) : null}
 
-          {showNoMatch ? (
+          <AnimatedPresencePanel open={showNoMatch}>
             <p className="mt-2 text-[12px] leading-5 text-destructive">
               {t("app.pairing.noMatch", {
                 defaultValue: "No pending request matches this code.",
               })}
             </p>
-          ) : null}
+          </AnimatedPresencePanel>
 
-          {error ? (
-            <div className="mt-2 space-y-2">
-              <p role="alert" className="text-[12px] leading-5 text-destructive">{error}</p>
-              {matchedRequest ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={Boolean(busyCode)}
-                  onClick={() => onApprove(matchedRequest.code)}
-                >
-                  {t("common.retry", { defaultValue: "Retry" })}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+          <AnimatedPresencePanel open={Boolean(error)}>
+            {error ? (
+              <div className="mt-2 space-y-2">
+                <p role="alert" className="text-[12px] leading-5 text-destructive">{error}</p>
+                {matchedRequest ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={Boolean(busyCode)}
+                    onClick={() => onApprove(matchedRequest.code)}
+                  >
+                    {t("common.retry", { defaultValue: "Retry" })}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </AnimatedPresencePanel>
         </div>
       </div>
     </div>
@@ -225,6 +274,64 @@ function PairingChannelBadge({ channel }: { channel: string }) {
   );
 }
 
+function PairingDetailsDisclosure({
+  summary,
+  children,
+}: {
+  summary: string;
+  children: ReactNode;
+}) {
+  const allowed = useMotionAllowed();
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  const toggle = () => {
+    setOpen((current) => {
+      const next = !current;
+      if (next || !allowed) setMounted(next);
+      return next;
+    });
+  };
+
+  return (
+    <details open={allowed ? mounted : open} className="mt-3 text-[12.5px] text-muted-foreground">
+      <summary
+        onClick={(event) => {
+          event.preventDefault();
+          toggle();
+        }}
+        className="flex cursor-pointer list-none items-center gap-1.5 select-none transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden"
+      >
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            "h-3.5 w-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+            open && "rotate-180",
+          )}
+        />
+        <span>{summary}</span>
+      </summary>
+      {allowed ? (
+        mounted ? (
+          <motion.div
+            initial={{ height: 0, opacity: 0, y: -4 }}
+            animate={open ? { height: "auto", opacity: 1, y: 0 } : { height: 0, opacity: 0, y: -4 }}
+            transition={{ duration: 0.22, ease: MOTION_EASE }}
+            onAnimationComplete={() => {
+              if (!open) setMounted(false);
+            }}
+            className="overflow-hidden"
+          >
+            {children}
+          </motion.div>
+        ) : null
+      ) : (
+        children
+      )}
+    </details>
+  );
+}
+
 function PairingCodeSlots({
   value,
   disabled,
@@ -240,33 +347,109 @@ function PairingCodeSlots({
   ariaLabel: string;
   onChange: (value: string) => void;
 }) {
+  const allowed = useMotionAllowed();
+  const layoutGroupId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
   const compact = compactPairingCode(value);
   const activeIndex = Math.min(compact.length, 7);
   const slots = Array.from({ length: 8 }, (_, index) => compact[index] ?? "");
+  const celebrating = allowed && disabled && matched;
+
   const renderSlot = (char: string, index: number) => {
-    const highlighted = focused && index === activeIndex && !matched && !invalid;
-    return (
-      <div
-        key={index}
-        className={cn(
-          "grid h-10 w-7 place-items-center rounded-xl border",
-          "bg-background/80 font-mono text-[16px] font-semibold uppercase",
-          "text-foreground shadow-[0_1px_1px_rgba(15,23,42,0.04)] transition",
-          matched
-            ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-            : invalid
-              ? "border-destructive/55 bg-destructive/5 text-destructive"
-              : highlighted
-                ? "border-foreground/30 bg-background text-foreground"
-                : char
-                  ? "border-border/80 bg-background text-foreground"
-                  : "border-border/55 bg-muted/35 text-muted-foreground",
+    const highlighted = focused && !disabled && index === activeIndex && !matched && !invalid;
+    const slotClassName = cn(
+      "relative grid h-10 w-7 place-items-center rounded-xl border",
+      "bg-background/80 font-mono text-[16px] font-semibold uppercase",
+      "text-foreground transition-colors duration-150",
+      matched
+        ? "border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+        : invalid
+          ? "border-destructive/55 bg-destructive/5 text-destructive"
+          : highlighted
+            ? "border-foreground/30 bg-background text-foreground"
+            : char
+              ? "border-border/80 bg-background text-foreground"
+              : "border-border/55 bg-muted/35 text-muted-foreground",
+    );
+
+    const content = (
+      <>
+        {highlighted ? (
+          <SegmentedHighlight
+            layoutId="pairing-otp-focus"
+            className="pointer-events-none absolute -inset-px rounded-xl border-[1.5px] border-foreground/75 ring-2 ring-foreground/10"
+            transition={MOTION_SPRINGS.snappy}
+          />
+        ) : null}
+        {allowed ? (
+          <AnimatePresence mode="popLayout" initial={false}>
+            {char ? (
+              <motion.span
+                key={`char-${char}`}
+                initial={{ opacity: 0, scale: 0.65, y: 3, filter: "blur(2px)" }}
+                animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
+                exit={{ opacity: 0, scale: 0.65, filter: "blur(2px)" }}
+                transition={MOTION_SPRINGS.snappy}
+              >
+                {char}
+              </motion.span>
+            ) : highlighted ? (
+              <motion.span
+                key="caret"
+                aria-hidden
+                initial={{ opacity: 0 }}
+                animate={{ opacity: [1, 1, 0, 0] }}
+                exit={{ opacity: 0 }}
+                transition={{
+                  duration: 1.05,
+                  repeat: Infinity,
+                  times: [0, 0.45, 0.5, 0.95],
+                  ease: "linear",
+                }}
+                className="pointer-events-none h-4 w-[1.5px] rounded-full bg-foreground/75"
+              />
+            ) : (
+              <motion.span key="empty" className="select-none">
+                {" "}
+              </motion.span>
+            )}
+          </AnimatePresence>
+        ) : (
+          char || (highlighted ? (
+            <span aria-hidden className="pointer-events-none h-4 w-[1.5px] rounded-full bg-foreground/75" />
+          ) : " ")
         )}
+      </>
+    );
+
+    if (!allowed) {
+      return (
+        <div key={index} className={slotClassName}>
+          {content}
+        </div>
+      );
+    }
+
+    return (
+      <motion.div
+        key={index}
+        className={slotClassName}
+        animate={celebrating
+          ? { scale: [1, 1.07, 1], opacity: [1, 0.78, 1] }
+          : { scale: 1, opacity: 1 }}
+        transition={celebrating
+          ? {
+            duration: 0.55,
+            delay: index * 0.035,
+            ease: MOTION_EASE,
+            repeat: Infinity,
+            repeatDelay: 0.45,
+          }
+          : MOTION_SPRINGS.snappy}
       >
-        {char || " "}
-      </div>
+        {content}
+      </motion.div>
     );
   };
 
@@ -295,11 +478,15 @@ function PairingCodeSlots({
         onChange={(event) => onChange(event.target.value)}
         className="absolute inset-0 z-10 h-full w-full cursor-text opacity-0 disabled:cursor-default"
       />
-      <div className="pointer-events-none flex items-center gap-1.5">
-        {slots.slice(0, 4).map((char, index) => renderSlot(char, index))}
-        <div className="mx-0.5 h-px w-2.5 rounded-full bg-muted-foreground/35" />
-        {slots.slice(4).map((char, index) => renderSlot(char, index + 4))}
-      </div>
+      <LayoutGroup id={layoutGroupId}>
+        <ShakeBox trigger={invalid ? `invalid-${value}` : false}>
+          <div className="pointer-events-none flex items-center gap-1.5">
+            {slots.slice(0, 4).map((char, index) => renderSlot(char, index))}
+            <div className="mx-0.5 h-px w-2.5 rounded-full bg-muted-foreground/35" />
+            {slots.slice(4).map((char, index) => renderSlot(char, index + 4))}
+          </div>
+        </ShakeBox>
+      </LayoutGroup>
     </div>
   );
 }
@@ -324,8 +511,13 @@ function pairingChannelKey(channel: string): string {
   return raw.split(/[.:]/)[0] ?? raw;
 }
 
-function channelLabel(channel: string): string {
-  return pairingChannelPresentation(channel).label;
+function localizedPairingChannelLabel(
+  channel: string,
+  t: ReturnType<typeof useTranslation>["t"],
+): string {
+  const key = pairingChannelKey(channel);
+  const fallback = pairingChannelPresentation(channel).label;
+  return key ? channelTranslator(t, key)("displayName", fallback) : fallback;
 }
 
 function pairingChannelPresentation(channel: string) {

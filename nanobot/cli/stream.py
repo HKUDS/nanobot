@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import time
+from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
 from typing import Literal
 
@@ -66,22 +67,17 @@ class ThinkingSpinner:
         _clear_current_line(self._console)
         return False
 
-    def pause(self):
-        """Context manager: temporarily stop spinner for clean output."""
-        from contextlib import contextmanager
-
-        @contextmanager
-        def _ctx():
+    @contextmanager
+    def pause(self) -> Generator[None, None, None]:
+        """Temporarily stop the spinner for clean output."""
+        if self._spinner and self._active:
+            self._spinner.stop()
+            _clear_current_line(self._console)
+        try:
+            yield
+        finally:
             if self._spinner and self._active:
-                self._spinner.stop()
-                _clear_current_line(self._console)
-            try:
-                yield
-            finally:
-                if self._spinner and self._active:
-                    self._spinner.start()
-
-        return _ctx()
+                self._spinner.start()
 
 
 class StreamRenderer:
@@ -159,27 +155,12 @@ class StreamRenderer:
         self._console.print(f"[cyan]{header}[/cyan]")
         self._header_printed = True
 
-    def pause_spinner(self):
-        """Context manager: temporarily stop transient output for clean trace lines."""
-        @contextmanager
-        def _pause():
-            self._cancel_refresh()
-            live_was_active = self._live is not None
-            if self._live:
-                # Trace/reasoning can arrive after answer streaming has started.
-                # Stop the transient Live view first so it does not leak a raw
-                # partial markdown frame before the trace line.
-                self._live.stop()
-                self._live = None
-            with self._spinner.pause() if self._spinner else nullcontext():
-                yield
-            # If more answer deltas arrive after the trace, on_delta() will
-            # create a fresh Live using the existing buffer. If no deltas arrive,
-            # on_end() prints the final buffered answer once.
-            if live_was_active:
-                return
-
-        return _pause()
+    @contextmanager
+    def pause_spinner(self) -> Generator[None, None, None]:
+        """Stop transient output before printing trace lines; keep the buffered answer."""
+        self._stop_live()
+        with self.pause():
+            yield
 
     async def on_delta(self, delta: str) -> None:
         self.streamed = True
@@ -215,20 +196,21 @@ class StreamRenderer:
         # Leave a quiet interval even when rendering itself exceeds the frame budget.
         self._next_refresh_at = time.monotonic() + _STREAM_REFRESH_INTERVAL
 
-    def _cancel_refresh(self) -> None:
+    def _stop_live(self, *, final_frame: bool = False) -> None:
         if self._refresh_handle is not None:
             self._refresh_handle.cancel()
             self._refresh_handle = None
-
-    async def on_end(self, *, resuming: bool = False) -> None:
-        self._cancel_refresh()
         if self._live:
-            # Double-refresh to sync _shape before stop() calls refresh().
-            self._live.refresh()
-            self._live.update(self._renderable())
-            self._live.refresh()
+            if final_frame:
+                # Double-refresh to sync _shape before stop() calls refresh().
+                self._live.refresh()
+                self._live.update(self._renderable())
+                self._live.refresh()
             self._live.stop()
             self._live = None
+
+    async def on_end(self, *, resuming: bool = False) -> None:
+        self._stop_live(final_frame=True)
         self._stop_spinner()
         if self._buf.strip():
             out = sys.stdout
@@ -250,8 +232,5 @@ class StreamRenderer:
 
     async def close(self) -> None:
         """Stop spinner/live without rendering a final streamed round."""
-        self._cancel_refresh()
-        if self._live:
-            self._live.stop()
-            self._live = None
+        self._stop_live()
         self._stop_spinner()

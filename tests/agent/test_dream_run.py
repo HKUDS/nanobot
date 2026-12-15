@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agent.session_helpers import make_agent_loop
 from nanobot.agent.dream import run_dream
 from nanobot.agent.memory import MemoryStore
 from nanobot.bus.events import OutboundMessage
@@ -27,7 +28,6 @@ def loop_for(store, process):
 
 @pytest.mark.asyncio
 async def test_one_dream_reads_full_pages_and_defers_new_history(tmp_path):
-    from nanobot.agent.loop import AgentLoop
     from nanobot.bus.queue import MessageBus
     from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
 
@@ -36,14 +36,14 @@ async def test_one_dream_reads_full_pages_and_defers_new_history(tmp_path):
     provider.supports_tools = True
     provider.generation = GenerationSettings()
     provider.estimate_prompt_tokens.return_value = (200_000, "test-provider")
-    loop = AgentLoop(
+    loop = make_agent_loop(
         bus=MessageBus(), provider=provider, workspace=tmp_path,
         context_window_tokens=512_000,
     )
     store = loop.context.memory
     markers = ("DREAM_SOUL_MARKER", "DREAM_USER_MARKER", "DREAM_MEMORY_MARKER", "DREAM_AGENTS_MARKER")
-    store.write_soul(markers[0])
-    store.write_user(markers[1])
+    store.soul_file.write_text(markers[0], encoding="utf-8")
+    store.user_file.write_text(markers[1], encoding="utf-8")
     store.write_memory(markers[2])
     (tmp_path / "AGENTS.md").write_text(markers[3], encoding="utf-8")
     store.git.init()
@@ -112,13 +112,30 @@ async def test_one_dream_reads_full_pages_and_defers_new_history(tmp_path):
         next_prompt, next_cursor = store.build_dream_prompt()
         assert "Read lines 27-27" in next_prompt
         assert next_cursor == 27
+
+        connection_error = LLMResponse(
+            content="provider detail", finish_reason="error", error_kind="connection",
+        )
+        for failure, expected in (
+            (LLMResponse(content="", finish_reason="length"), "empty_final_response_length"),
+            (connection_error, "connection"),
+            (LLMResponse(content="provider detail", finish_reason="error"), "stop_reason: error"),
+        ):
+            provider.chat_stream_with_retry = AsyncMock(return_value=failure)
+            retry = await run_dream(loop, commit_prefix="dream: manual run")
+            assert retry.error == expected
+            assert store.get_last_dream_cursor() == 26
     finally:
         await loop.sessions.state.aclose()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["length", "exception"])
-async def test_failed_task_keeps_entire_range_pending_after_restart(tmp_path, failure):
+@pytest.mark.parametrize(("failure", "expected"), [
+    ("length", "stop_reason: length"),
+    (RuntimeError("Provider unavailable"), "Provider unavailable"),
+    (TimeoutError(), "TimeoutError"),
+])
+async def test_failed_task_keeps_entire_range_pending_after_restart(tmp_path, failure, expected):
     store = MemoryStore(tmp_path, max_history_entries=5)
     store.git.init()
     for index in range(25):
@@ -127,12 +144,12 @@ async def test_failed_task_keeps_entire_range_pending_after_restart(tmp_path, fa
     async def process(prompt, **kwargs):
         assert "Read lines 1-25" in prompt
         store.write_memory("# Memory\nPartial update")
-        if failure == "exception":
-            raise RuntimeError("Provider unavailable")
+        if isinstance(failure, Exception):
+            raise failure
         return response(failure)
 
     result = await run_dream(loop_for(store, process), commit_prefix="dream: manual run")
-    assert result.error
+    assert result.error == expected
     assert store.get_last_dream_cursor() == 0
     assert len(store.read_unprocessed_history(0)) == 25
     assert result.commit_sha

@@ -58,7 +58,7 @@ it("lets users type into prompt search immediately after opening it", async () =
   await waitFor(() => expect(search).toHaveFocus());
   await user.keyboard("beta");
   expect(search).toHaveValue("beta");
-  expect(screen.queryByRole("button", { name: "Jump to message: alpha" })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Jump to message: alpha" })).not.toBeInTheDocument());
 
   await user.tab();
   expect(screen.getByRole("button", { name: "Jump to message: beta" })).toHaveFocus();
@@ -115,4 +115,28 @@ it("returns shortcut-opened search to the interrupted editor", async () => {
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Search messages" })).toHaveFocus());
   await user.keyboard("{Escape}");
   await waitFor(() => expect(editor).toHaveFocus());
+});
+it("waits for committed IME text, marks matches, and offers a focused recovery", async () => {
+  const user = userEvent.setup();
+  const jump = vi.fn();
+  render(<PromptNavigator messages={[{ id: "one", role: "user", content: `${"Early words ".repeat(9)}beta`, createdAt: 1 }]} onJumpToPrompt={jump} />);
+  await user.click(screen.getByRole("button", { name: "Message navigation" }));
+  const input = screen.getByRole("textbox", { name: "Search messages" });
+  fireEvent.compositionStart(input);
+  fireEvent.change(input, { target: { value: "SearchMark" } });
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  expect(jump).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: /Jump to message:/ })).toBeVisible();
+  fireEvent.compositionEnd(input);
+  expect(await screen.findByText("No matching messages")).toBeVisible();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Clear search" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(input).toHaveValue("");
+  expect(input).toHaveFocus();
+  await user.type(input, "BETA");
+  expect(await screen.findByText("beta", { selector: "mark" })).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Results: 1");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

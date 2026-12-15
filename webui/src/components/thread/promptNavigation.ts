@@ -12,6 +12,50 @@ export interface PromptAnchor {
   cursor?: string;
 }
 
+export interface PromptAnchorCache {
+  users: UIMessage[];
+  settledAnswers: string;
+  prompts: PromptAnchor[];
+}
+
+export function samePromptUserMessage(left: UIMessage, right: UIMessage): boolean {
+  return left === right || (
+    left.id === right.id
+    && left.inputId === right.inputId
+    && left.turnId === right.turnId
+    && left.createdAt === right.createdAt
+    && left.content === right.content
+  );
+}
+
+export function cachedUserPromptAnchors(
+  cache: { current: PromptAnchorCache | null },
+  messages: UIMessage[],
+): PromptAnchor[] {
+  const users: UIMessage[] = [];
+  let settledAnswers = "";
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (message.role === "user") {
+      users.push(message);
+    } else if (message.role === "assistant" && !message.isStreaming) {
+      settledAnswers += `${message.id}\0${(message.responseInputIds ?? []).join(",")}\0${message.content.slice(0, 300)}\x01`;
+    }
+  }
+  const previous = cache.current;
+  if (
+    previous
+    && previous.settledAnswers === settledAnswers
+    && previous.users.length === users.length
+    && previous.users.every((user, index) => samePromptUserMessage(user, users[index]))
+  ) {
+    return previous.prompts;
+  }
+  const prompts = userPromptAnchors(messages);
+  cache.current = { users, settledAnswers, prompts };
+  return prompts;
+}
+
 export function userPromptAnchors(messages: UIMessage[]): PromptAnchor[] {
   const answers = new Map<string, string>();
   for (const message of messages) {

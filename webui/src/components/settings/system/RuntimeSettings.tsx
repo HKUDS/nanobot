@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Loader2, RotateCcw } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import type { AgentSettingsDraft } from "@/components/settings/models/ModelsSettings";
@@ -10,13 +11,18 @@ import {
   SettingsSectionTitle,
   StatusPill,
 } from "@/components/settings/shared/SettingsControls";
+import type { RuntimeConfigController } from "@/components/settings/system/RuntimeConfigSettings";
+import { LANGFUSE_TRACING_FIELD } from "@/components/settings/system/runtime-config-fields";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/toast";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
+import { ToggleButton } from "@/components/ui/toggle-button";
+import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { getRuntimeHost, isNativeRuntime } from "@/lib/runtime";
 import type { NanobotFeatureInfo, SettingsPayload } from "@/lib/types";
 
 export function RuntimeSettings({
   form,
+  runtimeConfig,
   settings,
   onRestart,
   isRestarting,
@@ -28,6 +34,7 @@ export function RuntimeSettings({
   onInstallCapability,
 }: {
   form: AgentSettingsDraft;
+  runtimeConfig: RuntimeConfigController;
   settings: SettingsPayload;
   onRestart?: () => void;
   isRestarting?: boolean;
@@ -39,9 +46,9 @@ export function RuntimeSettings({
   onInstallCapability: (name: string) => void;
 }) {
   const { t } = useTranslation();
-  const showToast = useToast();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const runtimeSurface = settings.surface ?? settings.runtime_surface;
+  const beginHostAction = useToastAttempt(`${runtimeSurface}:${settings.runtime_capabilities?.can_open_logs}:${settings.runtime_capabilities?.can_export_diagnostics}`);
   const runtimeHost = getRuntimeHost(runtimeSurface, settings.runtime_capabilities);
   const openLogs = runtimeHost.openLogs;
   const exportDiagnostics = runtimeHost.exportDiagnostics;
@@ -70,6 +77,7 @@ export function RuntimeSettings({
     successMessage: (result: string | void) => string,
     failureMessage: string,
   ) => {
+    const attempt = beginHostAction();
     if (!action) {
       setHostActionMessage({
         target,
@@ -84,10 +92,12 @@ export function RuntimeSettings({
     setHostActionMessage(null);
     try {
       const result = await action();
-      setHostActionMessage({ target, message: successMessage(result) });
+      if (attempt.current()) setHostActionMessage({ target, message: successMessage(result) });
     } catch {
-      if (showToast) {
-        showToast({ tone: "error", message: failureMessage, dedupeKey: `settings:runtime:${target}` });
+      if (!attempt.current()) return;
+      if (attempt.show) {
+        attempt.show({ tone: "error", message: failureMessage, dedupeKey: `settings:runtime:${target}`,
+          action: { label: t("common.retry"), run: () => void runHostAction(target, action, successMessage, failureMessage) } });
       } else {
         setHostActionMessage({ target, message: failureMessage });
       }
@@ -144,16 +154,14 @@ export function RuntimeSettings({
                   onClick={() =>
                     void runHostAction(
                       "diagnostics",
-                      exportDiagnostics ? async () => {
-                        const path = await exportDiagnostics();
-                        setDiagnosticsPath(path);
-                        return path;
-                      } : undefined,
-                      (path) =>
-                        t("settings.status.diagnosticsExported", {
+                      exportDiagnostics,
+                      (path) => {
+                        setDiagnosticsPath(String(path ?? ""));
+                        return t("settings.status.diagnosticsExported", {
                           path: String(path ?? ""),
                           defaultValue: "Diagnostics exported to {{path}}.",
-                        }),
+                        });
+                      },
                       tx("settings.status.diagnosticsExportFailed", "Could not export diagnostics."),
                     )
                   }
@@ -174,43 +182,73 @@ export function RuntimeSettings({
         <SettingsSectionTitle>{tx("settings.observability.title", "Observability")}</SettingsSectionTitle>
         <SettingsGroup>
           <SettingsRow
+            targetId="runtime-agents.defaults.langfuse_enabled"
             title="Langfuse"
             description={
               settings.observability?.configured
-                ? undefined
+                ? t("settings.observability.configured")
                 : tx(
                     "settings.observability.environment",
                     "Set LANGFUSE_SECRET_KEY and LANGFUSE_PUBLIC_KEY, then restart nanobot.",
                   )
             }
           >
-            {capabilitiesLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden />
-            ) : langfuseFeature?.installed ? (
-              <StatusPill tone={settings.observability?.configured ? "success" : "neutral"}>
-                {settings.observability?.configured
-                  ? tx("settings.values.ready", "Ready")
-                  : tx("settings.values.needsSetup", "Needs setup")}
-              </StatusPill>
-            ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={capabilityAction === "enable:langfuse"}
-                onClick={() => onInstallCapability("langfuse")}
-                className="rounded-full"
-              >
-                {capabilityAction === "enable:langfuse" ? (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
-                ) : null}
-                {capabilityAction === "enable:langfuse"
-                  ? tx("settings.capabilities.installing", "Installing required packages…")
-                  : tx("settings.observability.enable", "Enable tracing support")}
-              </Button>
-            )}
+            <BlurMorph
+              contentKey={
+                capabilitiesLoading
+                  ? "loading"
+                  : langfuseFeature?.installed
+                    ? settings.observability?.configured
+                      ? "configured"
+                      : "needs-setup"
+                    : capabilityAction === "enable:langfuse"
+                      ? "installing"
+                      : "install"
+              }
+              inline
+            >
+              {capabilitiesLoading ? (
+                <LoadingRing className="h-4 w-4 text-muted-foreground" />
+              ) : langfuseFeature?.installed ? (
+                <StatusPill tone={settings.observability?.configured ? "success" : "neutral"}>
+                  {settings.observability?.configured
+                    ? t("settings.values.configured")
+                    : tx("settings.values.needsSetup", "Needs setup")}
+                </StatusPill>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={capabilityAction === "enable:langfuse"}
+                  onClick={() => onInstallCapability("langfuse")}
+                  className="rounded-full"
+                >
+                  {capabilityAction === "enable:langfuse" ? (
+                    <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
+                  ) : null}
+                  {capabilityAction === "enable:langfuse"
+                    ? tx("settings.capabilities.installing", "Installing required packages…")
+                    : t("settings.observability.install")}
+                </Button>
+              )}
+            </BlurMorph>
+            <span className="ms-3 inline-flex">
+              <ToggleButton
+                id="runtime-agents.defaults.langfuse_enabled"
+                label={t("settings.observability.allow")}
+                checked={runtimeConfig.value(LANGFUSE_TRACING_FIELD.path) === true}
+                disabled={!settings.runtime_config || isRestarting || runtimeConfig.saving === LANGFUSE_TRACING_FIELD.group}
+                onChange={(enabled) => runtimeConfig.change(LANGFUSE_TRACING_FIELD, enabled)}
+              />
+            </span>
           </SettingsRow>
         </SettingsGroup>
-        {capabilityError ? <p className="mt-2 text-[12px] text-destructive">{capabilityError}</p> : null}
+        <AnimatedPresencePanel open={Boolean(runtimeConfig.errors.observability)}>
+          {runtimeConfig.errors.observability ? <p role="alert" className="mt-2 text-[12px] text-destructive">{runtimeConfig.errors.observability}</p> : null}
+        </AnimatedPresencePanel>
+        <AnimatedPresencePanel open={Boolean(capabilityError)}>
+          {capabilityError ? <p className="mt-2 text-[12px] text-destructive">{capabilityError}</p> : null}
+        </AnimatedPresencePanel>
       </section>
 
       <section>
@@ -218,11 +256,12 @@ export function RuntimeSettings({
         <SettingsGroup>
           {!isNativeHost ? (
             <ReadOnlyRow
+              targetId="runtime:gateway"
               title={tx("settings.rows.gateway", "Gateway")}
               value={`${settings.runtime.gateway_host}:${settings.runtime.gateway_port}`}
             />
           ) : null}
-          <ReadOnlyRow title={t("settings.rows.configPath")} value={settings.runtime.config_path} />
+          <ReadOnlyRow targetId="runtime:config-path" title={t("settings.rows.configPath")} value={settings.runtime.config_path} />
           {!settings.runtime_config ? (
             <ReadOnlyRow title={tx("settings.rows.workspacePath", "Default workspace")} value={settings.runtime.workspace_path} />
           ) : null}
@@ -234,7 +273,7 @@ export function RuntimeSettings({
               title={t("settings.rows.restart")}
               description={
                 requiresRestartPending
-                  ? tx("settings.status.savedRestartApply", "Saved. Restart to apply changes.")
+                  ? tx("settings.status.savedRestartApply", "Changes take effect after restart")
                   : undefined
               }
             >
@@ -246,7 +285,7 @@ export function RuntimeSettings({
                 className="rounded-full"
               >
                 {isRestarting ? (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
                 ) : (
                   <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                 )}

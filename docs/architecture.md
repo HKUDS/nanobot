@@ -31,7 +31,7 @@ Main files:
 | Provider/tool conversation loop | `nanobot/agent/runner.py` |
 | Context construction | `nanobot/agent/context.py` |
 | Session storage and compaction | `nanobot/session/manager.py` |
-| Long-term memory and Dream | `nanobot/agent/memory.py` |
+| Long-term memory and Dream | `nanobot/agent/memory.py`, `nanobot/agent/dream.py` |
 
 ## Agent Loop vs Agent Runner
 
@@ -51,6 +51,8 @@ Main files:
 - feeds tool results back into the model;
 - stops when a final answer is produced or runtime limits are hit.
 
+The gateway, SDK, and classic CLI supply a `ContextBuilder` to `AgentLoop.from_config()`. The builder owns the prompt workspace and knows how to look up the medium’s reply format. `ModelRuntimeResolver` assembles the initial model and preset selection from configuration or a gateway provider snapshot. Direct `AgentLoop` callers supply the builder, resolver, session manager, tool registry and settings; the loop owns its run queues, locks, and execution lifecycle.
+
 MCP connections are application-owned infrastructure. Composition roots create an `MCPProvider`, share its `ToolRegistry` with `AgentLoop`, await `connect()` before use, and guarantee `aclose()` during shutdown; the loop does not manage that lifecycle. `AgentLoop.from_config()` therefore requires a caller-owned `ToolRegistry`; callers using MCP share it with their application-owned `MCPProvider`.
 
 Keep this split in mind when debugging. If a problem is about channel routing, session keys, workspace selection, or outbound delivery, start in `agent/loop.py`. If it is about provider calls, tool calls, streaming, or iteration limits, start in `agent/runner.py`.
@@ -69,11 +71,11 @@ Provider selection uses:
 
 - explicit `agents.defaults.provider` or preset provider;
 - provider registry keywords;
-- API key prefixes and API base URL hints;
+- explicit `provider/` model prefixes and local-provider `detect_by_base_keyword` hints on `apiBase`;
 - local provider fallback when `apiBase` is configured;
-- gateway fallback for providers that can route many model families.
+- fallback to the first keyed non-OAuth provider in registry order (where gateways appear first), or a configured custom/legacy provider with `apiBase`.
 
-Provider implementations live in `nanobot/providers/`. Most hosted providers use the OpenAI-compatible implementation, while Anthropic, Azure OpenAI, AWS Bedrock, OpenAI Codex, and GitHub Copilot have specialized paths.
+Provider implementations live in `nanobot/providers/`. Most hosted providers use the OpenAI-compatible implementation, while Anthropic, Azure OpenAI, AWS Bedrock, OpenAI Codex, xAI Grok, and GitHub Copilot have specialized paths.
 
 Responses API paths share `nanobot/providers/openai_responses/backend.py`. The backend constructs protocol input, dispatches SDK or HTTP/SSE requests, owns WebSocket sessions, and advances replay and compaction state. SDK, SSE, and WebSocket events use the same parser in `openai_responses/parsing.py`.
 
@@ -94,7 +96,7 @@ Main files:
 |---|---|
 | Base channel contract | `nanobot/channels/base.py` |
 | Channel packages | `nanobot/channels/<channel>/` |
-| Discovery and lifecycle | `nanobot/channels/manager.py` |
+| Discovery and lifecycle | `nanobot/channels/registry.py`, `nanobot/channels/manager.py` |
 | WebSocket/WebUI channel | `nanobot/channels/websocket/` |
 
 Channels are discovered by scanning self-contained packages under `nanobot/channels/`. Add a channel by contributing one package that follows [`channel-package-guide.md`](./channel-package-guide.md).
@@ -133,16 +135,19 @@ Important files:
 | Tool area | Files |
 |---|---|
 | Tool base and schema | `nanobot/agent/tools/base.py`, `nanobot/agent/tools/schema.py` |
-| Discovery | `nanobot/agent/tools/registry.py` |
+| Discovery and plugin compatibility | `nanobot/agent/tools/loader.py` |
+| Registration and execution | `nanobot/agent/tools/registry.py` |
 | Shell execution | `nanobot/agent/tools/shell.py` |
 | Filesystem tools | `nanobot/agent/tools/filesystem.py` |
 | Web search/fetch | `nanobot/agent/tools/web.py` |
 | MCP tools | `nanobot/agent/tools/mcp.py` |
 | Cron | `nanobot/agent/tools/cron.py`, `nanobot/cron/` |
 | Image generation | `nanobot/agent/tools/image_generation.py` |
-| Runtime self-inspection | `nanobot/agent/tools/self.py` |
+| Runtime self-inspection | `nanobot/agent/tools/learn_about_runtime.py` |
 
 Tool behavior is part of the model contract. Keep user-visible tool names, schemas, and error messages stable unless a change is intentional.
+
+New tools should read per-call state with `current_request_context()` and return `ToolResult.error(...)` for failures. Do not store request state on a shared tool instance. The `set_context()` hook and the plain `"Error:"` failure prefix on tools loaded through `nanobot.tools` entry points are supported for older plugins; do not use them in new code.
 
 Before tool execution, arguments are validated against JSON Schema without coercion. Numeric strings and serialized nested objects or arrays are rejected when their JSON types do not match the schema; actionable tool errors let the model correct the call. MCP validation uses the server's original input schema, independently of provider-facing adaptations. Validation defaults to draft 2020-12, honors supported explicit dialects, and does not retrieve external references. The original tool-call arguments in history remain unchanged. JSON Schema integers include numbers such as 2.0; built-in tools adapt these validated values to Python integers where an index is required.
 
@@ -169,11 +174,12 @@ Runtime code distinguishes the configured agent workspace from the effective pro
 
 | Concern | Path owner |
 |---|---|
-| Session namespace, `SOUL.md`, `USER.md`, memory, and custom skills | Configured agent workspace |
+| Session namespace, `SOUL.md`, `USER.md`, memory, and nanobot-managed skills | Configured agent workspace |
+| Shared Agent Skills | Effective project `.agents/skills/` and gateway user's `~/.agents/skills/` |
 | Project `AGENTS.md`, relative tool paths, and shell working directory | Effective project workspace |
 | Workspace access mode and project metadata | Session workspace scope |
 
-`ContextBuilder` combines project instructions with agent-owned profile and memory. Filesystem and search tools use the project as their ordinary boundary and receive only capability-specific read access to built-in/agent skills and the exact agent history file. Keep those cross-root capabilities read-only and explicit; do not treat the entire agent workspace as an allowed root.
+`ContextBuilder` combines project instructions with agent-owned profile and memory. Filesystem and search tools use the project as their ordinary boundary and receive only capability-specific read access to skills outside the project and the exact agent history file. Keep those cross-root capabilities read-only and explicit; do not treat the entire agent workspace as an allowed root.
 
 ## Memory and Sessions
 
@@ -185,9 +191,7 @@ Session history is the near-term conversation replay. Memory is the longer-term 
 
 Every append carries the generation admitted before execution, including the display destination when an internal turn reports to a different chat. A missing or replaced session rejects the append instead of creating a new row. Delete/reset cascades through both logical histories; fork copies its canonical and display prefixes in one SQLite transaction. Future in-place history replacement should use that same owner transaction rather than file journals or replay-cache writes.
 
-`nanobot/webui/history.py` resolves legacy `<stem>.jsonl` files and numbered JSONL files inside `<stem>.segments/` directories, then imports them through `SessionState` before recovery or transport admission. Recorded chat identities determine the target session; histories without a recorded identity require an unambiguous existing canonical session. Display-only histories with a recorded identity are imported into the starting workspace namespace. Histories owned by exactly one other namespace are deferred to that namespace; duplicate owners and malformed records fail startup.
-
-`SqliteSessionStore.migrate_history()` commits the imported facts and completion markers in one transaction. Per-session ownership receipts in `storage_meta` survive session deletion, so another namespace cannot restore deleted chats by reimporting the unchanged legacy backups.
+SQLite schema upgrades preserve the stored model and display histories.
 
 | Store | File area |
 |---|---|
@@ -196,7 +200,7 @@ Every append carries the generation admitted before execution, including the dis
 | Consolidation source history | `<workspace>/memory/history.jsonl` |
 | Bootstrap identity files | `<workspace>/SOUL.md`, `<workspace>/USER.md`, templates under `nanobot/templates/` |
 
-Dream is implemented in `nanobot/agent/memory.py` and scheduled by the runtime when enabled.
+Dream execution lives in `nanobot/agent/dream.py` (using `MemoryStore` helpers in `nanobot/agent/memory.py`) and is scheduled by the runtime when enabled.
 
 ## Security Boundaries
 
@@ -207,8 +211,8 @@ Security-sensitive code paths include:
 | Workspace scope | `nanobot/security/workspace_access.py`, `nanobot/security/workspace_policy.py` |
 | Shell sandboxing | `nanobot/agent/tools/shell.py` |
 | SSRF/network checks | `nanobot/security/network.py`, `nanobot/agent/tools/web.py` |
-| PTH guard and CLI startup security | `nanobot/security/` and CLI entrypoints |
-| Channel access control | channel config in `nanobot/channels/*.py` |
+| Installation leases and isolated updater startup | `nanobot/installation_lock.py`, `nanobot/update_process.py`, `nanobot/cli/entry.py` |
+| Channel access control | `nanobot/channels/base.py`, `nanobot/pairing/`, and channel packages under `nanobot/channels/<channel>/` |
 
 When changing tools, channels, file access, WebUI workspace behavior, or network fetching, treat security as part of the functional behavior and update docs if the user-facing boundary changes.
 
@@ -221,7 +225,7 @@ When changing tools, channels, file access, WebUI workspace behavior, or network
 | Tool | Implement a tool under `agent/tools/` or expose a plugin entry point |
 | Agent Plugin | Add a v1 package under `<workspace>/plugins/` and enable it from Apps |
 | MCP | Add `tools.mcpServers` config or bundle the server in an Agent Plugin |
-| Skill | Add workspace skills under `<workspace>/skills/`, bundle them in an Agent Plugin, or add built-in skills under `nanobot/skills/` |
+| Skill | Share [Agent Skills](configuration.md#skills) via `.agents/skills/`, add workspace skills under `<workspace>/skills/`, bundle an Agent Plugin, or ship built-ins under `nanobot/skills/` |
 | CLI App | Add it to the CLI Apps catalog; the installer owns its executable lifecycle and writes a skills-only Agent Plugin |
 
 Prefer existing registry/discovery patterns over ad hoc wiring.
@@ -231,7 +235,7 @@ Prefer existing registry/discovery patterns over ad hoc wiring.
 Common checks:
 
 ```bash
-pytest tests/test_openai_api.py::test_function -v
+pytest tests/providers/test_openai_responses.py::test_function -v
 ruff check nanobot/
 cd webui && bun run test
 cd webui && bun run build

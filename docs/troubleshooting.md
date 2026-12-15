@@ -131,7 +131,7 @@ See [Chat Apps](./chat-apps.md) for platform-specific setup.
 
 | Symptom | Fix |
 |---|---|
-| File access denied | Check whether the topic is in **Restricted** mode and the file is inside the active workspace |
+| File access denied | Check whether the topic is in **Workspace only** mode and the file is inside the active workspace |
 | Shell commands fail in Docker | Sandbox mode may need extra container capabilities; see [Deployment](./deployment.md) |
 | Web fetch blocked | Built-in SSRF protection blocks private/internal URLs; add trusted private hosts to `tools.ssrfWhitelist` only if intended |
 | MCP tools missing | Check **Apps → MCP** (or `tools.mcpServers`), startup commands, and required environment variables |

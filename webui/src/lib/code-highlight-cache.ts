@@ -5,8 +5,8 @@ export interface CodeHighlight {
   read(): CodeLine[];
 }
 
-const MAX_CACHED_SOURCE_BYTES = 2 * 1024 * 1024;
-const MAX_CACHE_ENTRIES = 16;
+const MAX_CACHED_SOURCE_BYTES = 4 * 1024 * 1024;
+const MAX_CACHE_ENTRIES = 128;
 const cache = new Map<string, CodeHighlight>();
 let sourceBytes = 0;
 

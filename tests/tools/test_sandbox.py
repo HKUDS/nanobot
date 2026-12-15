@@ -16,10 +16,12 @@ def portable_launcher(monkeypatch):
 
 
 class TestBwrapBackend:
-    def test_basic_structure(self, tmp_path):
-        ws = str(tmp_path / "project")
-        tokens = build_sandbox_argv("bwrap", "echo hi", ws, ws)
+    def test_core_layout_mounts_and_ordering(self, tmp_path):
+        ws = tmp_path / "project"
+        ws_str = str(ws)
+        tokens = build_sandbox_argv("bwrap", "echo hi", ws_str, ws_str)
 
+        # Basic launcher flags and wrapped command.
         assert tokens[0] == "bwrap"
         assert "--new-session" in tokens
         assert "--die-with-parent" in tokens
@@ -27,184 +29,95 @@ class TestBwrapBackend:
         assert "--proc" in tokens
         assert "--dev" in tokens
         assert "--tmpfs" in tokens
-
         sep = tokens.index("--")
         assert tokens[sep + 1:] == ["sh", "-c", "echo hi"]
 
-    def test_workspace_bind_mounted_rw(self, tmp_path):
-        ws = str(tmp_path / "project")
-        tokens = build_sandbox_argv("bwrap", "ls", ws, ws)
-
+        # Workspace is bind-mounted RW and HOME points to workspace.
         bind_idx = [i for i, t in enumerate(tokens) if t == "--bind"]
-        assert any(tokens[i + 1] == ws and tokens[i + 2] == ws for i in bind_idx)
-
-    def test_home_env_points_to_workspace(self, tmp_path):
-        ws = str(tmp_path / "project")
-        tokens = build_sandbox_argv("bwrap", "echo $HOME", ws, ws)
-
+        assert any(tokens[i + 1] == ws_str and tokens[i + 2] == ws_str for i in bind_idx)
         setenv_idx = [i for i, t in enumerate(tokens) if t == "--setenv"]
-        assert any(
-            tokens[i + 1] == "HOME" and tokens[i + 2] == str(tmp_path / "project")
-            for i in setenv_idx
-        )
+        assert any(tokens[i + 1] == "HOME" and tokens[i + 2] == ws_str for i in setenv_idx)
 
-    def test_parent_dir_masked_with_tmpfs(self, tmp_path):
-        ws = tmp_path / "project"
-        tokens = build_sandbox_argv("bwrap", "ls", str(ws), str(ws))
-
-        tmpfs_indices = [i for i, t in enumerate(tokens) if t == "--tmpfs"]
-        tmpfs_targets = {tokens[i + 1] for i in tmpfs_indices}
+        # Parent dir is masked with tmpfs, and /tmp is mounted as writable tmpfs (#1948).
+        tmpfs_targets = {tokens[i + 1] for i, t in enumerate(tokens) if t == "--tmpfs"}
         assert str(ws.parent) in tmpfs_targets
-
-    def test_tmp_dir_mounted_as_tmpfs(self, tmp_path):
-        """Regression coverage for #1948: commands need writable scratch space."""
-        ws = tmp_path / "project"
-        tokens = build_sandbox_argv("bwrap", "touch /tmp/probe", str(ws), str(ws))
-
-        tmpfs_indices = [i for i, t in enumerate(tokens) if t == "--tmpfs"]
-        tmpfs_targets = {tokens[i + 1] for i in tmpfs_indices}
         assert "/tmp" in tmpfs_targets
 
-    def test_parent_mask_precedes_workspace_recreation(self, tmp_path):
-        ws = tmp_path / "project"
-        tokens = build_sandbox_argv("bwrap", "ls", str(ws), str(ws))
-
+        # Parent mask precedes workspace dir creation, bind mount, and chdir.
         parent_mask = next(
             i for i, t in enumerate(tokens)
             if t == "--tmpfs" and tokens[i + 1] == str(ws.parent)
         )
         workspace_dir = next(
             i for i, t in enumerate(tokens)
-            if t == "--dir" and tokens[i + 1] == str(ws)
+            if t == "--dir" and tokens[i + 1] == ws_str
         )
         workspace_bind = next(
             i for i, t in enumerate(tokens)
-            if t == "--bind" and tokens[i + 1] == str(ws) and tokens[i + 2] == str(ws)
+            if t == "--bind" and tokens[i + 1] == ws_str and tokens[i + 2] == ws_str
         )
         chdir = tokens.index("--chdir")
-
         assert parent_mask < workspace_dir < workspace_bind < chdir
 
-    def test_cwd_inside_workspace(self, tmp_path):
-        ws = tmp_path / "project"
-        sub = ws / "src" / "lib"
-        tokens = build_sandbox_argv("bwrap", "pwd", str(ws), str(sub))
-
-        chdir_idx = tokens.index("--chdir")
-        assert tokens[chdir_idx + 1] == str(sub)
-
-    def test_cwd_outside_workspace_falls_back(self, tmp_path):
-        ws = tmp_path / "project"
-        outside = tmp_path / "other"
-        tokens = build_sandbox_argv("bwrap", "pwd", str(ws), str(outside))
-
-        chdir_idx = tokens.index("--chdir")
-        assert tokens[chdir_idx + 1] == str(ws.resolve())
-
-    def test_command_with_special_characters(self, tmp_path):
-        ws = str(tmp_path / "project")
-        cmd = "echo 'hello world' && cat \"file with spaces.txt\""
-        tokens = build_sandbox_argv("bwrap", cmd, ws, ws)
-
-        sep = tokens.index("--")
-        assert tokens[sep + 1:] == ["sh", "-c", cmd]
-
-    def test_system_dirs_ro_bound(self, tmp_path):
-        ws = str(tmp_path / "project")
-        tokens = build_sandbox_argv("bwrap", "ls", ws, ws)
-
-        ro_bind_indices = [i for i, t in enumerate(tokens) if t == "--ro-bind"]
-        ro_targets = {tokens[i + 1] for i in ro_bind_indices}
+        # System dirs are ro-bound and optional dirs use ro-bind-try.
+        ro_targets = {tokens[i + 1] for i, t in enumerate(tokens) if t == "--ro-bind"}
         assert "/usr" in ro_targets
-
-    def test_optional_dirs_use_ro_bind_try(self, tmp_path):
-        ws = str(tmp_path / "project")
-        tokens = build_sandbox_argv("bwrap", "ls", ws, ws)
-
-        try_indices = [i for i, t in enumerate(tokens) if t == "--ro-bind-try"]
-        try_targets = {tokens[i + 1] for i in try_indices}
+        try_targets = {tokens[i + 1] for i, t in enumerate(tokens) if t == "--ro-bind-try"}
         assert "/bin" in try_targets
         assert "/etc/ssl/certs" in try_targets
 
-    def test_media_dir_ro_bind(self, tmp_path, monkeypatch):
+    def test_cwd_and_command_quoting(self, tmp_path):
+        ws = tmp_path / "project"
+        sub = ws / "src" / "lib"
+        outside = tmp_path / "other"
+
+        inside_tokens = build_sandbox_argv("bwrap", "pwd", str(ws), str(sub))
+        assert inside_tokens[inside_tokens.index("--chdir") + 1] == str(sub)
+
+        outside_tokens = build_sandbox_argv("bwrap", "pwd", str(ws), str(outside))
+        assert outside_tokens[outside_tokens.index("--chdir") + 1] == str(ws.resolve())
+
+        cmd = "echo 'hello world' && cat \"file with spaces.txt\""
+        quoted_tokens = build_sandbox_argv("bwrap", cmd, str(ws), str(ws))
+        assert quoted_tokens[quoted_tokens.index("--") + 1:] == ["sh", "-c", cmd]
+
+    def test_media_and_custom_binds_policy(self, tmp_path, monkeypatch):
+        ws = tmp_path / "private" / "project"
         fake_media = tmp_path / "media"
         fake_media.mkdir()
-        monkeypatch.setattr(
-            "nanobot.execution.sandbox.get_media_dir",
-            lambda: fake_media,
-        )
-        ws = str(tmp_path / "project")
-        tokens = build_sandbox_argv("bwrap", "ls", ws, ws)
-
-        try_indices = [i for i, t in enumerate(tokens) if t == "--ro-bind-try"]
-        try_pairs = {(tokens[i + 1], tokens[i + 2]) for i in try_indices}
-        assert (str(fake_media), str(fake_media)) in try_pairs
-
-    def test_custom_read_only_binds_use_ro_bind_try(self, tmp_path):
-        ws = tmp_path / "project"
         tool_bin = tmp_path / "home" / ".local" / "bin"
-
-        tokens = build_sandbox_argv(
-            "bwrap",
-            "uv --version",
-            str(ws),
-            str(ws),
-            sandbox_ro_binds=[str(tool_bin)],
-        )
-
-        try_indices = [i for i, t in enumerate(tokens) if t == "--ro-bind-try"]
-        try_pairs = {(tokens[i + 1], tokens[i + 2]) for i in try_indices}
-        assert (str(tool_bin.resolve(strict=False)), str(tool_bin.resolve(strict=False))) in try_pairs
-
-    def test_custom_read_write_binds_use_bind_try(self, tmp_path):
-        ws = tmp_path / "project"
         cache_dir = tmp_path / "cache"
-
-        tokens = build_sandbox_argv(
-            "bwrap",
-            "touch cache/file",
-            str(ws),
-            str(ws),
-            sandbox_rw_binds=[str(cache_dir)],
-        )
-
-        bind_try_indices = [i for i, t in enumerate(tokens) if t == "--bind-try"]
-        bind_try_pairs = {(tokens[i + 1], tokens[i + 2]) for i in bind_try_indices}
-        resolved = str(cache_dir.resolve(strict=False))
-        assert (resolved, resolved) in bind_try_pairs
-
-    def test_custom_relative_bind_paths_are_ignored(self, tmp_path):
-        ws = tmp_path / "project"
-
-        tokens = build_sandbox_argv(
-            "bwrap",
-            "ls",
-            str(ws),
-            str(ws),
-            sandbox_ro_binds=["relative/bin"],
-            sandbox_rw_binds=["relative/cache"],
-        )
-
-        assert "relative/bin" not in tokens
-        assert "relative/cache" not in tokens
-
-    def test_custom_workspace_parent_binds_are_ignored(self, tmp_path):
-        ws = tmp_path / "private" / "project"
         parent = ws.parent.resolve(strict=False)
 
-        tokens = build_sandbox_argv(
-            "bwrap",
-            "cat ../config.json",
-            str(ws),
-            str(ws),
-            sandbox_ro_binds=[str(parent)],
-            sandbox_rw_binds=[str(parent)],
-        )
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.execution.sandbox.get_media_dir", lambda: fake_media)
+            tokens = build_sandbox_argv(
+                "bwrap",
+                "uv --version",
+                str(ws),
+                str(ws),
+                sandbox_ro_binds=[str(tool_bin), "relative/bin", str(parent)],
+                sandbox_rw_binds=[str(cache_dir), "relative/cache", str(parent)],
+            )
 
-        ro_try_indices = [i for i, token in enumerate(tokens) if token == "--ro-bind-try"]
-        ro_try_pairs = {(tokens[i + 1], tokens[i + 2]) for i in ro_try_indices}
-        bind_try_indices = [i for i, token in enumerate(tokens) if token == "--bind-try"]
-        bind_try_pairs = {(tokens[i + 1], tokens[i + 2]) for i in bind_try_indices}
+        ro_try_pairs = {
+            (tokens[i + 1], tokens[i + 2])
+            for i, token in enumerate(tokens)
+            if token == "--ro-bind-try"
+        }
+        bind_try_pairs = {
+            (tokens[i + 1], tokens[i + 2])
+            for i, token in enumerate(tokens)
+            if token == "--bind-try"
+        }
+        tool_resolved = str(tool_bin.resolve(strict=False))
+        cache_resolved = str(cache_dir.resolve(strict=False))
+
+        assert (str(fake_media), str(fake_media)) in ro_try_pairs
+        assert (tool_resolved, tool_resolved) in ro_try_pairs
+        assert (cache_resolved, cache_resolved) in bind_try_pairs
+        assert "relative/bin" not in tokens
+        assert "relative/cache" not in tokens
         assert (str(parent), str(parent)) not in ro_try_pairs
         assert (str(parent), str(parent)) not in bind_try_pairs
 
@@ -234,243 +147,153 @@ class TestSeatbeltBackend:
             if line.startswith("(allow file-read-metadata ")
         )
 
-    def test_basic_structure(self, tmp_path):
-        ws = str(tmp_path / "project")
-        tokens = build_sandbox_argv("seatbelt", "echo hi", ws, ws)
+    def test_core_profile_isolation_and_env(self, tmp_path):
+        ws = (tmp_path / "project").resolve()
+        tokens = build_sandbox_argv("seatbelt", "echo hi", str(ws), str(ws))
+        profile = self._profile(tokens)
 
+        # Argv structure, HOME/TMPDIR isolation, and baseline policy rules.
         assert tokens[0] == "/usr/bin/sandbox-exec"
         assert tokens[1] == "-p"
+        assert tokens[3:6] == ["/usr/bin/env", f"HOME={ws}", f"TMPDIR={ws}"]
         assert tokens[-3] == "sh"
         assert tokens[-2] == "-c"
         assert tokens[-1].endswith("echo hi")
 
-    def test_denies_by_default(self, tmp_path):
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(tmp_path), str(tmp_path)))
-
         assert "(version 1)" in profile
         assert "(deny default)" in profile
-
-    def test_root_directory_is_readable(self, tmp_path):
-        """sh(1) stats `/` at startup; without this rule the shell aborts.
-
-        `(subpath "/usr")` does not cover the root directory itself, so a
-        profile listing only system subpaths kills every wrapped command
-        before it runs.
-        """
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(tmp_path), str(tmp_path)))
-
         assert '(allow file-read* (literal "/"))' in profile
-
-    def test_workspace_allowed_read_write(self, tmp_path):
-        ws = (tmp_path / "project").resolve()
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(ws), str(ws)))
-
+        assert "(allow network*)" in profile
         assert f"(allow file-read* file-write* (subpath {self._quote(ws)}))" in profile
 
-    def test_config_dir_denied_before_workspace_allow(self, tmp_path):
-        """Last matching rule wins, so the parent deny must come first.
-
-        The parent holds `config.json`; the workspace allow that follows
-        re-exposes only the workspace subtree.
-        """
-        ws = (tmp_path / "project").resolve()
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(ws), str(ws)))
-
+        # Last matching rule wins: parent deny precedes workspace allow.
         parent_deny = profile.index(f"(deny file-read* file-write* (subpath {self._quote(ws.parent)})")
         workspace_allow = profile.index(f"(allow file-read* file-write* (subpath {self._quote(ws)})")
         assert parent_deny < workspace_allow
 
-    def test_no_parent_deny_when_workspace_is_the_root(self):
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", "/", "/"))
-
-        assert "(deny file-read*" not in profile
-
-    def test_workspace_ancestors_stay_searchable(self, tmp_path):
-        """Masking the config dir must not break resolution into the workspace.
-
-        Seatbelt checks every path component while resolving, so without
-        metadata on the parent the wrapped command dies with ENOTDIR before it
-        runs anything.
-        """
-        ws = (tmp_path / "project").resolve()
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(ws), str(ws)))
-
-        assert f"(literal {self._quote(ws.parent)})" in self._metadata_rule(profile)
-
-    def test_config_dir_is_searchable_but_not_listable(self, tmp_path):
-        ws = (tmp_path / "project").resolve()
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(ws), str(ws)))
-
+        # Ancestors stay searchable via metadata without becoming listable.
         assert f"(literal {self._quote(ws.parent)})" in self._metadata_rule(profile)
         assert f"(allow file-read* (subpath {self._quote(ws.parent)}))" not in profile
         assert f"(allow file-read* file-write* (subpath {self._quote(ws.parent)}))" not in profile
 
-    def test_host_scratch_directories_are_not_shared(self, tmp_path):
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(tmp_path), str(tmp_path)))
-
+        # Host scratch directories are not shared.
         for path in ("/tmp", "/private/tmp", "/var", "/private/var", "/var/folders",
                      "/private/var/folders", "/Library", "/etc", "/private/etc"):
             assert f'(subpath "{path}")' not in profile
 
-    def test_home_and_tmpdir_use_workspace(self, tmp_path):
-        ws = tmp_path.resolve()
-        tokens = build_sandbox_argv("seatbelt", "mktemp", str(ws), str(ws))
-        assert tokens[3:6] == ["/usr/bin/env", f"HOME={ws}", f"TMPDIR={ws}"]
+        # Root workspace emits no parent deny rule.
+        root_profile = self._profile(build_sandbox_argv("seatbelt", "ls", "/", "/"))
+        assert "(deny file-read*" not in root_profile
 
-    def test_network_matches_bwrap_policy(self, tmp_path):
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(tmp_path), str(tmp_path)))
-        assert "(allow network*)" in profile
+    def test_cwd_and_path_escaping(self, tmp_path):
+        ws = (tmp_path / "project").resolve()
+        sub = ws / "src" / "lib"
+        outside = tmp_path / "other"
 
-    def test_media_dir_read_only(self, tmp_path, monkeypatch):
+        inside = build_sandbox_argv("seatbelt", "pwd", str(ws), str(sub))
+        assert inside[-1] == f"cd {shlex.quote(str(sub))} || exit\npwd"
+
+        fallback = build_sandbox_argv("seatbelt", "pwd", str(ws), str(outside))
+        assert fallback[-1] == f"cd {shlex.quote(str(ws))} || exit\npwd"
+
+        quoted_ws = (tmp_path / 'pro"ject').resolve()
+        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(quoted_ws), str(quoted_ws)))
+        escaped = str(quoted_ws).replace("\\", "\\\\").replace('"', '\\"')
+        assert f'(allow file-read* file-write* (subpath "{escaped}"))' in profile
+        assert _sbpl_quote(r'path\with"quotes') == r'"path\\with\"quotes"'
+
+    def test_media_and_custom_binds_policy(self, tmp_path, monkeypatch):
+        ws = (tmp_path / "private" / "project").resolve()
+        parent = ws.parent.resolve(strict=False)
         fake_media = (tmp_path / "media").resolve()
         fake_media.mkdir()
-        monkeypatch.setattr(
-            "nanobot.execution.sandbox.get_media_dir",
-            lambda: fake_media,
-        )
-        ws = (tmp_path / "project").resolve()
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(ws), str(ws)))
+        tool_bin = (tmp_path / "home" / ".local" / "bin").resolve(strict=False)
+        cache_dir = (tmp_path / "cache").resolve(strict=False)
+        ro_inside_ws = ws / "readonly"
+
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.execution.sandbox.get_media_dir", lambda: fake_media)
+            profile = self._profile(
+                build_sandbox_argv(
+                    "seatbelt",
+                    "ls",
+                    str(ws),
+                    str(ws),
+                    sandbox_ro_binds=[str(tool_bin), str(ro_inside_ws), str(parent)],
+                    sandbox_rw_binds=[str(cache_dir), str(parent)],
+                )
+            )
 
         assert f"(allow file-read* (subpath {self._quote(fake_media)}))" in profile
         assert f"(deny file-write* (subpath {self._quote(fake_media)}))" in profile
-
-    def test_cwd_inside_workspace(self, tmp_path):
-        ws = (tmp_path / "project").resolve()
-        sub = ws / "src" / "lib"
-        result = build_sandbox_argv("seatbelt", "pwd", str(ws), str(sub))
-
-        assert result[-1] == f"cd {shlex.quote(str(sub))} || exit\npwd"
-
-    def test_cwd_outside_workspace_falls_back(self, tmp_path):
-        ws = (tmp_path / "project").resolve()
-        outside = tmp_path / "other"
-        result = build_sandbox_argv("seatbelt", "pwd", str(ws), str(outside))
-
-        assert result[-1] == f"cd {shlex.quote(str(ws))} || exit\npwd"
-
-    def test_custom_read_only_binds(self, tmp_path):
-        ws = (tmp_path / "project").resolve()
-        tool_bin = (tmp_path / "home" / ".local" / "bin").resolve(strict=False)
-
-        profile = self._profile(
-            build_sandbox_argv(
-                "seatbelt", "uv --version", str(ws), str(ws),
-                sandbox_ro_binds=[str(tool_bin)],
-            )
-        )
-
         assert f"(allow file-read* (subpath {self._quote(tool_bin)}))" in profile
         assert f"(deny file-write* (subpath {self._quote(tool_bin)}))" in profile
-
-    def test_read_only_bind_overrides_workspace_write(self, tmp_path):
-        ws = tmp_path.resolve()
-        ro = ws / "readonly"
-        profile = self._profile(build_sandbox_argv(
-            "seatbelt", "ls", str(ws), str(ws), sandbox_ro_binds=[str(ro)],
-        ))
+        assert f"(allow file-read* file-write* (subpath {self._quote(cache_dir)}))" in profile
         assert profile.index(f"(allow file-read* file-write* (subpath {self._quote(ws)}))") < (
-            profile.index(f"(deny file-write* (subpath {self._quote(ro)}))")
+            profile.index(f"(deny file-write* (subpath {self._quote(ro_inside_ws)}))")
         )
+        assert f"(allow file-read* (subpath {self._quote(parent)}))" not in profile
+        assert f"(allow file-read* file-write* (subpath {self._quote(parent)}))" not in profile
 
-    @pytest.mark.parametrize("source", ["bind", "media"])
-    def test_readonly_ancestors_cannot_be_unlinked(self, tmp_path, monkeypatch, source):
-        ws = (tmp_path / "workspace").resolve()
-        ro = ws / 'tree with "quotes' / "branch" / "readonly"
-        media = ro if source == "media" else tmp_path / "media"
-        monkeypatch.setattr("nanobot.execution.sandbox.get_media_dir", lambda: media)
-        profile = self._profile(build_sandbox_argv(
-            "seatbelt", "ls", str(ws), str(ws),
-            sandbox_ro_binds=[str(ro)] if source == "bind" else [],
-        ))
+    def test_readonly_ancestor_unlink_protection_and_rw_overrides(self, tmp_path, monkeypatch):
+        # Ancestors of readonly bind or media roots cannot be unlinked.
+        for source in ("bind", "media"):
+            case_dir = tmp_path / f"unlink_{source}"
+            ws = (case_dir / "workspace").resolve()
+            ro = ws / 'tree with "quotes' / "branch" / "readonly"
+            media = ro if source == "media" else case_dir / "media"
+            with monkeypatch.context() as mp:
+                mp.setattr("nanobot.execution.sandbox.get_media_dir", lambda m=media: m)
+                profile = self._profile(build_sandbox_argv(
+                    "seatbelt", "ls", str(ws), str(ws),
+                    sandbox_ro_binds=[str(ro)] if source == "bind" else [],
+                ))
+            rule = profile.splitlines()[-1]
+            assert rule.startswith("(deny file-write-unlink "), source
+            for parent in ro.parents:
+                assert f"(literal {self._quote(parent)})" in rule, (source, parent)
+            assert "subpath" not in rule, source
 
-        rule = profile.splitlines()[-1]
-        assert rule.startswith("(deny file-write-unlink ")
-        for parent in ro.parents:
-            assert f"(literal {self._quote(parent)})" in rule
-        assert "subpath" not in rule
+        # RW overrides only unlock unlink protection when they fully cover the readonly root.
+        for override in ("root", "parent", "child"):
+            case_dir = tmp_path / f"override_{override}"
+            ws = (case_dir / "workspace").resolve()
+            ro = ws / "tree" / "readonly"
+            rw = {"root": ro, "parent": ro.parent, "child": ro / "cache"}[override]
+            with monkeypatch.context() as mp:
+                mp.setattr("nanobot.execution.sandbox.get_media_dir", lambda r=ro: r)
+                profile = self._profile(build_sandbox_argv(
+                    "seatbelt", "ls", str(ws), str(ws),
+                    sandbox_ro_binds=[str(ro)], sandbox_rw_binds=[str(rw)],
+                ))
+            if override == "child":
+                assert profile.splitlines()[-1].startswith("(deny file-write-unlink ")
+                assert f"(literal {self._quote(ro.parent)})" in profile.splitlines()[-1]
+            else:
+                assert "(deny file-write-unlink " not in profile, override
 
-    @pytest.mark.parametrize("override", ["root", "parent", "child"])
-    def test_rw_override_only_unlocks_fully_covered_roots(self, tmp_path, monkeypatch, override):
-        ws = (tmp_path / "workspace").resolve()
-        ro = ws / "tree" / "readonly"
-        rw = {"root": ro, "parent": ro.parent, "child": ro / "cache"}[override]
-        monkeypatch.setattr("nanobot.execution.sandbox.get_media_dir", lambda: ro)
-        profile = self._profile(build_sandbox_argv(
-            "seatbelt", "ls", str(ws), str(ws),
-            sandbox_ro_binds=[str(ro)], sandbox_rw_binds=[str(rw)],
-        ))
-
-        if override == "child":
-            assert profile.splitlines()[-1].startswith("(deny file-write-unlink ")
-            assert f"(literal {self._quote(ro.parent)})" in profile.splitlines()[-1]
-        else:
-            assert "(deny file-write-unlink " not in profile
-
-    @pytest.mark.parametrize("same_directory", [True, False])
-    def test_rw_coverage_uses_filesystem_identity(self, tmp_path, monkeypatch, same_directory):
+    def test_rw_coverage_filesystem_identity_and_missing_aliases(self, tmp_path, monkeypatch):
         ro = tmp_path / "Tree" / "ReadOnly"
         # Keep the lexical paths distinct even on Windows; this test controls
         # filesystem identity, while native tests cover volume case sensitivity.
         rw = tmp_path / "aliased-tree"
-        monkeypatch.setattr(
-            Path, "samefile",
-            lambda path, other: same_directory and path == ro.parent and other == rw,
-        )
-        assert _seatbelt_is_within(ro, rw) is same_directory
+        for same_directory in (True, False):
+            with monkeypatch.context() as mp:
+                mp.setattr(
+                    Path, "samefile",
+                    lambda path, other, same=same_directory: same and path == ro.parent and other == rw,
+                )
+                assert _seatbelt_is_within(ro, rw) is same_directory
 
-    def test_missing_rw_alias_does_not_unlock_readonly_root(self, tmp_path):
-        ro = tmp_path / "missing" / "readonly"
-        assert not _seatbelt_is_within(ro, tmp_path / "missing-alias")
-        assert _seatbelt_is_within(ro, ro.parent)
-
-    def test_custom_read_write_binds(self, tmp_path):
-        ws = (tmp_path / "project").resolve()
-        cache_dir = (tmp_path / "cache").resolve(strict=False)
-
-        profile = self._profile(
-            build_sandbox_argv(
-                "seatbelt", "touch cache/file", str(ws), str(ws),
-                sandbox_rw_binds=[str(cache_dir)],
-            )
-        )
-
-        assert f"(allow file-read* file-write* (subpath {self._quote(cache_dir)}))" in profile
-
-    def test_custom_workspace_parent_binds_are_ignored(self, tmp_path):
-        ws = tmp_path / "private" / "project"
-        parent = ws.parent.resolve(strict=False)
-
-        profile = self._profile(
-            build_sandbox_argv(
-                "seatbelt", "cat ../config.json", str(ws), str(ws),
-                sandbox_ro_binds=[str(parent)],
-                sandbox_rw_binds=[str(parent)],
-            )
-        )
-
-        assert f"(allow file-read* (subpath {self._quote(parent)}))" not in profile
-        assert f"(allow file-read* file-write* (subpath {self._quote(parent)}))" not in profile
-
-    def test_paths_with_quotes_are_escaped(self, tmp_path):
-        """An unescaped quote would terminate the literal early and silently
-        widen every rule that follows it."""
-        ws = (tmp_path / 'pro"ject').resolve()
-        profile = self._profile(build_sandbox_argv("seatbelt", "ls", str(ws), str(ws)))
-
-        escaped = str(ws).replace("\\", "\\\\").replace('"', '\\"')
-        assert f'(allow file-read* file-write* (subpath "{escaped}"))' in profile
-
-    def test_sbpl_quote_escapes_special_characters(self):
-        assert _sbpl_quote(r'path\with"quotes') == r'"path\\with\"quotes"'
+        missing_ro = tmp_path / "missing" / "readonly"
+        assert not _seatbelt_is_within(missing_ro, tmp_path / "missing-alias")
+        assert _seatbelt_is_within(missing_ro, missing_ro.parent)
 
 
 class TestUnknownBackend:
-    def test_raises_value_error(self, tmp_path):
+    def test_unknown_or_empty_backend_raises(self, tmp_path):
         ws = str(tmp_path / "project")
         with pytest.raises(ValueError, match="Unknown sandbox backend"):
             build_sandbox_argv("nonexistent", "ls", ws, ws)
-
-    def test_empty_string_raises(self, tmp_path):
-        ws = str(tmp_path / "project")
         with pytest.raises(ValueError):
             build_sandbox_argv("", "ls", ws, ws)

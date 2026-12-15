@@ -1,6 +1,20 @@
 from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import dataclass, field
 from typing import Any, cast
+
+
+@dataclass(frozen=True)
+class TurnRoute:
+    """Turn delivery destination and lifecycle policy, separate from execution input."""
+
+    channel: str
+    chat_id: str
+    metadata: dict[str, Any] = field(default_factory=dict)
+    publish_lifecycle: bool = False
+    # Public turn identity supplied by the owning channel adapter.
+    turn_id: str | None = None
+    persist_notification_route: bool = True
 
 
 def notification_metadata(channel: str, source: Mapping[str, Any]) -> dict[str, Any]:
@@ -19,6 +33,18 @@ def notification_metadata(channel: str, source: Mapping[str, Any]) -> dict[str, 
             fields = ("thread_ts",) if channel_type == "slack" else ("root_id", "thread_ts")
             metadata[channel_type] = {key: nested[key] for key in fields if key in nested}
     return deepcopy(metadata)
+
+
+def input_route(channel: str, chat_id: str, metadata: Mapping[str, Any], session_key: str) -> TurnRoute:
+    """Resolve an input's destination without acquiring a turn lifecycle owner."""
+    if channel != "system":
+        return TurnRoute(channel, chat_id, dict(metadata or {}), publish_lifecycle=True)
+
+    channel, chat_id = chat_id.split(":", 1) if ":" in chat_id else ("cli", chat_id)
+    reply_metadata = system_reply_metadata(channel, session_key)
+    if origin_message_id := metadata.get("origin_message_id"):
+        reply_metadata["origin_message_id"] = origin_message_id
+    return TurnRoute(channel, chat_id, reply_metadata)
 
 
 def system_reply_metadata(channel: str, session_key: str) -> dict[str, Any]:

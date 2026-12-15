@@ -10,56 +10,66 @@ from nanobot.channels.whatsapp_agent.state import (
 )
 
 
-def test_cursor_round_trips_through_disk(tmp_path: Path):
-    path = tmp_path / "state.json"
+def test_state_persistence_and_recovery(tmp_path: Path):
+    # Cursor round-trips through disk, preserves seen order, and omits raw token.
+    round_trip_path = tmp_path / "round_trip" / "state.json"
     state = WhatsAppAgentState()
-    state.reset_for_token("token-a")
+    state.reset_for_token("super-secret-token")
     state.ignore_before = 100
     state.accept_offset(9007199254740993)
     state.note_message("wamid.1")
+    state.note_message("wamid.2")
     state.note_status("wamid.out", "read")
     state.note_creator("user:55")
-    state.save(path)
+    state.save(round_trip_path)
 
-    reloaded = WhatsAppAgentState.load(path)
+    raw_text = round_trip_path.read_text(encoding="utf-8")
+    assert "super-secret-token" not in raw_text
+    assert state.token_fingerprint == token_fingerprint("super-secret-token")
 
+    reloaded = WhatsAppAgentState.load(round_trip_path)
     # next_offset is a signed 64-bit value replayed unchanged.
     assert reloaded.offset == 9007199254740993
     assert reloaded.initialized is True
     assert reloaded.ignore_before == 100
     assert reloaded.has_message("wamid.1") is True
+    assert list(reloaded.seen) == ["wamid.1", "wamid.2"]
     assert reloaded.last_status["wamid.out"] == "read"
     assert reloaded.creator_id == "user:55"
 
-
-def test_corrupt_or_missing_state_starts_a_fresh_cursor(tmp_path: Path):
-    path = tmp_path / "state.json"
-
-    assert WhatsAppAgentState.load(path).initialized is False
-
-    path.write_text("{not json", encoding="utf-8")
-
-    recovered = WhatsAppAgentState.load(path)
+    # Missing or corrupt state file starts a fresh cursor.
+    corrupt_path = tmp_path / "corrupt" / "state.json"
+    assert WhatsAppAgentState.load(corrupt_path).initialized is False
+    corrupt_path.parent.mkdir(parents=True)
+    corrupt_path.write_text("{not json", encoding="utf-8")
+    recovered = WhatsAppAgentState.load(corrupt_path)
     assert recovered.initialized is False
     assert recovered.offset is None
 
+    # Legacy state without creator_id loads with safe defaults.
+    legacy_path = tmp_path / "legacy" / "state.json"
+    legacy_path.parent.mkdir(parents=True)
+    legacy_path.write_text(
+        json.dumps({"offset": 5, "initialized": True, "token_fingerprint": "abc"}),
+        encoding="utf-8",
+    )
+    legacy = WhatsAppAgentState.load(legacy_path)
+    assert legacy.offset == 5
+    assert legacy.creator_id == ""
+    assert legacy.ignore_before is None
 
-def test_state_file_contains_no_raw_token(tmp_path: Path):
-    path = tmp_path / "state.json"
-    state = WhatsAppAgentState()
-    state.reset_for_token("super-secret-token")
-    state.save(path)
 
-    assert "super-secret-token" not in path.read_text(encoding="utf-8")
-    assert state.token_fingerprint == token_fingerprint("super-secret-token")
-
-
-def test_rotating_the_token_discards_a_foreign_cursor():
+def test_token_rotation_and_dedup_window():
+    # Restarting with the same token keeps the cursor; rotating discards foreign cursor.
     state = WhatsAppAgentState()
     state.reset_for_token("token-a")
     state.accept_offset(42)
     state.ignore_before = 100
     state.note_message("wamid.1")
+
+    assert state.reset_for_token("token-a") is False
+    assert state.offset == 42
+    assert state.initialized is True
 
     # next_offset is only meaningful for the agent that issued it.
     assert state.reset_for_token("token-b") is True
@@ -68,64 +78,29 @@ def test_rotating_the_token_discards_a_foreign_cursor():
     assert state.ignore_before is None
     assert state.has_message("wamid.1") is False
 
-
-def test_restarting_with_the_same_token_keeps_the_cursor():
-    state = WhatsAppAgentState()
-    state.reset_for_token("token-a")
-    state.accept_offset(42)
-
-    assert state.reset_for_token("token-a") is False
-    assert state.offset == 42
-    assert state.initialized is True
-
-
-def test_dedup_window_is_bounded_and_drops_the_oldest():
-    state = WhatsAppAgentState()
+    # Dedup window is bounded to 2000 entries and drops the oldest.
+    dedup = WhatsAppAgentState()
     for index in range(2500):
-        state.note_message(f"wamid.{index}")
-
-    assert len(state.seen) == 2000
-    assert state.has_message("wamid.2499") is True
-    assert state.has_message("wamid.0") is False
-
-
-def test_persisted_seen_order_survives_a_reload(tmp_path: Path):
-    path = tmp_path / "state.json"
-    state = WhatsAppAgentState()
-    state.note_message("wamid.a")
-    state.note_message("wamid.b")
-    state.save(path)
-
-    assert list(WhatsAppAgentState.load(path).seen) == ["wamid.a", "wamid.b"]
+        dedup.note_message(f"wamid.{index}")
+    assert len(dedup.seen) == 2000
+    assert dedup.has_message("wamid.2499") is True
+    assert dedup.has_message("wamid.0") is False
 
 
-def test_local_state_present_requires_a_saved_token_fingerprint(tmp_path: Path):
-    section = {"stateDir": str(tmp_path)}
+def test_local_state_present_detection(tmp_path: Path):
+    valid_dir = tmp_path / "valid"
+    valid_dir.mkdir()
+    section = {"stateDir": str(valid_dir)}
 
     assert local_state_present(section) is False
 
     state = WhatsAppAgentState()
     state.reset_for_token("token-a")
-    state.save(tmp_path / "state.json")
-
+    state.save(valid_dir / "state.json")
     assert local_state_present(section) is True
 
-
-def test_unreadable_state_file_reports_no_local_state(tmp_path: Path):
-    (tmp_path / "state.json").write_text("[]", encoding="utf-8")
-
-    assert local_state_present({"stateDir": str(tmp_path)}) is False
-
-
-def test_legacy_state_without_creator_id_loads():
-    payload = json.dumps({"offset": 5, "initialized": True, "token_fingerprint": "abc"})
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as directory:
-        path = Path(directory) / "state.json"
-        path.write_text(payload, encoding="utf-8")
-        state = WhatsAppAgentState.load(path)
-
-    assert state.offset == 5
-    assert state.creator_id == ""
-    assert state.ignore_before is None
+    # Unreadable or non-mapping state file reports no local state.
+    invalid_dir = tmp_path / "invalid"
+    invalid_dir.mkdir()
+    (invalid_dir / "state.json").write_text("[]", encoding="utf-8")
+    assert local_state_present({"stateDir": str(invalid_dir)}) is False

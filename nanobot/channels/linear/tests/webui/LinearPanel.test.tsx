@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
 
 import { channelUiContribution } from "@/channel-plugins/registry";
 import { NanobotClient } from "@/lib/nanobot-client";
@@ -59,15 +59,13 @@ const linearFeature: NanobotFeatureInfo = {
 
 describe("Linear channel UI", () => {
   installSettingsViewTestHooks();
+  afterEach(() => { mountedViews.length = 0; });
 
-  it("owns its complete setup panel inside the channel package", () => {
+  it("owns its setup panel, builds the private Agent app manifest, and prompts for missing public URL", async () => {
     const contribution = channelUiContribution("linear", "webui/index.tsx");
-
     expect(contribution?.Panel).toBeDefined();
     expect(contribution?.ConnectFlow).toBeUndefined();
-  });
 
-  it("creates a private mentionable and assignable Agent app manifest with exact routes", () => {
     const url = new URL(
       linearManifestUrl(
         "https://nanobot.example.com",
@@ -81,7 +79,6 @@ describe("Linear channel UI", () => {
       oauth?: { client_uri?: string; redirect_uris?: string[] };
       webhook?: { url?: string; resourceTypes?: string[] };
     };
-
     expect(url.origin + url.pathname).toBe(
       "https://linear.app/settings/api/applications/new",
     );
@@ -101,11 +98,9 @@ describe("Linear channel UI", () => {
       "OAuthAuthorization",
     ]);
     expect(manifest.webhook?.resourceTypes).not.toContain("Comment");
-  });
 
-  it("prompts for the missing public URL and focuses its field after dismissal", async () => {
     mockFeature(linearFeature);
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     const createApp = await screen.findByRole("button", { name: "Create Linear app" }, { timeout: 5000 });
     expect(createApp).toBeEnabled();
@@ -119,10 +114,10 @@ describe("Linear channel UI", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
   });
 
-  it("opens the Linear MCP connection settings without starting authorization", async () => {
+  it("opens help and Linear MCP settings without starting authorization, and keeps draft open if saving fails", async () => {
     mockFeature(savedFeature());
     mockSavedInspection();
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await screen.findByRole("textbox", { name: "OAuth client ID" });
     expect(screen.queryByText(/Use Member access to approve teammates/)).not.toBeInTheDocument();
@@ -134,13 +129,13 @@ describe("Linear channel UI", () => {
     expect(within(dialog).getByRole("button", { name: "Connect" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Configure Linear MCP" })).not.toBeInTheDocument();
     expect(actionCalls()).toHaveLength(0);
-  });
 
-  it("keeps the channel draft open when saving before MCP setup fails", async () => {
+    resetScenario();
+
     mockFeature(savedFeature());
     mockSavedInspection();
     requestMutationMock.mockRejectedValueOnce(new Error("Unable to save settings"));
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     fireEvent.change(await screen.findByRole("textbox", { name: "OAuth client ID" }), {
       target: { value: "replacement-client" },
@@ -151,7 +146,7 @@ describe("Linear channel UI", () => {
     expect(screen.queryByRole("dialog", { name: "Linear" })).not.toBeInTheDocument();
   });
 
-  it("commits a public URL on blur before OAuth credentials and reveals the app button", async () => {
+  it("auto-saves non-secret fields on blur, preserves secrets, gates authorization, and retains failed drafts", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -170,28 +165,27 @@ describe("Linear channel UI", () => {
       }),
     );
     requestMutationMock.mockResolvedValueOnce({
-        name: "linear",
-        saved: true,
-        saved_keys: ["channels.linear.publicBaseUrl"],
-        nanobot_features: {
-          features: [{
-            ...linearFeature,
-            config_values: {
-              "channels.linear.publicBaseUrl": "https://nanobot.example.com",
-              "channels.linear.host": "0.0.0.0",
-              "channels.linear.port": "3979",
-              "channels.linear.webhookPath": "/linear/webhook",
-              "channels.linear.oauthCallbackPath": "/linear/oauth/callback",
-            },
-            configured_fields: ["channels.linear.publicBaseUrl"],
-          }],
-          enabled_count: 0,
-          requires_restart: false,
-        },
-      });
+      name: "linear",
+      saved: true,
+      saved_keys: ["channels.linear.publicBaseUrl"],
+      nanobot_features: {
+        features: [{
+          ...linearFeature,
+          config_values: {
+            "channels.linear.publicBaseUrl": "https://nanobot.example.com",
+            "channels.linear.host": "0.0.0.0",
+            "channels.linear.port": "3979",
+            "channels.linear.webhookPath": "/linear/webhook",
+            "channels.linear.oauthCallbackPath": "/linear/oauth/callback",
+          },
+          configured_fields: ["channels.linear.publicBaseUrl"],
+        }],
+        enabled_count: 0,
+        requires_restart: false,
+      },
+    });
 
-    renderSettingsView({ initialSection: "channels" });
-
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     expect(await screen.findByRole("button", { name: "Connect Linear" })).toBeDisabled();
     fireEvent.change(await screen.findByPlaceholderText("https://nanobot.example.com"), {
@@ -212,16 +206,12 @@ describe("Linear channel UI", () => {
         150_000,
       ),
     );
-    expect(
-      await screen.findByText("Settings saved."),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("link", { name: "Create Linear app" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Create Linear app" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
-  });
 
-  it("preserves saved secrets and gates authorization on saving edited settings", async () => {
+    resetScenario();
+
     const feature = savedFeature();
     mockFeature(feature);
     mockSavedInspection();
@@ -234,7 +224,7 @@ describe("Linear channel UI", () => {
         enabled_count: 0,
       },
     });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     expect(screen.queryByRole("spinbutton", { name: "Listen port" })).not.toBeInTheDocument();
@@ -249,13 +239,13 @@ describe("Linear channel UI", () => {
     expect(params.values["channels.linear.port"]).toBe("3980");
     expect(params.values).not.toHaveProperty("channels.linear.clientSecret");
     expect(params.values).not.toHaveProperty("channels.linear.webhookSigningSecret");
-  });
 
-  it("keeps an unsaved draft when saving fails without enabling the channel", async () => {
+    resetScenario();
+
     mockFeature(savedFeature());
     mockSavedInspection();
     requestMutationMock.mockRejectedValueOnce(new Error("Unable to save settings"));
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     const input = await screen.findByRole("textbox", { name: "OAuth client ID" });
     vi.useFakeTimers();
@@ -274,25 +264,25 @@ describe("Linear channel UI", () => {
     }
   });
 
-  it("replaces a saved secret only on explicit save and submits just that field", async () => {
+  it("handles explicit secret saves, cancellations, initial secret confirmation, and isolated secret drafts", async () => {
     const feature = savedFeature();
     mockFeature(feature);
     mockSavedInspection();
     requestMutationMock.mockResolvedValueOnce({
       saved: true, nanobot_features: { features: [feature], enabled_count: 0 },
     });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await screen.findByText(/No workspaces are authorized/);
     expect(screen.queryByPlaceholderText("Saved secret")).not.toBeInTheDocument();
     expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
-    const input = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
-    expect(input).toHaveFocus();
+    const replaceInput = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
+    expect(replaceInput).toHaveFocus();
     vi.useFakeTimers();
     try {
-      fireEvent.change(input, { target: { value: "replacement-secret" } });
-      fireEvent.blur(input);
+      fireEvent.change(replaceInput, { target: { value: "replacement-secret" } });
+      fireEvent.blur(replaceInput);
       await act(async () => { await vi.advanceTimersByTimeAsync(750); });
       expect(actionCalls()).toHaveLength(0);
     } finally {
@@ -300,17 +290,17 @@ describe("Linear channel UI", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(actionCalls()).toHaveLength(1));
-    const params = actionCalls()[0][1] as { values: Record<string, unknown> };
-    expect(params.values).toEqual({ "channels.linear.clientSecret": "replacement-secret" });
+    const replaceParams = actionCalls()[0][1] as { values: Record<string, unknown> };
+    expect(replaceParams.values).toEqual({ "channels.linear.clientSecret": "replacement-secret" });
     await waitFor(() => expect(screen.getByRole("button", { name: "Replace OAuth client secret" })).toHaveFocus());
     expect(screen.queryByDisplayValue("replacement-secret")).not.toBeInTheDocument();
     expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
-  });
 
-  it("cancels a replacement without submitting or blocking the existing connection", async () => {
+    resetScenario();
+
     mockFeature(savedFeature());
     mockSavedInspection();
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
@@ -329,39 +319,20 @@ describe("Linear channel UI", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
     expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("");
-  });
 
-  it("keeps the draft after a failed secret save and does not report success", async () => {
-    mockFeature(savedFeature());
-    mockSavedInspection();
-    requestMutationMock.mockResolvedValueOnce({ saved: false });
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    await screen.findByText(/No workspaces are authorized/);
-    fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
-    fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
-      target: { value: "retry-draft" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not confirm the save");
-    expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("retry-draft");
-    expect(screen.queryByText("Settings saved.")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
-  });
+    resetScenario();
 
-  it("confirms a first secret save before enabling authorization", async () => {
-    const feature = savedFeature();
-    mockFeature({ ...feature, configured_fields: feature.configured_fields?.filter(
+    const firstFeature = savedFeature();
+    mockFeature({ ...firstFeature, configured_fields: firstFeature.configured_fields?.filter(
       key => key !== "channels.linear.clientSecret",
     ) });
     requestMutationMock.mockResolvedValueOnce({
-      saved: true, nanobot_features: { features: [feature], enabled_count: 0 },
+      saved: true, nanobot_features: { features: [firstFeature], enabled_count: 0 },
     });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    const input = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
-    fireEvent.change(input, { target: { value: "first-secret" } });
+    const firstInput = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
+    fireEvent.change(firstInput, { target: { value: "first-secret" } });
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
     expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -370,16 +341,16 @@ describe("Linear channel UI", () => {
     expect(screen.queryByDisplayValue("first-secret")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled();
     expect(actionCalls()[0][1].values).toEqual({ "channels.linear.clientSecret": "first-secret" });
-  });
 
-  it("does not submit the other secret's unfinished replacement", async () => {
-    const feature = savedFeature();
-    mockFeature(feature);
+    resetScenario();
+
+    const dualFeature = savedFeature();
+    mockFeature(dualFeature);
     mockSavedInspection();
     requestMutationMock.mockResolvedValueOnce({
-      saved: true, nanobot_features: { features: [feature], enabled_count: 0 },
+      saved: true, nanobot_features: { features: [dualFeature], enabled_count: 0 },
     });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await screen.findByText(/No workspaces are authorized/);
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
@@ -399,12 +370,31 @@ describe("Linear channel UI", () => {
     expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
   });
 
-  it("waits before closing during a secret save and keeps the editor open if it fails", async () => {
+  it("handles secret save failures, close guards during in-flight saves, and retry after failed close", async () => {
+    mockFeature(savedFeature());
+    mockSavedInspection();
+    requestMutationMock.mockResolvedValueOnce({ saved: false });
+    mountSettingsView({ initialSection: "channels" });
+    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
+    await screen.findByText(/No workspaces are authorized/);
+    fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
+    fireEvent.change(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" }), {
+      target: { value: "retry-draft" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not confirm the save");
+    expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("retry-draft");
+    expect(screen.queryByText("Settings saved.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getAllByText("Saved", { exact: true })).toHaveLength(2);
+
+    resetScenario();
+
     mockFeature(savedFeature());
     mockSavedInspection();
     let failSave!: (reason: Error) => void;
     requestMutationMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { failSave = reject; }));
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await screen.findByText(/No workspaces are authorized/);
     fireEvent.click(screen.getByRole("button", { name: "Replace OAuth client secret" }));
@@ -412,20 +402,66 @@ describe("Linear channel UI", () => {
       target: { value: "keep-draft" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    const dialog = screen.getByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(dialog).toBeVisible();
+    const secretDialog = screen.getByRole("dialog");
+    fireEvent.click(within(secretDialog).getByRole("button", { name: "Close" }));
+    expect(secretDialog).toBeVisible();
     expect(actionCalls()).toHaveLength(1);
     await act(async () => failSave(new Error("Network unavailable")));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not confirm the save");
-    expect(dialog).toBeVisible();
+    expect(secretDialog).toBeVisible();
     expect(screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" })).toHaveValue("keep-draft");
+
+    resetScenario();
+
+    const flushFeature = savedFeature();
+    mockFeature(flushFeature);
+    mockSavedInspection();
+    let finishSave: ((value: unknown) => void) | undefined;
+    requestMutationMock.mockImplementationOnce(() => new Promise((resolve) => { finishSave = resolve; }));
+    mountSettingsView({ initialSection: "channels" });
+    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "OAuth client ID" }), {
+      target: { value: "replacement-client" },
+    });
+    const flushDialog = screen.getByRole("dialog");
+    fireEvent.click(within(flushDialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(actionCalls()).toHaveLength(1));
+    expect(flushDialog).toBeVisible();
+    fireEvent.click(within(flushDialog).getByRole("button", { name: "Close" }));
+    expect(actionCalls()).toHaveLength(1);
+    finishSave?.({ saved: true, nanobot_features: { features: [{
+      ...flushFeature, config_values: { ...flushFeature.config_values, "channels.linear.clientId": "replacement-client" },
+    }], enabled_count: 0 } });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    resetScenario();
+
+    const retryFeature = savedFeature();
+    mockFeature(retryFeature);
+    mockSavedInspection();
+    requestMutationMock.mockRejectedValueOnce(new Error("Connection lost"));
+    mountSettingsView({ initialSection: "channels" });
+    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "OAuth client ID" }), {
+      target: { value: "replacement-client" },
+    });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "OAuth client ID" })).toHaveValue("replacement-client");
+    requestMutationMock.mockResolvedValueOnce({ saved: true, nanobot_features: { features: [{
+      ...retryFeature, config_values: { ...retryFeature.config_values, "channels.linear.clientId": "replacement-client" },
+    }], enabled_count: 0 } });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
+    expect(actionCalls()).toHaveLength(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("keeps global reset in Advanced and no longer exposes the ambiguous credential deletion", async () => {
+  it("keeps global reset in Advanced and supports OAuth handoff and cancellation", async () => {
     mockFeature(savedFeature());
     mockSavedInspection();
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     expect(screen.queryByRole("button", { name: "Remove saved credentials" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reset Linear connection" })).not.toBeInTheDocument();
@@ -437,62 +473,16 @@ describe("Linear channel UI", () => {
     expect(actionCalls()).toHaveLength(0);
     fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
     expect(actionCalls()).toHaveLength(0);
-  });
 
-  it("flushes the draft on close and waits for one in-flight save", async () => {
-    const feature = savedFeature();
-    mockFeature(feature);
-    mockSavedInspection();
-    let finishSave: ((value: unknown) => void) | undefined;
-    requestMutationMock.mockImplementationOnce(() => new Promise((resolve) => { finishSave = resolve; }));
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "OAuth client ID" }), {
-      target: { value: "replacement-client" },
-    });
-    const dialog = screen.getByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(actionCalls()).toHaveLength(1));
-    expect(dialog).toBeVisible();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(actionCalls()).toHaveLength(1);
-    finishSave?.({ saved: true, nanobot_features: { features: [{
-      ...feature, config_values: { ...feature.config_values, "channels.linear.clientId": "replacement-client" },
-    }], enabled_count: 0 } });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
+    resetScenario();
 
-  it("keeps the dialog and draft after a failed close save and allows retry", async () => {
-    const feature = savedFeature();
-    mockFeature(feature);
-    mockSavedInspection();
-    requestMutationMock.mockRejectedValueOnce(new Error("Connection lost"));
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "OAuth client ID" }), {
-      target: { value: "replacement-client" },
-    });
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
-    expect(screen.getByRole("dialog")).toBeVisible();
-    expect(screen.getByRole("textbox", { name: "OAuth client ID" })).toHaveValue("replacement-client");
-    requestMutationMock.mockResolvedValueOnce({ saved: true, nanobot_features: { features: [{
-      ...feature, config_values: { ...feature.config_values, "channels.linear.clientId": "replacement-client" },
-    }], enabled_count: 0 } });
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
-    expect(actionCalls()).toHaveLength(2);
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("shows the OAuth handoff and cancels a pending authorization", async () => {
     mockFeature(savedFeature());
     mockSavedInspection();
     requestMutationMock
       .mockResolvedValueOnce({ session_id: "linear-oauth", status: "pending",
         qr_url: "https://linear.app/oauth/authorize?client_id=test", interval_ms: 5000 })
       .mockResolvedValueOnce({ session_id: "linear-oauth", status: "cancelled" });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Connect Linear" }));
@@ -513,12 +503,12 @@ describe("Linear channel UI", () => {
     );
   });
 
-  it("restores a running connection on reopen without starting OAuth", async () => {
+  it("reflects running connections, non-OAuth connects, and runtime startup failures accurately", async () => {
     mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
     requestMutationMock.mockResolvedValue({
       session_id: "", status: "inspected", installations: [],
     });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     const open = await screen.findByRole("button", { name: "View Linear settings" });
     fireEvent.click(open);
     expect(within(screen.getByRole("dialog")).getByText("Channel running", { exact: true })).toBeVisible();
@@ -534,143 +524,88 @@ describe("Linear channel UI", () => {
     expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.channel.connect.start", { channel: "linear", operation: "inspect" }, 150_000,
     );
-  });
 
-  it.each(["stopped", "failed"])("keeps authorized workspaces manageable when the channel is %s", async (runtime_status) => {
-    mockFeature({ ...savedFeature(), runtime_status });
-    requestMutationMock.mockResolvedValue({
-      session_id: "", status: "inspected", installations: [
-        { organization_id: "org-1", organization_name: "nanobot", authorization_status: "authorized" },
-      ],
-    });
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    expect(await screen.findByRole("article", { name: "nanobot" })).toBeVisible();
-    expect(within(screen.getByRole("dialog")).queryByText("Channel running", { exact: true })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Manage nanobot" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled();
-    expect(requestMutationMock).toHaveBeenCalledTimes(1);
-    expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.channel.connect.start", { channel: "linear", operation: "inspect" }, 150_000,
-    );
-  });
+    resetScenario();
 
-  it("shows workspace inspection failures instead of a contradictory empty state", async () => {
-    mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
-    requestMutationMock.mockRejectedValueOnce(new Error("Workspace lookup failed"));
-
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Workspace lookup failed");
-    expect(screen.queryByText(/No workspaces are authorized/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh workspaces" })).toBeEnabled();
-  });
-
-  it("offers an independent add-workspace entry using the existing app with forced consent", async () => {
-    mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
-    requestMutationMock
-      .mockResolvedValueOnce({ session_id: "", status: "inspected", installations: [
-        { organization_id: "org-1", organization_name: "nanobot", authorization_status: "authorized" },
-      ] })
-      .mockResolvedValueOnce({ session_id: "add", status: "pending",
-        qr_url: "https://linear.app/oauth/authorize?client_id=test" });
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    const add = await screen.findByRole("button", { name: "Connect workspace" });
-    expect(screen.getByRole("button", { name: "About connecting workspaces" })).toBeVisible();
-    fireEvent.click(add);
-    expect(await screen.findByRole("link", { name: "Continue in Linear" })).toBeVisible();
-    expect(screen.queryByRole("img", { name: /QR/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("article", { name: "nanobot" })).toBeVisible();
-    expect(requestMutationMock).toHaveBeenLastCalledWith(
-      "settings.channel.connect.start", { channel: "linear", force: true }, 150_000,
-    );
-  });
-
-  it("reauthorizes from the workspace menu and preserves the connection on cancel", async () => {
-    const reveal = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
-    mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
-    requestMutationMock
-      .mockResolvedValueOnce({ session_id: "", status: "inspected", installations: [
-        { organization_id: "org-1", organization_name: "nanobot", authorization_status: "authorized" },
-      ] })
-      .mockResolvedValueOnce({ session_id: "another-workspace", status: "pending",
-        qr_url: "https://linear.app/oauth/authorize?client_id=test" })
-      .mockResolvedValueOnce({ session_id: "another-workspace", status: "cancelled" });
-    renderSettingsView({ initialSection: "channels" });
-    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    const manage = await screen.findByRole("button", { name: "Manage nanobot" });
-    expect(screen.queryByRole("button", { name: "Connect another workspace" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reauthorize" })).not.toBeInTheDocument();
-    fireEvent.keyDown(manage, { key: "ArrowDown" });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Reauthorize" }));
-    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.channel.connect.start", { channel: "linear", force: true }, 150_000,
-    ));
-    expect(requestMutationMock).toHaveBeenCalledWith(
-      "settings.channel.connect.start", { channel: "linear", force: true }, 150_000,
-    );
-    expect(await screen.findByRole("link", { name: "Continue in Linear" })).toBeVisible();
-    await waitFor(() => expect(screen.getByRole("link", { name: "Continue in Linear" })).toHaveFocus());
-    expect(reveal).toHaveBeenCalledWith({ block: "nearest" });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Manage nanobot" })).toBeEnabled());
-    expect(within(screen.getByRole("dialog")).getByText("Channel running", { exact: true })).toBeVisible();
-    expect(screen.queryByText("Authorization stopped.")).not.toBeInTheDocument();
-    expect(requestMutationMock.mock.calls.some(([, params]) => params.operation === "disconnect")).toBe(false);
-  });
-
-  it("updates the running status when an existing installation connects without OAuth", async () => {
-    const feature = savedFeature();
-    mockFeature(feature);
+    const connectFeature = savedFeature();
+    mockFeature(connectFeature);
     mockSavedInspection();
     requestMutationMock.mockResolvedValueOnce({
       session_id: "", status: "succeeded",
       nanobot_features: {
-        features: [{ ...feature, enabled: true, running: true, runtime_status: "running" }],
+        features: [{ ...connectFeature, enabled: true, running: true, runtime_status: "running" }],
         enabled_count: 1,
       },
     }).mockResolvedValueOnce({ session_id: "", status: "inspected", installations: [] });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Connect Linear" }));
     expect(await within(screen.getByRole("dialog")).findByText("Channel running", { exact: true })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Connect another workspace" })).not.toBeInTheDocument();
-  });
 
-  it("does not show OAuth success when the channel subsequently fails to start", async () => {
-    const feature = savedFeature();
-    mockFeature(feature);
+    resetScenario();
+
+    const failConnectFeature = savedFeature();
+    mockFeature(failConnectFeature);
     mockSavedInspection();
     requestMutationMock.mockResolvedValueOnce({
       session_id: "", status: "succeeded",
       nanobot_features: {
-        features: [{ ...feature, enabled: true, runtime_status: "failed",
+        features: [{ ...failConnectFeature, enabled: true, runtime_status: "failed",
           runtime_error: "Linear channel failed to start" }], enabled_count: 1,
       },
     }).mockResolvedValueOnce({ session_id: "", status: "inspected", installations: [] });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Connect Linear" }));
     expect(await screen.findByText("Linear channel failed to start")).toBeVisible();
     expect(screen.queryByText("Linear is connected.")).not.toBeInTheDocument();
-  });
 
-  it("does not mark saved credentials or a failed runtime as connected", async () => {
+    resetScenario();
+
     mockFeature({ ...savedFeature(), enabled: true, configured: true, runtime_status: "failed",
       runtime_error: "Linear channel failed to start" });
     mockSavedInspection();
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     expect(within(screen.getByRole("dialog")).queryByText("Channel running", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByText("Linear channel failed to start")).toBeVisible();
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
   });
 
-  it("recovers workspace inspection automatically when the WebUI reconnects", async () => {
+  it("inspects workspaces across stopped/failed runtimes, surfaces lookup failures, and recovers on WebUI reconnect", async () => {
+    for (const runtime_status of ["stopped", "failed"] as const) {
+      mockFeature({ ...savedFeature(), runtime_status });
+      requestMutationMock.mockResolvedValue({
+        session_id: "", status: "inspected", installations: [
+          { organization_id: "org-1", organization_name: "nanobot", authorization_status: "authorized" },
+        ],
+      });
+      mountSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
+      expect(await screen.findByRole("article", { name: "nanobot" }), runtime_status).toBeVisible();
+      expect(within(screen.getByRole("dialog")).queryByText("Channel running", { exact: true }), runtime_status).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Manage nanobot" }), runtime_status).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Connect Linear" }), runtime_status).toBeEnabled();
+      expect(requestMutationMock, runtime_status).toHaveBeenCalledTimes(1);
+      expect(requestMutationMock, runtime_status).toHaveBeenCalledWith(
+        "settings.channel.connect.start", { channel: "linear", operation: "inspect" }, 150_000,
+      );
+      resetScenario();
+    }
+
+    mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
+    requestMutationMock.mockRejectedValueOnce(new Error("Workspace lookup failed"));
+    mountSettingsView({ initialSection: "channels" });
+    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Workspace lookup failed");
+    expect(screen.queryByText(/No workspaces are authorized/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh workspaces" })).toBeEnabled();
+
+    resetScenario();
+
     mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
     const client = new NanobotClient({ url: "ws://test.invalid", reconnect: false });
     let onStatus: ((status: ConnectionStatus) => void) | undefined;
@@ -686,7 +621,7 @@ describe("Linear channel UI", () => {
       .mockResolvedValue({ installations: [
         { organization_id: "org-1", organization_name: "nanobot", authorization_status: "authorized" },
       ] });
-    renderSettingsView({ initialSection: "channels", client });
+    mountSettingsView({ initialSection: "channels", client });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     expect(await screen.findByText("WebUI connection is not open")).toBeVisible();
     act(() => onStatus?.("open"));
@@ -700,7 +635,62 @@ describe("Linear channel UI", () => {
     expect(unsubscribe).toHaveBeenCalled();
   });
 
-  it("lists authorized workspaces and confirms disconnecting the last one", async () => {
+  it("connects additional workspaces with forced consent and reauthorizes from the workspace menu", async () => {
+    mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
+    requestMutationMock
+      .mockResolvedValueOnce({ session_id: "", status: "inspected", installations: [
+        { organization_id: "org-1", organization_name: "nanobot", authorization_status: "authorized" },
+      ] })
+      .mockResolvedValueOnce({ session_id: "add", status: "pending",
+        qr_url: "https://linear.app/oauth/authorize?client_id=test" });
+    mountSettingsView({ initialSection: "channels" });
+    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
+    const add = await screen.findByRole("button", { name: "Connect workspace" });
+    expect(screen.getByRole("button", { name: "About connecting workspaces" })).toBeVisible();
+    fireEvent.click(add);
+    expect(await screen.findByRole("link", { name: "Continue in Linear" })).toBeVisible();
+    expect(screen.queryByRole("img", { name: /QR/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "nanobot" })).toBeVisible();
+    expect(requestMutationMock).toHaveBeenLastCalledWith(
+      "settings.channel.connect.start", { channel: "linear", force: true }, 150_000,
+    );
+
+    resetScenario();
+
+    const reveal = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    try {
+      mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
+      requestMutationMock
+        .mockResolvedValueOnce({ session_id: "", status: "inspected", installations: [
+          { organization_id: "org-1", organization_name: "nanobot", authorization_status: "authorized" },
+        ] })
+        .mockResolvedValueOnce({ session_id: "another-workspace", status: "pending",
+          qr_url: "https://linear.app/oauth/authorize?client_id=test" })
+        .mockResolvedValueOnce({ session_id: "another-workspace", status: "cancelled" });
+      mountSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
+      const manage = await screen.findByRole("button", { name: "Manage nanobot" });
+      expect(screen.queryByRole("button", { name: "Connect another workspace" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reauthorize" })).not.toBeInTheDocument();
+      fireEvent.keyDown(manage, { key: "ArrowDown" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Reauthorize" }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.connect.start", { channel: "linear", force: true }, 150_000,
+      ));
+      expect(await screen.findByRole("link", { name: "Continue in Linear" })).toBeVisible();
+      await waitFor(() => expect(screen.getByRole("link", { name: "Continue in Linear" })).toHaveFocus());
+      expect(reveal).toHaveBeenCalledWith({ block: "nearest" });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Manage nanobot" })).toBeEnabled());
+      expect(within(screen.getByRole("dialog")).getByText("Channel running", { exact: true })).toBeVisible();
+      expect(screen.queryByText("Authorization stopped.")).not.toBeInTheDocument();
+      expect(requestMutationMock.mock.calls.some(([, params]) => params.operation === "disconnect")).toBe(false);
+    } finally {
+      reveal.mockRestore();
+    }
+  });
+
+  it("handles workspace disconnection confirmation, cancellation focus, stale auth cleanup, and failure retry", async () => {
     const running = {
       ...savedFeature(), enabled: true, running: true, runtime_status: "running" as const,
     };
@@ -727,7 +717,7 @@ describe("Linear channel UI", () => {
       })
       .mockResolvedValueOnce({ features: [disabled], enabled_count: 0 });
 
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     expect(await screen.findByText("Example workspace")).toBeVisible();
     const workspace = screen.getByRole("article", { name: "Example workspace" });
@@ -741,11 +731,11 @@ describe("Linear channel UI", () => {
     expect(within(workspace).queryByRole("button", { name: "Remove workspace" })).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("button", { name: "Manage Example workspace" }), { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remove workspace" }));
-    const confirm = await screen.findByRole("alertdialog", { name: "Remove Example workspace?" });
-    expect(confirm).toHaveTextContent("Linear issues, comments, and nanobot conversation history will be kept.");
-    expect(confirm).toHaveTextContent("the Linear channel will also be turned off");
+    const lastConfirm = await screen.findByRole("alertdialog", { name: "Remove Example workspace?" });
+    expect(lastConfirm).toHaveTextContent("Linear issues, comments, and nanobot conversation history will be kept.");
+    expect(lastConfirm).toHaveTextContent("the Linear channel will also be turned off");
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(confirm).getByRole("button", { name: "Remove workspace" }));
+    fireEvent.click(within(lastConfirm).getByRole("button", { name: "Remove workspace" }));
 
     await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.channel.connect.start",
@@ -755,9 +745,9 @@ describe("Linear channel UI", () => {
     expect(requestMutationMock).toHaveBeenCalledWith(
       "settings.feature.disable", { name: "linear" }, 20_000,
     );
-  });
 
-  it("clears an old cancelled authorization after removing the last workspace", async () => {
+    resetScenario();
+
     const installation = { organization_id: "org-1", organization_name: "nanobot",
       authorization_status: "authorized" };
     let removed = false;
@@ -779,7 +769,7 @@ describe("Linear channel UI", () => {
       };
       return { session_id: "attempt", status: "pending", qr_url: "https://linear.app/oauth/authorize" };
     });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Connect workspace" }));
     await screen.findByRole("link", { name: "Continue in Linear" });
@@ -787,34 +777,34 @@ describe("Linear channel UI", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Manage nanobot" })).toBeEnabled());
     fireEvent.keyDown(screen.getByRole("button", { name: "Manage nanobot" }), { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remove workspace" }));
-    const confirm = await screen.findByRole("alertdialog", { name: "Remove nanobot?" });
-    fireEvent.click(within(confirm).getByRole("button", { name: "Remove workspace" }));
+    const staleConfirm = await screen.findByRole("alertdialog", { name: "Remove nanobot?" });
+    fireEvent.click(within(staleConfirm).getByRole("button", { name: "Remove workspace" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Connect Linear" })).toBeEnabled());
     expect(screen.queryByText("Linear authorization cancelled.")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Continue in Linear" })).not.toBeInTheDocument();
-  });
 
-  it("cancels disconnect without a mutation and returns focus to workspace actions", async () => {
+    resetScenario();
+
     mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
     requestMutationMock.mockResolvedValue({ session_id: "", status: "inspected", installations: [
       { organization_id: "org-1", organization_name: "nanobot", authorization_status: "authorized" },
     ] });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     const manage = await screen.findByRole("button", { name: "Manage nanobot" });
     manage.focus();
     fireEvent.keyDown(manage, { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remove workspace" }));
-    const confirm = await screen.findByRole("alertdialog", { name: "Remove nanobot?" });
-    await waitFor(() => expect(within(confirm).getByRole("button", { name: "Cancel" })).toHaveFocus());
-    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    const cancelConfirm = await screen.findByRole("alertdialog", { name: "Remove nanobot?" });
+    await waitFor(() => expect(within(cancelConfirm).getByRole("button", { name: "Cancel" })).toHaveFocus());
+    fireEvent.click(within(cancelConfirm).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await waitFor(() => expect(manage).toHaveFocus());
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("article", { name: "nanobot" })).toBeVisible();
-  });
 
-  it("keeps a failed disconnect retryable and only removes the selected workspace after confirmation", async () => {
+    resetScenario();
+
     const installations = [
       { organization_id: "org-1", organization_name: "nanobot", authorization_status: "authorized" },
       { organization_id: "org-2", organization_name: "Other workspace", authorization_status: "authorized" },
@@ -825,19 +815,19 @@ describe("Linear channel UI", () => {
       .mockResolvedValueOnce({ session_id: "", status: "inspected", installations })
       .mockImplementationOnce(() => new Promise((_resolve, reject) => { failDisconnect = reject; }))
       .mockResolvedValueOnce({ session_id: "", status: "disconnected", installations: [installations[1]] });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     fireEvent.keyDown(await screen.findByRole("button", { name: "Manage nanobot" }), { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Remove workspace" }));
-    const confirm = await screen.findByRole("alertdialog", { name: "Remove nanobot?" });
-    expect(confirm).not.toHaveTextContent("last connected workspace");
-    fireEvent.click(within(confirm).getByRole("button", { name: "Remove workspace" }));
-    expect(within(confirm).getByRole("button", { name: "Removing…" })).toBeDisabled();
-    expect(within(confirm).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    const retryConfirm = await screen.findByRole("alertdialog", { name: "Remove nanobot?" });
+    expect(retryConfirm).not.toHaveTextContent("last connected workspace");
+    fireEvent.click(within(retryConfirm).getByRole("button", { name: "Remove workspace" }));
+    expect(within(retryConfirm).getByRole("button", { name: "Removing…" })).toBeDisabled();
+    expect(within(retryConfirm).getByRole("button", { name: "Cancel" })).toBeDisabled();
     failDisconnect(new Error("Could not revoke authorization"));
-    expect(await within(confirm).findByRole("alert")).toHaveTextContent("Could not revoke authorization");
+    expect(await within(retryConfirm).findByRole("alert")).toHaveTextContent("Could not revoke authorization");
     expect(screen.getByRole("article", { name: "nanobot", hidden: true })).toBeInTheDocument();
-    fireEvent.click(within(confirm).getByRole("button", { name: "Remove workspace" }));
+    fireEvent.click(within(retryConfirm).getByRole("button", { name: "Remove workspace" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.queryByRole("article", { name: "nanobot" })).not.toBeInTheDocument();
     expect(screen.getByRole("article", { name: "Other workspace" })).toBeVisible();
@@ -847,7 +837,7 @@ describe("Linear channel UI", () => {
     expect(requestMutationMock.mock.calls.some(([method]) => method === "settings.feature.disable")).toBe(false);
   });
 
-  it("shows a workspace logo and member access without team controls", async () => {
+  it("renders workspace logos, card-scoped member access, inline missing scopes, and refresh locks", async () => {
     vi.mocked(getLinearWorkspaceProfile).mockResolvedValueOnce({
       organization_id: "org-1", logo_url: "https://uploads.linear.app/org-1/logo",
     });
@@ -858,19 +848,19 @@ describe("Linear channel UI", () => {
       : { session_id: "", status: "inspected", installations: [
         { organization_id: "org-1", organization_name: "nanobot", authorization_status: "authorized" },
       ] });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    const workspace = await screen.findByRole("article", { name: "nanobot" });
-    await waitFor(() => expect(workspace.querySelector("img")).toHaveAttribute("src", "https://uploads.linear.app/org-1/logo"));
-    expect(within(workspace).queryByRole("button", { name: /team/i })).not.toBeInTheDocument();
-    fireEvent.click(within(workspace).getByRole("button", { name: "Member access" }));
-    expect(await within(workspace).findByRole("switch", { name: "Allow Xubin to use nanobot" })).toBeVisible();
-    expect(within(workspace).getAllByRole("switch")).toHaveLength(1);
-    expect(within(workspace).queryByRole("combobox")).not.toBeInTheDocument();
+    const logoWorkspace = await screen.findByRole("article", { name: "nanobot" });
+    await waitFor(() => expect(logoWorkspace.querySelector("img")).toHaveAttribute("src", "https://uploads.linear.app/org-1/logo"));
+    expect(within(logoWorkspace).queryByRole("button", { name: /team/i })).not.toBeInTheDocument();
+    fireEvent.click(within(logoWorkspace).getByRole("button", { name: "Member access" }));
+    expect(await within(logoWorkspace).findByRole("switch", { name: "Allow Xubin to use nanobot" })).toBeVisible();
+    expect(within(logoWorkspace).getAllByRole("switch")).toHaveLength(1);
+    expect(within(logoWorkspace).queryByRole("combobox")).not.toBeInTheDocument();
     expect(requestMutationMock.mock.calls.some(([, params]) => params.operation === "member_access")).toBe(false);
-  });
 
-  it("keeps member access inside its own workspace card and leaves other cards collapsed", async () => {
+    resetScenario();
+
     mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
     requestMutationMock.mockImplementation(async (_method, params) => {
       if (params.operation === "members") return {
@@ -883,34 +873,34 @@ describe("Linear channel UI", () => {
         { organization_id: "org-2", organization_name: "Design workspace", authorization_status: "authorized" },
       ] };
     });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    const workspace = await screen.findByRole("article", { name: "nanobot" });
-    const other = screen.getByRole("article", { name: "Design workspace" });
-    fireEvent.click(within(workspace).getByRole("button", { name: "Member access" }));
-    expect(await within(workspace).findByRole("switch", { name: "Allow Xubin to use nanobot" })).toBeVisible();
-    expect(within(other).getByRole("button", { name: "Member access" })).toHaveAttribute("aria-expanded", "false");
-    expect(within(other).queryByRole("switch")).not.toBeInTheDocument();
+    const firstCard = await screen.findByRole("article", { name: "nanobot" });
+    const otherCard = screen.getByRole("article", { name: "Design workspace" });
+    fireEvent.click(within(firstCard).getByRole("button", { name: "Member access" }));
+    expect(await within(firstCard).findByRole("switch", { name: "Allow Xubin to use nanobot" })).toBeVisible();
+    expect(within(otherCard).getByRole("button", { name: "Member access" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(otherCard).queryByRole("switch")).not.toBeInTheDocument();
     expect(requestMutationMock).toHaveBeenCalledWith("settings.channel.connect.start", {
       channel: "linear", operation: "members", organization_id: "org-1",
     }, 150_000);
     expect(requestMutationMock.mock.calls.some(([, params]) => params.operation === "member_access")).toBe(false);
-  });
 
-  it("keeps missing authorization scopes visible without opening a tooltip", async () => {
+    resetScenario();
+
     mockFeature({ ...savedFeature(), enabled: true, running: true, runtime_status: "running" });
     requestMutationMock.mockResolvedValue({ session_id: "", status: "inspected", installations: [{
       organization_id: "org-1", organization_name: "nanobot", authorization_status: "missing_scopes",
       scopes: ["read"], missing_scopes: ["write", "app:mentionable"],
     }] });
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
-    const workspace = await screen.findByRole("article", { name: "nanobot" });
-    expect(within(workspace).getByText("Reconnect to grant: write, app:mentionable")).toBeVisible();
+    const scopeWorkspace = await screen.findByRole("article", { name: "nanobot" });
+    expect(within(scopeWorkspace).getByText("Reconnect to grant: write, app:mentionable")).toBeVisible();
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-  });
 
-  it("prevents disconnecting a workspace while its status is refreshing", async () => {
+    resetScenario();
+
     const running = {
       ...savedFeature(), enabled: true, running: true, runtime_status: "running" as const,
     };
@@ -927,7 +917,7 @@ describe("Linear channel UI", () => {
       })
       .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve; }));
 
-    renderSettingsView({ initialSection: "channels" });
+    mountSettingsView({ initialSection: "channels" });
     fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
     expect(await screen.findByText("Example workspace")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Refresh workspaces" }));
@@ -940,6 +930,26 @@ describe("Linear channel UI", () => {
     ).toBeEnabled());
   });
 });
+
+const mountedViews: Array<{ unmount: () => void }> = [];
+
+function mountSettingsView(options?: Parameters<typeof renderSettingsView>[0]) {
+  const view = renderSettingsView(options);
+  mountedViews.push(view);
+  return view;
+}
+
+function resetScenario() {
+  while (mountedViews.length > 0) mountedViews.pop()?.unmount();
+  document.body.innerHTML = "";
+  localStorage.removeItem("nanobot-webui.settings-preferences");
+  vi.useRealTimers();
+  requestMutationMock.mockReset().mockResolvedValue(settingsPayload());
+  vi.mocked(getLinearWorkspaceProfile).mockReset().mockImplementation(async (_client: unknown, organizationId: string) => ({
+    organization_id: organizationId, logo_url: null,
+  }));
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+}
 
 function mockSavedInspection() {
   requestMutationMock.mockResolvedValueOnce({

@@ -40,11 +40,12 @@ from nanobot.session.session_messages import (
 from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.session.state import SessionOperationQueueFullError
 from nanobot.webui.history import (
+    MODEL_PROJECTED_INPUT,
     fact_from_record,
-    initialize_history,
     record_from_fact,
     turn_record_page,
 )
+from nanobot.webui.markdown_images import project_markdown_images
 from nanobot.webui.metadata import WEBUI_MESSAGE_SOURCE_METADATA_KEY, WEBUI_TURN_METADATA_KEY
 from nanobot.webui.outbound_wire import project_tool_events
 from nanobot.webui.session_identity import webui_session_key
@@ -61,9 +62,6 @@ from nanobot.webui.transcript_replay import (
 )
 from nanobot.webui.transcript_replay import (
     TranscriptReplayStats as TranscriptReplayStats,
-)
-from nanobot.webui.transcript_replay import (
-    compact_legacy_records as compact_legacy_records,
 )
 from nanobot.webui.transcript_replay import (
     decode_transcript_cursor as decode_transcript_cursor,
@@ -86,9 +84,6 @@ _MAX_TRANSCRIPT_PAGE_RECORDS = 4_000
 _MAX_TRANSCRIPT_PAGE_BYTES = 20 * 1024 * 1024
 _MAX_INLINE_TRACE_DETAIL_BYTES = 32 * 1024
 _WEBUI_TURN_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-_MARKDOWN_LOCAL_IMAGE_RE = re.compile(
-    r"!\[([^\]]*)\]\((<[^>]+>|[^)\s]+)(\s+(?:\"[^\"]*\"|'[^']*'))?\)"
-)
 _INLINE_MARKDOWN_IMAGE_EXTS: frozenset[str] = frozenset({
     ".png",
     ".jpg",
@@ -113,7 +108,6 @@ _TURN_DISPLAY_EVENTS: frozenset[str] = frozenset({
     "model_request",
     "turn_end",
 })
-MAX_SESSION_MENTIONS = 8
 _SESSION_MENTION_NAME_RE = re.compile(r"^[\w-]+$")
 _SESSION_HANDLE_ID_RE = re.compile(r"^handle_[0-9a-f]{32}$")
 
@@ -151,6 +145,11 @@ def _sanitize_turn_usage(value: object) -> dict[str, int] | None:
     }
 
 
+def markdown_image_labels(text: str) -> str:
+    """Keep image labels, not destinations that may be local paths or signed media URLs."""
+    return project_markdown_images(text)
+
+
 def rewrite_local_markdown_images(
     text: str,
     *,
@@ -158,13 +157,8 @@ def rewrite_local_markdown_images(
     sign_path: Callable[[Path], Mapping[str, Any] | None],
 ) -> str:
     """Rewrite markdown media paths inside the workspace to signed WebUI media URLs."""
-    if "![" not in text:
-        return text
-
     def resolve_url(raw_url: str) -> str | None:
         url = raw_url.strip()
-        if url.startswith("<") and url.endswith(">"):
-            url = url[1:-1].strip()
         if not url or url.startswith(("/api/media/", "#")):
             return None
         parsed = urlparse(url)
@@ -186,14 +180,7 @@ def rewrite_local_markdown_images(
         signed = sign_path(resolved)
         return str(signed.get("url")) if signed and signed.get("url") else None
 
-    def replace(match: re.Match[str]) -> str:
-        signed_url = resolve_url(match.group(2))
-        if not signed_url:
-            return match.group(0)
-        title = match.group(3) or ""
-        return f"![{match.group(1)}]({signed_url}{title})"
-
-    return _MARKDOWN_LOCAL_IMAGE_RE.sub(replace, text)
+    return project_markdown_images(text, resolve_url=resolve_url)
 
 
 def _media_kind_from_name(name: str) -> str:
@@ -230,6 +217,22 @@ def _coerce_page_limit(limit: int | None) -> int:
 
 def read_transcript_lines(session_key: str, *, history: HistoryReader) -> list[dict[str, Any]]:
     return [record_from_fact(fact, session_key) for fact in history.all_facts()]
+
+
+def find_history_input(history: HistoryReader, input_id: str) -> tuple[int, int, HistoryFact] | None:
+    if entry := next(history.inputs_by_id(input_id), None):
+        return entry
+    # Before durable input IDs, replay identified a user by turn or its position in the transcript.
+    match = None
+    for ordinal, position, fact in history.inputs_by_id(None):
+        legacy_id = f"user:{fact.turn_id}" if fact.turn_id else projection_event_id({
+            WEBUI_REPLAY_IDENTITY_KEY: f"turn:{ordinal}:record:{position}",
+        })
+        if input_id == legacy_id:
+            if match is not None:
+                return None
+            match = (ordinal, position, fact)
+    return match
 
 
 def _now_ms() -> int:
@@ -290,11 +293,6 @@ class WebUITranscriptRecorder:
         self._log = log
         self._turn_sequences: dict[tuple[str, str], int] = {}
 
-    async def initialize(self) -> None:
-        sessions = self.sessions
-        if sessions is not None:
-            await initialize_history(sessions)
-
     def client_turn_metadata(self, value: Any) -> dict[str, str]:
         return {WEBUI_TURN_METADATA_KEY: normalize_webui_turn_id(value)}
 
@@ -342,8 +340,6 @@ class WebUITranscriptRecorder:
         envelope = session_message_envelope(metadata)
         if envelope is not None and envelope["target_session_key"] != webui_session_key(chat_id):
             envelope = None
-        if text.strip() == "/stop" and not media_paths and envelope is None:
-            return False
         event = build_user_transcript_event(
             chat_id,
             text,
@@ -370,6 +366,7 @@ class WebUITranscriptRecorder:
 
     async def append_many(
         self, chat_id: str, events: Sequence[dict[str, Any]], *, metadata: dict[str, Any] | None,
+        raise_storage_errors: bool = False,
     ) -> bool:
         if self.sessions is None:
             return True  # A transport-only channel has no durable session service.
@@ -396,6 +393,8 @@ class WebUITranscriptRecorder:
                 self._log.warning("history append failed for {}: {}", chat_id, error)
             valid = valid and not errors
         except (OSError, ValueError, TypeError, sqlite3.Error, SessionConflictError, SessionOperationQueueFullError) as exc:
+            if raise_storage_errors and isinstance(exc, (OSError, sqlite3.OperationalError, SessionOperationQueueFullError)):
+                raise
             self._log.warning("history append failed for {}: {}", chat_id, exc)
             return False
         return valid
@@ -423,7 +422,7 @@ def normalize_session_mentions_metadata(raw: object) -> list[dict[str, str]]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes, bytearray)):
         return []
     normalized: list[dict[str, str]] = []
-    for raw_item in cast(Sequence[object], raw)[:MAX_SESSION_MENTIONS]:
+    for raw_item in cast(Sequence[object], raw):
         if not isinstance(raw_item, Mapping):
             continue
         item = cast(Mapping[str, object], raw_item)
@@ -481,9 +480,17 @@ def normalize_session_message_ui_metadata(raw: object) -> dict[str, Any] | None:
     }
 
 
+def _record_list(record: Mapping[str, Any], key: str) -> list[object]:
+    value = record.get(key)
+    return cast(list[object], value) if isinstance(value, list) else []
+
+
+def _record_objects(record: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
+    return [dict(cast(dict[str, Any], row)) for row in _record_list(record, key) if isinstance(row, dict)]
+
+
 def _local_media_paths(record: Mapping[str, Any]) -> list[str]:
-    raw = record.get(INBOUND_META_LOCAL_MEDIA)
-    return [path for path in cast(list[object], raw) if isinstance(path, str)] if isinstance(raw, list) else []
+    return [path for path in _record_list(record, INBOUND_META_LOCAL_MEDIA) if isinstance(path, str)]
 
 
 def build_user_transcript_event(
@@ -509,20 +516,10 @@ def build_user_transcript_event(
         local = [path for path in (local_media_paths or []) if path in paths]
         if local:
             event[INBOUND_META_LOCAL_MEDIA] = local
-    apps = [
-        dict(cast(Mapping[str, Any], app))
-        for app in (cli_apps or [])
-        if isinstance(app, Mapping)
-    ]
-    if apps:
-        event["cli_apps"] = apps
-    presets = [
-        dict(cast(Mapping[str, Any], preset))
-        for preset in (mcp_presets or [])
-        if isinstance(preset, Mapping)
-    ]
-    if presets:
-        event["mcp_presets"] = presets
+    for key, values in (("cli_apps", cli_apps), ("mcp_presets", mcp_presets)):
+        rows = [dict(cast(Mapping[str, Any], item)) for item in values or [] if isinstance(item, Mapping)]
+        if rows:
+            event[key] = rows
     mentions = normalize_session_mentions_metadata(session_mentions)
     if mentions:
         event["session_mentions"] = mentions
@@ -565,21 +562,13 @@ def _session_user_event(
     if _is_legacy_raw_subagent_result(message):
         return None
     text = message_text(message.get("content"))
-    media = message.get("media")
-    cli_apps = message.get("cli_apps")
-    mcp_presets = message.get("mcp_presets")
-    session_mentions = message.get("session_mentions")
-    chat_id = session_key.split(":", 1)[1] if ":" in session_key else session_key
     event = build_user_transcript_event(
-        chat_id,
-        text,
-        media_paths=cast(list[Any], media) if isinstance(media, list) else None,
+        session_key.split(":", 1)[-1], text,
+        media_paths=_record_list(message, "media"),
         local_media_paths=_local_media_paths(message),
-        cli_apps=cast(list[Any], cli_apps) if isinstance(cli_apps, list) else None,
-        mcp_presets=cast(list[Any], mcp_presets) if isinstance(mcp_presets, list) else None,
-        session_mentions=(
-            cast(list[Any], session_mentions) if isinstance(session_mentions, list) else None
-        ),
+        cli_apps=_record_list(message, "cli_apps"),
+        mcp_presets=_record_list(message, "mcp_presets"),
+        session_mentions=_record_list(message, "session_mentions"),
     )
     if event is None:
         return None
@@ -642,9 +631,13 @@ def _session_assistant_event(
 
 def session_display_facts(session: Session) -> list[HistoryFact]:
     """Basic projection for a fork whose source has model records but no display facts."""
-    return [fact_from_record(row) for message in session.messages
-            if (row := _session_user_event(session.key, message)
-                or _session_assistant_event(session.key, message)) is not None]
+    facts: list[HistoryFact] = []
+    for message in session.messages:
+        if row := _session_user_event(session.key, message):
+            facts.append(fact_from_record({**row, MODEL_PROJECTED_INPUT: True}))
+        elif row := _session_assistant_event(session.key, message):
+            facts.append(fact_from_record(row))
+    return facts
 
 
 def _session_backfill_turns(
@@ -732,19 +725,37 @@ def _user_recovery_signature(event: dict[str, Any]) -> str:
     return json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _index_recoverable_session_turns(
+    session_turns: Sequence[_SessionBackfillTurn],
+) -> dict[str, _SessionBackfillTurn | None]:
+    by_signature: dict[str, _SessionBackfillTurn | None] = {}
+    for turn in session_turns:
+        signature = _user_recovery_signature(turn.user_event)
+        if signature in by_signature:
+            by_signature[signature] = None
+        else:
+            by_signature[signature] = turn if turn.assistant_records else None
+    return by_signature
+
+
 def _find_recoverable_session_turn(
     session_turns: list[_SessionBackfillTurn],
     user_events: list[dict[str, Any]],
+    *,
+    recoverable_by_signature: Mapping[str, _SessionBackfillTurn | None] | None = None,
 ) -> _SessionBackfillTurn | None:
-    if len(user_events) != 1:
+    if len(user_events) != 1 or not session_turns:
         return None
     signature = _user_recovery_signature(user_events[0])
-    matches = [
-        turn
-        for turn in session_turns
-        if _user_recovery_signature(turn.user_event) == signature
-    ]
-    return matches[0] if len(matches) == 1 and matches[0].assistant_records else None
+    if recoverable_by_signature is not None:
+        return recoverable_by_signature.get(signature)
+    matched: _SessionBackfillTurn | None = None
+    for turn in session_turns:
+        if _user_recovery_signature(turn.user_event) == signature:
+            if matched is not None:
+                return None
+            matched = turn
+    return matched if matched is not None and matched.assistant_records else None
 
 
 def _is_recoverable_answer_record(record: dict[str, Any]) -> bool:
@@ -794,6 +805,7 @@ def _recover_incomplete_turns(
     session_turns: list[_SessionBackfillTurn],
 ) -> list[dict[str, Any]]:
     recovered: list[dict[str, Any]] = []
+    recoverable_by_signature: dict[str, _SessionBackfillTurn | None] | None = None
     for turn in split_transcript_turns(lines):
         turn_end = turn[-1] if turn else None
         if (
@@ -805,7 +817,16 @@ def _recover_incomplete_turns(
             continue
 
         user_events = [record for record in turn if record.get("event") == "user"]
-        session_turn = _find_recoverable_session_turn(session_turns, user_events)
+        if len(user_events) != 1 or not session_turns:
+            recovered.extend(turn)
+            continue
+        if recoverable_by_signature is None:
+            recoverable_by_signature = _index_recoverable_session_turns(session_turns)
+        session_turn = _find_recoverable_session_turn(
+            session_turns,
+            user_events,
+            recoverable_by_signature=recoverable_by_signature,
+        )
         if session_turn is None:
             recovered.extend(turn)
             continue
@@ -819,14 +840,27 @@ def _needs_user_event_backfill(
 ) -> bool:
     # A request start identifies response targets, but is not persisted answer evidence.
     display_lines = [record for record in lines if record.get("event") != "model_request"]
+    present_inputs = {
+        input_id
+        for record in display_lines
+        if record.get("event") == "user"
+        and isinstance(input_id := record.get("input_id"), str)
+        and input_id
+    }
     referenced_inputs = {
         input_id
         for record in display_lines
         if isinstance(references := record.get("response_input_ids"), list)
         for input_id in cast(list[object], references)
-        if isinstance(input_id, str) and input_id
+        if isinstance(input_id, str) and input_id and input_id not in present_inputs
     }
-    return any(not history.has_input(input_id) for input_id in referenced_inputs) or legacy and any(
+    has_all_inputs = getattr(history, "has_all_inputs", None)
+    missing_referenced = (
+        (not has_all_inputs(referenced_inputs))
+        if has_all_inputs is not None
+        else any(not history.has_input(input_id) for input_id in referenced_inputs)
+    )
+    return missing_referenced or legacy and any(
         not any(record.get("event") == "user" or isinstance(record.get("response_input_ids"), list) for record in turn)
         and _transcript_turn_signature(turn)
         for turn in split_transcript_turns(display_lines)
@@ -1071,29 +1105,14 @@ def _client_projection_event(
             "text": record.get("text") if isinstance(record.get("text"), str) else "",
             "starts_turn": True,
         }
-        raw_paths = record.get("media_paths")
-        paths = [
-            str(path)
-            for path in cast(list[Any], raw_paths)
-            if path
-        ] if isinstance(raw_paths, list) else []
+        paths = [str(path) for path in _record_list(record, "media_paths") if path]
         if paths and augment_user_media is not None:
             media = augment_user_media(paths, _local_media_paths(record))
             if media:
                 projected["media_urls"] = media
-        for source_key, target_key in (
-            ("cli_apps", "cli_apps"),
-            ("mcp_presets", "mcp_presets"),
-        ):
-            value = record.get(source_key)
-            if isinstance(value, list):
-                rows = [
-                    dict(cast(dict[str, Any], row))
-                    for row in cast(list[Any], value)
-                    if isinstance(row, dict)
-                ]
-                if rows:
-                    projected[target_key] = rows
+        for key in ("cli_apps", "mcp_presets"):
+            if rows := _record_objects(record, key):
+                projected[key] = rows
         mentions = normalize_session_mentions_metadata(record.get("session_mentions"))
         if mentions:
             projected["session_mentions"] = mentions
@@ -1151,13 +1170,7 @@ def _client_projection_event(
         return projected
 
     if event == "file_edit":
-        raw_edits = record.get("edits")
-        edits = [
-            dict(cast(dict[str, Any], edit))
-            for edit in cast(list[Any], raw_edits)
-            if isinstance(edit, dict)
-        ] if isinstance(raw_edits, list) else []
-        return {"event": "file_edit", **common, "edits": edits}
+        return {"event": "file_edit", **common, "edits": _record_objects(record, "edits")}
 
     if event == "context_compaction":
         compaction_id = record.get("compaction_id")
@@ -1792,9 +1805,14 @@ def _prompt_view_snapshot(
         with _PROMPT_SNAPSHOT_LOCK:
             _PROMPT_SNAPSHOTS[cache_key] = view
             _PROMPT_SNAPSHOTS.move_to_end(cache_key)
-            while len(_PROMPT_SNAPSHOTS) > 8:
+            while len(_PROMPT_SNAPSHOTS) > 128:
                 _PROMPT_SNAPSHOTS.popitem(last=False)
     return view, revision
+
+
+def transcript_page_budget() -> tuple[int, int]:
+    """Return the active (max_records, max_bytes) budget for transcript page caching."""
+    return (_MAX_TRANSCRIPT_PAGE_RECORDS, _MAX_TRANSCRIPT_PAGE_BYTES)
 
 
 class PromptIndexResponse(TypedDict):

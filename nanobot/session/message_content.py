@@ -1,9 +1,7 @@
 """Text views of session messages. None of these projections resolves attachments."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import cast
-
-from nanobot.utils.helpers import stringify_text_blocks
 
 IMAGE_ATTACHMENT_TYPE = "image_attachment"
 
@@ -32,13 +30,3 @@ def message_text(content: object) -> str:
             if block.get("type") == "text" and isinstance(text := block.get("text"), str):
                 parts.append(text)
     return "\n".join(parts)
-
-
-def history_message_text(message: Mapping[str, object]) -> str:
-    """Text for an archive line, including markers for image-only user turns."""
-    content = message.get("content")
-    if message.get("role") == "user" and isinstance(content, list):
-        blocks = text_history_blocks(cast(list[object], content))
-        text = stringify_text_blocks(blocks)
-        return str(blocks) if text is None else text
-    return str(content) if content else ""

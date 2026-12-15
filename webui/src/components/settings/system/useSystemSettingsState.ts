@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ToolsCatalog } from "@/lib/tools-catalog-cache";
 
@@ -24,7 +24,12 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
   const { cliApps, mcpPresets, invalidation: toolsCatalogInvalidation } = useSyncExternalStore(toolsCatalog.subscribe, toolsCatalog.getSnapshot);
   const { setCliApps, setMcpPresets } = toolsCatalog;
   const [nanobotFeatures, setNanobotFeatures] = useState<NanobotFeaturesPayload | null>(null);
-  const [automations, setAutomations] = useState<AutomationsPayload | null>(null);
+  const [confirmedAutomations, setAutomations] = useState<AutomationsPayload | null>(null);
+  const automationRevision = useRef(0);
+  const [automationPreview, setAutomationPreview] = useState<{ id: string; apply: (job: SessionAutomationJob) => SessionAutomationJob | null } | null>(null);
+  const automations = useMemo(() => !confirmedAutomations || !automationPreview ? confirmedAutomations : {
+    jobs: confirmedAutomations.jobs.flatMap(job => job.id !== automationPreview.id ? job : automationPreview.apply(job) ?? []),
+  }, [confirmedAutomations, automationPreview]);
   const [cliAppsLoading, setCliAppsLoading] = useState(true);
   const [nanobotFeaturesLoading, setNanobotFeaturesLoading] = useState(true);
   const [mcpPresetsLoading, setMcpPresetsLoading] = useState(true);
@@ -54,8 +59,6 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
   const [automationsError, setAutomationsError] = useState<string | null>(null);
   const [automationDialogError, setAutomationDialogError] = useState<string | null>(null);
   const [automationAction, setAutomationAction] = useState<string | null>(null);
-  const [automationPendingDelete, setAutomationPendingDelete] =
-    useState<SessionAutomationJob | null>(null);
   const [automationPendingEdit, setAutomationPendingEdit] =
     useState<SessionAutomationJob | null>(null);
   const [mcpFieldValues, setMcpFieldValues] = useState<Record<string, Record<string, string>>>({});
@@ -67,7 +70,6 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
     toolsCatalogInvalidation,
     appsQuery,
     automationAction,
-    automationPendingDelete,
     automationPendingEdit,
     automations,
     automationsError,
@@ -103,9 +105,10 @@ export function useSystemSettingsState(toolsCatalog: ToolsCatalog) {
     nanobotFeaturesLoading,
     setAppsQuery,
     setAutomationAction,
-    setAutomationPendingDelete,
     setAutomationPendingEdit,
     setAutomations,
+    automationRevision,
+    setAutomationPreview,
     setAutomationsError,
     automationDialogError,
     setAutomationDialogError,

@@ -67,7 +67,7 @@ def _validate_patch_path(path: object) -> str:
 )
 class ApplyPatchTool(_WritableFsTool):
     """Apply file edits by providing structured edit instructions."""
-    _scopes = {"core", "subagent"}
+    _scopes = {"core", "subagent", "memory"}
 
     @property
     def name(self) -> str:
@@ -77,8 +77,7 @@ class ApplyPatchTool(_WritableFsTool):
     def description(self) -> str:
         return (
             "Default tool for code edits, including multi-file changes. "
-            "Returns a file-change summary. "
-            "Use edit_file only for small exact replacements on a single file."
+            "For replacements, include enough surrounding text to match exactly once."
         )
 
     def _file_edit_paths(self, params: Mapping[str, object]) -> Iterator[str]:
@@ -143,6 +142,8 @@ class ApplyPatchTool(_WritableFsTool):
                     if norm_content and norm_new and not norm_content.endswith("\n") and not norm_new.startswith("\n"):
                         norm_content += "\n"
                     updated = norm_content + norm_new
+                    if updated and not updated.endswith("\n"):
+                        updated += "\n"
                 else:
                     norm_old = cast(str, old_text).replace("\r\n", "\n")
 
@@ -158,8 +159,6 @@ class ApplyPatchTool(_WritableFsTool):
                         + norm_content[pos + len(norm_old) :]
                     )
 
-                if updated and not updated.endswith("\n"):
-                    updated += "\n"
                 writes[source] = updated.replace("\n", "\r\n") if "\r\n" in content else updated
 
             diffs: dict[Path, FileDiff] = {}

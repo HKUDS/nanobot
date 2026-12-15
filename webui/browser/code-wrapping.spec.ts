@@ -8,10 +8,16 @@ test("numbered Markdown code keeps mixed text flowing after stream completion", 
   const source = await page.getByRole("textbox", { name: "Code source" }).inputValue();
   const block = page.locator('[data-language="markdown"]');
   await expect(block.getByTestId("plain-code-fallback")).toBeVisible();
-  await page.getByRole("button", { name: "Complete message" }).click();
   const pre = block.locator("pre");
+  const numbers = pre.locator("code > span > span[aria-hidden]");
+  const expected = source.split("\n").map((_, index) => String(index + 1));
+  const textStart = () => pre.locator("[data-code-text]").first().evaluate(node => node.getBoundingClientRect().left);
+  await expect(numbers).toHaveText(expected);
+  const streamingStart = await textStart();
+  await page.getByRole("button", { name: "Complete message" }).click();
   await expect(pre.locator("[data-code-token]").first()).toBeVisible();
-  await expect(pre.locator("code > span > span[aria-hidden]")).toHaveText(source.split("\n").map((_, index) => String(index + 1)));
+  await expect(numbers).toHaveText(expected);
+  expect(await textStart()).toBe(streamingStart);
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -225,6 +231,9 @@ test("message lists and quotes retain their existing whitespace and scrolling", 
       const code = target.locator("code");
       const codeText = item.short ? "one  \ttwo" : text;
       await expect(code).toHaveText(codeText);
+      if (item.markdown.includes("- Second")) {
+        await expect(message).toContainText("Second");
+      }
       const result = await code.evaluate(node => {
         const target = node.closest("li, blockquote")!;
         const range = document.createRange();

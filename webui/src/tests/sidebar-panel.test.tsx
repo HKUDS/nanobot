@@ -1,13 +1,15 @@
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { SidebarPanel } from "@/components/ui/sidebar-panel";
+import { SidebarPanel, useHasOpenSidebarPanel } from "@/components/ui/sidebar-panel";
 
 describe("sidebar presence", () => {
   it("retains the same surface until both slot and content finish closing", async () => {
     const view = (open: boolean) => <SidebarPanel open={open} width={420} aria-label="Details"><input aria-label="Draft" /></SidebarPanel>;
     const { rerender } = render(view(true));
     const panel = screen.getByRole("complementary", { name: "Details" });
+    expect(panel).not.toHaveClass("overflow-hidden");
+    expect(panel).toHaveClass("overflow-visible");
     let finishSlot!: () => void;
     let finishSurface!: () => void;
     const slot = new Promise<void>((resolve) => { finishSlot = resolve; });
@@ -52,5 +54,34 @@ describe("sidebar presence", () => {
     expect(panel).not.toBeInTheDocument();
     expect(ref).toHaveBeenLastCalledWith(null);
     expect(getActivityAnimations).not.toHaveBeenCalled();
+  });
+
+  it("keeps useHasOpenSidebarPanel active until the exit animation completes", async () => {
+    function PresenceProbe() {
+      return <span data-testid="sidebar-open">{String(useHasOpenSidebarPanel())}</span>;
+    }
+    const view = (open: boolean) => (
+      <>
+        <PresenceProbe />
+        <SidebarPanel open={open} width={420} aria-label="Details">
+          <span>Body</span>
+        </SidebarPanel>
+      </>
+    );
+    const { rerender } = render(view(true));
+    const panel = screen.getByRole("complementary", { name: "Details" });
+    expect(screen.getByTestId("sidebar-open")).toHaveTextContent("true");
+
+    let finishExit!: () => void;
+    const exitFinished = new Promise<void>((resolve) => { finishExit = resolve; });
+    Object.defineProperty(panel, "getAnimations", { value: () => [{ finished: exitFinished }] });
+
+    rerender(view(false));
+    expect(panel).toBeInTheDocument();
+    expect(screen.getByTestId("sidebar-open")).toHaveTextContent("true");
+
+    await act(async () => { finishExit(); });
+    expect(panel).not.toBeInTheDocument();
+    expect(screen.getByTestId("sidebar-open")).toHaveTextContent("false");
   });
 });

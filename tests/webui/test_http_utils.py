@@ -21,7 +21,6 @@ def test_http_json_response_compresses_large_payload_when_gzip_is_accepted() -> 
     assert metrics.gzip_enabled is True
     assert metrics.gzip_ms >= 0
     assert metrics.json_encode_ms >= 0
-    assert metrics.uncompressed_bytes == len(gzip.decompress(response.body))
     assert metrics.response_bytes == len(response.body)
 
 

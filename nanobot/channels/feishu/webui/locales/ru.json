@@ -1,0 +1,88 @@
+{
+  "setup": {
+    "primaryAction": "Подключить Feishu",
+    "docsLabel": "Открыть настройку Feishu",
+    "officialLabel": "Открыть консоль Feishu",
+    "fields": {
+      "appId": {
+        "label": "ID приложения",
+        "placeholder": "cli_xxx"
+      },
+      "appSecret": {
+        "label": "Секрет приложения",
+        "placeholder": "Оставьте пустым, чтобы сохранить текущий секрет"
+      },
+      "domain": {
+        "label": "Регион",
+        "choices": {
+          "feishu": "Feishu",
+          "lark": "Lark"
+        }
+      },
+      "groupPolicy": {
+        "label": "Правила для групп",
+        "choices": {
+          "mention": "Только при упоминании",
+          "open": "Все сообщения",
+          "allowlist": "Белый список"
+        }
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "ID пользователей через запятую"
+      },
+      "topicIsolation": {
+        "label": "Чаты по темам",
+        "choices": {
+          "true": "Отдельные чаты",
+          "false": "Общий чат"
+        }
+      },
+      "name": {
+        "label": "Название аккаунта"
+      },
+      "encryptKey": {
+        "label": "Ключ шифрования"
+      },
+      "verificationToken": {
+        "label": "Токен верификации"
+      },
+      "reactEmoji": {
+        "label": "Эмодзи чтения"
+      },
+      "doneEmoji": {
+        "label": "Эмодзи выполнения"
+      },
+      "toolHintPrefix": {
+        "label": "Префикс подсказки"
+      },
+      "replyToMessage": {
+        "label": "Отвечать на сообщение",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "streaming": {
+        "label": "Потоковая генерация",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      }
+    }
+  },
+  "custom": {
+    "addAssistant": "Добавить ещё одного ассистента",
+    "toggleAssistant": "Ассистент {{name}}",
+    "configured": "Подключено",
+    "needsSetup": "Требуется авторизация",
+    "qrAlt": "QR-код подключения Feishu",
+    "scanTitle": "Сканируйте в Feishu",
+    "scanDescription": "Отсканируйте этот код в Feishu или Lark на телефоне. После авторизации nanobot автоматически завершит настройку.",
+    "waiting": "Ожидание авторизации...",
+    "connected": "Feishu подключён.",
+    "stopped": "Подключение остановлено.",
+    "connecting": "Подключение..."
+  }
+}

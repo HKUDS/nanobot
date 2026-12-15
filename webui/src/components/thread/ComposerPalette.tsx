@@ -1,14 +1,33 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import type { TFunction } from "i18next";
-import { ChevronRight, type LucideIcon } from "lucide-react";
+import {
+  ActivityIcon,
+  ArchiveIcon,
+  ChevronRight,
+  CompactIcon,
+  DreamIcon,
+  DreamLogIcon,
+  EditIcon,
+  GoalIcon,
+  HelpIcon,
+  HistoryIcon,
+  MemoryIcon,
+  ModelsIcon,
+  NewChatIcon,
+  PairingIcon,
+  PromptTemplateIcon,
+  RestartIcon,
+  RestoreMemoryIcon,
+  RestrictedAccessIcon,
+  SkillsIcon,
+  StatusIcon,
+  StopIcon,
+  ToolRunIcon,
+  TriggerIcon,
+  type IconComponent,
+} from "@/icons";
 import { useTranslation } from "react-i18next";
 
-import {
-  ActivityIcon, ArchiveIcon, CompactIcon, DreamIcon, DreamLogIcon, EditIcon,
-  GoalIcon, HelpIcon, HistoryIcon, MemoryIcon, ModelsIcon, NewChatIcon,
-  PairingIcon, PromptTemplateIcon, RestartIcon, RestoreMemoryIcon,
-  RestrictedAccessIcon, SkillsIcon, StatusIcon, StopIcon, ToolRunIcon, TriggerIcon,
-} from "@/components/icons/product-icons";
 import { INLINE_REFERENCE_HIGHLIGHT_COLOR, INLINE_TOKEN_HIGHLIGHT_COLOR } from "@/components/InlineTokenHighlight";
 import {
   floatingItemClassName,
@@ -25,7 +44,7 @@ import "./composer-palette.css";
 
 const PALETTE_CHROME_PX = 12;
 
-const COMMAND_ICONS: Record<string, LucideIcon> = {
+const COMMAND_ICONS: Record<string, IconComponent> = {
   activity: ActivityIcon, archive: ArchiveIcon, "book-open": SkillsIcon,
   brain: MemoryIcon, "circle-help": HelpIcon, history: HistoryIcon,
   "rotate-cw": RestartIcon, shield: RestrictedAccessIcon, sparkles: DreamIcon,
@@ -33,13 +52,13 @@ const COMMAND_ICONS: Record<string, LucideIcon> = {
   zap: TriggerIcon, "file-text": PromptTemplateIcon, wrench: ToolRunIcon,
 };
 
-const BUILTIN_COMMAND_ICONS: Record<string, LucideIcon> = {
+const BUILTIN_COMMAND_ICONS: Record<string, IconComponent> = {
   "/new": NewChatIcon, "/compact": CompactIcon, "/stop": StopIcon,
   "/restart": RestartIcon, "/status": StatusIcon, "/model": ModelsIcon,
   "/goal": GoalIcon, "/trigger": TriggerIcon,
   "/dream": DreamIcon, "/dream-log": DreamLogIcon, "/dream-restore": RestoreMemoryIcon,
   "/dream-prompt": PromptTemplateIcon, "/evaluator-prompt": PromptTemplateIcon,
-  "/skill": SkillsIcon, "/help": HelpIcon, "/pairing": PairingIcon,
+  "/help": HelpIcon, "/pairing": PairingIcon,
 };
 
 export type SlashPalettePlacement = "above" | "below" | "beside";
@@ -78,11 +97,7 @@ const SKILL_SOURCE_META: Record<SkillSourceBucket, { sourceKey: string; groupKey
 
 const groupHeaderClass = "px-2.5 pb-1 pt-1 text-[11px] font-medium tracking-normal text-muted-foreground/75";
 const badgeClass =
-  "inline-flex shrink-0 items-center rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-muted-foreground dark:bg-white/[0.08]";
-
-export function slashCommandI18nKey(command: string): string {
-  return command.replace(/^\//, "").replace(/-/g, "_");
-}
+  "inline-flex shrink-0 items-center rounded-full bg-foreground/[0.06] px-2 py-0.5 text-ui-label font-medium leading-none text-muted-foreground dark:bg-white/[0.08]";
 
 export function skillSourceBucket(source: string): SkillSourceBucket {
   return source === "workspace" || source === "builtin" ? source : "other";
@@ -94,9 +109,7 @@ function skillBucketText(sourceOrBucket: string, kind: "sourceKey" | "groupKey",
 }
 
 function resolveSlashCommand(command: SlashPaletteCommand, t: TFunction) {
-  const key = slashCommandI18nKey(command.command);
-  const title = t(`thread.composer.slash.commands.${key}.title`, { defaultValue: command.title });
-  const description = t(`thread.composer.slash.commands.${key}.description`, { defaultValue: command.description });
+  const { title, description } = command;
   const detail = command.detail || description;
   return {
     Icon: BUILTIN_COMMAND_ICONS[command.command] ?? COMMAND_ICONS[command.icon] ?? HelpIcon,
@@ -143,7 +156,7 @@ function PaletteKeyHint({ text }: { text: string }) {
   if (separator < 0) return <span className="text-[11px] text-muted-foreground/70">{text}</span>;
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/70">
-      <kbd className="rounded-[5px] border border-border/75 bg-background/90 px-1.5 py-[1px] font-sans text-[10px] font-medium leading-4 text-foreground/75 shadow-[0_1px_0_rgba(15,23,42,0.06)] dark:border-white/[0.10] dark:bg-white/[0.06] dark:shadow-none">
+      <kbd className="rounded-[5px] border border-border/75 bg-background/90 px-1.5 py-[1px] font-sans text-ui-label font-medium leading-4 text-foreground/75 shadow-sm dark:border-white/[0.10] dark:bg-white/[0.06] dark:shadow-none">
         {text.slice(0, separator)}
       </kbd>
       <span>{text.slice(separator + 1)}</span>
@@ -269,8 +282,7 @@ function ComposerPaletteSurface({
       style={{ maxHeight: layout.maxHeight }}
       className={cn(
         floatingSurfaceElevationClassName,
-        "composer-palette-surface z-30 overflow-hidden rounded-floating ring-1 ring-border/75 dark:ring-white/[0.08]",
-        "shadow-[0_12px_36px_-8px_rgba(15,23,42,0.12),0_2px_10px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_16px_40px_-6px_rgba(0,0,0,0.44)]",
+        "composer-palette-surface z-30 overflow-hidden rounded-floating",
         showSplitPreview
           ? "grid grid-cols-1 p-0 sm:grid-cols-[minmax(0,16.5rem)_minmax(0,1fr)] md:grid-cols-[minmax(0,18.5rem)_minmax(0,1fr)]"
           : "p-1.5",
@@ -482,7 +494,7 @@ export function SkillPalette({
             <span className="select-none font-normal opacity-90" style={{ color: INLINE_REFERENCE_HIGHLIGHT_COLOR }}>$</span>
             <HighlightedText text={activeSkill.name} query={query} />
           </div>
-          <span className="inline-flex w-fit items-center rounded-full bg-foreground/[0.055] px-2 py-0.5 text-[11px] font-medium leading-none text-muted-foreground dark:bg-white/[0.08]">
+          <span className="inline-flex w-fit items-center rounded-full bg-foreground/[0.055] px-2.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground dark:bg-white/[0.08]">
             {skillBucketText(activeSkill.source, "sourceKey", t)}
           </span>
         </div>
@@ -608,7 +620,7 @@ export function CliAppMentionPalette({
                     <HighlightedText text={candidate.displayName} query={query} />
                   </span>
                   {kind !== "session" ? (
-                    <span className={cn("ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold leading-none tracking-normal", kind === "cli" ? "bg-orange-500/10 text-orange-600 dark:text-orange-300" : "bg-sky-500/10 text-sky-600 dark:text-sky-300")}>
+                    <span className={cn("ml-auto shrink-0 rounded-full px-2 py-0.5 text-ui-label font-semibold leading-none tracking-normal", kind === "cli" ? "bg-orange-500/10 text-orange-600 dark:text-orange-300" : "bg-[var(--mcp-badge-bg)] text-[color:var(--mcp-badge-fg)]")}>
                       {typeLabel}
                     </span>
                   ) : null}

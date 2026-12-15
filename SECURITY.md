@@ -67,7 +67,7 @@ chmod 600 ~/.nanobot/config.json
 
 ### 3. Shell Command Execution
 
-The `exec` tool can execute shell commands. While dangerous command patterns are blocked, you should:
+The `exec` tool filters command text before execution. These checks are not filesystem or network isolation. To limit what commands can access:
 
 - ✅ **Enable the exec sandbox** (`"tools.exec.sandbox": "bwrap"` on Linux, `"seatbelt"` on macOS) for kernel-level isolation
 - ✅ Review all tool usage in agent logs
@@ -79,7 +79,7 @@ The `exec` tool can execute shell commands. While dangerous command patterns are
 
 **Exec sandbox (bwrap on Linux, seatbelt on macOS):**
 
-Set `"tools.exec.sandbox"` to wrap every shell command in an OS sandbox. Both backends restrict filesystem access:
+Set `"tools.exec.sandbox"` to isolate commands launched by the built-in shell tool. This setting does not sandbox plugin or stdio MCP processes. Use host or container egress controls when outbound connections must be restricted across processes. Both shell sandbox backends restrict filesystem access:
 
 - Workspace directory → **read-write** (agent works normally)
 - Media directory → **read-only** (can read uploaded attachments)
@@ -119,7 +119,7 @@ File operations have path traversal protection, but:
 **API Calls:**
 - All external API calls use HTTPS by default
 - Timeouts are configured to prevent hanging requests
-- Consider using a firewall to restrict outbound connections if needed
+- The URL guard applies to built-in web fetches and HTTP/SSE MCP connections. Use a firewall or container network policy to restrict outbound connections from all processes.
 
 **WhatsApp:**
 - Keep the neonize session database under `~/.nanobot/whatsapp-auth` secure (mode 0700).

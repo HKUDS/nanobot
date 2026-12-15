@@ -13,8 +13,6 @@ import {
   type ChannelInstancesPanelViewProps,
 } from "./ChannelInstancesPanelView";
 
-export type { ChannelInstancesPanelCustomization } from "./ChannelInstancesPanelView";
-
 export function ChannelInstancesPanel({
   feature,
   showBrandLogos,

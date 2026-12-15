@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING, Any, Protocol
 from loguru import logger
 
 from nanobot.session.manager import SessionManager
-from nanobot.session.webui_turns import clean_generated_title
+from nanobot.utils.helpers import strip_think
 from nanobot.webui.session_identity import is_valid_webui_chat_id, webui_session_key
+from nanobot.webui.title_context import WEBUI_TITLE_MAX_CHARS
 from nanobot.webui.transcript import session_display_facts
 
 if TYPE_CHECKING:
@@ -49,9 +50,11 @@ async def create_webui_chat_fork(
     new_id = str(uuid.uuid4())
     source_key = webui_session_key(source_chat_id)
     target_key = webui_session_key(new_id)
+    label = " ".join(strip_think(title or "").split())
     forked = await session_manager.state.fork(
         source_key, target_key, before_user_index,
-        title=clean_generated_title(title), history_projection=session_display_facts,
+        title=label if len(label) <= WEBUI_TITLE_MAX_CHARS else label[: WEBUI_TITLE_MAX_CHARS - 1].rstrip() + "…",
+        history_projection=session_display_facts,
     )
     if forked is None:
         return None

@@ -28,7 +28,12 @@ export const RUNTIME_CONFIG_GROUPS: { id: string; page: RuntimeConfigPage; enabl
   { id: "storage", page: "image" },
 ];
 
+export const LANGFUSE_TRACING_FIELD: RuntimeConfigField = {
+  group: "observability", path: "agents.defaults.langfuse_enabled", kind: "boolean",
+};
+
 export const RUNTIME_CONFIG_FIELDS: RuntimeConfigField[] = [
+  LANGFUSE_TRACING_FIELD,
   { group: "identity", path: "agents.defaults.timezone_mode", kind: "toggle", options: ["manual", "auto"] },
   { group: "identity", path: "agents.defaults.timezone", kind: "text", when: { path: "agents.defaults.timezone_mode", value: "manual" } },
   { group: "memory", path: "agents.defaults.dream.enabled", kind: "boolean" },
@@ -42,8 +47,6 @@ export const RUNTIME_CONFIG_FIELDS: RuntimeConfigField[] = [
   { group: "tools", path: "tools.exec.enable", kind: "boolean" },
   { group: "tools", path: "tools.file.enable", kind: "boolean" },
   { group: "web", path: "tools.web.enable", kind: "boolean" },
-  { group: "tools", path: "tools.my.enable", kind: "boolean" },
-  { group: "tools", path: "tools.my.allow_set", kind: "boolean", when: { path: "tools.my.enable", value: true } },
   { group: "shell", path: "tools.exec.timeout", kind: "duration", min: 0 },
   { group: "shell", path: "tools.exec.path_prepend", kind: "text" },
   { group: "shell", path: "tools.exec.path_append", kind: "text" },

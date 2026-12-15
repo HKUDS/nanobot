@@ -1,5 +1,4 @@
 import base64
-from datetime import date
 
 import pytest
 
@@ -28,7 +27,6 @@ def _channel(monkeypatch, headers: list[str], *, extra_headers: bytes = b"", **c
     return EmailChannel(_make_config(**values), MessageBus()), fake
 
 
-@pytest.mark.parametrize("historical", [False, True])
 @pytest.mark.parametrize("headers", [
     [_PASS.replace("mx.receiver.example", "mx.attacker.example")],
     ["mx.receiver.example; none", _PASS],
@@ -46,13 +44,10 @@ def _channel(monkeypatch, headers: list[str], *, extra_headers: bytes = b"", **c
     [_PASS.replace("header.d=example.com", "header.d=attacker.example header.i=@example.com")],
     [_PASS.replace("header.d=example.com", "header.d=attacker@example.com")],
 ])
-def test_untrusted_or_ambiguous_results_never_fetch_body(monkeypatch, headers, historical):
+def test_untrusted_or_ambiguous_results_never_fetch_body(monkeypatch, headers):
     channel, fake = _channel(monkeypatch, headers)
-    if historical:
-        items = channel.fetch_messages_between_dates(date(2026, 1, 1), date(2026, 1, 2))
-    else:
-        items, skipped = channel._fetch_new_messages()
-        assert skipped == {"1"}
+    items, skipped = channel._fetch_new_messages()
+    assert skipped == {"1"}
     assert items == []
     assert [call for call in fake.uid_calls if call[0] == "FETCH"] == [
         ("FETCH", "1", "(BODY.PEEK[HEADER])"),
@@ -102,9 +97,11 @@ def test_explicit_verification_modes_preserved(monkeypatch, spf, dkim, headers):
     assert len(items) == 1
 
 
-def test_historical_fetch_fails_closed_without_trust_anchor(monkeypatch):
+def test_fetch_fails_closed_without_trust_anchor(monkeypatch):
     channel, fake = _channel(monkeypatch, [_PASS], trusted_authserv_ids=[])
-    assert channel.fetch_messages_between_dates(date(2026, 1, 1), date(2026, 1, 2)) == []
+    items, skipped = channel._fetch_new_messages()
+    assert items == []
+    assert skipped == {"1"}
     assert not any("(BODY.PEEK[])" in call for call in fake.uid_calls)
 
 

@@ -39,7 +39,7 @@ def _multiple_of(
 
 
 class _StringPattern(Protocol):
-    def search(self, value: str, /) -> regex.Match[str] | None: ...
+    def search(self, text: str, /) -> regex.Match[str] | None: ...
 
 
 @lru_cache(maxsize=128)

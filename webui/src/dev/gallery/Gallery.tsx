@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { MotionConfig } from "motion/react";
 
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/input";
@@ -98,7 +99,7 @@ export function Gallery() {
   const relatedExamples = current && !example ? examples.filter((item) => item.files.some((file) =>
     current.usedBy.includes(file) || inventory.find((source) => source.path === file)?.usedBy.includes(current.path))) : [];
 
-  return <ThemeProvider theme={theme}>
+  return <MotionConfig reducedMotion="user"><ThemeProvider theme={theme}>
     <div className="component-gallery">
       <header className="gallery-header">
         <div className="flex min-w-0 items-center gap-3">
@@ -188,5 +189,5 @@ export function Gallery() {
         </main>
       </div>
     </div>
-  </ThemeProvider>;
+  </ThemeProvider></MotionConfig>;
 }

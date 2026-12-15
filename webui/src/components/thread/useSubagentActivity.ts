@@ -4,14 +4,14 @@ import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-
 export const SUBAGENT_COMPLETION_FEEDBACK_MS = 4000;
 
 interface ActivityView {
-  observed: ObservedSubagentTask[];
+  observed: readonly ObservedSubagentTask[];
   inputKey: string | null;
   cycleIds: string[];
   retainedIds: string[];
   open: boolean;
 }
 
-export function useSubagentActivity(tasks: ObservedSubagentTask[], inputKey: string | null, interacting: boolean) {
+export function useSubagentActivity(tasks: readonly ObservedSubagentTask[], inputKey: string | null, interacting: boolean) {
   const [view, setView] = useState<ActivityView>(() => ({
     observed: tasks, inputKey, cycleIds: tasks.filter(isActiveSubagentTask).map(task => task.task_id), retainedIds: [], open: false,
   }));

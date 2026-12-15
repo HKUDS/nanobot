@@ -501,9 +501,7 @@
     "error": "Tidak dapat mengambil informasi versi. Coba lagi.",
     "state": "Status versi",
     "selectedLink": "Tautan GitHub dipilih",
-    "preferenceSaved": "Preferensi contoh disimpan; tidak ada yang akan diinstal atau dimulai ulang.",
-    "updateRequested": "Peninjauan pembaruan dipilih; pratinjau ini tidak menginstal atau memulai ulang apa pun.",
-    "dismissed": "Pemberitahuan pembaruan ditutup"
+    "updateRequested": "Peninjauan pembaruan dipilih; pratinjau ini tidak menginstal atau memulai ulang apa pun."
   },
   "appearance": {
     "title": "Preferensi tampilan",

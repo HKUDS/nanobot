@@ -1,85 +1,129 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
-async function expectSpeedCircle(button: Locator, track: { y: number; height: number }) {
-  const face = button.locator(":scope > [aria-hidden]");
-  await expect(face).toHaveCSS("corner-shape", /^(round|superellipse\(1\))$/);
-  const { y, width, height } = (await face.boundingBox())!;
-  expect(height).toBe(track.height);
-  expect(width).toBe(height);
-  expect(y).toBeCloseTo(track.y, 0);
-  expect(await face.evaluate((element) => Number.parseFloat(getComputedStyle(element).borderTopLeftRadius))).toBeGreaterThanOrEqual(height / 2);
-  await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+async function openPicker(page: Page, query = "") {
+  await page.goto(`/browser/fixture.html?case=model-options${query}`);
+  const badge = (name = "Default") => page.getByRole("button", { name, exact: true });
+  // Wait for the empty thread to move the composer into its welcome layout.
+  await page.getByTestId("thread-welcome-layout").waitFor();
+  const pill = badge().locator(".composer-model-pill");
+  await expect(pill).toHaveCSS("background-image", "none");
+  await expect(pill).toHaveCSS("box-shadow", "none");
+  const restingFill = await pill.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await badge().click();
+  if (page.viewportSize()?.width === 1280) {
+    await page.mouse.move(0, 0);
+    await expect(pill).not.toHaveCSS("background-color", restingFill);
+  }
+  const dialog = page.getByRole("dialog", { name: "Switch model", exact: true });
+  const list = dialog.getByRole("listbox");
+  const preset = (name: string) => list.getByRole("option", { name, exact: true });
+  const selected = list.getByRole("option", { selected: true });
+  const summary = selected.locator(".thinking-summary");
+  const footer = dialog.locator(".model-options-row");
+  const fast = footer.getByRole("button", { name: "Fast", exact: true });
+  const menu = dialog.getByRole("menu", { name: "Thinking mode", exact: true });
+  const labels: Record<string, string> = { Light: "Low (Light)", Balanced: "Med (Balanced)", Deep: "High (Deep)" };
+  const mode = (name: string) => menu.getByRole("menuitemradio", { name: labels[name] ?? name, exact: true });
+  const checked = menu.getByRole("menuitemradio", { checked: true });
+  const title = dialog.locator(".thinking-title");
+  await expect(selected).toHaveAttribute("aria-label", "default");
+
+  async function expectCurrent(name: string) {
+    await expect(checked).toHaveAccessibleName(labels[name] ?? name);
+    await expect(checked).toBeFocused();
+  }
+  async function expectPreview(name: string, current: string) {
+    await expect(title).toHaveText(name);
+    await expect(mode(name)).toHaveAttribute("aria-checked", "false");
+    await expect(checked).toHaveAccessibleName(labels[current] ?? current);
+  }
+  async function expectList(name: string) {
+    await expect(menu).toBeHidden();
+    await expect(selected).toBeFocused();
+    await expect(summary).toHaveText(name);
+  }
+  async function send(expected: string) {
+    await selected.focus();
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await page.getByLabel("Message input").fill("Send with these options");
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect(page.getByLabel("Sent model options")).toHaveText(expected);
+  }
+  return { badge, dialog, list, preset, selected, summary, footer, fast, mode, title, expectCurrent, expectPreview, expectList, send };
+}
+
+async function expectCenteredModelPill(button: Locator) {
+  const pill = button.locator(".composer-model-pill");
+  const { start, end, logoY, labelY } = await pill.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const logo = element.querySelector('[data-testid^="composer-model-logo"]')!.getBoundingClientRect();
+    const label = element.querySelector(".thread-composer-model-label")!.getBoundingClientRect();
+    const centerY = box.y + box.height / 2;
+    return {
+      start: logo.left - box.left,
+      end: box.right - label.right,
+      logoY: logo.y + logo.height / 2 - centerY,
+      labelY: label.y + label.height / 2 - centerY,
+    };
+  });
+  expect(start).toBeCloseTo(end, 0);
+  expect(Math.abs(logoY)).toBeLessThan(0.5);
+  expect(Math.abs(labelY)).toBeLessThan(1);
+}
+
+async function settle(dialog: Locator) {
+  await dialog.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+}
+
+async function levelPoint(level: Locator) {
+  await expect(level).toContainClass("thinking-level");
+  const { x, y, width } = (await level.boundingBox())!;
+  return { x: x + width / 2, y: y + 16 };
 }
 
 for (const width of [390, 1280]) {
-  test(`current-chat model options preserve the compact preset menu at ${width}px`, async ({ page }, testInfo) => {
+  test(`thinking and Fast apply on send, survive reload and reset on preset switch at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/browser/fixture.html?case=model-options");
-    await page.getByRole("button", { name: "Default", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Switch model", exact: true });
-    const selected = dialog.getByRole("option", { name: "default", exact: true });
-    await expect(selected).toHaveAttribute("aria-selected", "true");
-    await dialog.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
-    const selectedBefore = await selected.boundingBox();
-    const effort = dialog.getByRole("slider", { name: "Reasoning effort" });
-    const fast = dialog.getByRole("button", { name: "Fast", exact: true });
-    await expect(effort).toHaveAttribute("aria-valuetext", "medium");
+    const picker = await openPicker(page);
+    const { badge, dialog, list, selected, summary, footer, fast, mode } = picker;
+    await expectCenteredModelPill(badge());
+    await expect(list).toHaveCSS("mask-image", "none");
+    await expect(selected).toHaveAttribute("aria-haspopup", "menu");
+    await expect(summary).toHaveText("Balanced");
     await expect(fast).toHaveAttribute("aria-pressed", "false");
-    await effort.press("ArrowRight");
-    await expect(effort).toHaveAttribute("aria-valuetext", "high");
+    await selected.click();
+    await picker.expectCurrent("Balanced");
+    await expect(list).toBeHidden();
+    await expect(footer).toBeHidden();
+    await expect(dialog.getByRole("button", { name: "Manage presets" })).toBeHidden();
+    for (const name of ["Off", "Light", "Balanced", "Deep", "Extra deep"]) await expect(mode(name)).toBeVisible();
+    await mode("Deep").click();
+    await picker.expectList("Deep");
     await fast.click();
-    await expect(page.getByLabel("Sent model options")).toHaveText("No model options sent");
-    const selectedAfter = await selected.boundingBox();
-    expect(selectedAfter?.height).toBe(selectedBefore?.height);
-    expect(selectedAfter?.x).toBe(selectedBefore?.x);
-    const row = (await dialog.locator(".model-options-row").boundingBox())!;
-    const list = (await dialog.getByRole("listbox").boundingBox())!;
-    expect(Math.abs(row.x - selectedAfter!.x)).toBeLessThan(1);
-    expect(Math.abs(row.width - list.width)).toBeLessThan(1);
-    const track = (await dialog.locator(".reasoning-effort-track").boundingBox())!;
-    const thumb = (await dialog.locator(".reasoning-effort-thumb").boundingBox())!;
-    expect(track.height).toBe(20);
-    expect(thumb.height).toBe(24);
-    await expectSpeedCircle(fast, track);
-    const stops = await dialog.locator(".reasoning-effort-tick").evaluateAll((elements) =>
-      elements.map((element) => element.getBoundingClientRect().x),
-    );
-    expect(stops).toHaveLength(5);
-    for (let i = 1; i < stops.length; i++) {
-      expect(stops[i] - stops[i - 1]).toBeCloseTo(thumb.width);
-    }
-    const label = (await dialog.getByText("Reasoning effort", { exact: true }).boundingBox())!;
-    const icon = (await fast.boundingBox())!;
-    const centerY = ({ y, height }: { y: number; height: number }) => y + height / 2;
-    expect(label.x + label.width).toBeLessThan(track.x);
-    const speedGap = icon.x - track.x - track.width;
-    expect(speedGap).toBeGreaterThan(0);
-    expect(speedGap).toBeLessThanOrEqual(6);
-    expect(row.x + row.width - icon.x - icon.width).toBeLessThanOrEqual(12);
-    for (const item of [label, thumb, icon]) {
-      expect(Math.abs(centerY(item) - centerY(track))).toBeLessThan(1);
-    }
-    if (width === 390) {
-      expect((await effort.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      expect((await fast.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      expect(selectedBefore!.height).toBeGreaterThanOrEqual(44);
-    }
-    expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.mouse.move(0, 0);
-    await dialog.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
-    await page.screenshot({ path: testInfo.outputPath(`model-options-${width}.png`) });
-    await dialog.press("Escape");
-    await page.getByLabel("Message input").fill("Send with these options");
-    await page.getByRole("button", { name: "Send message", exact: true }).click();
-    await expect(page.getByLabel("Sent model options")).toHaveText("Reasoning: high; Codex Fast: on");
-    await page.reload();
-    await page.getByRole("button", { name: "Default", exact: true }).click();
-    await expect(effort).toHaveAttribute("aria-valuetext", "high");
     await expect(fast).toHaveAttribute("aria-pressed", "true");
-    await dialog.getByRole("option", { name: "Review", exact: true }).click();
-    await page.getByRole("button", { name: "Review", exact: true }).click();
-    await expect(effort).toHaveAttribute("aria-valuetext", "medium");
+    await expect(page.getByLabel("Sent model options")).toHaveText("No model options sent");
+    await page.mouse.move(0, 0);
+    await settle(dialog);
+    if (width === 390) {
+      expect((await selected.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect((await fast.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`model-options-${width}.png`) });
+    await picker.send("Reasoning: high; Codex Fast: on");
+    await expectCenteredModelPill(badge());
+    await page.reload();
+    await badge().click();
+    await expect(summary).toHaveText("Deep");
+    await expect(fast).toHaveAttribute("aria-pressed", "true");
+    await picker.preset("Review").click();
+    await badge("Review").click();
+    await expect(selected).toHaveAttribute("aria-label", "Review");
+    await expect(summary).toHaveText("Balanced");
     await expect(fast).toHaveAttribute("aria-pressed", "false");
     if (width === 1280) {
       await fast.focus();
@@ -88,216 +132,286 @@ for (const width of [390, 1280]) {
   });
 }
 
-test("a long preset list scrolls without moving the model controls in a short viewport", async ({ page }) => {
+test("keyboard preview cancels back to the selected preset before Escape closes the dialog", async ({ page }) => {
+  const picker = await openPicker(page);
+  await expect(picker.selected).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await picker.expectCurrent("Balanced");
+  await picker.mode("Extra deep").hover();
+  await picker.dialog.locator(".thinking-help").hover();
+  await expect(picker.title).toHaveText("Balanced");
+  await page.keyboard.press("ArrowRight");
+  await page.mouse.move(0, 0);
+  await expect(picker.mode("Deep")).toBeFocused();
+  await picker.expectPreview("Deep", "Balanced");
+  await page.keyboard.press("Shift+Tab");
+  await expect(picker.dialog.getByRole("button", { name: "Back" })).toBeFocused();
+  await expect(picker.title).toHaveText("Balanced");
+  await page.keyboard.press("Tab");
+  await picker.expectCurrent("Balanced");
+  await page.keyboard.press("ArrowLeft");
+  await picker.expectPreview("Light", "Balanced");
+  await page.keyboard.press("Escape");
+  await picker.expectList("Balanced");
+  await page.keyboard.press("Escape");
+  await expect(picker.dialog).toBeHidden();
+});
+
+test("long presets fade on the badge and open with the mode in view on short screens", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 720 });
+  const { badge, preset, summary, dialog } = await openPicker(page, "&many-presets&ultrafast");
+  const long = "Multilingual document analysis with a large context window";
+  const expectLabel = async (name: string, clipped: boolean) => {
+    const label = badge(name).locator(".thread-composer-model-label");
+    await expect(label).toHaveText(name);
+    await expect.poll(() => label.evaluate((node) => ({
+      clipped: node.scrollWidth > node.clientWidth + 1,
+      faded: getComputedStyle(node).maskImage.includes("linear-gradient"),
+    }))).toEqual({ clipped, faded: clipped });
+  };
+  await expectLabel("Default", false);
+  await preset(long).click();
+  await expectLabel(long, true);
+  await page.setViewportSize({ width: 320, height: 350 });
+  await badge(long).click();
+  await settle(dialog);
+  await expect(summary).toBeInViewport({ ratio: 1 });
+  await preset("Codex").click();
+  await expectLabel("Codex", false);
+});
+
+test("the preset list scrolls independently of Manage presets and Fast", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 380 });
-  await page.goto("/browser/fixture.html?case=model-options&many-presets&ultrafast");
-  await page.getByRole("button", { name: "Default", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Switch model", exact: true });
-  const list = dialog.getByRole("listbox");
-  const effort = dialog.getByRole("slider", { name: "Reasoning effort" });
-  const manage = dialog.getByRole("button", { name: "Manage presets" });
-  await dialog.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
-  await expect(manage).toBeInViewport({ ratio: 1 });
+  const { dialog, list, selected, preset, badge, footer, fast } = await openPicker(page, "&many-presets&ultrafast");
+  await settle(dialog);
+  await expect(footer.getByRole("button", { name: "Manage presets" })).toBeInViewport({ ratio: 1 });
+  await expect(fast).toBeInViewport({ ratio: 1 });
   expect(await dialog.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
-  const effortBefore = await effort.boundingBox();
-  const manageBefore = await manage.boundingBox();
+  await expect(list).toHaveCSS("scrollbar-width", "none");
+  await expect(list).toHaveCSS("mask-image", /linear-gradient/);
+  const before = await footer.boundingBox();
   await list.hover();
   await page.mouse.wheel(0, 100);
   await expect.poll(() => list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-  expect(await effort.boundingBox()).toEqual(effortBefore);
-  expect(await manage.boundingBox()).toEqual(manageBefore);
-
-  await list.getByRole("option", { name: "default", exact: true }).press("End");
-  const last = list.getByRole("option", { name: "Example 12", exact: true });
+  expect(await footer.boundingBox()).toEqual(before);
+  await selected.press("End");
+  const last = preset("Example 12");
   await expect(last).toBeFocused();
   await expect(last).toBeInViewport({ ratio: 0.9 });
+  await expect(list).toHaveCSS("mask-image", "none");
   await last.press("Enter");
-  await expect(page.getByRole("button", { name: "Example 12", exact: true })).toBeVisible();
+  await expect(badge("Example 12")).toBeVisible();
 });
 
-test("Temporary Chats do not expose model option controls", async ({ page }) => {
-  await page.goto("/browser/fixture.html?case=model-options&temporary");
-  await page.getByRole("button", { name: "Default", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Switch model", exact: true })).toBeVisible();
-  await expect(page.getByRole("slider", { name: "Reasoning effort" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Fast", exact: true })).toHaveCount(0);
-});
-
-test("reselecting medium and choosing Ultrafast sends and remembers both concrete values", async ({ page }, testInfo) => {
+test("hover and drag preview before release; Fast and Ultrafast remain independent of thinking", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto("/browser/fixture.html?case=model-options&ultrafast&dark");
-  const open = page.getByRole("button", { name: "Default", exact: true });
-  await open.click();
-  const dialog = page.getByRole("dialog", { name: "Switch model", exact: true });
-  const speeds = dialog.getByRole("group", { name: "Fast" });
-  const fast = speeds.getByRole("button", { name: "Fast", exact: true });
-  const effort = dialog.getByRole("slider", { name: "Reasoning effort" });
-  await expect(effort).toHaveAttribute("aria-valuetext", "medium");
-  await dialog.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
-  const ticks = dialog.locator(".reasoning-effort-tick");
-  const medium = (await ticks.nth(2).boundingBox())!;
-  const high = (await ticks.nth(3).boundingBox())!;
-  const sliderBefore = (await effort.boundingBox())!;
-  const speedBounds = (await speeds.boundingBox())!;
-  const speedGap = speedBounds.x - sliderBefore.x - sliderBefore.width;
-  expect(speedGap).toBeGreaterThan(0);
-  expect(speedGap).toBeLessThanOrEqual(6);
-  expect(Math.abs(speedBounds.y + speedBounds.height / 2 - sliderBefore.y - sliderBefore.height / 2)).toBeLessThan(1);
-  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-  const startX = medium.x + medium.width / 2;
-  const endX = high.x + high.width / 2;
-  const y = medium.y + medium.height / 2;
-  const hint = page.getByRole("tooltip");
-  await page.mouse.move(startX, y);
-  await expect(hint).toBeHidden();
+  const picker = await openPicker(page, "&ultrafast&dark");
+  const { dialog, selected, mode, footer, fast } = picker;
+  const speeds = footer.getByRole("group", { name: "Fast" });
+  const ultrafast = speeds.getByRole("button", { name: "Ultrafast", exact: true });
+  await selected.click();
+  await picker.expectCurrent("Balanced");
+  await expect(speeds).toBeHidden();
+  await settle(dialog);
+  const start = await levelPoint(mode("Light"));
+  const end = await levelPoint(mode("Deep"));
+  await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await expect(hint).toHaveText("medium");
-  const pointerX = startX + 0.7 * (endX - startX);
-  await page.mouse.move(pointerX, y, { steps: 5 });
-  await expect(hint).toHaveText("high");
-  await expect(effort).toHaveAttribute("aria-valuetext", "medium");
-  expect(await effort.boundingBox()).toEqual(sliderBefore);
-  const thumbCenter = async () => {
-    const thumb = (await dialog.locator(".reasoning-effort-thumb").boundingBox())!;
-    return thumb.x + thumb.width / 2;
-  };
-  await expect.poll(async () => Math.abs(await thumbCenter() - pointerX)).toBeLessThan(2);
+  await page.mouse.move(end.x, end.y + 65);
   await page.mouse.up();
-  await expect(hint).toBeHidden();
-  await expect(effort).toHaveAttribute("aria-valuetext", "high");
-  await expect.poll(async () => Math.abs(await thumbCenter() - endX)).toBeLessThan(1);
-  await effort.press("ArrowLeft");
-  const ultrafast = speeds.getByRole("button", { name: "Ultrafast" });
+  await picker.expectCurrent("Balanced");
+  await expect(picker.title).toHaveText("Balanced");
+  await page.mouse.move(start.x, start.y);
+  await picker.expectPreview("Light", "Balanced");
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 5 });
+  await picker.expectPreview("Deep", "Balanced");
+  await page.mouse.up();
+  await picker.expectList("Deep");
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Enter");
+  await picker.expectCurrent("Deep");
+  await page.keyboard.press("ArrowLeft");
+  await expect(mode("Balanced")).toBeFocused();
+  await picker.expectPreview("Balanced", "Deep");
+  await page.keyboard.press("Enter");
+  await picker.expectList("Balanced");
   await fast.press("Space");
   await expect(fast).toHaveAttribute("aria-pressed", "true");
   await ultrafast.click();
   await expect(ultrafast).toHaveAttribute("aria-pressed", "true");
   await expect(fast).toHaveAttribute("aria-pressed", "false");
-  const track = (await dialog.locator(".reasoning-effort-track").boundingBox())!;
-  await expectSpeedCircle(fast, track);
-  await expectSpeedCircle(ultrafast, track);
+  expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   expect(await speeds.evaluate((group) => [...group.querySelectorAll("button")].every((button) =>
     button.scrollWidth <= button.clientWidth + 1 && button.offsetWidth >= 44 && button.offsetHeight >= 44,
   ))).toBe(true);
-  await dialog.locator(".model-options-row").screenshot({ path: testInfo.outputPath("model-options-ultrafast-320.png") });
-  await dialog.press("Escape");
-  await page.getByLabel("Message input").fill("Test this speed");
-  await page.getByRole("button", { name: "Send message", exact: true }).click();
-  await expect(page.getByLabel("Sent model options")).toHaveText("Reasoning: medium; Codex Fast: ultrafast");
+  await footer.screenshot({ path: testInfo.outputPath("model-options-ultrafast-320.png") });
+  await picker.send("Reasoning: medium; Codex Fast: ultrafast");
   await page.reload();
-  await open.click();
-  await expect(effort).toHaveAttribute("aria-valuetext", "medium");
+  await picker.badge().click();
+  await expect(picker.summary).toHaveText("Balanced");
   await expect(ultrafast).toHaveAttribute("aria-pressed", "true");
   await ultrafast.click();
   await expect(ultrafast).toHaveAttribute("aria-pressed", "false");
-  await dialog.press("Escape");
-  await page.getByLabel("Message input").fill("Turn fast mode off");
-  await page.getByRole("button", { name: "Send message", exact: true }).click();
-  await expect(page.getByLabel("Sent model options")).toHaveText("Reasoning: medium; Codex Fast: off");
+  await picker.send("Reasoning: medium; Codex Fast: off");
 });
 
-test("provider examples switch from Codex to direct API and gateway capabilities", async ({ page }) => {
-  await page.goto("/browser/fixture.html?case=model-options&ultrafast");
-  const navigation = page.getByRole("navigation", { name: "Provider examples" });
-  await navigation.getByRole("link", { name: "Direct APIs" }).click();
-  await page.getByRole("button", { name: "Default", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Switch model", exact: true });
-  const reasoning = dialog.getByRole("slider", { name: "Reasoning effort" });
-  await expect(reasoning).toHaveAttribute("aria-valuetext", "high");
+test("touch cancel restores the current mode, while a drag or tap commits on release", async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  const picker = await openPicker(page, "&ultrafast&dark");
+  const { selected, dialog, mode } = picker;
+  await selected.click();
+  await picker.expectCurrent("Balanced");
+  await settle(dialog);
+  const start = await levelPoint(mode("Balanced"));
+  const end = await levelPoint(mode("Deep"));
+  const touch = (type: "touchStart" | "touchMove" | "touchCancel" | "touchEnd", point?: typeof start) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
+  const drag = async () => {
+    await touch("touchStart", start);
+    await touch("touchMove", end);
+    await picker.expectPreview("Deep", "Balanced");
+  };
+  // A tiny drag out of the top edge can synthesize a click back on the starting level.
+  await touch("touchStart", { x: end.x, y: end.y - 14 });
+  await touch("touchMove", { x: end.x, y: end.y - 27 });
+  await touch("touchEnd");
+  await picker.expectCurrent("Balanced");
+  await expect(picker.title).toHaveText("Balanced");
+  await drag();
+  await touch("touchCancel");
+  await expect(picker.title).toHaveText("Balanced");
+  await expect(mode("Balanced")).toHaveAttribute("aria-checked", "true");
+  await drag();
+  await touch("touchEnd");
+  await picker.expectList("Deep");
+  await selected.click();
+  await picker.expectCurrent("Deep");
+  await settle(dialog);
+  await touch("touchStart", await levelPoint(mode("Off")));
+  await touch("touchEnd");
+  await picker.expectList("Off");
+});
+
+test("provider capabilities determine thinking choices, including Maximum and Auto", async ({ page }) => {
+  const picker = await openPicker(page, "&group=direct");
+  const { dialog, selected, summary, mode } = picker;
+  await expect(summary).toHaveText("Deep");
   await expect(dialog.getByRole("button", { name: "Fast", exact: true })).toHaveCount(0);
-  await reasoning.press("End");
-  await expect(reasoning).toHaveAttribute("aria-valuetext", "max");
-  await dialog.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
-  const track = (await dialog.locator(".reasoning-effort-track").boundingBox())!;
-  const fill = (await dialog.locator(".reasoning-effort-fill").boundingBox())!;
-  const thumb = (await dialog.locator(".reasoning-effort-thumb").boundingBox())!;
-  expect(thumb.x + thumb.width).toBeGreaterThan(track.x + track.width);
-  expect(Math.abs(fill.x + fill.width - thumb.x - thumb.width / 2)).toBeLessThan(1);
-  await dialog.press("Escape");
-  await page.getByLabel("Message input").fill("Review direct API reasoning options");
-  await page.getByRole("button", { name: "Send message", exact: true }).click();
-  await expect(page.getByLabel("Sent model options")).toHaveText("Reasoning: max; Codex Fast: unchanged");
-  await navigation.getByRole("link", { name: "Gateways" }).click();
-  await page.getByRole("button", { name: "Default", exact: true }).click();
-  await expect(reasoning).toHaveAttribute("aria-valuetext", "Auto");
+  await selected.click();
+  await picker.expectCurrent("Deep");
+  await expect(mode("Balanced")).toHaveCount(0);
+  await mode("Maximum").click();
+  await picker.expectList("Maximum");
+  await picker.send("Reasoning: max; Codex Fast: unchanged");
+  await page.getByRole("link", { name: "Gateways" }).click();
+  await picker.badge().click();
+  await expect(summary).toHaveText("Auto");
+  await selected.click();
+  await picker.expectCurrent("Auto");
 });
 
-test("keeps the reasoning slider track visible while a Codex preset awaits its effort levels", async ({ page }) => {
+test("long provider modes leave room for the preset name on narrow screens", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const { selected, summary, mode } = await openPicker(page, "&group=local&long-mode");
+  const custom = "very-long-custom-provider-mode-v2";
+  await expect(summary).toHaveText(custom);
+  await expect(selected.getByText("default", { exact: true })).toBeVisible();
+  expect((await selected.boundingBox())!.height).toBeLessThan(80);
+  await selected.click();
+  await expect(mode(custom)).toBeChecked();
+});
+
+test.describe("localized thinking summaries", () => {
+  test.use({ locale: "ru-RU", viewport: { width: 320, height: 568 } });
+
+  test("the ticks and arrow leave room for the full mode name", async ({ page }) => {
+    await page.goto("/browser/fixture.html?case=model-options&ultrafast");
+    await page.getByTestId("thread-welcome-layout").waitFor();
+    await page.locator(".thread-composer-model-badge").click();
+    const label = page.locator(".thinking-summary .truncate");
+    await expect(label).toHaveText("Умеренный");
+    expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  });
+});
+
+test("temporary chats and presets without reasoning keep plain model options", async ({ page }) => {
+  const { dialog, selected, preset, badge, summary } = await openPicker(page, "&group=direct");
+  await preset("Mistral").click();
+  await badge("Mistral").click();
+  await expect(selected).toHaveAttribute("aria-label", "Mistral");
+  await expect(selected).not.toHaveAttribute("aria-haspopup", "menu");
+  await expect(summary).toHaveCount(0);
+  await selected.click();
+  await expect(dialog).toBeHidden();
+
+  const temporary = await openPicker(page, "&temporary");
+  await expect(temporary.dialog.locator(".thinking-summary")).toHaveCount(0);
+  await expect(temporary.selected).not.toHaveAttribute("aria-haspopup", "menu");
+  await expect(temporary.dialog.getByRole("button", { name: "Fast", exact: true })).toHaveCount(0);
+});
+
+test("the pending catalog shows the current mode without a menu until the choices arrive", async ({ page }) => {
   const catalogUrl = /\/api\/settings\/provider-models\?provider=openai_codex$/;
   let releaseCatalog!: () => void;
-  const catalogGated = new Promise<void>((resolve) => { releaseCatalog = resolve; });
+  const gated = new Promise<void>((resolve) => { releaseCatalog = resolve; });
   await page.route(catalogUrl, async (route) => {
-    await catalogGated;
+    await gated;
     await route.fulfill({ json: {
       provider: "openai_codex", label: "OpenAI Codex", status: "available", catalog_kind: "hybrid", source: "remote", model_count: 1,
-      models: [{ id: "openai-codex/gpt-6.2-sol", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] }],
+      models: [{ id: "openai-codex/gpt-6.2-sol", reasoning_efforts: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"] }],
     } });
   });
-  await page.goto("/browser/fixture.html?case=model-options&codex-catalog");
-  const dialog = page.getByRole("dialog", { name: "Switch model", exact: true });
-  const effort = dialog.getByRole("slider", { name: "Reasoning effort" });
+  const [, picker] = await Promise.all([page.waitForRequest(catalogUrl), openPicker(page, "&codex-catalog")]);
+  const { selected, summary, mode } = picker;
   try {
-    await Promise.all([page.waitForRequest(catalogUrl), page.getByRole("button", { name: "Default", exact: true }).click()]);
-    await expect(dialog.locator(".reasoning-effort-track")).toBeVisible();
-    await expect(dialog.getByText("xhigh", { exact: true })).toBeVisible();
-    await expect(dialog.getByRole("combobox", { name: "Reasoning effort" })).toHaveCount(0);
-    await expect(effort).toHaveCount(0);
-    await expect(dialog.getByRole("button", { name: "Fast", exact: true })).toBeEnabled();
+    await expect(summary).toHaveText("Extra deep");
+    await expect(selected).not.toHaveAttribute("aria-haspopup", "menu");
+    await expect(picker.fast).toBeEnabled();
   } finally {
     releaseCatalog();
   }
-  await expect(effort).toHaveAttribute("aria-valuetext", "xhigh");
-  await effort.press("ArrowLeft");
-  await expect(effort).toHaveAttribute("aria-valuetext", "high");
+  await expect(selected).toHaveAttribute("aria-haspopup", "menu");
+  await selected.click();
+  await picker.expectCurrent("Extra deep");
+  await expect(mode("Persistent")).toBeVisible();
+  await mode("Ultra").click();
+  await picker.expectList("Ultra");
+  await picker.send("Reasoning: ultra; Codex Fast: unchanged");
 });
 
 for (const { width, height, theme } of [
   { width: 1280, height: 900, theme: "light" },
   { width: 390, height: 440, theme: "dark" },
 ]) {
-  test(`selects a custom preset's reasoning effort in the themed picker at ${width}px`, async ({ page }, testInfo) => {
+  test(`custom thinking modes stay selectable alongside standard levels in ${theme} theme`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height });
-    await page.goto(`/browser/fixture.html?case=model-options&group=local&${theme}`);
-    // Loading an empty thread moves the composer into the welcome layout.
-    const welcome = page.getByTestId("thread-welcome-layout");
-    await welcome.getByRole("button", { name: "Default", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Switch model", exact: true });
-    await dialog.getByRole("option", { name: "Custom API", exact: true }).click();
-    await page.getByRole("button", { name: "Custom API", exact: true }).click();
-    const effort = dialog.getByRole("combobox", { name: "Reasoning effort" });
-    await expect(effort).toHaveText("extended");
-    await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
-    await effort.press("Enter");
-    const list = page.getByRole("listbox").filter({ has: page.getByRole("option", { name: "extended", exact: true }) });
-    const current = list.getByRole("option", { name: "extended", exact: true });
-    const low = list.getByRole("option", { name: "low", exact: true });
-    await expect(current).toBeFocused();
-    await expect(current).toHaveAttribute("aria-selected", "true");
-    await expect(low).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: testInfo.outputPath(`custom-reasoning-effort-${theme}.png`) });
-    await current.press("Home");
-    await expect(low).toBeFocused();
-    await low.press("Escape");
-    await expect(list).toBeHidden();
-    await expect(effort).toBeFocused();
-    await effort.click();
-    await low.click();
-    await expect(effort).toHaveText("low");
-    await effort.press("Escape");
-    await page.getByLabel("Message input").fill("Review custom API reasoning options");
-    await page.getByRole("button", { name: "Send message", exact: true }).click();
-    await expect(page.getByLabel("Sent model options")).toHaveText("Reasoning: low; Codex Fast: unchanged");
+    const picker = await openPicker(page, `&group=local&${theme}`);
+    const { selected, mode } = picker;
+    await picker.preset("Custom API").click();
+    await picker.badge("Custom API").click();
+    await expect(picker.summary).toHaveText("extended");
+    await selected.press("Enter");
+    await picker.expectCurrent("extended");
+    await expect(mode("extended")).not.toContainClass("thinking-level");
+    await expect(mode("Light")).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath(`custom-thinking-${theme}.png`) });
+    await page.keyboard.press("Escape");
+    await picker.expectList("extended");
+    await selected.click();
+    await mode("Light").click();
+    await picker.expectList("Light");
+    await picker.send("Reasoning: low; Codex Fast: unchanged");
   });
 }
 
-test("reopening the model picker keeps focus after the previous picker closes", async ({ page }) => {
+test("reopening at the exit boundary keeps focus on the new preset and its current mode", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 440 });
-  await page.goto("/browser/fixture.html?case=model-options&group=local&dark");
-  await page.getByTestId("thread-welcome-layout").getByRole("button", { name: "Default", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Switch model", exact: true });
-  const preset = dialog.getByRole("option", { name: "Custom API", exact: true });
-
-  // Reopen at the actual exit boundary, before the old surface can restore focus.
+  const picker = await openPicker(page, "&group=local&dark");
+  const { dialog, selected } = picker;
+  // Reopen before the old surface can restore focus.
   await dialog.evaluate((closing) => {
     const observer = new MutationObserver(() => {
       if (closing.isConnected) return;
@@ -308,47 +422,11 @@ test("reopening the model picker keeps focus after the previous picker closes", 
     });
     observer.observe(document.body, { childList: true, subtree: true });
   });
-  await preset.click();
-  const trigger = page.getByRole("button", { name: "Custom API", exact: true });
-  await expect(trigger).toHaveAttribute("aria-expanded", "true");
-  await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
-  await expect(preset).toBeFocused();
-  await expect(preset).toHaveAttribute("aria-selected", "true");
-  await dialog.getByRole("combobox", { name: "Reasoning effort" }).press("Enter");
-  await expect(page.getByRole("option", { name: "extended", exact: true })).toBeFocused();
-});
-
-test("touch drag previews the next effort without saving it until release", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 800 });
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-  await page.goto("/browser/fixture.html?case=model-options&ultrafast&dark");
-  await page.getByRole("button", { name: "Default", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Switch model", exact: true });
-  const effort = dialog.getByRole("slider", { name: "Reasoning effort" });
-  await expect(effort).toHaveAttribute("aria-valuetext", "medium");
-  await dialog.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
-  const ticks = dialog.locator(".reasoning-effort-tick");
-  const medium = (await ticks.nth(2).boundingBox())!;
-  const high = (await ticks.nth(3).boundingBox())!;
-  const startX = medium.x + medium.width / 2;
-  const endX = high.x + high.width / 2;
-  const y = medium.y + medium.height / 2;
-  const touch = (type: "touchStart" | "touchMove" | "touchCancel" | "touchEnd", x?: number) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y }] });
-  const hint = page.getByRole("tooltip");
-  const previewHigh = async () => {
-    await touch("touchStart", startX);
-    await touch("touchMove", startX + 0.75 * (endX - startX));
-    await expect(hint).toHaveText("high");
-    await expect(effort).toHaveAttribute("aria-valuetext", "medium");
-  };
-  await previewHigh();
-  await touch("touchCancel");
-  await expect(hint).toBeHidden();
-  await expect(effort).toHaveAttribute("aria-valuetext", "medium");
-  await previewHigh();
-  await touch("touchEnd");
-  await expect(hint).toBeHidden();
-  await expect(effort).toHaveAttribute("aria-valuetext", "high");
+  await picker.preset("Custom API").click();
+  await expect(picker.badge("Custom API")).toHaveAttribute("aria-expanded", "true");
+  await settle(dialog);
+  await expect(selected).toHaveAttribute("aria-label", "Custom API");
+  await expect(selected).toBeFocused();
+  await page.keyboard.press("Enter");
+  await picker.expectCurrent("extended");
 });

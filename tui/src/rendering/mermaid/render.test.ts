@@ -23,19 +23,15 @@ const input: DiagramInput = {
 
 const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`
 
-test("SVG image policy rejects external resources and executable elements", () => {
+test("enforces SVG policy, resolves nested CSS variables, and parses split UTF-8 worker records", async () => {
   for (const body of ['<image href="file:///secret.png"/>', '<script/>', '<foreignObject/>', '<path fill="url(https://example.org/image)"/>']) {
     expect(() => resolveDiagramSvg(svg(body), input, "sans-serif", "monospace")).toThrow()
   }
-})
 
-test("SVG variables resolve nested Pele aliases into concrete theme values", () => {
   const result = resolveDiagramSvg('<svg xmlns="http://www.w3.org/2000/svg" style="--_fg:var(--pele-fg,#111)"><text fill="var(--_fg)">Hello</text></svg>', input, "Microsoft YaHei", "Consolas")
   expect(result).toContain('fill="#202020"')
   expect(result).not.toContain("var(")
-})
 
-test("worker records preserve split UTF-8 and multiple replies across pipe reads", async () => {
   const bytes = Buffer.from('{"label":"中文"}\n{"width":9}\n')
   const stream = new ReadableStream<Uint8Array>({ start(controller) {
     controller.enqueue(bytes.subarray(0, 11))
@@ -49,7 +45,7 @@ test("worker records preserve split UTF-8 and multiple replies across pipe reads
 })
 
 describe.skipIf(process.platform !== "darwin" && !existsSync(input.fonts!.regular.path))("Native raster integration", () => {
-  test("Pele renders Chinese flowchart and sequence diagram to bounded PNGs", async () => {
+  test("renders flowcharts, sequence, C4, and mixed-italic diagrams to bounded PNGs with explicit errors", async () => {
     for (const source of [input.source, "sequenceDiagram\n participant A as 用户\n participant B as 服务\n A->>B: 长标签消息\n B-->>A: 完成"]) {
       const image = await renderDiagram({ ...input, source })
       expect(Array.from(image.png.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
@@ -66,9 +62,7 @@ describe.skipIf(process.platform !== "darwin" && !existsSync(input.fonts!.regula
           .toBe(new Bun.CryptoHasher("sha256").update(raster.raw().data).digest("hex"))
       } finally { native.dispose(); raster.dispose() }
     }
-  })
 
-  test("C4 technology labels and mixed Markdown italics render with the measured fonts", async () => {
     const sources = [
       'C4Container\n Person(user, "用户")\n Container(api, "API 服务", "TypeScript")\n Rel(user, api, "调用", "HTTPS")',
       'C4Component\n Component(api, "API 服务", "TypeScript")\n Component(db, "数据库", "SQL")\n Rel(api, db, "查询", "SQL")',
@@ -86,9 +80,12 @@ describe.skipIf(process.platform !== "darwin" && !existsSync(input.fonts!.regula
     expect([italic.width, italic.height]).toEqual([plain.width, plain.height])
     expect(new Bun.CryptoHasher("sha256").update(italic.png).digest("hex"))
       .not.toBe(new Bun.CryptoHasher("sha256").update(plain.png).digest("hex"))
+
+    await expect(renderDiagram({ ...input, source: "x".repeat(SOURCE_LIMIT + 1) })).rejects.toThrow("limit")
+    await expect(renderDiagram({ ...input, source: "graph TD\n A -->" })).rejects.toThrow()
   })
 
-  test("inline raster preserves natural size and pads to terminal pixels instead of stretching", async () => {
+  test("inline raster preserves natural size/padding and zoom rasterizes the vector viewport", async () => {
     const natural = await renderDiagram({ ...input, width: 1400, scale: 1 })
     const cellWidth = 9, cellHeight = 18
     const preview = await renderDiagram({ ...input, width: 1404, scale: 1, viewport: { height: 432, cellWidth, cellHeight } })
@@ -99,9 +96,7 @@ describe.skipIf(process.platform !== "darwin" && !existsSync(input.fonts!.regula
     const narrow = await renderDiagram({ ...input, width: 360, scale: 1, viewport: { height: 216, cellWidth, cellHeight } })
     expect(narrow.width).toBeLessThanOrEqual(360)
     expect(narrow.height).toBeLessThanOrEqual(216)
-  })
 
-  test("zoom rasterizes the vector viewport at final pixels rather than enlarging a bitmap", async () => {
     const asset = await renderDiagram({ ...input, scale: 1 })
     const viewport = { width: 648, height: 432, cellWidth: 9, cellHeight: 18 }
     const fit = diagramFrame(asset.layout, viewport)
@@ -115,12 +110,7 @@ describe.skipIf(process.platform !== "darwin" && !existsSync(input.fonts!.regula
     expect(image.height % 18).toBe(0)
   })
 
-  test("source limit and parser failures are explicit", async () => {
-    await expect(renderDiagram({ ...input, source: "x".repeat(SOURCE_LIMIT + 1) })).rejects.toThrow("limit")
-    await expect(renderDiagram({ ...input, source: "graph TD\n A -->" })).rejects.toThrow()
-  })
-
-  test("visible preview and viewer share one worker until both owners release it", async () => {
+  test("shared worker lifecycle respects multiple owners and isolates cancelled jobs", async () => {
     const spawn = spyOn(Bun, "spawn")
     const jobs = new DiagramJobs()
     try {
@@ -140,17 +130,15 @@ describe.skipIf(process.platform !== "darwin" && !existsSync(input.fonts!.regula
       expect(Number.isInteger(await child.exited)).toBe(true)
       expect(child.killed).toBe(true)
     } finally { jobs.dispose(); spawn.mockRestore() }
-  }, 20_000)
 
-  test("worker cancellation is isolated and the next job completes", async () => {
-    const jobs = new DiagramJobs()
+    const cancelJobs = new DiagramJobs()
     try {
       const cancel = new AbortController()
-      const first = jobs.render(input, cancel.signal)
-      const second = jobs.render(input, new AbortController().signal)
+      const first = cancelJobs.render(input, cancel.signal)
+      const second = cancelJobs.render(input, new AbortController().signal)
       cancel.abort()
       await expect(first).rejects.toThrow("cancelled")
       expect((await second).png.byteLength).toBeGreaterThan(100)
-    } finally { jobs.dispose() }
+    } finally { cancelJobs.dispose() }
   }, 20_000)
 })

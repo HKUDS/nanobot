@@ -1,11 +1,15 @@
-import { Component, Suspense, lazy, memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import "./code-content.css";
+
+import { Component, Suspense, lazy, memo, startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useToast } from "@/components/ui/toast";
+import { MorphCopyIcon } from "@/components/ui/motion-primitives";
+import { CodeRow } from "@/components/CodeRow";
+import { StreamingPlainText } from "@/components/StreamingBlurText";
+
 import { useThemeValue } from "@/hooks/useTheme";
 import { hasAnsi, parseAnsiSegments, stripAnsi } from "@/lib/ansi";
-import { copyTextToClipboard } from "@/lib/clipboard";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { normalizeCodeLanguage } from "@/lib/code-language";
 import { discardCodeHighlight } from "@/lib/code-highlight-cache";
 import { cn } from "@/lib/utils";
@@ -15,8 +19,12 @@ interface CodeBlockProps {
   code: string;
   className?: string;
   chrome?: "default" | "none";
+  copyAdjacentAction?: ReactNode;
+  showCopyButton?: boolean;
   highlight?: boolean;
   ansi?: boolean;
+  streamingBlur?: boolean;
+  streamingPaced?: boolean;
   showLineNumbers?: boolean;
   wrapLongLines?: boolean;
   viewportHighlight?: boolean;
@@ -73,49 +81,50 @@ function CodeTextBlock({
   code,
   chrome,
   showLineNumbers,
+  wrapLongLines = !showLineNumbers,
   testId,
   className,
   renderText = renderPlainText,
+  streamLines = false,
   compact = false,
 }: {
   code: string;
   chrome: "default" | "none";
   showLineNumbers: boolean;
+  wrapLongLines?: boolean;
   testId: string;
   className?: string;
   renderText?: (value: string) => ReactNode;
+  streamLines?: boolean;
   compact?: boolean;
 }) {
-  const lines = showLineNumbers ? code.split("\n") : [];
+  // Keep the first animated row mounted when the second line adds the gutter.
+  const lines = showLineNumbers || streamLines ? code.split("\n") : null;
   return (
     <pre
       className={cn(
         "m-0 bg-transparent font-mono text-code text-foreground/90",
         compact ? "overflow-visible" : "overflow-x-auto",
-        showLineNumbers ? "whitespace-pre" : "whitespace-pre-wrap",
+        wrapLongLines ? "whitespace-pre-wrap" : "whitespace-pre",
         chrome === "default"
-          ? "py-4 pl-5 pr-14"
+          ? "py-4 pl-5 pr-[var(--code-action-gutter,3.5rem)]"
           : compact ? "py-3 pl-2 pr-4" : "p-3",
         className,
       )}
       data-testid={testId}
     >
       <code className="text-inherit">
-        {showLineNumbers && compact ? (
+        {lines && compact ? (
           <span className="flex min-w-max">
             <span aria-hidden className="shrink-0 select-none pr-[1.15rem] text-right text-muted-foreground"
               style={{ minWidth: `calc(${String(lines.length).length}ch + 1.15rem)` }}>{lines.map((_, index) => index + 1).join("\n")}</span>
             <span>{renderText(code)}</span>
           </span>
-        ) : showLineNumbers ? (
+        ) : lines ? (
           lines.map((line, index) => (
-            <span key={index} className="flex min-w-max">
-              <span className="w-10 shrink-0 select-none pr-4 text-right text-muted-foreground">
-                {index + 1}
-              </span>
-              <span className="whitespace-pre">{renderText(line || " ")}</span>
-              {index < lines.length - 1 ? "\n" : null}
-            </span>
+            <CodeRow key={index} lineNumber={showLineNumbers ? index + 1 : undefined} animate={streamLines}>
+              {renderText(line)}
+            </CodeRow>
           ))
         ) : renderText(code)}
       </code>
@@ -133,21 +142,24 @@ export const CodeBlock = memo(function CodeBlock({
   code,
   className,
   chrome = "default",
+  copyAdjacentAction,
+  showCopyButton = true,
   highlight = true,
   ansi = true,
+  streamingBlur = false,
+  streamingPaced = false,
   showLineNumbers = false,
   wrapLongLines = true,
   viewportHighlight = false,
 }: CodeBlockProps) {
   const { t } = useTranslation();
-  const showToast = useToast();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [copied, setCopied] = useState(false);
   const [highlightedSource, setHighlightedSource] = useState<string | null>(null);
   const renderAnsi = useMemo(() => ansi && shouldRenderAnsi(language, code), [ansi, language, code]);
   const plainCode = useMemo(() => renderAnsi ? stripAnsi(code) : code, [renderAnsi, code]);
   const isDark = useThemeValue() === "dark";
   const hasChrome = chrome === "default";
+  const hasActions = hasChrome && (showCopyButton || Boolean(copyAdjacentAction));
   const syntaxLanguage = normalizeCodeLanguage(language);
   const useViewportHighlight = viewportHighlight && showLineNumbers && !wrapLongLines;
   // Minified/very large previews must not monopolize the main thread during highlighting.
@@ -187,20 +199,22 @@ export const CodeBlock = memo(function CodeBlock({
       document.removeEventListener("selectionchange", enhance);
     };
   }, [code, deferHighlight]);
+  const { copied, copy: onCopy } = useCopyFeedback(plainCode);
   const copyLabel = copied ? t("code.copied") : t("code.copyAria");
-  const plainBlock = <CodeTextBlock code={code} chrome={chrome} showLineNumbers={showLineNumbers}
-    testId="plain-code-fallback" compact={useViewportHighlight} />;
-
-  const onCopy = useCallback(() => {
-    void copyTextToClipboard(plainCode).then((ok) => {
-      if (!ok) {
-        showToast?.({ message: t("fileActions.failed"), tone: "error", dedupeKey: "copy-failed" });
-        return;
-      }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1_500);
-    });
-  }, [plainCode, showToast, t]);
+  const plainBlock = (
+    <CodeTextBlock
+      code={code}
+      chrome={chrome}
+      showLineNumbers={showLineNumbers}
+      wrapLongLines={wrapLongLines && (!showLineNumbers || streamingBlur || highlight)}
+      testId="plain-code-fallback"
+      compact={useViewportHighlight}
+      streamLines={streamingBlur && !streamingPaced}
+      renderText={streamingBlur && streamingPaced
+        ? (value) => <StreamingPlainText text={value} streaming paced />
+        : renderPlainText}
+    />
+  );
 
   return (
     <div
@@ -209,6 +223,8 @@ export const CodeBlock = memo(function CodeBlock({
         "not-prose relative code-content font-mono text-code",
         useViewportHighlight ? "overflow-visible" : "overflow-hidden",
         hasChrome && "rounded-floating bg-secondary/70",
+        hasChrome && !hasActions && "[--code-action-gutter:1.25rem]",
+        hasChrome && showCopyButton && copyAdjacentAction && "[--code-action-gutter:5.75rem]",
         className,
       )}
       data-language={language || t("code.fallbackLanguage")}
@@ -236,24 +252,32 @@ export const CodeBlock = memo(function CodeBlock({
           </Suspense>
         </CodeHighlightBoundary>
       ) : plainBlock}
-      {hasChrome ? (
-        <button
-          type="button"
-          onClick={onCopy}
-          className={cn(
-            "absolute right-2.5 top-2.5 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full",
-            "text-muted-foreground transition-colors hover:text-foreground",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-          )}
-          aria-label={copyLabel}
-          title={copyLabel}
-        >
-          {copied ? (
-            <Check className="h-4 w-4" aria-hidden />
-          ) : (
-            <Copy className="h-4 w-4" aria-hidden />
-          )}
-        </button>
+      {hasChrome && copied && withinHighlightBudget ? (
+        <span
+          aria-hidden
+          className="code-copy-sweep pointer-events-none absolute inset-0 rounded-[inherit]"
+        />
+      ) : null}
+      {hasActions ? (
+        <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1">
+          {copyAdjacentAction}
+          {showCopyButton ? (
+            <button
+              type="button"
+              onClick={onCopy}
+              className={cn(
+                "inline-flex h-8 w-8 items-center justify-center rounded-full",
+                "text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground",
+                "motion-safe:active:scale-90",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+              )}
+              aria-label={copyLabel}
+              title={copyLabel}
+            >
+              <MorphCopyIcon copied={copied} className="h-4 w-4" />
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

@@ -16,9 +16,10 @@ from nanobot.releases import release_version
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
-                          text=True, encoding="utf-8", timeout=30).stdout.strip()
+def git(root: Path, *args: str, strip: bool = True) -> str:
+    output = subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
+                            text=True, encoding="utf-8", timeout=30).stdout
+    return output.strip() if strip else output
 
 
 class WorkflowRun(BaseModel):
@@ -85,6 +86,10 @@ def previous_tag(root: Path, source: str, version: str) -> str:
 
 def render_notes(root: Path, *, source: str, version: str) -> str:
     previous = previous_tag(root, source, version)
+    if not Version(version).is_prerelease:
+        path = f"docs/releases/{version}.md"
+        if git(root, "ls-tree", "--name-only", source, "--", path):
+            return git(root, "show", f"{source}:{path}", strip=False)
     changes = git(root, "log", "--format=- %s (%h)", f"{previous}..{source}")
     return (
         f"# {version}\n\nChanges since {previous}:\n\n{changes or 'No code changes.'}\n\n"
@@ -97,7 +102,6 @@ def render_notes(root: Path, *, source: str, version: str) -> str:
 def plan(root: Path, *, source: str, base: str, channel: str, sequence: int, scheduled: bool) -> dict[str, str]:
     if not re.fullmatch(r"[0-9a-f]{40}", source):
         raise ValueError("Use an exact full source commit SHA")
-    # Both channels require a final base. Keep the candidate workflow's existing sequence.
     parsed = Version(release_version(base))
     if parsed.is_prerelease or parsed.is_postrelease or sequence < 1:
         raise ValueError("Use a final base and a positive candidate sequence")

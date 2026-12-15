@@ -96,7 +96,11 @@ test("complete rail scrolls independently, jumps to unloaded history and returns
   await page.setViewportSize({ width: 800, height: 900 });
   await page.goto("/browser/fixture.html?case=rail&short=1&workbench=1");
   await expect(rail).not.toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(body).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(rail).toBeVisible();
   await expectRailCentered();
+  await rail.getByRole("button", { name: "Jump to message: Question 1995", exact: true }).click();
+  await expect(body.getByText("Question 1995", { exact: true })).toBeInViewport();
 });

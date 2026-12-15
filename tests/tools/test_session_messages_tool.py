@@ -54,25 +54,21 @@ class _Scheduler:
         return timer
 
 
-def test_config_and_tool_schema_keep_only_the_basic_reply_contract(
-    tmp_path: Path,
-) -> None:
-    tool = SendSessionMessageTool(
-        sessions=SessionManager(tmp_path),
-        bus=MessageBus(),
-    )
-
+@pytest.mark.asyncio
+async def test_schema_send_validation_and_recycled_handle(tmp_path: Path) -> None:
+    # 1. Config defaults and tool schema contract
+    schema_dir = tmp_path / "schema"
+    schema_dir.mkdir()
+    tool = SendSessionMessageTool(sessions=SessionManager(schema_dir), bus=MessageBus())
     assert ToolsConfig.model_fields["max_session_messages_per_minute"].default == 6
     assert tool.parameters["required"] == ["to", "content", "expect_reply"]
     timeout = tool.parameters["properties"]["reply_timeout_seconds"]
     assert (timeout["minimum"], timeout["maximum"]) == (5, 60)
 
-
-@pytest.mark.asyncio
-async def test_send_publishes_user_input_to_the_existing_target(
-    tmp_path: Path,
-) -> None:
-    sessions = SessionManager(tmp_path)
+    # 2. Sending publishes user input envelope to existing target
+    send_dir = tmp_path / "send"
+    send_dir.mkdir()
+    sessions = SessionManager(send_dir)
     _persist(sessions, "websocket:source", "telegram:target")
     bus = MessageBus()
     tool = SendSessionMessageTool(sessions=sessions, bus=bus)
@@ -86,7 +82,6 @@ async def test_send_publishes_user_input_to_the_existing_target(
     )
     inbound = await bus.consume_inbound()
     envelope = session_message_envelope(inbound.metadata)
-
     assert sent_to == f"@{target.name}"
     assert inbound.channel == "system"
     assert inbound.chat_id == "telegram:target"
@@ -98,14 +93,29 @@ async def test_send_publishes_user_input_to_the_existing_target(
     assert envelope["target_session_key"] == "telegram:target"
     assert inbound.metadata == {SESSION_MESSAGE_METADATA_KEY: envelope}
 
-
-@pytest.mark.asyncio
-async def test_send_fails_when_target_does_not_exist(tmp_path: Path) -> None:
-    sessions = SessionManager(tmp_path)
+    # 3. Rejects own handle (case-insensitive) without scheduling timeout
+    self_dir = tmp_path / "self_send"
+    self_dir.mkdir()
+    sessions = SessionManager(self_dir)
     _persist(sessions, "websocket:source")
+    source = _handle(sessions, "websocket:source")
     bus = MessageBus()
-    tool = SendSessionMessageTool(sessions=sessions, bus=bus)
+    scheduler = _Scheduler()
+    tool = SendSessionMessageTool(sessions=sessions, bus=bus, schedule_later=scheduler)
+    with request_context(RequestContext(
+        channel="websocket", chat_id="source", session_key=source.session_key,
+    )):
+        result = await tool.execute(
+            to=f"@{source.name.upper()}",
+            content="Hello",
+            expect_reply=True,
+            reply_timeout_seconds=5,
+        )
+    assert result == "Error: You cannot send messages to yourself."
+    assert bus.inbound.empty()
+    assert not scheduler.calls
 
+    # 4. Fails when target handle does not exist
     with pytest.raises(SessionMessageError, match="was not found"):
         await tool.enqueue(
             source_session_key="websocket:source",
@@ -113,223 +123,12 @@ async def test_send_fails_when_target_does_not_exist(tmp_path: Path) -> None:
             content="Hello",
             expect_reply=False,
         )
-
     assert bus.inbound.empty()
 
-
-@pytest.mark.asyncio
-async def test_rate_limit_is_per_source_session_and_uses_a_rolling_minute(
-    tmp_path: Path,
-) -> None:
-    sessions = SessionManager(tmp_path)
-    _persist(sessions, "websocket:a", "websocket:b", "websocket:target")
-    now = 0.0
-    tool = SendSessionMessageTool(
-        sessions=sessions,
-        bus=MessageBus(),
-        max_messages_per_minute=1,
-        clock=lambda: now,
-    )
-    target = _handle(sessions, "websocket:target").name
-
-    await tool.enqueue(
-        source_session_key="websocket:a",
-        target_handle=target,
-        content="A1",
-        expect_reply=False,
-    )
-    await tool.enqueue(
-        source_session_key="websocket:b",
-        target_handle=target,
-        content="B1",
-        expect_reply=False,
-    )
-    with pytest.raises(SessionMessageError, match="rate limit"):
-        await tool.enqueue(
-            source_session_key="websocket:a",
-            target_handle=target,
-            content="A2",
-            expect_reply=False,
-        )
-
-    now = 61.0
-    await tool.enqueue(
-        source_session_key="websocket:a",
-        target_handle=target,
-        content="A3",
-        expect_reply=False,
-    )
-
-
-@pytest.mark.asyncio
-async def test_rate_limit_releases_expired_source_state_and_keeps_recent_sources(
-    tmp_path: Path,
-) -> None:
-    sessions = SessionManager(tmp_path)
-    _persist(
-        sessions,
-        "websocket:a",
-        "websocket:b",
-        "websocket:c",
-        "websocket:target",
-    )
-    now = 0.0
-    tool = SendSessionMessageTool(
-        sessions=sessions,
-        bus=MessageBus(),
-        max_messages_per_minute=2,
-        clock=lambda: now,
-    )
-    target = _handle(sessions, "websocket:target").name
-
-    for source in ("websocket:a", "websocket:b"):
-        await tool.enqueue(
-            source_session_key=source,
-            target_handle=target,
-            content="initial",
-            expect_reply=False,
-        )
-    now = 30.0
-    await tool.enqueue(
-        source_session_key="websocket:a",
-        target_handle=target,
-        content="recent",
-        expect_reply=False,
-    )
-
-    now = 61.0
-    await tool.enqueue(
-        source_session_key="websocket:c",
-        target_handle=target,
-        content="trigger cleanup",
-        expect_reply=False,
-    )
-
-    assert set(tool._sent_at) == {"websocket:a", "websocket:c"}
-    await tool.enqueue(
-        source_session_key="websocket:a",
-        target_handle=target,
-        content="within rolling window",
-        expect_reply=False,
-    )
-    with pytest.raises(SessionMessageError, match="rate limit"):
-        await tool.enqueue(
-            source_session_key="websocket:a",
-            target_handle=target,
-            content="over limit",
-            expect_reply=False,
-        )
-
-
-@pytest.mark.asyncio
-async def test_reply_timeout_injects_a_user_input_back_into_the_source(
-    tmp_path: Path,
-) -> None:
-    sessions = SessionManager(tmp_path)
-    _persist(sessions, "websocket:source", "websocket:target")
-    bus = MessageBus()
-    scheduler = _Scheduler()
-    tool = SendSessionMessageTool(
-        sessions=sessions,
-        bus=bus,
-        schedule_later=scheduler,
-    )
-    target = _handle(sessions, "websocket:target")
-
-    await tool.enqueue(
-        source_session_key="websocket:source",
-        target_handle=target.name,
-        content="Question",
-        expect_reply=True,
-        reply_timeout_seconds=5,
-    )
-    await bus.consume_inbound()
-    delay, timer = scheduler.calls[0]
-
-    assert delay == 5
-    timer.fire()
-    await asyncio.sleep(0)
-    timeout = await bus.consume_inbound()
-    assert timeout.chat_id == "websocket:source"
-    assert timeout.is_user_input
-    assert timeout.content == f"No reply from @{target.name} after 5 seconds."
-
-
-@pytest.mark.asyncio
-async def test_reply_timeout_observes_background_delivery_failure(
-    tmp_path: Path,
-) -> None:
-    sessions = SessionManager(tmp_path)
-    _persist(sessions, "websocket:source", "websocket:target")
-    bus = MessageBus()
-    scheduler = _Scheduler()
-    tool = SendSessionMessageTool(
-        sessions=sessions,
-        bus=bus,
-        schedule_later=scheduler,
-    )
-    target = _handle(sessions, "websocket:target")
-
-    await tool.enqueue(
-        source_session_key="websocket:source",
-        target_handle=target.name,
-        content="Question",
-        expect_reply=True,
-        reply_timeout_seconds=5,
-    )
-    await bus.consume_inbound()
-
-    async def fail_publish(_message) -> None:
-        raise RuntimeError("queue unavailable")
-
-    bus.publish_inbound = fail_publish
-    with patch("nanobot.agent.tools.session_messages.logger") as logger:
-        scheduler.calls[0][1].fire()
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
-
-    assert tool._expiry_tasks == set()
-    logger.exception.assert_called_once_with(
-        "Session reply timeout delivery failed",
-    )
-
-
-@pytest.mark.asyncio
-async def test_reverse_message_cancels_the_pending_reply_timeout(
-    tmp_path: Path,
-) -> None:
-    sessions = SessionManager(tmp_path)
-    _persist(sessions, "websocket:source", "websocket:target")
-    bus = MessageBus()
-    scheduler = _Scheduler()
-    tool = SendSessionMessageTool(
-        sessions=sessions,
-        bus=bus,
-        schedule_later=scheduler,
-    )
-    source = _handle(sessions, "websocket:source")
-    target = _handle(sessions, "websocket:target")
-
-    await tool.enqueue(
-        source_session_key=source.session_key,
-        target_handle=target.name,
-        content="Question",
-        expect_reply=True,
-        reply_timeout_seconds=5,
-    )
-    await tool.enqueue(
-        source_session_key=target.session_key,
-        target_handle=source.name,
-        content="Answer",
-        expect_reply=False,
-    )
-
-    assert scheduler.calls[0][1].cancelled
-
-
-@pytest.mark.asyncio
-async def test_reply_follows_a_recycled_handle(tmp_path: Path) -> None:
-    sessions = SessionManager(tmp_path)
+    # 5. Reply follows a recycled handle to the replacement session
+    recycle_dir = tmp_path / "recycle"
+    recycle_dir.mkdir()
+    sessions = SessionManager(recycle_dir)
     _persist(sessions, "websocket:source", "websocket:target")
     bus = MessageBus()
     tool = SendSessionMessageTool(sessions=sessions, bus=bus)
@@ -362,7 +161,189 @@ async def test_reply_follows_a_recycled_handle(tmp_path: Path) -> None:
             content="Answer",
             expect_reply=False,
         )
-
     assert result == f"Sent to @{source.name}."
     reply = await bus.consume_inbound()
     assert reply.chat_id == replacement.session_key
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_rolling_window_and_source_cleanup(tmp_path: Path) -> None:
+    # 1. Per-source session limit with rolling 60s window
+    dir1 = tmp_path / "rolling"
+    dir1.mkdir()
+    sessions = SessionManager(dir1)
+    _persist(sessions, "websocket:a", "websocket:b", "websocket:target")
+    now = 0.0
+    tool = SendSessionMessageTool(
+        sessions=sessions,
+        bus=MessageBus(),
+        max_messages_per_minute=1,
+        clock=lambda: now,
+    )
+    target = _handle(sessions, "websocket:target").name
+
+    await tool.enqueue(
+        source_session_key="websocket:a",
+        target_handle=target,
+        content="A1",
+        expect_reply=False,
+    )
+    await tool.enqueue(
+        source_session_key="websocket:b",
+        target_handle=target,
+        content="B1",
+        expect_reply=False,
+    )
+    with pytest.raises(SessionMessageError, match="rate limit"):
+        await tool.enqueue(
+            source_session_key="websocket:a",
+            target_handle=target,
+            content="A2",
+            expect_reply=False,
+        )
+    now = 61.0
+    await tool.enqueue(
+        source_session_key="websocket:a",
+        target_handle=target,
+        content="A3",
+        expect_reply=False,
+    )
+
+    # 2. Releases expired source state while keeping recent sources
+    dir2 = tmp_path / "cleanup"
+    dir2.mkdir()
+    sessions = SessionManager(dir2)
+    _persist(sessions, "websocket:a", "websocket:b", "websocket:c", "websocket:target")
+    now = 0.0
+    tool = SendSessionMessageTool(
+        sessions=sessions,
+        bus=MessageBus(),
+        max_messages_per_minute=2,
+        clock=lambda: now,
+    )
+    target = _handle(sessions, "websocket:target").name
+
+    for source in ("websocket:a", "websocket:b"):
+        await tool.enqueue(
+            source_session_key=source,
+            target_handle=target,
+            content="initial",
+            expect_reply=False,
+        )
+    now = 30.0
+    await tool.enqueue(
+        source_session_key="websocket:a",
+        target_handle=target,
+        content="recent",
+        expect_reply=False,
+    )
+    now = 61.0
+    await tool.enqueue(
+        source_session_key="websocket:c",
+        target_handle=target,
+        content="trigger cleanup",
+        expect_reply=False,
+    )
+
+    assert set(tool._sent_at) == {"websocket:a", "websocket:c"}
+    await tool.enqueue(
+        source_session_key="websocket:a",
+        target_handle=target,
+        content="within rolling window",
+        expect_reply=False,
+    )
+    with pytest.raises(SessionMessageError, match="rate limit"):
+        await tool.enqueue(
+            source_session_key="websocket:a",
+            target_handle=target,
+            content="over limit",
+            expect_reply=False,
+        )
+
+
+@pytest.mark.asyncio
+async def test_reply_timeout_delivery_failure_and_reverse_cancellation(
+    tmp_path: Path,
+) -> None:
+    # 1. Reply timeout injects user input back into source
+    dir1 = tmp_path / "timeout_fire"
+    dir1.mkdir()
+    sessions = SessionManager(dir1)
+    _persist(sessions, "websocket:source", "websocket:target")
+    bus = MessageBus()
+    scheduler = _Scheduler()
+    tool = SendSessionMessageTool(sessions=sessions, bus=bus, schedule_later=scheduler)
+    target = _handle(sessions, "websocket:target")
+
+    await tool.enqueue(
+        source_session_key="websocket:source",
+        target_handle=target.name,
+        content="Question",
+        expect_reply=True,
+        reply_timeout_seconds=5,
+    )
+    await bus.consume_inbound()
+    delay, timer = scheduler.calls[0]
+    assert delay == 5
+    timer.fire()
+    await asyncio.sleep(0)
+    timeout = await bus.consume_inbound()
+    assert timeout.chat_id == "websocket:source"
+    assert timeout.is_user_input
+    assert timeout.content == f"No reply from @{target.name} after 5 seconds."
+
+    # 2. Reply timeout observes and logs background delivery failure
+    dir2 = tmp_path / "timeout_fail"
+    dir2.mkdir()
+    sessions = SessionManager(dir2)
+    _persist(sessions, "websocket:source", "websocket:target")
+    bus = MessageBus()
+    scheduler = _Scheduler()
+    tool = SendSessionMessageTool(sessions=sessions, bus=bus, schedule_later=scheduler)
+    target = _handle(sessions, "websocket:target")
+
+    await tool.enqueue(
+        source_session_key="websocket:source",
+        target_handle=target.name,
+        content="Question",
+        expect_reply=True,
+        reply_timeout_seconds=5,
+    )
+    await bus.consume_inbound()
+
+    async def fail_publish(_message) -> None:
+        raise RuntimeError("queue unavailable")
+
+    bus.publish_inbound = fail_publish
+    with patch("nanobot.agent.tools.session_messages.logger") as logger:
+        scheduler.calls[0][1].fire()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+    assert tool._expiry_tasks == set()
+    logger.exception.assert_called_once_with("Session reply timeout delivery failed")
+
+    # 3. Reverse message cancels pending reply timeout
+    dir3 = tmp_path / "reverse_cancel"
+    dir3.mkdir()
+    sessions = SessionManager(dir3)
+    _persist(sessions, "websocket:source", "websocket:target")
+    bus = MessageBus()
+    scheduler = _Scheduler()
+    tool = SendSessionMessageTool(sessions=sessions, bus=bus, schedule_later=scheduler)
+    source = _handle(sessions, "websocket:source")
+    target = _handle(sessions, "websocket:target")
+
+    await tool.enqueue(
+        source_session_key=source.session_key,
+        target_handle=target.name,
+        content="Question",
+        expect_reply=True,
+        reply_timeout_seconds=5,
+    )
+    await tool.enqueue(
+        source_session_key=target.session_key,
+        target_handle=source.name,
+        content="Answer",
+        expect_reply=False,
+    )
+    assert scheduler.calls[0][1].cancelled

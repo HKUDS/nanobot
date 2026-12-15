@@ -17,10 +17,10 @@ from nanobot.providers.conversation_state import (
 )
 
 
-def _provider(*, resumable: bool = True, compact: bool = False) -> MagicMock:
+def _provider() -> MagicMock:
     provider = MagicMock(spec=LLMProvider)
-    provider.can_resume_conversation_state.return_value = resumable
-    provider.supports_native_compaction.return_value = compact
+    provider.can_resume_conversation_state.return_value = True
+    provider.supports_native_compaction.return_value = False
     return provider
 
 
@@ -334,7 +334,7 @@ def test_terminal_response_discards_candidate_state(
 
 
 def test_independent_request_exposes_context_without_capability_check() -> None:
-    provider = _provider(compact=False)
+    provider = _provider()
     messages = [{"role": "user", "content": "hello"}]
     controller = ProviderConversationStateController(
         provider=provider,
@@ -353,7 +353,7 @@ def test_independent_request_exposes_context_without_capability_check() -> None:
 
 
 def test_independent_request_exposes_session_id_without_token_budget() -> None:
-    provider = _provider(compact=False)
+    provider = _provider()
     messages = [{"role": "user", "content": "hello"}]
     controller = ProviderConversationStateController(
         provider=provider,

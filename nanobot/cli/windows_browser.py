@@ -57,6 +57,12 @@ def launch_browser(url: str) -> bool:
                 base64.b64encode(_WSL_OPEN_SCRIPT.encode("utf-16-le")).decode("ascii"),
             ]
         else:
+            # Packaged Python can see its redirected AppData files; the external browser cannot.
+            kernel = getattr(ctypes, "WinDLL")("kernel32")
+            package_name = _bind(kernel, "GetCurrentPackageFullName", wintypes.LONG,
+                                 ctypes.POINTER(wintypes.UINT), wintypes.LPWSTR)
+            if package_name(ctypes.byref(wintypes.UINT()), None) != 15700:  # APPMODEL_ERROR_NO_PACKAGE
+                return False
             payload = _url_bytes(url) + b"\n"
             command = [sys.executable, "-I", "-S", str(Path(__file__).resolve()), "--serve"]
         # -I -S / -NoProfile exclude user startup code. Both helpers receive

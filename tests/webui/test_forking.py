@@ -96,6 +96,7 @@ async def test_fork_copies_prefix_and_boundary_in_the_session_transaction(histor
     sessions = history.sessions
     source = sessions.get_or_create("websocket:source")
     source.metadata.update(title="source title", session_handle="original", webui=True)
+    source.metadata["_compaction_route"] = {"channel": "websocket", "chat_id": "source", "generation": source.generation}
     for number in range(3):
         source.add_message("user", f"question {number}")
         source.add_message("assistant", f"answer {number}")
@@ -112,6 +113,8 @@ async def test_fork_copies_prefix_and_boundary_in_the_session_transaction(histor
     assert [message["content"] for message in forked.messages] == ["question 0", "answer 0", "question 1", "answer 1"]
     assert forked.metadata["title"] == "Useful fork"
     assert forked.metadata.get("session_handle") != "original"
+    assert "_compaction_route" not in forked.metadata
+    assert forked.generation != source.generation
     payload = history.build(forked.key)
     visible = [event["text"] for event in payload["events"] if "text" in event]
     assert visible == ["question 0", "answer 0", "question 1", "answer 1"]

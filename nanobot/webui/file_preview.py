@@ -12,6 +12,12 @@ from nanobot.security.workspace_policy import WorkspaceBoundaryError, resolve_al
 
 MAX_FILE_PREVIEW_BYTES = 384 * 1024
 MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
+# Non-printable ASCII control bytes, excluding \t, \n, \v, \f, \r, and ESC (ANSI logs).
+_BINARY_CONTROL_RE = re.compile(rb"[\x00-\x08\x0e-\x1a\x1c-\x1f\x7f]")
+
+
+def _is_binary_content(sample: bytes) -> bool:
+    return sample.startswith(b"%PDF-") or bool(_BINARY_CONTROL_RE.search(sample))
 
 
 def _image_mime(prefix: bytes) -> str | None:
@@ -82,7 +88,7 @@ def file_preview_payload(
             "data_url": f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}",
         }
 
-    if b"\0" in raw[:4096]:
+    if _is_binary_content(raw[:4096]):
         raise WebUIFilePreviewError(415, "binary files cannot be previewed")
 
     truncated = len(raw) > max_bytes
@@ -118,7 +124,7 @@ def file_preview_availability_payload(
     if _image_mime(prefix):
         if size > MAX_IMAGE_PREVIEW_BYTES:
             raise WebUIFilePreviewError(413, "image is too large to preview (maximum 8 MiB)")
-    elif b"\0" in prefix:
+    elif _is_binary_content(prefix):
         raise WebUIFilePreviewError(415, "binary files cannot be previewed")
     return {"available": True}
 

@@ -54,7 +54,7 @@ for (const narrow of [false, true]) {
       expect(body.line).toBeCloseTo(bodySize * 1.6);
       expect(body.weight).toBe("400");
       expect(body.family).toContain("Open Sans");
-      expect((await metrics(page.locator("[data-user-text-bubble] p"))).size).toBe(bodySize);
+      expect((await metrics(page.locator("[data-user-message-body]"))).size).toBe(bodySize);
       for (const selector of ["blockquote", "ol > li", ".task-list-item"]) {
         expect((await metrics(page.locator(`.markdown-content ${selector}`).first())).size).toBe(bodySize);
       }
@@ -120,6 +120,27 @@ for (const narrow of [false, true]) {
     await expect(page.getByText("这里的正文与折叠标题也应保持协调，不因字号变化发生裁切。")).toBeVisible();
   });
 }
+
+test("control labels do not select like message text or editable values", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
+  await page.goto("/browser/fixture.html?case=typography");
+  const selection = () => page.evaluate(() => window.getSelection()?.toString());
+
+  await expect(page.locator("label").filter({ hasText: "Custom" })).toHaveCSS("user-select", "none");
+  const expanded = page.getByRole("button", { name: "Expanded", exact: true });
+  await expanded.dblclick();
+  await expect(expanded).toHaveAttribute("aria-pressed", "true");
+  expect(await selection()).toBe("");
+
+  await page.locator("code.markdown-inline-code").filter({ hasText: /^readingTextSize$/ }).dblclick();
+  expect(await selection()).toBe("readingTextSize");
+
+  const composer = page.getByRole("textbox", { name: "Message input" });
+  await composer.fill("editable draft");
+  await composer.press("Shift+Home");
+  await composer.press("Backspace");
+  await expect(composer).toHaveValue("");
+});
 
 test("keyboard, tooltip, persistence and unchanged preferences", async ({ page }) => {
   await page.addInitScript(() => {

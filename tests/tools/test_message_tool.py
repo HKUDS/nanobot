@@ -8,46 +8,40 @@ from nanobot.bus.events import OutboundMessage
 from nanobot.config.paths import get_workspace_path
 
 
-@pytest.mark.asyncio
-async def test_message_tool_returns_error_when_no_target_context() -> None:
-    tool = MessageTool()
-    result = await tool.execute(content="test")
-    assert result == "Error: No target channel/chat specified"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "bad",
-    [
-        "not a list",
-        [["ok"], "row-not-a-list"],
-        [["ok", 42]],
-        [[None]],
-    ],
-)
-async def test_message_tool_rejects_malformed_buttons(bad) -> None:
-    """``buttons`` must be ``list[list[str]]``; the tool validates the shape
-    up front so a malformed LLM payload errors visibly instead of slipping
-    into the channel layer where Telegram would silently reject the frame."""
-    tool = MessageTool()
-    result = await tool.execute(
-        content="hi",
-        channel="telegram",
-        chat_id="1",
-        buttons=bad,
-    )
-    assert result == "Error: buttons must be a list of list of strings"
-
-
-@pytest.mark.asyncio
-async def test_message_tool_suppresses_delivery_when_active() -> None:
+def _make_tool(**kwargs) -> tuple[MessageTool, list[OutboundMessage]]:
     sent: list[OutboundMessage] = []
 
     async def _send(msg: OutboundMessage) -> None:
         sent.append(msg)
 
-    tool = MessageTool(send_callback=_send)
+    return MessageTool(send_callback=_send, **kwargs), sent
 
+
+@pytest.mark.asyncio
+async def test_message_tool_input_validation_and_delivery_suppression() -> None:
+    # Missing target context returns an error.
+    result = await MessageTool().execute(content="test")
+    assert result == "Error: No target channel/chat specified"
+
+    # ``buttons`` must be ``list[list[str]]``; the tool validates the shape
+    # up front so a malformed LLM payload errors visibly instead of slipping
+    # into the channel layer where Telegram would silently reject the frame.
+    for bad in (
+        "not a list",
+        [["ok"], "row-not-a-list"],
+        [["ok", 42]],
+        [[None]],
+    ):
+        result = await MessageTool().execute(
+            content="hi",
+            channel="telegram",
+            chat_id="1",
+            buttons=bad,
+        )
+        assert result == "Error: buttons must be a list of list of strings", f"buttons={bad!r}"
+
+    # Delivery suppression suppresses outbound messages until reset.
+    tool, sent = _make_tool()
     token = tool.set_suppress_delivery(True)
     try:
         result = await tool.execute(content="all clear", channel="telegram", chat_id="1")
@@ -62,265 +56,144 @@ async def test_message_tool_suppresses_delivery_when_active() -> None:
 
 
 @pytest.mark.asyncio
-async def test_message_tool_records_media_deliveries() -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    tool = MessageTool(send_callback=_send)
-
+async def test_message_tool_metadata_inheritance_and_media_delivery_flag() -> None:
+    # Media deliveries mark channel delivery recording in metadata.
+    tool, sent = _make_tool()
     await tool.execute(
         content="image",
         channel="websocket",
         chat_id="chat-1",
         media=["/tmp/generated.png"],
     )
-
     assert sent[0].metadata == {"_record_channel_delivery": True}
 
-
-@pytest.mark.asyncio
-async def test_message_tool_inherits_metadata_for_same_target() -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    tool = MessageTool(send_callback=_send)
+    # Same-target requests inherit context metadata and clear it when absent.
+    tool, sent = _make_tool()
     slack_meta = {"slack": {"thread_ts": "111.222", "channel_type": "channel"}}
-
     with request_context(RequestContext(channel="slack", chat_id="C123", metadata=slack_meta)):
         await tool.execute(content="thread reply")
-
     assert sent[0].metadata == slack_meta
 
-
-@pytest.mark.asyncio
-async def test_message_tool_clears_metadata_when_context_has_none() -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    tool = MessageTool(send_callback=_send)
-    rich_context = RequestContext(
-        channel="slack",
-        chat_id="C123",
-        metadata={"slack": {"thread_ts": "111.222", "channel_type": "channel"}},
-    )
-    with request_context(rich_context):
-        await tool.execute(content="thread reply")
     sent.clear()
-
-    with request_context(
-        RequestContext(
-            channel="slack",
-            chat_id="C123",
-            metadata={},
-        ),
-    ):
+    with request_context(RequestContext(channel="slack", chat_id="C123", metadata={})):
         await tool.execute(content="plain reply")
-
     assert sent[0].metadata == {}
 
-
-@pytest.mark.asyncio
-async def test_message_tool_does_not_inherit_metadata_for_cross_target() -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    tool = MessageTool(send_callback=_send)
-    with request_context(
-        RequestContext(
-            channel="slack",
-            chat_id="C123",
-            metadata={"slack": {"thread_ts": "111.222", "channel_type": "channel"}},
-        ),
-    ):
+    # Cross-target requests do not inherit metadata from the originating context.
+    tool, sent = _make_tool()
+    with request_context(RequestContext(channel="slack", chat_id="C123", metadata=slack_meta)):
         await tool.execute(content="channel reply", channel="slack", chat_id="C999")
-
     assert sent[0].metadata == {}
 
 
 @pytest.mark.asyncio
-async def test_message_tool_resolves_relative_media_paths() -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    tool = MessageTool(send_callback=_send)
-
+async def test_message_tool_resolves_media_paths(tmp_path) -> None:
+    # Relative path resolves against the default workspace.
+    tool, sent = _make_tool()
     await tool.execute(
         content="see attached",
         channel="telegram",
         chat_id="1",
         media=["output/image.png"],
     )
+    assert sent[0].media == [str(get_workspace_path() / "output/image.png")]
 
-    expected = str(get_workspace_path() / "output/image.png")
-    assert sent[0].media == [expected]
-
-
-@pytest.mark.asyncio
-async def test_message_tool_resolves_relative_media_paths_from_active_workspace(tmp_path) -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
+    # Relative path resolves against an explicitly configured workspace.
     workspace = tmp_path / "workspace"
-    tool = MessageTool(send_callback=_send, workspace=workspace)
-
+    tool, sent = _make_tool(workspace=workspace)
     await tool.execute(
         content="see attached",
         channel="telegram",
         chat_id="1",
         media=["output/image.png"],
     )
-
     assert sent[0].media == [str(workspace / "output/image.png")]
 
-
-@pytest.mark.asyncio
-async def test_message_tool_rejects_outside_workspace_absolute_media_when_restricted(
-    tmp_path,
-) -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    outside = tmp_path / "secret.txt"
-    outside.write_text("secret", encoding="utf-8")
-    tool = MessageTool(send_callback=_send, workspace=workspace, restrict_to_workspace=True)
-
-    result = await tool.execute(
-        content="see attached",
-        channel="telegram",
-        chat_id="1",
-        media=[str(outside)],
-    )
-
-    assert result.startswith("Error: media path is not allowed:")
-    assert "outside allowed directory" in result
-    assert sent == []
-
-
-@pytest.mark.asyncio
-async def test_message_tool_allows_workspace_absolute_media_when_restricted(tmp_path) -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    image = workspace / "image.png"
-    image.write_text("image", encoding="utf-8")
-    tool = MessageTool(send_callback=_send, workspace=workspace, restrict_to_workspace=True)
-
-    result = await tool.execute(
-        content="see attached",
-        channel="telegram",
-        chat_id="1",
-        media=[str(image)],
-    )
-
-    assert result == "Message sent to telegram:1 with 1 attachments"
-    assert sent[0].media == [str(image.resolve())]
-
-
-@pytest.mark.asyncio
-async def test_message_tool_passes_through_absolute_media_paths() -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    tool = MessageTool(send_callback=_send)
-
+    # Absolute path passes through unchanged.
+    tool, sent = _make_tool()
     abs_path = os.path.abspath(os.path.join(os.sep, "tmp", "abs_image.png"))
-
     await tool.execute(
         content="see attached",
         channel="telegram",
         chat_id="1",
         media=[abs_path],
     )
-
     assert sent[0].media == [abs_path]
 
-
-@pytest.mark.asyncio
-async def test_message_tool_passes_through_url_media_paths() -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    tool = MessageTool(send_callback=_send)
-
+    # URL media path passes through unchanged.
+    tool, sent = _make_tool()
     url = "https://example.com/image.png"
-
     await tool.execute(
         content="see attached",
         channel="telegram",
         chat_id="1",
         media=[url],
     )
-
     assert sent[0].media == [url]
 
-
-@pytest.mark.asyncio
-async def test_message_tool_resolves_mixed_media_paths() -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    tool = MessageTool(send_callback=_send)
-
-    abs_path = os.path.abspath(os.path.join(os.sep, "tmp", "absolute.png"))
-
+    # Mixed relative, absolute, and HTTP(S) URLs resolve independently.
+    tool, sent = _make_tool()
+    mixed_abs = os.path.abspath(os.path.join(os.sep, "tmp", "absolute.png"))
     await tool.execute(
         content="see attached",
         channel="telegram",
         chat_id="1",
         media=[
             "output/relative.png",
-            abs_path,
+            mixed_abs,
             "https://example.com/url.png",
             "http://example.com/http.png",
         ],
     )
-
-    expected_relative = str(get_workspace_path() / "output/relative.png")
     assert sent[0].media == [
-        expected_relative,
-        abs_path,
+        str(get_workspace_path() / "output/relative.png"),
+        mixed_abs,
         "https://example.com/url.png",
         "http://example.com/http.png",
     ]
 
 
 @pytest.mark.asyncio
-async def test_message_tool_rejects_wrong_explicit_ws_chat_id(tmp_path) -> None:
-    sent: list[OutboundMessage] = []
+async def test_message_tool_workspace_media_restriction(tmp_path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret", encoding="utf-8")
+    image = workspace / "image.png"
+    image.write_text("image", encoding="utf-8")
 
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
+    # Outside-workspace absolute media is rejected when restricted.
+    tool, sent = _make_tool(workspace=workspace, restrict_to_workspace=True)
+    result = await tool.execute(
+        content="see attached",
+        channel="telegram",
+        chat_id="1",
+        media=[str(outside)],
+    )
+    assert result.startswith("Error: media path is not allowed:")
+    assert "outside allowed directory" in result
+    assert sent == []
 
-    tool = MessageTool(send_callback=_send)
+    # Inside-workspace absolute media is allowed and resolved when restricted.
+    tool, sent = _make_tool(workspace=workspace, restrict_to_workspace=True)
+    result = await tool.execute(
+        content="see attached",
+        channel="telegram",
+        chat_id="1",
+        media=[str(image)],
+    )
+    assert result == "Message sent to telegram:1 with 1 attachments"
+    assert sent[0].media == [str(image.resolve())]
+
+
+@pytest.mark.asyncio
+async def test_message_tool_websocket_target_isolation(tmp_path) -> None:
     conv = "550e8400-e29b-41d4-a716-446655440000"
     f = tmp_path / "doc.md"
     f.write_text("hello", encoding="utf-8")
+
+    # Websocket context rejects mismatched explicit websocket chat_id.
+    tool, sent = _make_tool()
     with request_context(RequestContext(channel="websocket", chat_id=conv, metadata={})):
         result = await tool.execute(
             content="see file",
@@ -331,18 +204,8 @@ async def test_message_tool_rejects_wrong_explicit_ws_chat_id(tmp_path) -> None:
     assert result.startswith("Error: chat_id does not match")
     assert sent == []
 
-
-@pytest.mark.asyncio
-async def test_message_tool_allows_ws_explicit_when_matches_context(tmp_path) -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    tool = MessageTool(send_callback=_send)
-    conv = "550e8400-e29b-41d4-a716-446655440000"
-    f = tmp_path / "doc.md"
-    f.write_text("hello", encoding="utf-8")
+    # Websocket context allows explicit websocket chat_id matching current context.
+    tool, sent = _make_tool()
     with request_context(RequestContext(channel="websocket", chat_id=conv, metadata={})):
         result = await tool.execute(
             content="see file",
@@ -353,25 +216,15 @@ async def test_message_tool_allows_ws_explicit_when_matches_context(tmp_path) ->
     assert result.startswith("Message sent")
     assert sent[0].chat_id == conv
 
-
-@pytest.mark.asyncio
-async def test_message_tool_cli_context_may_target_other_ws_chat(tmp_path) -> None:
-    sent: list[OutboundMessage] = []
-
-    async def _send(msg: OutboundMessage) -> None:
-        sent.append(msg)
-
-    tool = MessageTool(send_callback=_send)
-    target = "550e8400-e29b-41d4-a716-446655440000"
-    f = tmp_path / "doc.md"
-    f.write_text("hello", encoding="utf-8")
+    # CLI context may target an explicit websocket chat_id.
+    tool, sent = _make_tool()
     with request_context(RequestContext(channel="cli", chat_id="direct", metadata={})):
         result = await tool.execute(
             content="ping",
             channel="websocket",
-            chat_id=target,
+            chat_id=conv,
             media=[str(f)],
         )
     assert result.startswith("Message sent")
     assert sent[0].channel == "websocket"
-    assert sent[0].chat_id == target
+    assert sent[0].chat_id == conv

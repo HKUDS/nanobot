@@ -38,7 +38,7 @@ import { Sample, StatePicker, type ComponentExample } from "./example";
 import { useGalleryTranslation } from "./i18n";
 
 const providers: SettingsPayload["providers"] = [
-  { name: "openai", label: "OpenAI", configured: true, auth_type: "api_key", model_catalog: "builtin", model_api_configurable: true,
+  { name: "openai", label: "OpenAI", configured: true, auth_type: "api_key", model_catalog: "builtin",
     request_apis: ["responses", "chat_completions"], provider_api_configurable: true },
   { name: "anthropic", label: "Anthropic", configured: true, auth_type: "api_key", model_catalog: "builtin", request_apis: ["anthropic_messages"] },
   { name: "openai_codex", label: "OpenAI Codex", configured: true, auth_type: "oauth", model_catalog: "builtin" },
@@ -67,7 +67,7 @@ export const settings: SettingsPayload = {
   advanced: { restrict_to_workspace: true, ssrf_whitelist_count: 0, webui_allow_local_service_access: true,
     webui_default_access_mode: "default", private_service_protection_enabled: true, mcp_server_count: 0,
     exec_enabled: true, exec_path_prepend_set: false, exec_path_append_set: false },
-  requires_restart: false,
+  requires_restart: false, restart_required_sections: [], restart_required_reasons: [],
 };
 
 function usePreviewForm<T>(initial: T) {
@@ -209,33 +209,87 @@ function RequestAPIPreview() {
 type Usage = NonNullable<SettingsPayload["usage"]>;
 const usage: Usage = (() => {
   const now = new Date();
-  const days: Usage["days"] = Array.from({ length: 30 }, (_, index) => {
-    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29 + index));
-    const scale = index % 7 === 0 ? 0 : index % 5 + 1;
-    return { date: date.toISOString().slice(0, 10), input_tokens: scale * 4000, output_tokens: scale * 1000,
-      cache_read_tokens: scale * 2000, cache_write_tokens: 0, cache_read_observed_input_tokens: scale * 3000,
-      cache_write_observed_input_tokens: 0, total_tokens: scale * 5000, requests: scale * 2 };
+  const sourceEntry = (tokens: number, requests: number) => ({
+    input_tokens: Math.round(tokens * 0.84),
+    output_tokens: Math.round(tokens * 0.16),
+    cache_read_tokens: Math.round(tokens * 0.62),
+    cache_write_tokens: Math.round(tokens * 0.06),
+    cache_read_observed_input_tokens: Math.round(tokens * 0.78),
+    cache_write_observed_input_tokens: Math.round(tokens * 0.78),
+    total_tokens: tokens,
+    requests,
   });
-  const total = days.reduce((sum, day) => sum + day.total_tokens, 0);
-  return { days, total_tokens: total, total_tokens_30d: total, total_tokens_365d: total,
-    peak_day_tokens: Math.max(...days.map((day) => day.total_tokens)), current_streak_days: 3, longest_streak_days: 6,
-    active_days_30d: days.filter((day) => day.total_tokens > 0).length, requests_30d: days.reduce((sum, day) => sum + day.requests, 0),
-    model_days_30d: days.flatMap((day, index) => [
-      { provider: "openai", model: "gpt-5.4", share: 0.6, speed: 48 + index % 7 },
-      { provider: "anthropic", model: "claude-sonnet-4", share: 0.4, speed: 33 + index % 5 },
+  const days: Usage["days"] = Array.from({ length: 220 }, (_, index) => {
+    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 219 + index));
+    const scale = index % 9 === 0 ? 0 : Math.max(1, Math.round((Math.sin(index * 0.27) + Math.cos(index * 0.11) + 2.2) * (index > 160 ? 3.2 : 1.8)));
+    const units = scale * (index === 182 || index === 204 ? 26 : 1);
+    const totalTokens = units * 5000;
+    return {
+      date: date.toISOString().slice(0, 10),
+      ...sourceEntry(totalTokens, Math.max(1, units)),
+      cache_miss_tokens: units * 500,
+      cache_unknown_tokens: units * 300,
+      sources: totalTokens > 0 ? {
+        user: sourceEntry(Math.round(totalTokens * 0.94), Math.max(1, Math.round(units * 0.9))),
+        dream: sourceEntry(Math.round(totalTokens * 0.04), 1),
+        cron: sourceEntry(Math.round(totalTokens * 0.02), 1),
+      } : undefined,
+    };
+  });
+  const last30 = days.slice(-30);
+  const total30 = last30.reduce((sum, day) => sum + day.total_tokens, 0);
+  const totalAll = days.reduce((sum, day) => sum + day.total_tokens, 0);
+  const cacheRead30 = last30.reduce((sum, day) => sum + day.cache_read_tokens, 0);
+  const cacheObserved30 = last30.reduce((sum, day) => sum + day.cache_read_observed_input_tokens, 0);
+  const providerSummary = (provider: string, model: string, share: number, requests: number, measured: number, genMs: number, ttftMs: number) => {
+    const tokens = Math.round(total30 * share);
+    return {
+      provider, model, ...sourceEntry(tokens, requests),
+      reported_tokens: tokens, estimated_tokens: 0,
+      successful_requests: requests - 1, failed_requests: 1, reported_requests: requests, estimated_requests: 0,
+      measured_output_tokens: measured, generation_ms: genMs, ttft_ms: ttftMs, timed_requests: requests, duration_ms: genMs + ttftMs,
+    };
+  };
+  return {
+    days,
+    total_tokens: totalAll,
+    total_tokens_30d: total30,
+    total_tokens_365d: totalAll,
+    cache_read_tokens_30d: cacheRead30,
+    cache_read_observed_input_tokens_30d: cacheObserved30,
+    cache_read_rate_30d: cacheObserved30 > 0 ? cacheRead30 / cacheObserved30 : null,
+    peak_day_tokens: Math.max(...days.map((day) => day.total_tokens)),
+    requests_30d: last30.reduce((sum, day) => sum + day.requests, 0),
+    failed_requests_30d: 2,
+    providers_30d: [
+      providerSummary("openai", "gpt-5.4", 0.6, 220, 52_000, 940_000, 198_000),
+      providerSummary("anthropic", "claude-sonnet-4", 0.4, 140, 34_000, 810_000, 154_000),
+    ],
+    model_days_30d: last30.flatMap((day, index) => [
+      { provider: "openai", model: "gpt-5.4", share: 0.6, speed: 48 + (index % 7) },
+      { provider: "anthropic", model: "claude-sonnet-4", share: 0.4, speed: 33 + (index % 5) },
     ].map(({ provider, model, share, speed }) => {
-      const totalTokens = day.total_tokens * share;
+      const totalTokens = Math.round(day.total_tokens * share);
       const measured = Math.round(totalTokens * 0.4);
-      const generationMs = Math.round(measured / speed * 1000);
-      return { date: day.date, provider, model, total_tokens: totalTokens, measured_output_tokens: measured, generation_ms: generationMs, ttft_ms: Math.round(generationMs * 0.6), timed_requests: 1, cache_read_tokens: Math.round(totalTokens * 0.5), cache_read_observed_input_tokens: Math.round(totalTokens * 0.8) };
-    })) };
+      const generationMs = Math.round((measured / speed) * 1000);
+      return {
+        date: day.date, provider, model, total_tokens: totalTokens, measured_output_tokens: measured,
+        generation_ms: generationMs, ttft_ms: Math.round(generationMs * 0.6), timed_requests: 1,
+        cache_read_tokens: Math.round(totalTokens * 0.5), cache_read_observed_input_tokens: Math.round(totalTokens * 0.8),
+      };
+    })),
+  };
 })();
 
 function UsagePreview() {
   const { t } = useGalleryTranslation();
-  const [mode, setMode] = useState<"active" | "empty" | "unavailable">("active");
-  return <><StatePicker label={t("controls.usage.state")} value={mode} options={["active", "empty", "unavailable"]} onChange={setMode} />
-    <TokenUsageCard usage={mode === "unavailable" ? undefined : mode === "empty" ? { ...usage, days: [], model_days_30d: [] } : usage} timeZone="UTC" /></>;
+  const [mode, setMode] = useState<"active" | "loading" | "empty" | "unavailable">("active");
+  return <><StatePicker label={t("controls.usage.state")} value={mode} options={["active", "loading", "empty", "unavailable"]} onChange={setMode} />
+    <TokenUsageCard
+      usage={mode === "unavailable" || mode === "loading" ? undefined : mode === "empty" ? { ...usage, days: [], model_days_30d: [] } : usage}
+      loading={mode === "loading"}
+      timeZone="UTC"
+    /></>;
 }
 
 function OverviewPreview() {
@@ -419,7 +473,7 @@ export const settingsExamples: ComponentExample[] = [
   { title: "controls.requestAPI.title", files: ["models/ProviderAPIControl", "models/ModelAPIControl"], Preview: RequestAPIPreview,
     description: "controls.requestAPI.description", options: "controls.requestAPI.options",
     code: '<ProviderAPIControl value={api} onChange={setAPI} />\n<ModelAPIControl provider={provider} automaticAPI="responses" value={modelAPI} onChange={setModelAPI} />' },
-  { title: "controls.usage.title", files: ["TokenUsageCard", "TokenUsageDetails", "TokenUsageModelTrend"], Preview: UsagePreview,
+  { title: "controls.usage.title", files: ["TokenUsageCard", "TokenUsageDetails", "TokenUsageModelTrend", "TokenUsageSkeleton"], Preview: UsagePreview,
     description: "controls.usage.description", options: "controls.usage.options",
     code: '<TokenUsageCard usage={usage} timeZone="UTC" />' },
   { title: "controls.overview.title", files: ["overview/OverviewSettings"], Preview: OverviewPreview,
