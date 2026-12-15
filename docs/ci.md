@@ -10,7 +10,9 @@ Python retains its Linux minimum/latest and Windows compatibility matrix. WebUI 
 
 Native packaging, installation and update lifecycle changes additionally select Linux and Windows native acceptance on PRs. Windows isolated update jobs and installer checks use the same high-risk selection. The installer matrix has its own bounded job, separate from process-identity checks; an 18-minute installer run must not consume the process job's timeout or hide its result. Pushes to `main` run the selected code checks but do not repeat those specialized installer/update journeys or full native acceptance. A manual `Test Suite` dispatch requests all checks. Scope changes must keep new shared contracts and lifecycle dependencies classified; directory names alone do not establish the dependency graph.
 
-`CI required` checks the selected job results, including matrix and reusable-workflow results. Failure, cancellation, an unexpected skip or a missing selector output fails the gate. Only an intentional unselected skip is accepted. Administrators should require this stable check in branch protection/rulesets; defining the job does not enable repository protection or remove any existing required check.
+A new push to a PR cancels the previous automatic `Test Suite` run on that PR, including its `CI required` job. Re-running an older commit does not interrupt the current head. Pushes to `main` and manual dispatches keep separate runs for distinct revisions.
+
+`CI required` checks the selected job results, including matrix and reusable-workflow results. A failed or cancelled job, an unexpected skip or a missing selector output fails the gate. Only an intentional unselected skip is accepted. Administrators should require this stable check in branch protection/rulesets; defining the job does not enable repository protection or remove any existing required check.
 
 ### Module-level Test Impact Analysis (TIA)
 
