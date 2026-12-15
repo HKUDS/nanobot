@@ -604,7 +604,6 @@ export function useNanobotStream(
     if (!client.getRunState(chatId)?.active) setRetryStatus(null);
   }, [chatId, client]);
 
-  const reconnectBoundary = useRef<{ owner: ThreadTranscript; revision: number } | null>(null);
   const invalidatedRead = useRef<{ owner: ThreadTranscript; read: ThreadRead } | null>(null);
   const resetHistory = useCallback(() => {
     drainStreamEvents();
@@ -655,15 +654,10 @@ export function useNanobotStream(
         : ownRead ? read : owner.begin(seed ? "initial" : "latest");
       const canonical = body ? persistedCanonicalRunState(body) : null;
       const accepted = owner.accept(body, decision);
-      if (changed && accepted) {
-        // The response identifies the replacement; it is not the WS ordering boundary.
-        // Replay only newer contributions, against the page's installed receipts.
-        const boundary = reconnectBoundary.current;
-        previous.replayLiveAfter(boundary?.owner === previous ? boundary.revision : startRevision, owner);
-      }
       if (accepted) {
+        if (changed) previous.replayAfterReplacement(startRevision, owner);
         invalidatedRead.current = null;
-        reconnectBoundary.current = null;
+        owner.finishReconnect();
       }
       // Commit the received owner before cache listeners/ledger callbacks can reenter.
       setMessages(owner.messages);
@@ -1117,8 +1111,9 @@ export function useNanobotStream(
         setLiveInputs(null);
         flushPendingStreamEvents();
         taintStreamingRows();
-        const owner = transcriptRef.current;
-        reconnectBoundary.current = { owner, revision: owner.liveRevision };
+        transcriptRef.current.markDisconnected();
+      } else if (client.connectionSession) {
+        transcriptRef.current.markConnected(client.connectionSession);
       }
     });
     const unsub = client.onTranscript(chatId, (event) => {
