@@ -11,6 +11,10 @@ function commandParts(content: string) {
   return { name: head.replace(/@[A-Za-z0-9_]+$/, "").toLowerCase(), hasArgs: Boolean(argument) };
 }
 
+export function isStopCommand(content: string): boolean {
+  return commandParts(content).name === "/stop";
+}
+
 export function isRegisteredSlashCommand(content: string, slashCommands: SlashCommand[]): boolean {
   // Argument validation belongs to the gateway. Even invalid commands must not
   // wait behind the active response; paths and unknown names are ordinary text.

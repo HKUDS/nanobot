@@ -318,6 +318,93 @@ describe("NanobotClient", () => {
     }
   });
 
+  it.each(["closing", "write failed", "retry"])("never delivers an old stop to the next connection (%s)", async failure => {
+    const { client, socket } = openClient({ reconnect: true, onReauth: async () => "ws://renewed" });
+    if (failure !== "write failed") socket.readyState = FakeSocket.CLOSING;
+    else vi.spyOn(socket, "send").mockImplementationOnce(() => { throw new Error("write failed"); });
+    const sent = client.sendMessage("same", "/stop");
+    if (failure === "retry") client.reconnectNow();
+    else socket.close();
+    client.sendMessage("same", "next");
+    await vi.advanceTimersByTimeAsync(500);
+    lastSocket().fakeOpen();
+    const messages = lastSocket().sent.map(frame => JSON.parse(frame)).filter(frame => frame.type === "message");
+    expect(messages.map(frame => frame.content)).toEqual(["next"]);
+    expect(sent).toBe(false);
+    client.close();
+  });
+
+  it("settles the old request when Retry replaces a closing socket before its close event", async () => {
+    const { client, socket } = openClient({ reconnect: true });
+    const rejected = vi.fn();
+    const request = client.newChat().catch(rejected);
+    socket.readyState = FakeSocket.CLOSING;
+    client.reconnectNow();
+    lastSocket().fakeOpen();
+    socket.onclose?.();
+    await Promise.resolve();
+    expect(rejected).toHaveBeenCalledWith(new Error("socket closed"));
+    await request;
+    expect(client.status).toBe("open");
+    client.close();
+  });
+
+  it.each(["events first", "open first", "close first"])("owns the native socket while waiting for its ID (%s)", async order => {
+    let identify!: (id: string) => void;
+    const closeSocket = vi.fn(async () => {});
+    const unsubscribe = vi.fn();
+    let emit!: (event: { id: string; type: string; data?: string }) => void;
+    Object.defineProperty(window, "nanobotHost", { configurable: true, value: {
+      openSocket: () => new Promise<string>(resolve => { identify = resolve; }),
+      onSocketEvent: (handler: typeof emit) => { emit = handler; return unsubscribe; },
+      closeSocket, sendSocket: vi.fn(async () => {}),
+    } });
+    const client = new NanobotClient({ url: "nanobot-host://engine/", reconnect: false });
+    client.connect();
+    const ready = { id: "ours", type: "message", data: JSON.stringify({ event: "ready", chat_id: "correct" }) };
+    if (order === "close first") client.close();
+    else emit({ id: "ours", type: "open" });
+    if (order === "events first") emit(ready);
+    emit({ id: "other", type: "message", data: JSON.stringify({ event: "ready", chat_id: "foreign" }) });
+    identify("ours");
+    await Promise.resolve();
+    if (order === "open first") emit(ready);
+    if (order !== "close first") {
+      expect(client.status).toBe("open");
+      expect(client.defaultChatId).toBe("correct");
+      client.close();
+    }
+    expect(closeSocket).toHaveBeenCalledOnce();
+    expect(closeSocket).toHaveBeenCalledWith("ours");
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(client.status).toBe("closed");
+  });
+
+  it("releases a failed native write and ignores the previous socket's late close", async () => {
+    const closeSocket = vi.fn(async () => {});
+    const sendSocket = vi.fn().mockRejectedValueOnce(new Error("pipe closed")).mockResolvedValue(undefined);
+    let emit!: (event: { id: string; type: string }) => void;
+    Object.defineProperty(window, "nanobotHost", { configurable: true, value: {
+      openSocket: vi.fn().mockResolvedValueOnce("old").mockResolvedValueOnce("current"),
+      onSocketEvent: (handler: typeof emit) => { emit = handler; return vi.fn(); },
+      closeSocket, sendSocket,
+    } });
+    const client = new NanobotClient({ url: "nanobot-host://engine/" });
+    client.connect();
+    await Promise.resolve();
+    emit({ id: "old", type: "open" });
+    client.sendMessage("same", "/STOP@nanobot");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(closeSocket).toHaveBeenCalledWith("old");
+    emit({ id: "current", type: "open" });
+    emit({ id: "old", type: "close" });
+    expect(client.status).toBe("open");
+    expect(sendSocket.mock.calls.map(([id, data]) => [id, JSON.parse(data).type])).toEqual([
+      ["old", "message"], ["current", "attach"],
+    ]);
+    client.close();
+  });
+
   it("reports connection status transitions, queues sends, suppresses reconnect on close, and re-attaches on drop", async () => {
     // Status transitions & vanilla close without stream errors.
     {

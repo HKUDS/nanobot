@@ -1525,13 +1525,7 @@ export interface SlashCommand {
   acceptsArgs: boolean;
 }
 
-export type ConnectionStatus =
-  | "idle"
-  | "connecting"
-  | "open"
-  | "reconnecting"
-  | "closed"
-  | "error";
+export type { ConnectionStatus } from "../../../packages/client-core/gateway-connection";
 
 interface InboundTurnMetadata {
   turn_id?: string;
