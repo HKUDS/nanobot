@@ -17,6 +17,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
@@ -41,12 +42,12 @@ import { useToast } from "@/components/ui/toast";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { useThreadVisibility } from "@/hooks/useThreadVisibility";
-import { cancelSubagentTask, fetchSubagentTasks, promoteSubagentTask } from "@/lib/api";
+import { promoteSubagentTask } from "@/lib/api";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
 import { hasKeyboardFocusIntent } from "@/lib/focus-modality";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import type { NanobotClient } from "@/lib/nanobot-client";
-import { isActiveSubagentTask, mergeSubagentTasks, type ObservedSubagentTask } from "@/lib/subagent-tasks";
+import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import type { SubagentTaskSnapshot, WebuiThreadPersistedPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
@@ -73,7 +74,7 @@ export interface SubagentComposerSlotProps {
 }
 
 interface SubagentTasksProviderProps {
-  client: Pick<NanobotClient, "requestMutation" | "onSessionUpdate" | "onStatus">;
+  client: Pick<NanobotClient, "requestMutation" | "subagentTasks">;
   sessionKey: string | null;
   token: string;
   enabled: boolean;
@@ -114,10 +115,14 @@ export function SubagentTasksProvider({
   const pageVisible = usePageVisibility();
   const paneVisible = useThreadVisibility();
   const panelId = useId();
-  const [tasks, setTasks] = useState<ObservedSubagentTask[]>([]);
+  const available = enabled && active && paneVisible;
+  const view = useMemo(
+    () => client.subagentTasks.view(available && pageVisible && token ? sessionKey : null, token, available && pageVisible),
+    [client, available, pageVisible, sessionKey, token],
+  );
+  const { tasks, stoppingId } = useSyncExternalStore(view.subscribe, view.getSnapshot, view.getSnapshot);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [suppressCloseAnimation, setSuppressCloseAnimation] = useState(false);
-  const [stoppingId, setStoppingId] = useState<string | null>(null);
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const [narrow, setNarrow] = useState(false);
   const scopeGeneration = useRef(0);
@@ -127,12 +132,6 @@ export function SubagentTasksProvider({
   const latestThreadRef = useRef<{ taskId: string; payload: WebuiThreadPersistedPayload } | null>(null);
   const lastSelectedRef = useRef<ObservedSubagentTask | undefined>(undefined);
   const interactedOutsideDrawer = useRef(false);
-  const taskRef = useRef(tasks);
-  taskRef.current = tasks;
-  const readState = useMemo(() => ({ inFlight: false, pending: false }), [client, sessionKey]);
-  const readStateRef = useRef(readState);
-  readStateRef.current = readState;
-  const refreshRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const measure = () => setNarrow((sidebarHost?.clientWidth ?? window.innerWidth) < SUBAGENT_DRAWER_BREAKPOINT);
@@ -146,25 +145,16 @@ export function SubagentTasksProvider({
     };
   }, [sidebarHost]);
 
-  const mergeTasks = useCallback((incoming: SubagentTaskSnapshot[]) => {
-    const next = mergeSubagentTasks(taskRef.current, incoming);
-    taskRef.current = next;
-    setTasks(next);
-  }, []);
-
   const notifyDetailOpen = useCallback((nextOpen: boolean) => {
     onDetailOpenChange?.(nextOpen);
   }, [onDetailOpenChange]);
 
   useLayoutEffect(() => {
     scopeGeneration.current += 1;
-    taskRef.current = [];
     latestThreadRef.current = null;
     lastSelectedRef.current = undefined;
-    setTasks([]);
     setSelectedId(null);
     setSuppressCloseAnimation(false);
-    setStoppingId(null);
     setPromotingId(null);
     notifyDetailOpen(false);
     return () => { scopeGeneration.current += 1; };
@@ -192,81 +182,14 @@ export function SubagentTasksProvider({
   }, [active, notifyDetailOpen, paneVisible]);
 
   useEffect(() => {
-    if (!enabled || !active || !pageVisible || !paneVisible || !sessionKey || !token) return;
-    const chatId = sessionKey.startsWith("websocket:")
-      ? sessionKey.slice("websocket:".length)
-      : null;
-    if (!chatId) return;
-    let subscribing = true;
-    const unsubscribeUpdate = client.onSessionUpdate((updatedChatId, scope) => {
-      if (updatedChatId === chatId && scope === "subagents") {
-        refreshRef.current?.();
-      }
-    });
-    const unsubscribeStatus = client.onStatus((status) => {
-      if (!subscribing && status === "open") refreshRef.current?.();
-    });
-    subscribing = false;
-    return () => {
-      unsubscribeUpdate();
-      unsubscribeStatus();
-    };
-  }, [client, enabled, active, sessionKey, token, pageVisible, paneVisible]);
-
-  useEffect(() => {
-    if (!enabled || !active || !pageVisible || !paneVisible || !sessionKey || !token || !windowReady) return;
-    let cancelled = false;
-    let scheduled = false;
-    const controller = new AbortController();
-    const read = () => {
-      if (readState.inFlight) {
-        readState.pending = true;
-        return;
-      }
-      readState.inFlight = true;
-      readState.pending = false;
-      void fetchSubagentTasks(token, sessionKey, controller.signal).then((payload) => {
-        if (!mounted.current || cancelled || readStateRef.current !== readState) return;
-        mergeTasks(payload.tasks);
-      }).catch(() => {
-        // Background read failures retain the last task snapshot and remain retryable.
-      }).finally(() => {
-        readState.inFlight = false;
-        if (!cancelled && readStateRef.current === readState && readState.pending) {
-          readState.pending = false;
-          refreshRef.current?.();
-        }
-      });
-    };
-    const refresh = () => {
-      if (cancelled) return;
-      if (scheduled) return;
-      scheduled = true;
-      queueMicrotask(() => {
-        scheduled = false;
-        if (!cancelled) read();
-      });
-    };
-    refreshRef.current = refresh;
-    refresh();
-    const focus = () => refresh();
-    window.addEventListener("focus", focus);
-    return () => {
-      cancelled = true;
-      controller.abort();
-      refreshRef.current = null;
-      window.removeEventListener("focus", focus);
-    };
-  }, [client, enabled, active, sessionKey, token, pageVisible, paneVisible, windowReady, readState, mergeTasks]);
+    view.setReady(available && pageVisible && Boolean(sessionKey) && Boolean(token) && windowReady);
+  }, [view, available, pageVisible, sessionKey, token, windowReady]);
 
   const stop = useCallback(async (task: SubagentTaskSnapshot) => {
     if (!sessionKey || task.promoted) return;
     const generation = scopeGeneration.current;
-    setStoppingId(task.task_id);
     try {
-      const next = await cancelSubagentTask(client, sessionKey, task.task_id);
-      if (!mounted.current || generation !== scopeGeneration.current) return;
-      mergeTasks([next]);
+      await view.stop(task.task_id);
     } catch (reason) {
       if (mounted.current && generation === scopeGeneration.current) {
         showToast?.({
@@ -275,10 +198,8 @@ export function SubagentTasksProvider({
           tone: "error",
         });
       }
-    } finally {
-      if (mounted.current && generation === scopeGeneration.current) setStoppingId(null);
     }
-  }, [client, mergeTasks, sessionKey, showToast, t]);
+  }, [sessionKey, showToast, t, view]);
 
   const restoreTriggerFocus = useCallback(() => {
     if (!active || !paneVisible) return;
@@ -311,10 +232,9 @@ export function SubagentTasksProvider({
     else if (buttons.current.get(key) === previous) buttons.current.delete(key);
   }, []);
 
-  const selected = enabled && active && paneVisible ? tasks.find((task) => task.task_id === selectedId) : undefined;
+  const selected = available ? tasks.find((task) => task.task_id === selectedId) : undefined;
   if (selected) lastSelectedRef.current = selected;
   const displayTask = selected ?? (suppressCloseAnimation ? undefined : lastSelectedRef.current);
-  const available = enabled && active && paneVisible;
   const detailOpen = !!selected;
   const useDrawer = forceDrawer || narrow;
 
@@ -352,7 +272,7 @@ export function SubagentTasksProvider({
       if (!task.promoted) {
         const promoted = await promoteSubagentTask(client, sessionKey, task.task_id);
         if (!mounted.current || generation !== scopeGeneration.current) return false;
-        mergeTasks([promoted.task]);
+        view.observe(promoted.task);
         targetSessionKey = promoted.session_key;
       }
       const cached = latestThreadRef.current;
@@ -382,7 +302,7 @@ export function SubagentTasksProvider({
     } finally {
       if (mounted.current && generation === scopeGeneration.current) setPromotingId(null);
     }
-  }, [client, mergeTasks, notifyDetailOpen, onOpenPromotedChat, sessionKey, showToast, t]);
+  }, [client, notifyDetailOpen, onOpenPromotedChat, sessionKey, showToast, t, view]);
 
   const sendInSubagentSheet = useCallback(async (
     content: string,

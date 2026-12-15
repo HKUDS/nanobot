@@ -9,6 +9,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ToastProvider, ThreadToastViewport } from "@/components/ui/toast";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { resolveParentSession } from "@/lib/subagent-tasks";
+import { createSubagentTaskStore } from "@/lib/subagent-task-store";
 import { formatToolCallTrace } from "@/lib/tool-traces";
 import type { SubagentTaskSnapshot, ToolProgressEvent } from "@/lib/types";
 
@@ -46,7 +47,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
   const sessionListeners = new Set<(chatId: string, scope: string) => void>();
   const statusListeners = new Set<(status: "connecting" | "open" | "closed") => void>();
   const requestMutation = vi.fn();
-  const client = {
+  const host = {
     requestMutation,
     onSessionUpdate: (fn: (chatId: string, scope: string) => void) => {
       sessionListeners.add(fn);
@@ -57,11 +58,16 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
       return () => { statusListeners.delete(fn); };
     },
   };
+  const client = {
+    ...host,
+    subagentTasks: createSubagentTaskStore(host),
+  };
 
   beforeEach(() => {
     sessionListeners.clear();
     statusListeners.clear();
     requestMutation.mockReset();
+    client.subagentTasks = createSubagentTaskStore(host);
     vi.stubGlobal("fetch", vi.fn());
   });
 

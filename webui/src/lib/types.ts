@@ -1,9 +1,11 @@
 import type { ContextCompaction, NotificationEvent, RecoveryState, RetryStatus as WireRetryStatus } from "../../../packages/client-events/notifications";
 import type { CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceScopePayload } from "../../../packages/client-core/sessions";
+import type { SubagentTaskSnapshot, SubagentTaskState } from "../../../packages/client-core/subagent-tasks";
 export type { RecoveryState } from "../../../packages/client-events/notifications";
 export type {
   ChatSummary, CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceAccessMode, WorkspaceScopePayload,
 } from "../../../packages/client-core/sessions";
+export type { SubagentTaskSnapshot, SubagentTaskState };
 
 type Role = "user" | "assistant" | "tool" | "system";
 
@@ -497,36 +499,6 @@ export interface ActiveDialogueIntent {
   queued?: boolean;
   unread?: boolean;
   pinned?: boolean;
-}
-
-export type SubagentTaskState =
-  | "queued"
-  | "running"
-  | "stopping"
-  | "done"
-  | "incomplete"
-  | "error"
-  | "cancelled"
-  | "interrupted";
-
-export interface SubagentTaskSnapshot {
-  task_id: string;
-  session_key: string;
-  parent_session_key: string;
-  revision?: number;
-  origin_message_id: string | null;
-  origin_turn_id: string | null;
-  created_at: number;
-  completed_at: number | null;
-  title: string;
-  task_description: string;
-  model_preset: string | null;
-  state: SubagentTaskState;
-  promoted: boolean;
-  elapsed_seconds: number;
-  result: string | null;
-  stop_reason: string | null;
-  error: string | null;
 }
 
 export interface SubagentTasksPayload {

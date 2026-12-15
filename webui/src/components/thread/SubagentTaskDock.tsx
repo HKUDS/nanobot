@@ -28,7 +28,7 @@ export const SubagentTaskDock = memo(function SubagentTaskDock({ inputKey = null
   return <TaskDock key={context.sessionKey} allTasks={context.tasks} inputKey={inputKey} />;
 });
 
-function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; inputKey: string | null }) {
+function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentTask[]; inputKey: string | null }) {
   const { t } = useTranslation("common");
   const context = useSubagentTasks()!;
   const panelId = useId();
@@ -250,7 +250,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
   </div>;
 }
 
-function TaskTree({ tasks, maxHeight }: { tasks: ObservedSubagentTask[]; maxHeight: number }) {
+function TaskTree({ tasks, maxHeight }: { tasks: readonly ObservedSubagentTask[]; maxHeight: number }) {
   const { t } = useTranslation("common");
   const context = useSubagentTasks()!;
   return <div data-testid="subagent-task-tree" style={{ maxHeight }} className="min-h-0 overflow-y-auto overscroll-contain p-1.5 pt-0 scrollbar-thin">

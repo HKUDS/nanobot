@@ -10,7 +10,7 @@ import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-
 import type { UIMessage } from "@/lib/types";
 
 /** Exact initiating prompts win; replayed IDs fall back to the turn's first user message. */
-function groupResults(messages: UIMessage[], tasks: ObservedSubagentTask[]) {
+function groupResults(messages: UIMessage[], tasks: readonly ObservedSubagentTask[]) {
   const promptsById = new Map<string, UIMessage>();
   const firstPromptByTurn = new Map<string, UIMessage>();
   for (const message of messages) {
