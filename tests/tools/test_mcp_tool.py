@@ -823,9 +823,21 @@ async def test_tool_wrapper_execute_text_and_error_formatting() -> None:
     # Joins text and non-text blocks and forwards arguments.
     async def call_text(_name: str, arguments: dict) -> object:
         assert arguments == {"value": 1}
-        return SimpleNamespace(content=[_FakeTextContent("hello"), 42])
+        return SimpleNamespace(content=[_FakeTextContent("hello"), 42], structuredContent=arguments)
 
     assert await _make_wrapper(SimpleNamespace(call_tool=call_text)).execute(value=1) == "hello\n42"
+
+    for output, is_error, expected in (
+        ({"city": "北京", "tempC": 7}, False, '{"city": "北京", "tempC": 7}'),
+        ({}, False, "{}"),
+        ({"error": "unknown city"}, True, '{"error": "unknown city"}'),
+        (None, False, "(no output)"),
+    ):
+        reply = SimpleNamespace(content=[], structuredContent=output, isError=is_error)
+        session = SimpleNamespace(call_tool=AsyncMock(return_value=reply))
+        result = await _make_wrapper(session).execute()
+        assert result == expected
+        assert is_tool_error_result(result) is is_error
 
     # Wraps MCP isError=True result as a tool error.
     async def call_is_error(_name: str, arguments: dict) -> object:

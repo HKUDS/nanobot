@@ -818,7 +818,11 @@ class MCPToolWrapper(_MCPWrapperBase, MCPTool):
         if isinstance(result, ToolResult):
             return result
         try:
-            rendered = self._render_call_result(result.content, kwargs)
+            structured = getattr(result, "structuredContent", None)
+            if not result.content and structured is not None:
+                rendered = json.dumps(structured, ensure_ascii=False)
+            else:
+                rendered = self._render_call_result(result.content, kwargs)
             if getattr(result, "isError", False):
                 return ToolResult.error(rendered)
             return rendered
