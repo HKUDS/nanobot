@@ -1,119 +1,99 @@
 import { expect, test } from "@playwright/test";
 
-test("theme surfaces, custom backgrounds, live system theme, tab sync, and explanations work cleanly", async ({ browser, baseURL }) => {
-  {
-    const context = await browser.newContext({ baseURL });
-    try {
-      const page = await context.newPage();
-      await page.route("**/api/**", (route) => route.abort());
-      await page.emulateMedia({ colorScheme: "light" });
-      await page.goto("/browser/fixture.html?case=appearance");
-      const card = page.locator(".appearance-reading-card");
-      const preview = page.locator(".appearance-reading-preview");
-      const theme = page.locator(".appearance-theme-card").first();
-      const canvas = page.locator("[data-appearance-fixture]");
-      await canvas.evaluate(element => element.setAttribute("data-theme-surface", ""));
-      await expect(preview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(preview).toHaveCSS("border-top-width", "1px");
-      await expect(canvas).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await page.evaluate(() => { document.documentElement.dataset.customBackground = ""; });
-      await expect(canvas).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      for (const surface of [card, preview, theme]) {
-        expect(await surface.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgba\(/);
-      }
-      await page.getByRole("radio", { name: "Dark", exact: true }).click();
-      await expect(page.locator("html")).toHaveClass(/dark/);
-      for (const surface of [card, preview, theme]) {
-        expect(await surface.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgba\(/);
-      }
-      await page.evaluate(() => { delete document.documentElement.dataset.customBackground; });
-      await expect(canvas).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      expect(await card.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgb\(/);
-    } finally {
-      await context.close();
-    }
+test("custom backgrounds keep theme surfaces translucent in light and dark mode", async ({ page }) => {
+  await page.route("**/api/**", (route) => route.abort());
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/browser/fixture.html?case=appearance");
+  const card = page.locator(".appearance-reading-card");
+  const preview = page.locator(".appearance-reading-preview");
+  const theme = page.locator(".appearance-theme-card").first();
+  const canvas = page.locator("[data-appearance-fixture]");
+  await canvas.evaluate(element => element.setAttribute("data-theme-surface", ""));
+  await expect(preview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(preview).toHaveCSS("border-top-width", "1px");
+  await expect(canvas).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.evaluate(() => { document.documentElement.dataset.customBackground = ""; });
+  await expect(canvas).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  for (const surface of [card, preview, theme]) {
+    expect(await surface.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgba\(/);
+  }
+  await page.getByRole("radio", { name: "Dark", exact: true }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  for (const surface of [card, preview, theme]) {
+    expect(await surface.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgba\(/);
+  }
+  await page.evaluate(() => { delete document.documentElement.dataset.customBackground; });
+  await expect(canvas).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  expect(await card.evaluate(node => getComputedStyle(node).backgroundColor)).toMatch(/^rgb\(/);
+});
+
+test("theme follows the system and syncs explicit choices across reloads and tabs", async ({ page, context }) => {
+  await context.route("**/api/**", (route) => route.abort());
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/browser/fixture.html?case=appearance");
+  await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  // Native theme snapshots commit the selected preference after capture.
+  await page.getByRole("radio", { name: "Light", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await page.getByRole("radio", { name: "System", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  const other = await context.newPage();
+  await other.goto("/browser/fixture.html?case=appearance");
+  await expect(other.getByRole("radio", { name: "System", exact: true })).toBeChecked();
+  await other.getByRole("radio", { name: "Light", exact: true }).click();
+  await expect(other.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+});
+
+test("appearance tooltips explain the selected activity and edit display settings", async ({ page }) => {
+  // Keep the explanation controls on screen: scrolling dismisses an open tooltip.
+  await page.setViewportSize({ width: 1280, height: 1440 });
+  await page.route("**/api/**", (route) => route.abort());
+  await page.goto("/browser/fixture.html?case=appearance");
+  await expect(page.locator(".appearance-page > section > h2")).toHaveText([
+    "Theme", "Reading", "Interface", "Activity display",
+  ]);
+  const explanations = [
+    ["Reading text size", "Resize text in messages, code and the composer. Navigation stays the same."],
+    ["Activity display", "Choose how much detail appears as nanobot works."],
+    ["Activity details", "Keep details collapsed by default. Show the latest activity while working."],
+    ["Edit preview", "Show changed files and line counts."],
+  ];
+  for (const [label, description] of explanations) {
+    await expect(page.getByText(description, { exact: true })).toBeHidden();
+    await page.getByRole("button", { name: label, exact: true }).hover();
+    await expect(page.getByRole("tooltip")).toHaveText(description);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toBeHidden();
   }
 
-  {
-    const context = await browser.newContext({ baseURL });
-    try {
-      const page = await context.newPage();
-      await page.route("**/api/**", (route) => route.abort());
-      await page.emulateMedia({ colorScheme: "light" });
-      await page.goto("/browser/fixture.html?case=appearance");
-      await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked();
-      await page.emulateMedia({ colorScheme: "dark" });
-      await expect(page.locator("html")).toHaveClass(/dark/);
-      // Native theme snapshots commit the selected preference after capture.
-      await page.getByRole("radio", { name: "Light", exact: true }).click();
-      await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
-      await expect(page.locator("html")).not.toHaveClass(/dark/);
-      await page.reload();
-      await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
-      await expect(page.locator("html")).not.toHaveClass(/dark/);
-      await page.getByRole("radio", { name: "System", exact: true }).click();
-      await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked();
-      await expect(page.locator("html")).toHaveClass(/dark/);
-      const other = await context.newPage();
-      await other.route("**/api/**", (route) => route.abort());
-      await other.goto("/browser/fixture.html?case=appearance");
-      await expect(other.getByRole("radio", { name: "System", exact: true })).toBeChecked();
-      await other.getByRole("radio", { name: "Light", exact: true }).click();
-      await expect(other.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
-      await expect(page.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
-      await expect(page.locator("html")).not.toHaveClass(/dark/);
-    } finally {
-      await context.close();
-    }
-  }
-
-  {
-    // Keep the explanation controls on screen: scrolling dismisses an open tooltip.
-    const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 1440 } });
-    try {
-      const page = await context.newPage();
-      await page.route("**/api/**", (route) => route.abort());
-      await page.goto("/browser/fixture.html?case=appearance");
-      await expect(page.locator(".appearance-page > section > h2")).toHaveText([
-        "Theme", "Reading", "Interface", "Activity display",
-      ]);
-      const explanations = [
-        ["Reading text size", "Resize text in messages, code and the composer. Navigation stays the same."],
-        ["Activity display", "Choose how much detail appears as nanobot works."],
-        ["Activity details", "Keep details collapsed by default. Show the latest activity while working."],
-        ["Edit preview", "Show changed files and line counts."],
-      ];
-      for (const [label, description] of explanations) {
-        await expect(page.getByText(description, { exact: true })).toBeHidden();
-        await page.getByRole("button", { name: label, exact: true }).hover();
-        await expect(page.getByRole("tooltip")).toHaveText(description);
-        await page.keyboard.press("Escape");
-        await expect(page.getByRole("tooltip")).toBeHidden();
-      }
-
-      const collapsed = page.getByRole("button", { name: "Collapsed", exact: true });
-      const expanded = page.getByRole("button", { name: "Expanded", exact: true });
-      await expect(collapsed).toHaveAttribute("aria-pressed", "true");
-      await expanded.click();
-      await page.reload();
-      await expect(expanded).toHaveAttribute("aria-pressed", "true");
-      const activity = page.getByRole("button", { name: "Activity details", exact: true });
-      await expect(activity).toBeInViewport({ ratio: 1 });
-      await activity.focus();
-      await expect(page.getByRole("tooltip")).toHaveText("Keep activity details expanded by default.");
-      await activity.press("Escape");
-      await expect(page.getByRole("tooltip")).toBeHidden();
-      await collapsed.click();
-      await page.reload();
-      await expect(collapsed).toHaveAttribute("aria-pressed", "true");
-      await page.getByRole("button", { name: "Diff", exact: true }).click();
-      const edits = page.getByRole("button", { name: "Edit preview", exact: true });
-      await edits.focus();
-      await expect(page.getByRole("tooltip")).toHaveText("Show code changes directly in the conversation.");
-    } finally {
-      await context.close();
-    }
-  }
+  const collapsed = page.getByRole("button", { name: "Collapsed", exact: true });
+  const expanded = page.getByRole("button", { name: "Expanded", exact: true });
+  await expect(collapsed).toHaveAttribute("aria-pressed", "true");
+  await expanded.click();
+  await page.reload();
+  await expect(expanded).toHaveAttribute("aria-pressed", "true");
+  const activity = page.getByRole("button", { name: "Activity details", exact: true });
+  await expect(activity).toBeInViewport({ ratio: 1 });
+  await activity.focus();
+  await expect(page.getByRole("tooltip")).toHaveText("Keep activity details expanded by default.");
+  await activity.press("Escape");
+  await expect(page.getByRole("tooltip")).toBeHidden();
+  await collapsed.click();
+  await page.reload();
+  await expect(collapsed).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Diff", exact: true }).click();
+  const edits = page.getByRole("button", { name: "Edit preview", exact: true });
+  await edits.focus();
+  await expect(page.getByRole("tooltip")).toHaveText("Show code changes directly in the conversation.");
 });
 
 test("custom reading size previews, persists, validates, and reflows composer across presets and keyboard edits", async ({ browser, baseURL }) => {
