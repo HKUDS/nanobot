@@ -76,8 +76,10 @@ async def test_desktop_document_resolves_the_original_not_the_download(history, 
     live = next(event for event in _frames(ws) if event["event"] == "message")
     replay = next(event for event in (await _http_thread(gateway, "slides"))["events"] if event["event"] == "message")
 
-    async def resolve(ticket, *, secret="desktop-test", peer="127.0.0.1"):
+    async def resolve(ticket, *, secret="desktop-test", peer="127.0.0.1", duplicate=False):
         headers = Headers({"Host": "127.0.0.1", "X-Nanobot-Auth": secret, "X-Nanobot-Document": ticket})
+        if duplicate:
+            headers["X-Nanobot-Auth"] = secret
         request = Request("/api/webui/local-document", headers)
         return await gateway.http.dispatch(SimpleNamespace(remote_address=(peer, 2345)), request)
 
@@ -90,6 +92,8 @@ async def test_desktop_document_resolves_the_original_not_the_download(history, 
         assert json.loads(response.body) == {"path": str(source.resolve())}
         assert "no-store" in response.headers["Cache-Control"]
     assert (await resolve(ticket, secret="wrong")).status_code == 401
+    assert (await resolve(ticket, secret="错误")).status_code == 401
+    assert (await resolve(ticket, duplicate=True)).status_code == 401
     assert (await resolve(ticket, peer="192.0.2.1")).status_code == 403
     assert (await resolve("invalid")).status_code == 404
     with monkeypatch.context() as patch:
