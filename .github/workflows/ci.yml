@@ -912,7 +912,8 @@ jobs:
   required:
     name: CI required
     needs: [changes, test, windows_process, windows_installers, windows_update_jobs, webui_checks, webui_unit, webui_browser, tui, docker, native]
-    if: always()
+    # Still report test failures, but release the PR group when the workflow is cancelled.
+    if: ${{ github.event_name != 'pull_request' || !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

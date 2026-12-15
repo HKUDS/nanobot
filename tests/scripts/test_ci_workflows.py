@@ -73,12 +73,15 @@ def test_release_candidate_and_native_acceptance_contracts():
 
 
 def test_ci_concurrency_only_groups_first_pr_attempts_across_revisions():
-    concurrency = workflow("ci.yml")["concurrency"]
+    ci = workflow("ci.yml")
+    concurrency = ci["concurrency"]
     assert concurrency["group"] == (
         "${{ github.workflow }}-${{ github.ref }}-"
         "${{ github.event_name == 'pull_request' && github.run_attempt == '1' && 'auto' || github.sha }}"
     )
     assert concurrency["cancel-in-progress"] == "true"
+    # An unconditional gate would keep a superseded run holding the group until it gets a runner.
+    assert ci["jobs"]["required"]["if"] == "${{ github.event_name != 'pull_request' || !cancelled() }}"
 
 
 def test_ci_windows_jobs_and_sharding():
