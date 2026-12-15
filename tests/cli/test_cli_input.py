@@ -5,6 +5,7 @@ from io import StringIO
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
+from prompt_toolkit.application import create_app_session
 from prompt_toolkit.formatted_text import HTML
 
 from nanobot.cli import stream as stream_mod
@@ -160,6 +161,25 @@ async def test_thinking_spinner_and_progress_line_ordering():
         with t3:
             await terminal._print_interactive_progress_line("tool running", t3)
     assert i_order == ["start", "stop", "print", "start", "stop"]
+
+
+@pytest.mark.parametrize("print_line, prefix", [
+    (terminal._print_cli_progress_line, "  ↳ "),
+    (terminal._print_cli_reasoning, "✻ "),
+])
+def test_cli_trace_preserves_literal_text(print_line, prefix, capsys):
+    text = r"[/] [red]literal[/red] [/\\]"
+    print_line(text, None)
+    assert capsys.readouterr().out.splitlines() == [prefix + text]
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_interactive_progress_preserves_literal_text(streaming, capsys):
+    text = "ls [/repos/x] [red]literal[/red]"
+    renderer = stream_mod.StreamRenderer(show_spinner=False) if streaming else None
+    with create_app_session():
+        await terminal._print_interactive_progress_line(text, None, renderer)
+    assert capsys.readouterr().out.splitlines()[-1] == f"  ↳ {text}"
 
 
 @pytest.mark.asyncio
