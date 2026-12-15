@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import quote
 
 from nanobot.config.paths import get_media_dir
 from nanobot.utils.helpers import detect_image_mime, ensure_dir
@@ -109,10 +110,13 @@ def store_generated_image_artifact(
 def generated_image_tool_result(artifacts: list[dict[str, Any]], *, text: str = "") -> str:
     """Return saved images and a reply hint for built-in and MCP tools."""
     payload: dict[str, Any] = {
-        "artifacts": artifacts,
+        "artifacts": [
+            {**artifact, "markdown_path": quote(Path(artifact["path"]).as_posix(), safe="/:")}
+            for artifact in artifacts
+        ],
         "next_step": (
-            "Include selected images in your final reply as ![description](<path>) "
-            "using each artifact's path. Do not also send them with message."
+            "Include selected images in your final reply as ![description](<markdown_path>) "
+            "using each artifact's markdown_path verbatim. Do not also send them with message."
         ),
     }
     if text:
