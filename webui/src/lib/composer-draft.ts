@@ -44,7 +44,15 @@ export interface ComposerDraft {
   quotedContext: DraftQuotes;
 }
 
-const STORAGE_PREFIX = "nanobot.composer-draft.v1.";
+export function composerStoragePrefix(kind: "draft" | "queue", scope?: string) {
+  // The origin's own root socket keeps the existing keys. Proxies, native
+  // endpoints and non-default sockets must not import those drafts.
+  const local = !scope || (typeof location !== "undefined" &&
+    scope === `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/`);
+  if (local) return kind === "draft" ? "nanobot.composer-draft.v1." : "nanobot.webui.composerQueuedGuidance.v1:";
+  const name = kind === "draft" ? "nanobot.composer-draft" : "nanobot.webui.composerQueuedGuidance";
+  return `${name}.v2.${encodeURIComponent(scope)}:`;
+}
 const MAX_STORED_CHARS = 512 * 1024;
 export const COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS = 250;
 
@@ -124,16 +132,14 @@ function readDraft(raw: string): ComposerDraft | undefined {
   return { text: value.text, quotedContext: value.quotedContext, sessionMentions, attachments, ...(anchors.length ? { anchors } : {}) };
 }
 
-function removeStoredDraft(key: string): void {
-  try { localStorage.removeItem(STORAGE_PREFIX + key); } catch { /* Storage is optional. */ }
-}
-
-export function clearStoredComposerDrafts(): void {
-  ComposerDraftStore.cancelAllPendingWrites();
+export function clearStoredComposerDrafts(scope?: string): void {
+  const prefix = composerStoragePrefix("draft", scope);
+  const queue = composerStoragePrefix("queue", scope);
+  ComposerDraftStore.cancelPendingWrites(prefix);
   try {
     for (let index = localStorage.length - 1; index >= 0; index -= 1) {
       const key = localStorage.key(index);
-      if (key?.startsWith(STORAGE_PREFIX)) localStorage.removeItem(key);
+      if (key && (key.startsWith(prefix) || key.startsWith(queue))) localStorage.removeItem(key);
     }
   } catch { /* Storage is optional. */ }
 }
@@ -143,15 +149,38 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
   private readonly saved = new Map<string, string>();
   private readonly pending = new Map<string, PendingDraftWrite>();
 
-  static cancelAllPendingWrites(): void {
-    for (const store of [...pendingStores]) store.cancelAllPending(true);
+  private readonly prefix: string;
+  private retired = false;
+
+  constructor(entries?: Iterable<readonly [string, ComposerDraft]>, scope?: string) {
+    super(entries);
+    this.prefix = composerStoragePrefix("draft", scope);
+  }
+
+  static cancelPendingWrites(prefix: string): void {
+    for (const store of pendingStores) {
+      if (store.prefix === prefix) store.cancelAllPending(true);
+    }
+  }
+
+  retire(logout = false): void {
+    if (logout) this.cancelAllPending();
+    else this.flush();
+    this.retired = true;
+    super.clear();
+    this.saved.clear();
+  }
+
+  private removeStoredDraft(key: string): void {
+    if (this.retired) return;
+    try { localStorage.removeItem(this.prefix + key); } catch { /* Storage is optional. */ }
   }
 
   private removeOwnSavedDraft(key: string): void {
     const expected = this.saved.get(key);
     this.saved.delete(key);
     try {
-      if (expected !== undefined && localStorage.getItem(STORAGE_PREFIX + key) === expected) removeStoredDraft(key);
+      if (expected !== undefined && localStorage.getItem(this.prefix + key) === expected) this.removeStoredDraft(key);
     } catch { /* Storage is optional. */ }
   }
 
@@ -186,7 +215,7 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
         anchors: draft.anchors,
       });
       if (raw.length <= MAX_STORED_CHARS) {
-        localStorage.setItem(STORAGE_PREFIX + key, raw);
+        localStorage.setItem(this.prefix + key, raw);
         this.saved.set(key, raw);
       } else this.removeOwnSavedDraft(key);
     } catch {
@@ -245,9 +274,9 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
 
   override get(key: string, persist = false): ComposerDraft | undefined {
     const cached = super.get(key);
-    if (cached || !persist) return cached;
+    if (cached || !persist || this.retired) return cached;
     try {
-      const raw = localStorage.getItem(STORAGE_PREFIX + key);
+      const raw = localStorage.getItem(this.prefix + key);
       if (!raw) return undefined;
       const draft = readDraft(raw);
       if (draft) {
@@ -261,6 +290,7 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
   }
 
   override set(key: string, draft: ComposerDraft, persist = false): this {
+    if (this.retired) return this;
     const previous = super.get(key);
     const unchanged = previous
       && previous.text === draft.text
@@ -295,7 +325,7 @@ export class ComposerDraftStore extends Map<string, ComposerDraft> {
   override delete(key: string): boolean {
     this.cancelPending(key);
     this.saved?.delete(key);
-    removeStoredDraft(key);
+    this.removeStoredDraft(key);
     return super.delete(key);
   }
 

@@ -2,67 +2,58 @@ import { normalizeSessionHandle } from "./session-handle";
 import { isChannelChatAlias, isSessionKey } from "./session-identity";
 import type { ChatSummary, WorkspaceScopePayload } from "./types";
 
-const PREFIX = "nanobot.reload.v1.";
 const MAX_CHARS = 512 * 1024;
-let scope: string | null = null;
+type Slot = "activeSessions" | "thread";
 
-function gatewayScope(wsUrl: string) {
+export function gatewayScope(wsUrl: string, gatewayId?: string) {
   const url = new URL(wsUrl, window.location.href);
-  return `${url.origin}${url.pathname}`;
+  // Loopback proxies rotate their private socket path independently of the gateway.
+  if (gatewayId && url.pathname.startsWith("/remote-session/")) return `remote:${gatewayId}`;
+  return `${url.protocol}//${url.host}${url.pathname}`;
 }
 
-/** Enable tab-local replay only after bootstrap authenticates the gateway. */
-export function activateReloadCache(wsUrl: string): void {
-  scope = gatewayScope(wsUrl);
-}
+/** Created after authenticated bootstrap. Retired clients cannot overwrite a successor's slots. */
+export class ReloadCache {
+  private readonly prefix: string;
+  private active = true;
 
-export function sessionReloadCache(wsUrl: string) {
-  const owner = scope && gatewayScope(wsUrl);
-  const isCurrent = () => owner === scope;
-  return {
-    isCurrent,
-    seed: isCurrent() ? readReloadSessions() : [],
-    save(rows: readonly ChatSummary[]) {
-      if (isCurrent()) writeReloadCache("activeSessions", rows.filter(row => !row.archived).slice(0, 200));
-    },
-  };
-}
+  constructor(readonly scope: string) {
+    this.prefix = `nanobot.reload.v2.${encodeURIComponent(scope)}.`;
+  }
 
-export function readReloadCache(name: string): unknown {
-  if (!scope) return undefined;
-  try {
-    const raw = sessionStorage.getItem(PREFIX + name);
-    if (!raw || raw.length > MAX_CHARS) return undefined;
-    const stored: unknown = JSON.parse(raw);
-    return isRecord(stored) && stored.scope === scope ? stored.value : undefined;
-  } catch {
-    return undefined;
+  read(name: Slot): unknown {
+    if (!this.active) return;
+    try {
+      const raw = sessionStorage.getItem(this.prefix + name);
+      if (raw && raw.length <= MAX_CHARS) return JSON.parse(raw);
+    } catch { /* Ignore corrupt or inaccessible storage. */ }
+  }
+
+  write(name: Slot, value: unknown): void {
+    if (!this.active) return;
+    try {
+      const raw = JSON.stringify(value);
+      if (raw.length <= MAX_CHARS) sessionStorage.setItem(this.prefix + name, raw);
+      else this.remove(name);
+    } catch { /* Storage can be unavailable or full; in-memory replay remains usable. */ }
+  }
+
+  remove(name: Slot): void {
+    if (!this.active) return;
+    try { sessionStorage.removeItem(this.prefix + name); } catch { /* Storage is optional. */ }
+  }
+
+  retire(logout = false): void {
+    if (logout) {
+      this.remove("activeSessions");
+      this.remove("thread");
+    }
+    this.active = false;
   }
 }
 
-export function writeReloadCache(name: string, value: unknown): void {
-  if (!scope) return;
-  try {
-    const raw = JSON.stringify({ scope, value });
-    if (raw.length <= MAX_CHARS) sessionStorage.setItem(PREFIX + name, raw);
-    else sessionStorage.removeItem(PREFIX + name);
-  } catch {
-    // Storage can be unavailable or full; in-memory replay remains usable.
-  }
-}
-
-export function removeReloadCache(name: string): void {
-  try { sessionStorage.removeItem(PREFIX + name); } catch { /* Storage is optional. */ }
-}
-
-export function clearReloadCache(): void {
-  scope = null;
-  removeReloadCache("activeSessions");
-  removeReloadCache("thread");
-}
-
-export function readReloadSessions(): ChatSummary[] {
-  const value = readReloadCache("activeSessions");
+export function readReloadSessions(cache: ReloadCache): ChatSummary[] {
+  const value = cache.read("activeSessions");
   if (!Array.isArray(value)) return [];
   return value.flatMap((row): ChatSummary[] => {
     if (!isRecord(row) || typeof row.key !== "string" || typeof row.channel !== "string"
@@ -75,7 +66,7 @@ export function readReloadSessions(): ChatSummary[] {
     const handle = normalizeSessionHandle(row.handle, channelSession);
     return [{
       key: row.key, channel: row.channel, chatId: row.chatId, preview: row.preview,
-      ...(channelSession ? { kind: "channel" as const } : {}),
+      ...(channelSession ? { kind: "channel" } : {}),
       title: typeof row.title === "string" ? row.title : undefined,
       createdAt: typeof row.createdAt === "string" ? row.createdAt : null,
       updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : null,

@@ -10,7 +10,6 @@ import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import type { WebuiThreadPersistedPayload } from "@/lib/types";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { ClientProvider } from "@/providers/ClientProvider";
 
 class Socket {
@@ -103,12 +102,11 @@ function resetScenario() {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  webuiThreadCache.clear();
   vi.clearAllTimers();
 }
 
-beforeEach(() => { vi.useFakeTimers(); webuiThreadCache.clear(); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); webuiThreadCache.clear(); });
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("reconnect across chat selection and transport generations", () => {
   it("settles mounted turns and anonymous recovery across shared reconnect handoffs", async () => {
@@ -194,10 +192,10 @@ describe("reconnect across chat selection and transport generations", () => {
       const beforeStale = [h.client.getRunState("alpha"), h.client.getRunState("beta")];
       const deliverObsolete = async () => {
         const states = [h.client.getRunState("alpha"), h.client.getRunState("beta")];
-        const cached = [webuiThreadCache.get("websocket:alpha"), webuiThreadCache.get("websocket:beta")];
+        const cached = [h.client.threadCache.get("websocket:alpha"), h.client.threadCache.get("websocket:beta")];
         await act(async () => { for (const read of firstRecovery) read.resolve(history(read.chat, ["turn-1"])); });
         expect([h.client.getRunState("alpha"), h.client.getRunState("beta")], obsoleteTiming).toEqual(states);
-        expect([webuiThreadCache.get("websocket:alpha"), webuiThreadCache.get("websocket:beta")], obsoleteTiming).toEqual(cached);
+        expect([h.client.threadCache.get("websocket:alpha"), h.client.threadCache.get("websocket:beta")], obsoleteTiming).toEqual(cached);
       };
       if (obsoleteTiming === "before") await deliverObsolete();
       // Unmount beta while its shared current read survives in background recovery.
@@ -389,7 +387,7 @@ describe("reconnect across chat selection and transport generations", () => {
     expect(h.client.getUnsettledRunChatIds()).toEqual([]);
     for (const chat of chats) {
       expect(h.client.getRunState(chat)).toMatchObject({ active: false, unsettled: false });
-      expect(webuiThreadCache.get(`websocket:${chat}`)?.completed_turn_ids).toEqual(["turn-1"]);
+      expect(h.client.threadCache.get(`websocket:${chat}`)?.completed_turn_ids).toEqual(["turn-1"]);
     }
     h.close();
   });

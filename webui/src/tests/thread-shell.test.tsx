@@ -15,7 +15,6 @@ import * as clipboard from "@/lib/clipboard";
 import { ComposerDraftStore, clearStoredComposerDrafts } from "@/lib/composer-draft";
 import { CLI_APPS_CHANGED_EVENT } from "@/lib/cli-app-events";
 import type { CanonicalRunSnapshot, StreamError } from "@/lib/nanobot-client";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { ThreadTranscript } from "@/lib/thread-transcript";
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
@@ -70,6 +69,7 @@ function makeClient() {
     },
     defaultChatId: null as string | null,
     preferenceScope: lifecycle.preferenceScope,
+    threadCache: lifecycle.threadCache,
     onStatus: (handler: (nextStatus: ConnectionStatus) => void) => {
       statusHandlers.add(handler);
       handler(status);
@@ -136,7 +136,7 @@ function makeClient() {
     close: vi.fn(),
     updateUrl: vi.fn(),
   };
-  return Object.assign(client, { sessionCatalog: createSessionCatalog(client, lifecycle.preferenceScope) });
+  return Object.assign(client, { sessionCatalog: createSessionCatalog(client) });
 }
 
 function wrap(
@@ -268,7 +268,7 @@ function publishReconnectCompletion(
   const { completedTurnIds, snapshot } = persistedCanonicalRunState(body);
   expect(client.canReconcileCanonicalCompletion(chatId, generation, completedTurnIds, snapshot)).toBe(true);
   // A mounted transcript takes over reconciliation from the recovery reader.
-  webuiThreadCache.set(`websocket:${chatId}`, body);
+  client.threadCache.set(`websocket:${chatId}`, body);
 }
 
 function httpJson(body: unknown) {
@@ -489,7 +489,6 @@ describe("ThreadShell", () => {
   async function resetThreadSubtest() {
     cleanup();
     await act(async () => {});
-    webuiThreadCache.clear();
     clearStoredComposerDrafts();
     localStorage.clear();
     await i18n.changeLanguage("en");
@@ -504,7 +503,6 @@ describe("ThreadShell", () => {
   }
 
   beforeEach(() => {
-    webuiThreadCache.clear();
     clearStoredComposerDrafts();
     vi.stubGlobal(
       "fetch",
@@ -1211,7 +1209,7 @@ describe("ThreadShell", () => {
       let rejectDetail!: (reason: Error) => void;
       const pendingDetail = new Promise<Response>((_resolve, reject) => { rejectDetail = reject; });
       const cachedB = traceDetailThread(false, "done-b", "rev-b");
-      webuiThreadCache.set("websocket:trace-failure-b", cachedB);
+      client.threadCache.set("websocket:trace-failure-b", cachedB);
       vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
         const url = String(input);
         if (url.includes("/webui-thread/trace-detail?")) {
@@ -1244,7 +1242,7 @@ describe("ThreadShell", () => {
     const client = makeClient();
     const detailUrls: string[] = [];
     const cachedB = traceDetailThread(false, "cached-b", "rev-visible-b");
-    webuiThreadCache.set("websocket:visible-failure-b", cachedB);
+    client.threadCache.set("websocket:visible-failure-b", cachedB);
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/webui-thread/trace-detail?")) {
@@ -2665,7 +2663,7 @@ describe("ThreadShell", () => {
       expect(screen.getByText("externally published final answer")).toBeInTheDocument();
       expect(screen.queryByText("old active prefix")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Stop response" })).not.toBeInTheDocument();
-      expect(webuiThreadCache.get(`websocket:${chatId}`)).toBe(completed);
+      expect(client.threadCache.get(`websocket:${chatId}`)).toBe(completed);
       expect(client.reconcileCanonicalCompletion).toHaveBeenCalledTimes(1);
       await resetThreadSubtest();
     }
@@ -4531,13 +4529,14 @@ describe("ThreadShell", () => {
     }
 
     // Keeps cached messages visible while the first history revalidation is pending.
-    webuiThreadCache.set("websocket:cached-topic", transcriptFromSimpleMessages([
+    const cachedClient = makeClient();
+    cachedClient.threadCache.set("websocket:cached-topic", transcriptFromSimpleMessages([
       { role: "assistant", content: "Cached answer" },
     ]));
     vi.mocked(fetch).mockImplementation((input) => String(input).includes("/webui-thread")
       ? new Promise<Response>(() => {})
       : Promise.resolve(new Response(null, { status: 404 })));
-    render(wrap(makeClient(), <ThreadShell session={session("cached-topic")} title="Cached topic" onToggleSidebar={() => {}} />));
+    render(wrap(cachedClient, <ThreadShell session={session("cached-topic")} title="Cached topic" onToggleSidebar={() => {}} />));
     expect(await screen.findByText("Cached answer")).toBeVisible();
     expect(screen.queryByRole("status", { name: "Loading conversation" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Message input" })).toBeEnabled();

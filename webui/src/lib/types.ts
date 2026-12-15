@@ -584,6 +584,7 @@ export interface SidebarStatePayload {
 
 export interface BootstrapResponse {
   terminal?: {
+    gatewayId?: string;
     webui?: { capabilities?: string[] };
   };
   token?: string;

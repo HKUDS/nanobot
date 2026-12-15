@@ -3,7 +3,6 @@ import { useEffect } from "react";
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
 import { fetchLatestWebuiThread } from "@/lib/latest-thread-request";
 import type { NanobotClient } from "@/lib/nanobot-client";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 
 const RECONNECT_READ_CONCURRENCY = 4;
 
@@ -33,7 +32,7 @@ export function useReconnectRuns(client: NanobotClient, getToken: () => string):
         const mounted = client.hasTranscript(chatId);
         if (body.page?.record_range) {
           if (client.canReconcileCanonicalCompletion(chatId, generation, completedTurnIds, snapshot)) {
-            webuiThreadCache.set(key, body);
+            client.threadCache.set(key, body);
           }
           // A mounted owner must accept (or stage) the fragment before settling.
           // Explicit completion is otherwise independent of a newer run, but the
@@ -46,7 +45,7 @@ export function useReconnectRuns(client: NanobotClient, getToken: () => string):
           && (!turnId || explicitlyCompleted || snapshot.observedTurnIds.includes(turnId))
           && client.canReconcileCanonicalCompletion(chatId, generation, completedTurnIds, snapshot);
         // Preserve adoptable history before notifying completion subscribers.
-        if (canCache) webuiThreadCache.set(key, body);
+        if (canCache) client.threadCache.set(key, body);
         // Full-page completion facts belong to the ledger regardless of whether
         // a transcript can adopt this page. Retain content for its later owner.
         client.settleCompletedRunLifecycle(chatId, completedTurnIds);

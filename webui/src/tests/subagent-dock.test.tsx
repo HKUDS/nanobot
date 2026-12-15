@@ -10,6 +10,7 @@ import { ToastProvider, ThreadToastViewport } from "@/components/ui/toast";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { resolveParentSession } from "@/lib/subagent-tasks";
 import { createSubagentTaskStore } from "@/lib/subagent-task-store";
+import { WebuiThreadCache } from "@/lib/webui-thread-cache";
 import { formatToolCallTrace } from "@/lib/tool-traces";
 import type { SubagentTaskSnapshot, ToolProgressEvent } from "@/lib/types";
 
@@ -61,6 +62,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
   const client = {
     ...host,
     subagentTasks: createSubagentTaskStore(host),
+    threadCache: new WebuiThreadCache(),
   };
 
   beforeEach(() => {

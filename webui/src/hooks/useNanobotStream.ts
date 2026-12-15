@@ -12,7 +12,6 @@ import { nonModelFailureLine } from "../../../packages/client-events/turn-failur
 import { modelFailureLine, resolveModelRequestFailureCopy, isImageRequestFailure } from "@/lib/model-request-failure";
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
 import { historyContentSnapshot, sameHistoryContent } from "@/lib/thread-display-projection";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { isReplyBoundary, mountedStreamText, mountedTurnPrompt, receivedTurnReply, replyStreamKey, type ReplyBoundary } from "@/lib/received-turn-reply";
 import { ThreadTranscript, type ThreadPaging, type ThreadRead, type ThreadTranscriptSnapshot } from "@/lib/thread-transcript";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
@@ -648,8 +647,8 @@ export function useNanobotStream(
       if (accepted) messageCache?.set(historyKey, owner.save());
       if (ownRead) {
         publishing = true;
-        if (body) webuiThreadCache.set(historyKey, body);
-        else webuiThreadCache.delete(historyKey);
+        if (body) client.threadCache.set(historyKey, body);
+        else client.threadCache.delete(historyKey);
         publishing = false;
       }
       if (chatId && canonical && (ownRead || !seed)) {
@@ -662,14 +661,14 @@ export function useNanobotStream(
         }
       }
     };
-    const cached = webuiThreadCache.get(historyKey);
+    const cached = client.threadCache.get(historyKey);
     if (cached && transcriptRef.current.paging.version === 0) install(cached, false, true);
     // A restored projection or cached seed already has history. Revalidate it
     // as latest so a safe disjoint window can replace its durable baseline.
     const readOwner = transcriptRef.current;
     const read = readOwner.begin(readOwner.paging.version > 0 ? "latest" : "initial");
     publishHistory();
-    const unsubscribe = webuiThreadCache.subscribe(historyKey, (body) => {
+    const unsubscribe = client.threadCache.subscribe(historyKey, (body) => {
       if (publishing) return;
       superseded = true;
       controller.abort();

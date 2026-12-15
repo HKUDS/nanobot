@@ -10,7 +10,7 @@ import { clearStoredComposerDrafts } from "@/lib/composer-draft";
 import { TOAST_ACTION_MS } from "@/components/ui/toast";
 import type { NanobotClientOptions, StreamError } from "@/lib/nanobot-client";
 import { ClientRunLedger } from "../../../packages/client-core/client-run-ledger";
-import { activateReloadCache, clearReloadCache, writeReloadCache } from "@/lib/reload-cache";
+import { ReloadCache } from "@/lib/reload-cache";
 import type {
   ActiveDialogueRow,
   ChatSummary,
@@ -323,10 +323,11 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
   class MockClient {
     private readonly identities: InstanceType<typeof actual.NanobotClient>;
     readonly sessionCatalog: ReturnType<typeof createSessionCatalog>;
+    get threadCache() { return this.identities.threadCache; }
     constructor(options: NanobotClientOptions) {
       clientOptions = options;
       this.identities = new actual.NanobotClient(options);
-      this.sessionCatalog = createSessionCatalog(this, options.url);
+      this.sessionCatalog = createSessionCatalog(this, options.reloadCache);
     }
     onTaskNotice = () => () => {};
     onActiveDialogues = (handler: (rows: ActiveDialogueRow[]) => void) => {
@@ -422,7 +423,7 @@ describe("App layout", () => {
 
   async function resetAppScenario(): Promise<void> {
     cleanup();
-    clearStoredComposerDrafts();
+    clearStoredComposerDrafts("ws://test/");
     restoreBrowserFocus?.();
     restoreBrowserFocus = undefined;
     Reflect.deleteProperty(window, "nanobotHost");
@@ -439,7 +440,6 @@ describe("App layout", () => {
     localStorage.setItem("nanobot.locale", "en");
     mockSessions = [];
     vi.mocked(useSessions).mockImplementation(defaultUseSessions);
-    clearReloadCache();
     connectSpy.mockClear();
     clientOptions = undefined;
     updateUrlSpy.mockClear();
@@ -503,7 +503,7 @@ describe("App layout", () => {
 
   afterEach(() => {
     cleanup();
-    clearStoredComposerDrafts();
+    clearStoredComposerDrafts("ws://test/");
     restoreBrowserFocus?.();
     restoreBrowserFocus = undefined;
     Reflect.deleteProperty(window, "nanobotHost");
@@ -2625,7 +2625,7 @@ describe("App layout", () => {
     for (const outcome of ["Undo", "expiry"] as const) {
       await resetAppScenario();
       const { drawer } = await archiveFixture(["a"], [], "a");
-      const key = `nanobot.composer-draft.v1.${topicKey("a")}`;
+      const key = `nanobot.composer-draft.v2.${encodeURIComponent("ws://test/")}:${topicKey("a")}`;
       const draft = JSON.stringify({ text: "Unsent", sessionMentions: [], quotedContext: null,
         attachments: [{ path: "/notes.txt", name: "notes.txt", size: 5, mime: "text/plain", kind: "file", url: "" }],
       });
@@ -3430,8 +3430,7 @@ describe("App layout", () => {
         createdAt: null, updatedAt: null, preview: "",
       }));
       if (cached) {
-        activateReloadCache("ws://test");
-        writeReloadCache("activeSessions", sessions.slice(0, 1));
+        new ReloadCache("ws://test/").write("activeSessions", sessions.slice(0, 1));
       }
       const saved = {
         schema_version: 1,
@@ -5007,6 +5006,24 @@ describe("App layout", () => {
       expect(within(drawer).getByText("Existing chat")).toBeInTheDocument();
     }
   }, 30_000);
+
+  it("switches draft and waiting message owners when a bootstrap refresh changes gateway", async () => {
+    const key = topicKey("a");
+    const queue = "nanobot.webui.composerQueuedGuidance.v1:chat-a";
+    localStorage.setItem(queue, JSON.stringify([{ id: "local", text: "local follow-up" }]));
+    await openArchiveTarget(key, {});
+    const input = await screen.findByRole("textbox", { name: "Message Topic a" });
+    expect(screen.queryByText("local follow-up")).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "first draft" } });
+    vi.mocked(deriveWsUrl).mockReturnValue(`ws://${location.host}/`);
+    await act(async () => {
+      await expect(clientOptions!.onReauth!(new AbortController().signal)).resolves.toBeNull();
+    });
+    await waitFor(() => expect(connectSpy).toHaveBeenCalledTimes(2));
+    act(() => statusHandlers.forEach(handler => handler("open")));
+    expect(await screen.findByText("local follow-up")).toBeVisible();
+    expect(await screen.findByRole("textbox", { name: "Message Topic a" })).toHaveValue("");
+  });
 
   it("manages bootstrap token refresh cancellation, sign-out race, and pre-expiry renewal", async () => {
     {

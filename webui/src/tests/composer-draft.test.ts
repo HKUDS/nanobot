@@ -64,6 +64,22 @@ describe("composer draft storage", () => {
     expect(new ComposerDraftStore().get(key, true)?.attachments).toEqual([local]);
   });
 
+  it("isolates same-key drafts, including pending writes and sign-out, by host", () => {
+    const a = new ComposerDraftStore(undefined, "ws://a/");
+    const b = new ComposerDraftStore(undefined, "ws://b/");
+    a.set(key, draft, true);
+    a.flush();
+    expect(b.get(key, true)).toBeUndefined();
+    b.set(key, { ...draft, text: "second" }, true);
+    a.set(key, { ...draft, text: "pending" }, true);
+    clearStoredComposerDrafts("ws://a/");
+    a.flush();
+    b.flush();
+    expect(new ComposerDraftStore(undefined, "ws://a/").get(key, true)).toBeUndefined();
+    expect(new ComposerDraftStore(undefined, "ws://b/").get(key, true)?.text).toBe("second");
+    clearStoredComposerDrafts("ws://b/");
+  });
+
   it("enforces opt-in persistence, drops discarded text, deletes unloaded drafts, and clears only drafts on logout", () => {
     const optInStore = new ComposerDraftStore();
     optInStore.set(key, draft);

@@ -4,11 +4,9 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import i18n from "@/i18n";
-import { clearReloadCache } from "@/lib/reload-cache";
 import { normalizeSessionHandle } from "@/lib/session-handle";
 import { ThreadTranscript } from "@/lib/thread-transcript";
 import type { InboundEvent, Outbound, ThreadProjectionEvent } from "@/lib/types";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 
 vi.mock("@/lib/bootstrap", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/bootstrap")>(),
@@ -129,8 +127,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
-  clearReloadCache();
-  webuiThreadCache.clear();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 

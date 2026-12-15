@@ -1,6 +1,6 @@
 import { MemoryLruCache } from "./memory-lru-cache";
 import { parseWebuiThreadPayload } from "./api";
-import { readReloadCache, removeReloadCache, writeReloadCache } from "./reload-cache";
+import type { ReloadCache } from "./reload-cache";
 import type { ContextGraph, WebuiThreadPersistedPayload } from "./types";
 
 /** Persist shared graph entities instead of expanding them in every replay frame. */
@@ -60,6 +60,7 @@ export class WebuiThreadCache extends MemoryLruCache<WebuiThreadPersistedPayload
   private readonly listeners = new Map<string, Set<(body: WebuiThreadPersistedPayload) => void>>();
 
   constructor(
+    private readonly reload?: ReloadCache,
     maxBytes = 32 * 1024 * 1024,
     maxEntries = 12,
   ) {
@@ -69,7 +70,7 @@ export class WebuiThreadCache extends MemoryLruCache<WebuiThreadPersistedPayload
   override get(key: string): WebuiThreadPersistedPayload | undefined {
     const cached = super.get(key);
     if (cached) return cached;
-    const stored = readReloadCache("thread");
+    const stored = this.reload?.read("thread");
     if (!stored || typeof stored !== "object" || !("key" in stored)
       || stored.key !== key || !("body" in stored)) return undefined;
     try {
@@ -77,14 +78,14 @@ export class WebuiThreadCache extends MemoryLruCache<WebuiThreadPersistedPayload
       this.set(key, body);
       return super.get(key);
     } catch {
-      removeReloadCache("thread");
+      this.reload?.remove("thread");
       return undefined;
     }
   }
 
   override set(key: string, body: WebuiThreadPersistedPayload): void {
     super.set(key, body);
-    if (super.get(key)) writeReloadCache("thread", { key, body: reloadPayload(body) });
+    if (super.get(key)) this.reload?.write("thread", { key, body: reloadPayload(body) });
     for (const listener of this.listeners.get(key) ?? []) listener(body);
   }
 
@@ -100,16 +101,14 @@ export class WebuiThreadCache extends MemoryLruCache<WebuiThreadPersistedPayload
 
   override delete(key: string): void {
     super.delete(key);
-    const stored = readReloadCache("thread");
+    const stored = this.reload?.read("thread");
     if (stored && typeof stored === "object" && "key" in stored && stored.key === key) {
-      removeReloadCache("thread");
+      this.reload?.remove("thread");
     }
   }
 
   override clear(): void {
     super.clear();
-    removeReloadCache("thread");
+    this.reload?.remove("thread");
   }
 }
-
-export const webuiThreadCache = new WebuiThreadCache();

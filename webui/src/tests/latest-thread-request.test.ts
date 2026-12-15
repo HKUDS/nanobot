@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fetchLatestWebuiThread } from "@/lib/latest-thread-request";
 import { NanobotClient } from "@/lib/nanobot-client";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import type { WebuiThreadPersistedPayload } from "@/lib/types";
 
 const CHAT_ID = "shared";
@@ -28,14 +27,13 @@ function deferredResponse() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  webuiThreadCache.clear();
 });
 
 describe("shared latest thread requests", () => {
   it("shares a conditional read and lets one consumer cancel while another receives the owning 304 body", async () => {
     const client = connectedClient("ws://host");
     const body = cachedThread();
-    webuiThreadCache.set(KEY, body);
+    client.threadCache.set(KEY, body);
     const read = deferredResponse();
     const fetchMock = vi.fn().mockReturnValue(read.promise);
     vi.stubGlobal("fetch", fetchMock);
@@ -89,7 +87,7 @@ describe("shared latest thread requests", () => {
     const reads = [deferredResponse(), deferredResponse()];
     const fetchMock = vi.fn().mockReturnValueOnce(reads[0].promise).mockReturnValueOnce(reads[1].promise);
     vi.stubGlobal("fetch", fetchMock);
-    webuiThreadCache.set(key, cachedThread("previous"));
+    client.threadCache.set(key, cachedThread("previous"));
     const first = fetchLatestWebuiThread(client, "token", key, chatId);
     const surviving = fetchLatestWebuiThread(client, "token", key, chatId);
     const receive = (chatId: string, scope: string) => socket.onmessage?.({
@@ -118,6 +116,7 @@ describe("shared latest thread requests", () => {
   it("keeps host clients and renewed credentials in separate reads", async () => {
     const firstHost = connectedClient("ws://first-host");
     const secondHost = connectedClient("ws://second-host");
+    firstHost.threadCache.set(KEY, cachedThread("only-first"));
     const reads = [deferredResponse(), deferredResponse(), deferredResponse()];
     const fetchMock = vi.fn()
       .mockReturnValueOnce(reads[0].promise)
@@ -130,6 +129,8 @@ describe("shared latest thread requests", () => {
       fetchLatestWebuiThread(secondHost, "old-token", KEY, CHAT_ID),
     ];
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[0][1].headers["If-None-Match"]).toBe('"only-first"');
+    expect(fetchMock.mock.calls[2][1].headers).not.toHaveProperty("If-None-Match");
     for (const read of reads) read.resolve(new Response(JSON.stringify(cachedThread()), { status: 200 }));
     await Promise.all(requests);
   });
@@ -138,12 +139,12 @@ describe("shared latest thread requests", () => {
     const client = connectedClient("ws://host");
     const oldBody = cachedThread("old");
     const newBody = cachedThread("new");
-    webuiThreadCache.set(KEY, oldBody);
+    client.threadCache.set(KEY, oldBody);
     const reads = [deferredResponse(), deferredResponse()];
     const fetchMock = vi.fn().mockReturnValueOnce(reads[0].promise).mockReturnValueOnce(reads[1].promise);
     vi.stubGlobal("fetch", fetchMock);
     const oldRead = fetchLatestWebuiThread(client, "token", KEY, CHAT_ID);
-    webuiThreadCache.set(KEY, newBody);
+    client.threadCache.set(KEY, newBody);
     const newRead = fetchLatestWebuiThread(client, "token", KEY, CHAT_ID);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     for (const read of reads) read.resolve(new Response(null, { status: 304 }));
