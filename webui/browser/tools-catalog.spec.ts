@@ -405,8 +405,8 @@ async function catalogGeometry(page: Page, startup = false) {
   })));
 }
 
-test("Apps startup skeletons and Automations share toolbar and conversation column geometry across widths", async ({ context }) => {
-  for (const width of [390, 1440]) {
+for (const width of [390, 1440]) {
+  test(`Apps startup skeletons and Automations share toolbar and conversation column geometry at ${width}px`, async ({ context }) => {
     {
       const page = await context.newPage();
       try {
@@ -473,5 +473,5 @@ test("Apps startup skeletons and Automations share toolbar and conversation colu
         await page.close();
       }
     }
-  }
-});
+  });
+}
