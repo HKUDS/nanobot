@@ -1,13 +1,15 @@
-import type { TFunction } from "i18next";
+import type { i18n, TFunction } from "i18next";
+import { contextWindowFailureLine } from "../../../packages/client-events/turn-failure";
 
 export interface ModelRequestFailureDetails {
   errorKind?: string;
   attempts?: number;
 }
 
-export function emptyFinalMessageKey(errorKind?: string) {
-  if (errorKind === "empty_final_response_length") return "errors.modelRequestFailed.emptyFinalResponseLength";
-  if (errorKind === "empty_final_response") return "errors.modelRequestFailed.emptyFinalResponse";
+export function modelFailureLine(errorKind: string | undefined, i18n: i18n) {
+  if (errorKind === "context_window_exceeded") return contextWindowFailureLine(i18n.resolvedLanguage ?? i18n.language);
+  if (errorKind === "empty_final_response_length") return i18n.t("errors.modelRequestFailed.emptyFinalResponseLength");
+  if (errorKind === "empty_final_response") return i18n.t("errors.modelRequestFailed.emptyFinalResponse");
   return null;
 }
 

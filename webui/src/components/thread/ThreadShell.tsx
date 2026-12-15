@@ -50,7 +50,7 @@ import { ThreadLoadingSkeleton } from "@/components/thread/ThreadLoadingSkeleton
 import { StreamErrorNotice } from "@/components/thread/StreamErrorNotice";
 import { LocalToastViewport, PersistentToast, ThreadToastViewport, ToastProvider, useToast, type ToastController } from "@/components/ui/toast";
 import { createLocalTrigger } from "./trigger-created-toast";
-import { emptyFinalMessageKey, isImageRequestFailure, resolveModelRequestFailureCopy } from "@/lib/model-request-failure";
+import { modelFailureLine, isImageRequestFailure, resolveModelRequestFailureCopy } from "@/lib/model-request-failure";
 import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/ThreadViewport";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
 import { execSessionCommands } from "@/components/thread/activity/exec-session-model";
@@ -427,7 +427,7 @@ function ThreadShellContent({
   skills = EMPTY_SKILLS,
   notify,
 }: ThreadShellProps & { notify: ReturnType<typeof useToast> }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const chatId = session?.chatId ?? null;
   const historyKey = temporary ? null : session?.key ?? openingHistoryKey;
   const channelSession = session?.kind === "channel";
@@ -896,7 +896,7 @@ function ThreadShellContent({
     ? () => onInspectImagePreset(activeModelPreset)
     : onOpenModelSettings, [activeModelPreset, onInspectImagePreset, onOpenModelSettings]);
   const beginPresetError = useToastAttempt(inspectImagePreset);
-  const emptyFinalKey = streamError?.kind === "model_request_failed" && emptyFinalMessageKey(streamError.errorKind);
+  const failureLine = streamError?.kind === "model_request_failed" && modelFailureLine(streamError.errorKind, i18n);
   const imageRequestError = streamError?.kind === "model_request_failed" && isImageRequestFailure(streamError.errorKind)
     ? streamError
     : null;
@@ -1680,10 +1680,10 @@ function ThreadShellContent({
                   providerLabel={recoveryState.failure_provider
                     ? providerDisplayLabel(settings?.providers ?? [], recoveryState.failure_provider)
                     : undefined} />
-              ) : emptyFinalKey ? (
-                <PersistentToast tone="error" message={t(emptyFinalKey)} secondaryAction={{ label: t("recovery.dismiss"), run: dismissStreamError }} />
+              ) : failureLine ? (
+                <PersistentToast tone="error" message={failureLine} secondaryAction={{ label: t("recovery.dismiss"), run: dismissStreamError }} />
               ) : null)}
-              {streamError && !emptyFinalKey && !imageRequestError && !hasInlineDeliveryError(messages, streamError) ? (
+              {streamError && !failureLine && !imageRequestError && !hasInlineDeliveryError(messages, streamError) ? (
                 <StreamErrorNotice
                   error={streamError}
                   onDismiss={dismissStreamError}

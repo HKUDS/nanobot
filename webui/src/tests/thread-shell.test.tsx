@@ -4468,8 +4468,9 @@ describe("ThreadShell", () => {
     expect(onTurnEnd).toHaveBeenCalledOnce();
   });
 
-  it("shows one scoped empty-final-response toast for live failure and attached recovery", async () => {
+  it("shows one scoped model notice for live failure and attached recovery", async () => {
     for (const [errorKind, message] of [
+      ["context_window_exceeded", "This request exceeds the model's context window. Shorten your input or start a new session with /new."],
       ["empty_final_response", "No final reply from the model"],
       ["empty_final_response_length", "Output limit reached before the final reply"],
     ] as const) {

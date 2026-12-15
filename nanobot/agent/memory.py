@@ -30,6 +30,7 @@ from nanobot.llm_usage.context import llm_usage_source
 from nanobot.providers.base import (
     CONTEXT_SAFETY_BUFFER,
     SYNTHETIC_USER_CONTENT,
+    LLMProvider,
     LLMUsage,
     ProviderCallContext,
     ProviderConversationState,
@@ -714,7 +715,11 @@ class ArchiveError(RuntimeError):
     """The captured transcript could not be replaced by a complete checkpoint."""
 
 
-class _ArchiveInputTooLargeError(ArchiveError):
+class ArchiveBudgetError(ArchiveError):
+    """The archive request or its replay exceeds the model's input budget."""
+
+
+class _ArchiveInputTooLargeError(ArchiveBudgetError):
     """Only a local rejection before the first send permits a shorter prefix."""
 
 
@@ -867,7 +872,7 @@ class MemoryArchiver:
                     and runtime.provider.supports_pre_request_compaction(runtime.model) is True
                 ):
                     return replace(provider_context, compaction_input_budget=input_token_budget)
-                error = ArchiveError if previous else _ArchiveInputTooLargeError
+                error = ArchiveBudgetError if previous else _ArchiveInputTooLargeError
                 raise error(f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}")
             return provider_context
 
@@ -916,9 +921,7 @@ class MemoryArchiver:
             else:
                 reported = 0
             if response.finish_reason == "error":
-                if response.error_kind == "context_window_exceeded":
-                    raise ArchiveError("Archive provider rejected the input budget")
-                salvaged = _salvage_collected()
+                salvaged = None if response.error_kind == "context_window_exceeded" else _salvage_collected()
                 if salvaged:
                     logger.warning(
                         "Memory archive continuation returned error for {}; salvaging complete checkpoint lines",
@@ -926,6 +929,8 @@ class MemoryArchiver:
                     )
                     summary = salvaged
                     break
+                if LLMProvider.public_error_kind(response) == "context_window_exceeded":
+                    raise ArchiveBudgetError("Archive provider rejected the input budget")
                 raise ArchiveError(f"Archive provider did not complete ({response.finish_reason})")
             if response.finish_reason == "length":
                 raw_segment = response.content or ""
@@ -1129,7 +1134,7 @@ class Consolidator:
             return None
         session_summary = session_summary_from_metadata(session.metadata, fallback_last_active=session.updated_at)
         if self._input_token_budget(runtime) <= 0:
-            raise ArchiveError("No input budget for the archive request")
+            raise ArchiveBudgetError("No input budget for the archive request")
         channel = session.key.split(":", 1)[0] if ":" in session.key else None
         workspace: Path | None = None
         if self._resolve_prompt_context is not None:
@@ -1167,7 +1172,7 @@ class Consolidator:
                         raise ArchiveError("Cannot map the retained history to a session row")
                 return replace(result, retained=session.total_message_count - archive_end)
             if not tail:
-                raise ArchiveError(f"Compacted replay exceeds the input budget: {estimated}/{budget}")
+                raise ArchiveBudgetError(f"Compacted replay exceeds the input budget: {estimated}/{budget}")
             result = await self.summarize_history(replay, result, runtime=runtime, session_key=session.key, tools=tools)
         return None
 

@@ -7,7 +7,10 @@ from agent.session_helpers import make_agent_loop, run_session
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.filesystem import ListDirTool
 from nanobot.bus.events import InboundMessage
+from nanobot.bus.outbound_events import TurnFailureNotice
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import TurnCompleted
+from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.providers.base import (
     GenerationSettings,
     LLMResponse,
@@ -24,7 +27,7 @@ def _make_loop(
     context_window_tokens: int,
     max_tokens: int = 0,
 ) -> AgentLoop:
-    provider = MagicMock()
+    provider = MagicMock(aclose=AsyncMock())
     provider.get_default_model.return_value = "test-model"
     provider.generation = GenerationSettings(max_tokens=max_tokens)
     provider.estimate_prompt_tokens.return_value = (estimated_tokens, "test-counter")
@@ -93,6 +96,46 @@ async def test_runner_pressure_commits_summary_and_current_delta(tmp_path) -> No
         "continue the task",
         "done",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("history", [False, True])
+@pytest.mark.parametrize("provider_rejects", [False, True])
+async def test_context_overflow_notice_for_chat_and_compaction(tmp_path, history, provider_rejects) -> None:
+    loop = _make_loop(tmp_path, estimated_tokens=100, context_window_tokens=1_624, max_tokens=100)
+    msg = InboundMessage(channel="qq", sender_id="user", chat_id="chat", content="Next question")
+    if history:
+        session = loop.sessions.get_or_create(msg.session_key)
+        session.add_message("user", "Earlier question")
+        session.add_message("assistant", "Earlier answer")
+        loop.sessions.save(session)
+
+    def estimate(messages, _tools, _model):
+        # With history, force a summary before the next chat request.
+        fits = provider_rejects and (not history or "SNIP" in messages[-1]["content"])
+        return (100 if fits else 2_000), "test-counter"
+
+    loop.provider.estimate_prompt_tokens.side_effect = estimate
+    chat = loop.provider.chat_stream_with_retry
+    chat.return_value = LLMResponse(
+        content="Prompt is too long: private detail", finish_reason="error", error_status_code=400,
+    )
+    completions = []
+    loop.bus.subscribe(completions.append, TurnCompleted)
+    try:
+        await run_session(loop, msg)
+        assert chat.await_count == int(provider_rejects)
+        completed, = completions
+        assert completed.failure_error_kind == "context_window_exceeded"
+        assert completed.failure_message is None
+        events = [loop.bus.outbound.get_nowait().event for _ in range(loop.bus.outbound.qsize())]
+        notice, = [event for event in events if isinstance(event, TurnFailureNotice)]
+        assert notice == TurnFailureNotice("model", "context_window_exceeded")
+        assert turn_failure_notice_text(notice) == (
+            "This request exceeds the model's context window. Shorten your input or start a new session with /new."
+        )
+    finally:
+        await loop.aclose()
 
 
 @pytest.mark.asyncio

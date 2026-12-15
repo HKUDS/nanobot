@@ -1423,6 +1423,17 @@ def test_one_shot_agent_failure_notices_exceptions_and_tool_hints(tmp_path: Path
             assert " ".join(result.output.split()).count(notice) == 1, (kind, error_kind)
             rt["print_response"].assert_not_called()
 
+    from nanobot.agent.context_governance import ContextWindowExceededError
+
+    with _mock_agent_runtime(tmp_path / "overflow") as rt:
+        rt["agent_loop"].process_direct.side_effect = ContextWindowExceededError(
+            session_key="private", estimated_tokens=2000, input_budget=1000, source="test",
+        )
+        result = runner.invoke(app, ["agent", "-m", "hello"])
+        assert result.exit_code == 1
+        assert "context window" in result.output and "/new" in result.output
+        assert "private" not in result.output
+
     # Unhandled internal exceptions hide private diagnostic details.
     with _mock_agent_runtime(tmp_path / "internal_error") as rt:
         rt["agent_loop"].process_direct.side_effect = RuntimeError("private diagnostic details")

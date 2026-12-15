@@ -518,7 +518,8 @@ def append_superseded_interruption(session: Session) -> None:
 
 _RECOVERY_FAILURE_KINDS = frozenset({
     "authentication", "billing", "connection", "timeout", "rate_limit", "server", "unknown",
-    "unsupported_image", "image_request_rejected", "empty_final_response", "empty_final_response_length",
+    "context_window_exceeded", "unsupported_image", "image_request_rejected",
+    "empty_final_response", "empty_final_response_length",
 })
 _RECOVERY_DETAIL_MAX_CHARS = 240
 _SENSITIVE_RECOVERY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (

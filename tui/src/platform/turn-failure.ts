@@ -1,4 +1,4 @@
-import { nonModelFailureLine } from "../../../packages/client-events/turn-failure"
+import { contextWindowFailureLine, nonModelFailureLine } from "../../../packages/client-events/turn-failure"
 import { emptyFinalResponseLine, terminalLocale } from "./locale"
 
 export function retryFailureLabel(errorKind: string): string {
@@ -11,6 +11,7 @@ export function retryFailureLabel(errorKind: string): string {
 }
 
 export function terminalModelFailureLine(errorKind?: string, attempts?: number): string {
+  if (errorKind === "context_window_exceeded") return contextWindowFailureLine(terminalLocale())
   const emptyFinal = emptyFinalResponseLine(errorKind)
   if (emptyFinal) return emptyFinal
   if (errorKind === "unsupported_image") {
