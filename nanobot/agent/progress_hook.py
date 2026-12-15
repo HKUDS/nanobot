@@ -62,11 +62,8 @@ class AgentProgressHook(AgentHook):
             # Answer text has started; close the reasoning segment so the UI can
             # lock the bubble before the answer renders below it.
             await self.emit_reasoning_end()
-            # Keep attachments and caption in one ordinary outbound message. Otherwise
-            # hold only a possible echo; release the full prefix as soon as it differs.
-            if context.reply_has_media or (
-                not self._published_chars and any(text.startswith(new_clean) for text in context.sent_texts)
-            ):
+            # Hold only a possible echo; release the full prefix as soon as it differs.
+            if not self._published_chars and any(text.startswith(new_clean) for text in context.sent_texts):
                 return
             self._published_chars = len(new_clean)
             if self._publish and self._streaming:

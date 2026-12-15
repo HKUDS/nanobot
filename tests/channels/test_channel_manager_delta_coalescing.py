@@ -10,6 +10,7 @@ from nanobot.bus.outbound_events import (
     ProgressEvent,
     RetryWaitEvent,
     StreamDeltaEvent,
+    StreamedResponseEvent,
     StreamEndEvent,
     outbound_message_for_event,
 )
@@ -251,6 +252,37 @@ class TestDispatchOutboundWithCoalescing:
             ], f"end_stream={end_stream}"
             assert not manager._outbound_tasks
             assert not manager._outbound_tails
+
+
+    @pytest.mark.parametrize("streaming", [False, True])
+    async def test_local_reply_images_are_sent_once_without_streaming_paths(self, tmp_path, streaming):
+        manager, _ = _build_manager(tmp_path, "images")
+        channel = manager.channels["mock"]
+        root = tmp_path / "images" / "media" / "generated"
+        root.mkdir(parents=True)
+        image = root / "blue cat.png"
+        image.touch()
+        outside = tmp_path / "outside.png"
+        outside.touch()
+        (root / "link.png").symlink_to(outside)
+        example = f"`![example]({outside})` ![remote](https://example.org/cat.png)"
+        chunks = [f"{example}\n!", "[cat](<", str(image), ">)", f"![](<{image}>)", f"![blocked]({root / 'link.png'})"]
+        answer = OutboundMessage(
+            channel="mock", chat_id="chat1", content="".join(chunks), metadata={"response_input_ids": ["i"]},
+            event=StreamedResponseEvent() if streaming else None,
+        )
+        if streaming:
+            for text in chunks:
+                await manager._queue_outbound(channel, _delta(text))
+            await manager._queue_outbound(channel, _end())
+        await manager._queue_outbound(channel, answer)
+        await asyncio.gather(*manager._outbound_tasks)
+        channel._send_mock.assert_awaited_once()
+        sent = channel._send_mock.await_args.args[0]
+        assert sent.media == [str(image)]
+        streamed = "".join(call.args[1] for call in channel._send_delta_mock.await_args_list)
+        assert streamed + sent.content == f"{example}\nblocked"
+        assert answer.content == "".join(chunks) and not answer.media
 
 
 class TestProgressFiltering:

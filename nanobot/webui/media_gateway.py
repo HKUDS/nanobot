@@ -75,6 +75,7 @@ class WebUIMediaGateway:
         return rewrite_local_markdown_images(
             text,
             workspace_path=workspace_path or self.workspace_path,
+            media_dir=self._media_dir(None) if "![" in text else None,
             sign_path=self.sign_or_stage_media_path,
         )
 

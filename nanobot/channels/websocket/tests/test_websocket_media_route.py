@@ -150,6 +150,13 @@ def test_local_markdown_media_staging_rewriting_and_escape_guard(
     record.assert_called_once_with(staged)
     assert staged.read_bytes() == _PNG_BYTES
 
+    generated = media / "generated" / "img_123456789abc.png"
+    generated.parent.mkdir()
+    generated.write_bytes(_PNG_BYTES)
+    with patch("nanobot.webui.media_gateway.get_media_dir", side_effect=_fake_media_dir(media)):
+        inline = channel.gateway.media.rewrite_local_markdown_images(f"![cat]({generated.as_posix()})")
+    assert inline.startswith("![cat](/api/media/")
+
     # 2. Modified local image gets a new immutable URL and stages a second file.
     case_mod = tmp_path / "modified"
     workspace = case_mod / "workspace"

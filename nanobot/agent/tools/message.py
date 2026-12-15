@@ -20,43 +20,26 @@ from nanobot.security.workspace_access import current_tool_workspace
 
 
 @dataclass(slots=True)
-class ReplyDelivery:
-    """One run's pending attachments and same-chat sends for the current input."""
-
+class MessageReplyReceipt:
     target: tuple[str, str] | None
-    input_ids: tuple[str, ...] = ()
+    input_ids: tuple[str, ...]
     sent_texts: set[str] = field(default_factory=set)
-    media: list[str] = field(default_factory=list)
-
-    @property
-    def has_output(self) -> bool:
-        return bool(self.sent_texts or self.media)
-
-    def claim_media(self, paths: list[str]) -> None:
-        if self.media:
-            claimed = {Path(path) for path in paths}
-            self.media = [path for path in self.media if Path(path) not in claimed]
-
-    @contextmanager
-    def capture(self, input_ids: tuple[str, ...]) -> Generator[None, None, None]:
-        self.input_ids = input_ids
-        token = _CURRENT_REPLY.set(self)
-        try:
-            yield
-        finally:
-            _CURRENT_REPLY.reset(token)
 
 
-_CURRENT_REPLY: ContextVar[ReplyDelivery | None] = ContextVar("message_reply", default=None)
+_CURRENT_REPLY: ContextVar[MessageReplyReceipt | None] = ContextVar("message_reply", default=None)
 
 
-def attach_reply_media(paths: list[str]) -> bool:
-    """Stage tool-created files only when this run has a user reply destination."""
-    reply = _CURRENT_REPLY.get()
-    if reply is None or reply.target is None:
-        return False
-    reply.media.extend(paths)
-    return True
+@contextmanager
+def capture_message_reply(
+    target: tuple[str, str] | None, input_ids: tuple[str, ...],
+) -> Generator[MessageReplyReceipt, None, None]:
+    """Scope successful reply sends to the tool batch answering these inputs."""
+    receipt = MessageReplyReceipt(target, input_ids)
+    token = _CURRENT_REPLY.set(receipt)
+    try:
+        yield receipt
+    finally:
+        _CURRENT_REPLY.reset(token)
 
 
 @tool_parameters(
@@ -172,7 +155,6 @@ class MessageTool(Tool):
         from nanobot.utils.helpers import strip_think
 
         content = strip_think(content)
-        receipt = _CURRENT_REPLY.get()
 
         button_rows: list[list[str]] | None = None
         if buttons is not None:
@@ -202,9 +184,6 @@ class MessageTool(Tool):
             else self._fallback_metadata
         )
         channel = channel or default_channel
-        if receipt and media and receipt.target != (channel, chat_id or default_chat_id):
-            # Never fall back to the current chat if delivery to another recipient fails.
-            receipt.claim_media(media)
         explicit_chat_id = chat_id
         if (
             default_channel == "websocket"
@@ -244,6 +223,7 @@ class MessageTool(Tool):
                 return ToolResult.error(f"Error: media path is not allowed: {str(e)}")
 
         metadata = dict(default_metadata) if same_target else {}
+        receipt = _CURRENT_REPLY.get()
         if receipt is not None and receipt.target == (channel, chat_id):
             metadata["response_input_ids"] = list(receipt.input_ids)
         if message_id:
@@ -272,11 +252,8 @@ class MessageTool(Tool):
 
         try:
             await self._send_callback(msg)
-            if receipt is not None:
-                if media:
-                    receipt.claim_media(media)
-                if receipt.target == (channel, chat_id):
-                    receipt.sent_texts.add(content)
+            if receipt is not None and receipt.target == (channel, chat_id):
+                receipt.sent_texts.add(content)
             media_info = f" with {len(media)} attachments" if media else ""
             button_info = (
                 f" with {sum(len(row) for row in button_rows)} button(s)"

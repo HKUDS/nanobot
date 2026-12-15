@@ -70,7 +70,7 @@ class TestMessageToolSuppressLogic:
             assert all(m.get("role") != "assistant" or m.get("tool_calls") for m in session.messages)
 
     @pytest.mark.parametrize("streaming", [False, True])
-    @pytest.mark.parametrize("answer", ["Report", "Report ready. Sales fell 20%.", "Sales fell 20%."])
+    @pytest.mark.parametrize("answer", ["Report", "Repo", "Report ready. Sales fell 20%.", "Sales fell 20%."])
     async def test_only_exact_echo_is_suppressed(self, tmp_path, streaming, answer):
         loop = _make_loop(tmp_path)
         call = ToolCallRequest(id="send", name="message", arguments={"content": "Report"})

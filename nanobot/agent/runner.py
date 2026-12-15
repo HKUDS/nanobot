@@ -25,7 +25,7 @@ from nanobot.agent.execution_policy import ExecutionControlError
 from nanobot.agent.hook import AgentHook, AgentHookContext, AgentRunHookContext
 from nanobot.agent.tools.context import tool_log_content_allowed
 from nanobot.agent.tools.execution import ToolCallResult, execute_tool_calls
-from nanobot.agent.tools.message import ReplyDelivery
+from nanobot.agent.tools.message import capture_message_reply
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.events import NO_EVENTS, EventSink, ModelRequestEvent, ResponseInputsEvent
 from nanobot.llm_usage.context import (
@@ -296,7 +296,6 @@ class AgentRunResult:
     had_injections: bool = False
     # Only an empty answer or an exact echo of a same-chat send needs no further delivery.
     reply_delivered: bool = False
-    final_media: list[str] = field(default_factory=list)
     # Unstreamed terminal content or tail; excludes any prefix already delivered.
     pending_stream_content: str | None = None
     provider_state: ProviderConversationState | None = field(default=None, repr=False)
@@ -520,7 +519,7 @@ class AgentRunner:
         length_recovery = _LengthRecoveryState()
         command_notice_sent = False
         had_injections = False
-        reply = ReplyDelivery(spec.reply_target)
+        sent_texts: set[str] = set()
         pending_stream_content: str | None = None
 
         async def checkpoint_compaction(
@@ -570,7 +569,7 @@ class AgentRunner:
 
         def admit_inputs(inputs: list[dict[str, Any]]) -> None:
             # A user follow-up or new goal step owns its own reply, even without public IDs.
-            reply.sent_texts.clear()
+            sent_texts.clear()
             self._append_injected_messages(messages, inputs)
 
         async def drain_inputs(phase: str, *, terminal: bool = False) -> bool:
@@ -642,8 +641,7 @@ class AgentRunner:
                 iteration=iteration,
                 messages=messages,
                 session_key=spec.session_key,
-                sent_texts=tuple(reply.sent_texts),
-                reply_has_media=bool(reply.media),
+                sent_texts=tuple(sent_texts),
             )
             await hook.before_iteration(context)
             request_message_count = len(messages)
@@ -772,7 +770,7 @@ class AgentRunner:
                         messages,
                     )
 
-                with reply.capture(response_input_ids):
+                with capture_message_reply(spec.reply_target, response_input_ids) as receipt:
                     await execute_tool_calls(
                         spec.tools,
                         response.tool_calls,
@@ -786,6 +784,7 @@ class AgentRunner:
                         on_settled=settle_tool_results,
                     )
                 unread_tool_results = bool(context.tool_results)
+                sent_texts.update(receipt.sent_texts)
                 empty_content_retries = 0
                 length_recovery.reset()
                 await hook.after_iteration(context)
@@ -805,7 +804,7 @@ class AgentRunner:
                 response.finish_reason
                 not in {"error", "length", "refusal", "content_filter"}
                 and is_blank_text(clean)
-                and not reply.has_output
+                and not sent_texts
                 and not has_recovered_text
             ):
                 empty_content_retries += 1
@@ -949,7 +948,7 @@ class AgentRunner:
             # If injections are found we keep the stream alive (resuming=True)
             # so streaming channels don't prematurely finalize the card.
             normal_response = (
-                (assistant_message is not None or reply.has_output or has_recovered_text)
+                (assistant_message is not None or sent_texts or has_recovered_text)
                 and response.finish_reason not in {"error", "length", "refusal", "content_filter"}
             )
             ordinary_budget_remaining = iteration + 1 < spec.max_iterations
@@ -994,7 +993,7 @@ class AgentRunner:
                     continue
                 failure_error_kind = kind
                 break
-            if is_blank_text(clean) and not reply.has_output:
+            if is_blank_text(clean) and not sent_texts:
                 if has_recovered_text:
                     final_content = recovered_text
                     context.final_content = final_content
@@ -1025,12 +1024,12 @@ class AgentRunner:
             break
         else:
             await end_length_segment(interrupted=False)
-            stop_reason = "completed" if reply.has_output else "max_iterations"
+            stop_reason = "completed" if sent_texts else "max_iterations"
             # Once a goal allowed tool work beyond the ordinary budget, its
             # closure deserves an answer, not a claim that work is unfinished.
             goal_overrun = iteration + 1 > spec.max_iterations
             terminal_content = None
-            if not reply.has_output:
+            if not sent_texts:
                 handoff = spec.finalize_on_max_iterations == "handoff"
                 if spec.finalize_on_max_iterations is True or (handoff and unread_tool_results):
                     terminal_content, usage, finalization_failure = await self._try_finalize_after_max_iterations(
@@ -1081,10 +1080,9 @@ class AgentRunner:
             failure_error_kind=failure_error_kind,
             tool_events=tool_events,
             had_injections=had_injections,
-            reply_delivered=stop_reason == "completed" and bool(reply.sent_texts) and (
-                is_blank_text(final_content) or (final_content or "").strip() in reply.sent_texts
+            reply_delivered=stop_reason == "completed" and bool(sent_texts) and (
+                is_blank_text(final_content) or (final_content or "").strip() in sent_texts
             ),
-            final_media=reply.media if stop_reason == "completed" else [],
             pending_stream_content=pending_stream_content,
             provider_state=conversation_state.finish(messages),
             summary_checkpoint=request_state.compaction.summary_checkpoint,

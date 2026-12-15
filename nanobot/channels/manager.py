@@ -852,12 +852,22 @@ class ChannelManager:
                 async with self._outbound_sends:
                     # Partial delivery must never cause a blind replay of the batch.
                     await channel.send_batch(batch)
-            elif msg.delivery_id is not None:
-                # Acquire before claiming: queued cancellation must remain pending.
-                async with self._outbound_sends:
-                    await self._send_scheduled(channel, msg)
-            else:
-                await self._send_with_retry(channel, msg)
+                return
+            # Render once, in destination order, not on every transport retry.
+            parts = (msg,)
+            if isinstance(msg.event, StreamDeltaEvent | StreamEndEvent | StreamedResponseEvent) or (
+                msg.event is None and "response_input_ids" in msg.metadata
+            ):
+                parts = await channel.prepare_reply(
+                    msg, workspace=self.config.workspace_path, media_dir=self._data_dir / "media",
+                )
+            for part in parts:
+                if part.delivery_id is not None:
+                    # Acquire before claiming: queued cancellation must remain pending.
+                    async with self._outbound_sends:
+                        await self._send_scheduled(channel, part)
+                else:
+                    await self._send_with_retry(channel, part)
 
         task = asyncio.create_task(send(), name=f"outbound-{msg.channel}-{msg.chat_id}")
         self._outbound_tasks[task] = key
