@@ -21,7 +21,13 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.agent.context_governance import ContextGovernor, HistorySummary, MeasuredArchivePrefix
+from nanobot.agent.context_governance import (
+    ContextCompactionState,
+    ContextGovernor,
+    HistorySummary,
+    MeasuredArchivePrefix,
+    with_replay_opener,
+)
 from nanobot.bus.outbound_events import TurnFailureNotice
 from nanobot.config.paths import DREAM_CURSOR_PATH, MEMORY_CURSOR_PATH, MEMORY_JOURNAL_PATH
 from nanobot.context_sources import PromptSourcesEvent, capture_sources
@@ -30,6 +36,7 @@ from nanobot.llm_usage.context import llm_usage_source
 from nanobot.providers.base import (
     CONTEXT_SAFETY_BUFFER,
     SYNTHETIC_USER_CONTENT,
+    CompactedRequest,
     LLMProvider,
     LLMUsage,
     ProviderCallContext,
@@ -876,6 +883,37 @@ class MemoryArchiver:
                 raise error(f"Archive request exceeds the input budget: {estimated}/{input_token_budget} via {source}")
             return provider_context
 
+        async def prepare_fallback(leaf: LLMRuntime, candidate: list[dict[str, Any]]) -> CompactedRequest | None:
+            # The archive request itself can fail over. Keep its original coverage,
+            # even when the leaf needs several passes to produce one checkpoint.
+            budget = leaf.context_window_tokens - leaf.generation.max_tokens
+            rows = candidate[:-1]
+            build = ContextCompactionState.summary_builder(rows)
+            request = candidate
+            remaining = len(rows)
+            while True:
+                tokens, _ = await asyncio.to_thread(
+                    estimate_prompt_tokens_chain, leaf.provider, leaf.model, request, call_tools,
+                )
+                if tokens <= budget:
+                    return None if request is candidate else CompactedRequest(request)
+                if previous or (provider_state is not None and current_session is None):
+                    raise ArchiveError("Cannot split an archive continuation")
+                end = await asyncio.to_thread(_fitting_prefix, rows, leaf, call_tools, budget)
+                if end is None or len(rows) - end >= remaining:
+                    raise ArchiveError("No archive prefix fits the fallback")
+                remaining = len(rows) - end
+                prefix = ContextGovernor.merge_adjacent_users(rows[:end])
+                checkpoint = await self.archive(
+                    [m for m in prefix if m["role"] != "system"], history=prefix,
+                    runtime=leaf, session_key=session_key, request_tools=call_tools,
+                    retry_budget=retry_budget, input_token_budget=budget, persist=False,
+                )
+                if not checkpoint:
+                    raise ArchiveError("Fallback returned no checkpoint")
+                rows = [*build(checkpoint), *with_replay_opener(rows[end:])]
+                request = [*rows, _archive_instruction(sum(m["role"] != "system" for m in rows))]
+
         tool_recovery = False
         length_continuations = 0
         reduced_reasoning_recovery = False
@@ -901,7 +939,10 @@ class MemoryArchiver:
                         temperature=runtime.generation.temperature,
                         max_tokens=runtime.generation.max_tokens,
                         reasoning_effort=call_reasoning_effort,
-                        provider_context=provider_context,
+                        provider_context=replace(
+                            provider_context or ProviderCallContext(session_id=session_key),
+                            prepare_fallback=prepare_fallback,
+                        ),
                         retry_mode=retry_budget or "standard",
                     )
             except Exception as exc:
@@ -916,7 +957,8 @@ class MemoryArchiver:
                 raise ArchiveError("Archive provider request failed") from exc
             previous = request_messages
             usage = response.usage
-            if isinstance(usage, LLMUsage) and usage.source == "reported" and usage.request_count == 1:
+            # A fallback may have summarized a different prefix before this response.
+            if not response.is_fallback and isinstance(usage, LLMUsage) and usage.source == "reported" and usage.request_count == 1:
                 reported = usage.input_tokens
             else:
                 reported = 0

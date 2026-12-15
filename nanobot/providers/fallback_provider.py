@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import aclosing
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -12,6 +13,7 @@ from loguru import logger
 
 from nanobot.events import NO_EVENTS, RetryStatusEvent
 from nanobot.providers.base import (
+    CONTEXT_SAFETY_BUFFER,
     GenerationSettings,
     LLMCallObserver,
     LLMProvider,
@@ -27,6 +29,7 @@ from nanobot.providers.image_input import replace_replayed_images
 from nanobot.providers.model_options import ModelOptions
 from nanobot.providers.oauth_catalog_cache import oauth_catalog_auth_rejected
 from nanobot.providers.registry import find_by_name
+from nanobot.utils.llm_runtime import LLMRuntime
 
 _PRIMARY_FAILURE_THRESHOLD = 3
 _PRIMARY_COOLDOWN_S = 60
@@ -568,7 +571,6 @@ class FallbackProvider(LLMProvider):
                 break
             try:
                 fallback_provider = self._provider_factory(fallback)
-                fallback_provider.set_llm_call_observer(self._llm_call_observer)
             except Exception as exc:
                 logger.warning(
                     "Failed to create provider for fallback '{}': {}", fallback_model, exc
@@ -582,49 +584,58 @@ class FallbackProvider(LLMProvider):
                 "max_tokens": fallback.max_tokens,
                 "temperature": fallback.temperature,
             }
-            provider_context = fallback_kwargs.get("provider_context")
-            if isinstance(provider_context, ProviderCallContext):
-                state = provider_context.current_conversation_state
-                if state is not None and not fallback_provider.can_resume_conversation_state(
-                    state,
-                    fallback_model,
-                ):
-                    state = None
-                if provider_context.compaction_input_budget is not None and (
-                    state is None
-                    or not fallback_provider.supports_pre_request_compaction(fallback_model)
-                ):
-                    logger.warning(
-                        "Skipping fallback '{}': required pre-request compaction cannot resume",
-                        fallback_model,
-                    )
-                    continue
-                context_window_tokens = (
-                    fallback.context_window_tokens
-                    if fallback_provider.supports_native_compaction(fallback_model)
-                    else None
-                )
-                fallback_kwargs["provider_context"] = replace(
-                    provider_context,
-                    conversation_state=state,
-                    context_window_tokens=context_window_tokens,
-                    response_preset=(
-                        self._fallback_preset_names[idx] or ""
-                        if provider_context.response_preset is not None else None
-                    ),
-                    response_is_fallback=provider_context.response_preset is not None,
-                    model_options=ModelOptions(),
-                )
             if fallback.reasoning_effort is None:
                 fallback_kwargs.pop("reasoning_effort", None)
             else:
                 fallback_kwargs["reasoning_effort"] = fallback.reasoning_effort
-            try:
+            compacted = None
+            async with aclosing(fallback_provider):
+                fallback_provider.set_llm_call_observer(self._llm_call_observer)
+                if isinstance(provider_context, ProviderCallContext):
+                    state = provider_context.current_conversation_state
+                    if state is not None and not fallback_provider.can_resume_conversation_state(state, fallback_model):
+                        state = None
+                    budget = provider_context.compaction_input_budget
+                    if budget is not None:
+                        if state is None or not fallback_provider.supports_pre_request_compaction(fallback_model):
+                            logger.warning("Skipping '{}': required pre-request compaction cannot resume", fallback_model)
+                            continue
+                        budget = fallback.context_window_tokens - fallback.max_tokens - CONTEXT_SAFETY_BUFFER
+                    elif provider_context.prepare_fallback is not None:
+                        runtime = LLMRuntime(
+                            fallback_provider, fallback_model, fallback.to_generation_settings(),
+                            fallback.context_window_tokens, self._fallback_preset_names[idx],
+                        )
+                        try:
+                            compacted = await provider_context.prepare_fallback(runtime, fallback_kwargs["messages"])
+                        except Exception as exc:
+                            logger.warning(
+                                "Skipping '{}': prompt preparation failed ({})", fallback_model, type(exc).__name__,
+                            )
+                            continue
+                        if compacted is not None:
+                            state = None
+                            fallback_kwargs["messages"] = compacted.messages
+                    fallback_kwargs["provider_context"] = replace(
+                        provider_context,
+                        conversation_state=state,
+                        on_native_compaction=provider_context.on_native_compaction if state is not None else None,
+                        context_window_tokens=(
+                            fallback.context_window_tokens
+                            if fallback_provider.supports_native_compaction(fallback_model) else None
+                        ),
+                        compaction_input_budget=budget,
+                        prepare_fallback=None,
+                        response_preset=(
+                            self._fallback_preset_names[idx] or ""
+                            if provider_context.response_preset is not None else None
+                        ),
+                        response_is_fallback=provider_context.response_preset is not None,
+                        model_options=ModelOptions(),
+                    )
                 fallback_response, fallback_exception = await self._call_provider(
                     call, fallback_provider, fallback_kwargs
                 )
-            finally:
-                await fallback_provider.aclose()
             fallback_response.is_fallback = True
             if fallback_exception is not None:
                 logger.warning(
@@ -633,6 +644,8 @@ class FallbackProvider(LLMProvider):
                 )
 
             if fallback_response.finish_reason != "error":
+                if compacted is not None and compacted.commit is not None:
+                    await compacted.commit()
                 # Do not publish a model switch merely because a fallback was
                 # attempted.  A fallback can fail just like the primary, and
                 # the WebUI would otherwise show a misleading success signal.

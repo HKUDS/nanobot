@@ -5,6 +5,7 @@ import time
 from collections.abc import Awaitable, Callable, Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, NotRequired, ParamSpec, TypedDict, TypeVar, cast
 from uuid import uuid4
@@ -1097,6 +1098,8 @@ class AgentRunner:
         transcript: list[dict[str, Any]] | None,
         reasoning_effort_override: str | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        # The primary may replace the accepted prefix before a fallback is tried.
+        pending = messages[len(request_state.compaction.accepted_messages):]
         messages, provider_context = await self.context_governor.prepare_request(
             request_state,
             messages,
@@ -1126,6 +1129,7 @@ class AgentRunner:
                 provider_context or ProviderCallContext(),
                 response_preset=spec.runtime.model_preset or "",
                 model_options=effective_options,
+                prepare_fallback=partial(self.context_governor.prepare_fallback, request_state, pending),
             ),
         }
 

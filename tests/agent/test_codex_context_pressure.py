@@ -441,7 +441,7 @@ async def test_fallback_policies_and_checkpoint_commit_failures(transport, tmp_p
                         item.get("type") == "compaction"
                         for item in forwarded.conversation_state.payload["items"]
                     )
-                assert forwarded.compaction_input_budget == context.compaction_input_budget
+                assert forwarded.compaction_input_budget == fallback_window - 8192 - 1024
                 assert forwarded.context_window_tokens == fallback_window
             else:
                 fallback.chat_with_context.assert_not_awaited()

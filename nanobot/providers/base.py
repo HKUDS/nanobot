@@ -41,6 +41,7 @@ from nanobot.utils.helpers import sanitize_surrogates_deep
 
 if TYPE_CHECKING:
     from nanobot.llm_usage.models import LLMCallRecord
+    from nanobot.utils.llm_runtime import LLMRuntime
 
 STREAM_IDLE_TIMEOUT_ENV = "NANOBOT_STREAM_IDLE_TIMEOUT_S"
 DEFAULT_STREAM_IDLE_TIMEOUT_S = 90.0
@@ -280,6 +281,14 @@ class ProviderConversationState:
 
 
 @dataclass(frozen=True)
+class CompactedRequest:
+    """A replacement prompt and any checkpoint to accept with it."""
+
+    messages: list[dict[str, Any]]
+    commit: Callable[[], Awaitable[None]] | None = None
+
+
+@dataclass(frozen=True)
 class ProviderCallContext:
     """Optional provider-owned continuation data for one model request.
 
@@ -298,6 +307,9 @@ class ProviderCallContext:
     response_preset: str | None = None
     response_is_fallback: bool = False
     model_options: ModelOptions = ModelOptions()
+    prepare_fallback: Callable[[LLMRuntime, list[dict[str, Any]]], Awaitable[CompactedRequest | None]] | None = field(
+        default=None, repr=False, compare=False,
+    )
     # A pre-request compactor must fit this budget before sending the pending input.
     compaction_input_budget: int | None = None
     # Owned by one retry chain, shared only by its provider attempts.

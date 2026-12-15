@@ -18,7 +18,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypeVar, cast
 from uuid import uuid4
 
 from loguru import logger
@@ -29,6 +29,7 @@ from nanobot.events import NO_EVENTS, ContextCompactionEvent, EventSink
 from nanobot.providers.base import (
     CONTEXT_SAFETY_BUFFER,
     SYNTHETIC_USER_CONTENT,
+    CompactedRequest,
     LLMResponse,
     LLMUsage,
     ProviderCallContext,
@@ -107,10 +108,13 @@ def with_replay_opener(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
-HistoryConsolidator = Callable[
-    [list[dict[str, Any]], MeasuredArchivePrefix | HistorySummary | None],
-    Awaitable[str | HistorySummary | None],
-]
+class HistoryConsolidator(Protocol):
+    async def __call__(
+        self, rows: list[dict[str, Any]], previous: MeasuredArchivePrefix | HistorySummary | None, /,
+        *, runtime: LLMRuntime = ...,
+    ) -> str | HistorySummary | None: ...
+
+
 ProviderCompactionConsolidator = Callable[
     [ProviderConversationState, list[dict[str, Any]]],
     Awaitable[str | None],
@@ -266,7 +270,17 @@ class ContextCompactionState:
         consolidate_provider_compaction: ProviderCompactionConsolidator | None,
     ) -> ContextCompactionState:
         """Create compaction state for a standalone runner transcript."""
-        raw_messages = messages
+        return cls(
+            raw_messages=messages,
+            accepted_messages=deepcopy(messages),
+            raw_accepted_boundary=len(messages),
+            summary_transcript_builder=cls.summary_builder(messages),
+            consolidate_history=consolidate_history,
+            consolidate_provider_compaction=consolidate_provider_compaction,
+        )
+
+    @staticmethod
+    def summary_builder(raw_messages: list[dict[str, Any]]) -> SummaryTranscriptBuilder:
         instruction_prefix: list[dict[str, Any]] = []
         for message in raw_messages:
             if message.get("role") not in {"system", "developer"}:
@@ -287,14 +301,7 @@ class ContextCompactionState:
                     return prefix
             return [{"role": "system", "content": archived_context}, *prefix]
 
-        return cls(
-            raw_messages=raw_messages,
-            accepted_messages=deepcopy(raw_messages),
-            raw_accepted_boundary=len(raw_messages),
-            summary_transcript_builder=build_summary_transcript,
-            consolidate_history=consolidate_history,
-            consolidate_provider_compaction=consolidate_provider_compaction,
-        )
+        return build_summary_transcript
 
     def request_messages(
         self,
@@ -308,11 +315,6 @@ class ContextCompactionState:
         self.accepted_messages = snapshot
         self.raw_accepted_boundary = raw_boundary
 
-    def delta_after_accepted(
-        self,
-        request_messages: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        return deepcopy(request_messages[len(self.accepted_messages):])
 
 @dataclass(slots=True)
 class ModelRequestState:
@@ -673,29 +675,56 @@ class ContextGovernor:
             return [*accepted[:-len(merged)], *rows], positions
         return accepted, []
 
+    async def prepare_fallback(
+        self, state: ModelRequestState, pending: list[dict[str, Any]],
+        runtime: LLMRuntime, candidate: list[dict[str, Any]],
+    ) -> CompactedRequest | None:
+        config = replace(
+            state.config, provider=runtime.provider, model=runtime.model,
+            context_window_tokens=runtime.context_window_tokens, max_tokens=runtime.generation.max_tokens,
+        )
+        try:
+            await self.prepare_in_background(
+                self.ensure_request_fits, config, candidate, tool_definitions=state.tool_definitions,
+            )
+        except ContextWindowExceededError as exc:
+            return await self._compact_request_history(
+                state, config, pending, (exc.estimated_tokens, exc.source),
+                tool_definitions=state.tool_definitions, fallback=runtime,
+            )
+        return None
+
     async def _compact_request_history(
         self,
         state: ModelRequestState,
-        compaction: ContextCompactionState,
-        messages: list[dict[str, Any]],
+        config: ContextGovernanceConfig,
+        pending: list[dict[str, Any]],
         pressure: tuple[int, str],
         *,
         tool_definitions: list[dict[str, Any]] | None,
-    ) -> list[dict[str, Any]]:
+        fallback: LLMRuntime | None = None,
+    ) -> CompactedRequest:
+        compaction = state.compaction
+
+        async def summarize(
+            rows: list[dict[str, Any]], previous: HistorySummary | None = None,
+        ) -> str | HistorySummary | None:
+            if fallback is not None:
+                return await compaction.consolidate_history(rows, previous, runtime=fallback)
+            return await compaction.consolidate_history(rows, previous or state.measured_prefix())
+
         measured, _source = pressure
         compaction_id = uuid4().hex
         await state.events.emit(
             ContextCompactionEvent(compaction_id=compaction_id, phase="started", reason="context_pressure"),
         )
         try:
-            delta_messages = await self.prepare_in_background(
-                compaction.delta_after_accepted, messages,
-            )
+            delta_messages = await self.prepare_in_background(deepcopy, pending)
             rows, positions = await self.prepare_in_background(self._archive_rows, state)
             # A previous checkpoint may already cover everything before the
             # recovered batch. Its system prefix alone needs no archive call.
             summary = (compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None)
-            summary = summary or await compaction.consolidate_history(rows, state.measured_prefix())
+            summary = summary or await summarize(rows)
             # The retry question comes *after* the recovered call/result pair.
             needs_opener = compaction.recovered_batch is not None and delta_messages and delta_messages[0].get("tool_calls")
             while summary:
@@ -707,11 +736,11 @@ class ContextGovernor:
                 elif needs_opener or not any(m.get("role") == "user" for m in delta_messages):
                     replay.append({"role": "user", "content": SUMMARY_CONTINUATION_TEXT})
                 prepared = await self.prepare_in_background(
-                    self.prepare_messages_for_model, state.config, [*replay, *delta_messages],
+                    self.prepare_messages_for_model, config, [*replay, *delta_messages],
                 )
                 try:
                     prepared, replacements = await self.prepare_in_background(
-                        self._fit_pending_file_reads, state.config, prepared, delta_messages,
+                        self._fit_pending_file_reads, config, prepared, delta_messages,
                         tool_definitions=tool_definitions, token_scale=summary.scale,
                     )
                     break
@@ -719,12 +748,12 @@ class ContextGovernor:
                     if not summary.retained:
                         raise
                     # Only accepted messages belong in the next summary, never the pending input.
-                    summary = await compaction.consolidate_history(replay, summary)
+                    summary = await summarize(replay, summary)
             else:
                 raise ContextWindowExceededError(
-                    session_key=state.config.session_key,
+                    session_key=config.session_key,
                     estimated_tokens=measured,
-                    input_budget=self.input_budget(state.config),
+                    input_budget=self.input_budget(config),
                     source=_source,
                 )
             boundary = compaction.raw_accepted_boundary
@@ -732,18 +761,22 @@ class ContextGovernor:
                 if summary.retained > len(positions) or positions[-summary.retained] <= 0:
                     raise ValueError("Cannot map the retained history to the original transcript")
                 boundary = positions[-summary.retained]
-            # Commit only after the complete request fits, on the owning loop.
-            # Source files remain available for a narrower read. Previously
-            # accepted results and all tool call/result pairs remain unchanged.
-            for message in compaction.raw_messages[compaction.raw_accepted_boundary:]:
-                if message.get("role") == "tool" and message.get("tool_call_id") in replacements:
-                    message["content"] = replacements[message["tool_call_id"]]
-            # Responses-style state is append-only. Replacing H with a
-            # checkpoint requires a fresh request; a successful response may
-            # establish a new provider-owned state at the rewritten boundary.
-            state.conversation.replace_transcript(compaction.raw_messages)
-            state.usage = None
-            await state.commit_summary(summary.text, boundary, replacements)
+
+            # A failed fallback must leave the transcript intact for the next candidate.
+            async def commit() -> None:
+                for message in compaction.raw_messages[compaction.raw_accepted_boundary:]:
+                    if message.get("role") == "tool" and message.get("tool_call_id") in replacements:
+                        message["content"] = replacements[message["tool_call_id"]]
+                state.conversation.replace_transcript(compaction.raw_messages)
+                state.usage = None
+                await state.commit_summary(summary.text, boundary, replacements)
+                compaction.accepted_messages = replay
+                if fallback is not None:
+                    state.messages = prepared
+                    state.request_is_resumed = False
+
+            if fallback is None:
+                await commit()
         except (Exception, asyncio.CancelledError) as exc:
             await state.events.emit(
                 ContextCompactionEvent(
@@ -765,7 +798,7 @@ class ContextGovernor:
             )
 
         await shield_and_drain(publish_success())
-        return prepared
+        return CompactedRequest(prepared, commit if fallback is not None else None)
 
     async def prepare_request(
         self,
@@ -839,13 +872,11 @@ class ContextGovernor:
                     state.config.session_key or "default", pressure[0], input_budget, pressure[1],
                 )
             else:
-                prepared = await self._compact_request_history(
-                    state,
-                    state.compaction,
-                    messages,
-                    pressure,
+                compacted = await self._compact_request_history(
+                    state, state.config, messages[len(state.compaction.accepted_messages):], pressure,
                     tool_definitions=tool_definitions,
                 )
+                prepared = compacted.messages
                 provider_context = state.conversation.independent_request_context(
                     context_window_tokens=state.config.context_window_tokens,
                 )
