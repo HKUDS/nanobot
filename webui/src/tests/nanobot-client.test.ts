@@ -485,6 +485,53 @@ describe("NanobotClient", () => {
     }
   });
 
+  it("keeps unwritten messages in submit order without replaying a lost acknowledgement", async () => {
+    const { client, socket } = openClient({ reconnect: true });
+    client.sendMessage("a", "already written", undefined, { turnId: "uncertain" });
+    socket.close();
+    const apps = [{ name: "original" }];
+    client.sendMessage("b", "first", undefined, { turnId: "one", cliApps: apps });
+    apps[0].name = "edited";
+    client.setWorkspaceScope("b", { project_path: "/work", access_mode: "restricted", restrict_to_workspace: true });
+    client.onStatus(status => {
+      if (status === "open") client.sendMessage("b", "second", undefined, { turnId: "two" });
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    const next = lastSocket();
+    next.fakeOpen();
+    expect(next.sent.map(raw => JSON.parse(raw)).filter(frame => frame.type !== "attach")).toEqual([
+      expect.objectContaining({ content: "first", cli_apps: [{ name: "original" }] }),
+      expect.objectContaining({ type: "set_workspace_scope", chat_id: "b" }),
+      expect.objectContaining({ content: "second" }),
+    ]);
+    expect(client.hasUnsettledRun("a")).toBe(true);
+    next.fakeMessage({ event: "turn_end", chat_id: "a", turn_id: "uncertain" });
+    expect(client.hasUnsettledRun("a")).toBe(false);
+    expect(client.getRunState("b").latestTurnId).toBe("two");
+    client.close();
+  });
+
+  it("does not retry input already acknowledged after a failed write or abandoned on close", async () => {
+    const { client, socket } = openClient({ reconnect: true });
+    vi.spyOn(socket, "send").mockImplementationOnce(() => { throw new Error("write failed"); });
+    client.sendMessage("a", "accepted elsewhere", undefined, { turnId: "same" });
+    socket.fakeMessage({ event: "message_accepted", chat_id: "a", turn_id: "same" });
+    socket.close();
+    client.sendMessage("b", "keep", undefined, { turnId: "same" });
+    await vi.advanceTimersByTimeAsync(500);
+    lastSocket().fakeOpen();
+    const messages = () => lastSocket().sent.map(raw => JSON.parse(raw)).filter(frame => frame.type === "message");
+    expect(messages().map(frame => frame.content)).toEqual(["keep"]);
+    lastSocket().close();
+    client.sendMessage("b", "abandon", undefined, { turnId: "discard" });
+    client.close();
+    expect(client.sendMessage("b", "after close")).toBe(false);
+    client.connect();
+    lastSocket().fakeOpen();
+    expect(messages()).toEqual([]);
+    client.close();
+  });
+
   it("notifies ready consumers across reconnects and suppresses reconnect if closed during pending reauth", async () => {
     {
       const client = createClient({ url: "ws://test?token=fixture-token", reconnect: true });
@@ -2178,6 +2225,25 @@ describe("NanobotClient", () => {
       expect(errors).toEqual([{
         kind: "message_too_big", chatId: "chat-preflight-size", turnId: "turn-preflight-size",
       }]);
+      client.close();
+      resetScenario();
+    }
+
+    // Reauthentication may lower the allowed byte size while a message is queued.
+    {
+      const client = createClient({ maxFrameBytes: 1024 });
+      const error = vi.fn();
+      client.onError(error);
+      client.connect();
+      client.sendMessage("a", "猫".repeat(60), undefined, { turnId: "large" });
+      client.sendMessage("b", "small", undefined, { turnId: "small" });
+      client.updateMaxFrameBytes(180);
+      lastSocket().fakeOpen();
+      const messages = lastSocket().sent.map(raw => JSON.parse(raw)).filter(frame => frame.type === "message");
+      expect(messages.map(frame => frame.turn_id)).toEqual(["small"]);
+      expect(error.mock.calls).toEqual([[{ kind: "message_too_big", chatId: "a", turnId: "large" }]]);
+      expect(client.hasUnsettledRun("a")).toBe(false);
+      expect(client.hasUnsettledRun("b")).toBe(true);
       client.close();
       resetScenario();
     }

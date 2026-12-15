@@ -1,19 +1,11 @@
 import type { SlashCommand } from "@/lib/types";
+import { commandParts } from "../../../packages/client-core/gateway-outbox";
 
 type ResolvedSlashCommandLifecycle =
   | "side_channel"
   | "finalize_active_turn"
   | "stop_active_turn"
   | "agent_turn";
-
-function commandParts(content: string) {
-  const [head, argument] = content.trim().split(/\s+/, 2);
-  return { name: head.replace(/@[A-Za-z0-9_]+$/, "").toLowerCase(), hasArgs: Boolean(argument) };
-}
-
-export function isStopCommand(content: string): boolean {
-  return commandParts(content).name === "/stop";
-}
 
 export function isRegisteredSlashCommand(content: string, slashCommands: SlashCommand[]): boolean {
   // Argument validation belongs to the gateway. Even invalid commands must not

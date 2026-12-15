@@ -325,7 +325,7 @@ export class ClientRunLedger {
     }
 
     if (observation.kind === "admission") {
-      if (turnId) this.accept(chat, turnId);
+      if (turnId) this.accept(chatId, turnId, effects);
       return { forward, effects };
     }
     if (observation.systemCommand) return { forward, effects };
@@ -333,7 +333,7 @@ export class ClientRunLedger {
       if (turnId) this.reject(chatId, turnId, effects);
       return { forward, effects };
     }
-    if (turnId) this.accept(chat, turnId);
+    if (turnId) this.accept(chatId, turnId, effects);
 
     if (observation.kind === "recovery") {
       if (!observation.active) {
@@ -484,9 +484,12 @@ export class ClientRunLedger {
     return turns.sort((left, right) => left.order - right.order).map(({ turnId }) => turnId);
   }
 
-  private accept(chat: ChatRecord | undefined, turnId: string): void {
+  private accept(chatId: string, turnId: string, effects: RunEffect[]): void {
+    const chat = this.chats.get(chatId);
     const turn = chat?.turns.get(turnId);
     if (!chat || !turn?.delivery) return;
+    // Positive gateway evidence supersedes a locally failed write.
+    if (turn.delivery.phase === "queued") effects.push({ kind: "discard-send", chatId, turnId });
     if (turn.delivery.role === "supplement") {
       turn.delivery = null;
       this.removeEmptyTurn(chat, turnId, turn);
