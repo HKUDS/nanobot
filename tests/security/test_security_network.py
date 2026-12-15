@@ -11,12 +11,11 @@ import pytest
 
 from nanobot.security.network import (
     PinnedDNSAsyncTransport,
+    ProxyRoutes,
     configure_ssrf_whitelist,
     contains_internal_url,
-    httpx_env_proxy_mounts,
     is_loopback_host,
     pin_resolved_url_dns,
-    proxy_allows_remote_dns,
     resolve_url_target,
     validate_url_target,
 )
@@ -312,18 +311,20 @@ async def test_pinned_dns_httpx_does_not_connect_to_rebound_loopback(monkeypatch
 def test_env_proxy_helpers_and_contains_internal_url(monkeypatch) -> None:
     with monkeypatch.context() as mp:
         mp.setenv("HTTPS_PROXY", "http://proxy.example:8080")
-        mp.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+        mp.setenv("NO_PROXY", "localhost,127.0.0.1,::1,0.0.1")
 
-        assert proxy_allows_remote_dns("https://example.com/page")
-        assert not proxy_allows_remote_dns("https://example.com:invalid/page")
-        assert not proxy_allows_remote_dns("http://example.com/page")
-        mp.setenv("ALL_PROXY", "http://fallback.example:8080")
-        assert proxy_allows_remote_dns("http://example.com/page")
-        assert not proxy_allows_remote_dns("http://localhost:8765/mcp")
-
-        mounts = httpx_env_proxy_mounts()
-        assert any(transport is None for transport in mounts.values())
-        assert any(transport is not None for transport in mounts.values())
+        routes = ProxyRoutes()
+        assert routes.proxy_for("https://example.com/page") == "http://proxy.example:8080"
+        assert routes.proxy_for("https://example.com:invalid/page") is None
+        assert routes.proxy_for("http://example.com/page") is None
+        mp.setenv("ALL_PROXY", "fallback.example:8080")
+        routes = ProxyRoutes()
+        assert routes.proxy_for("http://example.com/page") == "http://fallback.example:8080"
+        assert routes.proxy_for("https://example.com/page") == "http://proxy.example:8080"
+        assert routes.proxy_for("http://localhost:8765/mcp") is None
+        assert routes.proxy_for("http://[::1]:8765/mcp") is None
+        assert routes.proxy_for("http://127.0.0.1/mcp") is None
+        assert routes.proxy_for("http://11.0.0.1/mcp") == "http://fallback.example:8080"
 
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("169.254.169.254", ["169.254.169.254"])):
         assert contains_internal_url("curl -s http://169.254.169.254/computeMetadata/v1/")

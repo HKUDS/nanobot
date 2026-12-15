@@ -175,14 +175,15 @@ async def recording_mcp_proxy(tmp_path, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.asyncio
-async def test_oauth_discovery_tokens_reconnect_and_tool_calls_share_real_proxy(
-    recording_mcp_proxy,
+@pytest.mark.parametrize("bypass", [False, True])
+async def test_oauth_discovery_tokens_reconnect_and_tool_calls_share_route(
+    recording_mcp_proxy, bypass,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fixture = recording_mcp_proxy
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
-    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.setenv("NO_PROXY", urlsplit(fixture.origin).netloc if bypass else "other.example")
     cfg = MCPServerConfig(
         type="streamableHttp", auth="oauth", url=f"{fixture.origin}/mcp",
         use_proxy=True, enabled_tools=["echo"],
@@ -229,12 +230,16 @@ async def test_oauth_discovery_tokens_reconnect_and_tool_calls_share_real_proxy(
         assert isinstance(refreshed_tool, MCPToolWrapper)
         assert await refreshed_tool.execute() == "through-shared-proxy"
         assert fixture.token_grants == ["authorization_code", "refresh_token"]
-        assert ("POST", f"{fixture.origin}/register") in fixture.proxy_requests
-        assert ("POST", f"{fixture.origin}/token") in fixture.proxy_requests
-        assert ("GET", f"{fixture.origin}/.well-known/oauth-protected-resource") in fixture.proxy_requests
-        assert ("GET", f"{fixture.origin}/.well-known/oauth-authorization-server") in fixture.proxy_requests
         assert fixture.origin_requests
-        assert all(route == "shared" for _, _, route in fixture.origin_requests)
+        if bypass:
+            assert not fixture.proxy_requests
+            assert all(route is None for _, _, route in fixture.origin_requests)
+        else:
+            assert ("POST", f"{fixture.origin}/register") in fixture.proxy_requests
+            assert ("POST", f"{fixture.origin}/token") in fixture.proxy_requests
+            assert ("GET", f"{fixture.origin}/.well-known/oauth-protected-resource") in fixture.proxy_requests
+            assert ("GET", f"{fixture.origin}/.well-known/oauth-authorization-server") in fixture.proxy_requests
+            assert all(route == "shared" for _, _, route in fixture.origin_requests)
     finally:
         await manager.cancel(started["flow_id"])
         await provider.aclose()
