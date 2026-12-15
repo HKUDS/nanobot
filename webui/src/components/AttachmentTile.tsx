@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Download } from "@/icons";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
+import { localDocumentOpener } from "@/lib/runtime";
 
 import { cn } from "@/lib/utils";
 import type { LinkedAttachment } from "@/lib/inline-attachments";
@@ -75,13 +76,13 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
   const name = attachment.name || label;
   const isCompact = attachment.kind === "file";
   const available = hasUrl && !failed;
-  const bridge = window.webkit?.messageHandlers?.nanobotDocument;
   const ticket = attachment.document;
-  const onOpen = bridge && ticket && isCompact && available && !pending
+  const openDocument = ticket && localDocumentOpener();
+  const onOpen = openDocument && isCompact && available && !pending
     && attachment.url?.startsWith("/api/media/") && !attachment.url.startsWith("/api/media/local/")
     ? async () => {
       const attempt = beginOpen();
-      if (!await bridge.postMessage(ticket).catch(() => false)) {
+      if (!await openDocument(ticket).catch(() => false)) {
         attempt.show?.({ tone: "error", message: t("message.attachmentUnavailable") });
       }
     } : undefined;
