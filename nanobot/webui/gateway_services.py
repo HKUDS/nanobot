@@ -132,10 +132,6 @@ def build_gateway_services(
             config.max_message_bytes,
             minimum_frame_bytes,
         )
-    media = WebUIMediaGateway(
-        workspace_path=workspace_path,
-        logger=logger,
-    )
     uploads = AttachmentHTTP(AttachmentStore(
         get_media_dir("websocket"), limits=ingress.attachments,
     ))
@@ -144,6 +140,11 @@ def build_gateway_services(
         session_manager=session_manager,
         default_workspace=workspace_path,
         default_restrict_to_workspace=default_restrict_to_workspace,
+    )
+    media = WebUIMediaGateway(
+        workspace_path=workspace_path,
+        logger=logger,
+        scope_for_session=workspaces.existing_scope_for_session_key,
     )
     temporary_chats = WebUITemporaryChats(
         bus=bus,

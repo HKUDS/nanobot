@@ -536,6 +536,8 @@ class WebUIOutboundDelivery:
         ):
             return True
         record = {**event, **(transcript_overrides or {})}
+        if "media_urls" in record:
+            record["media_urls"] = [{k: v for k, v in item.items() if k != "document"} for item in record["media_urls"]]
         if (metadata or {}).get(INBOUND_META_TRIGGER_CONTROL) is True:
             # The idle worker emits a completion; the inline (busy) path does not.
             if phase == "complete" and event.get("outcome", "completed") == "completed":
