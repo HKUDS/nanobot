@@ -105,7 +105,7 @@ function normalizeSidebarState(raw: unknown): SidebarStatePayload {
 
 function pruneMissingSessions(
   state: SidebarStatePayload,
-  sessions: ChatSummary[],
+  sessions: readonly ChatSummary[],
 ): SidebarStatePayload {
   const valid = new Set(sessions.map((session) => session.key));
   const filterKeys = (keys: string[]) => keys.filter((key) => valid.has(key));
@@ -145,7 +145,7 @@ type Confirmation = { resolve: () => void; reject: (error: unknown) => void };
 type PendingRename = Confirmation & { key: string; title: string };
 
 export function useSidebarState(
-  sessions: ChatSummary[],
+  sessions: readonly ChatSummary[],
   catalogLoaded: boolean,
 ) {
   const { client, token } = useClient();

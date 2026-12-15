@@ -77,7 +77,7 @@ export function AutomationsSettings({
   token?: string;
   payload: AutomationsPayload | null;
   titleOverrides?: Record<string, string>;
-  sessions?: ChatSummary[];
+  sessions?: readonly ChatSummary[];
   settingsSnapshot?: SettingsPayload | null;
   loading: boolean;
   filter: AutomationFilter;

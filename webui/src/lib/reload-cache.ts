@@ -6,10 +6,26 @@ const PREFIX = "nanobot.reload.v1.";
 const MAX_CHARS = 512 * 1024;
 let scope: string | null = null;
 
+function gatewayScope(wsUrl: string) {
+  const url = new URL(wsUrl, window.location.href);
+  return `${url.origin}${url.pathname}`;
+}
+
 /** Enable tab-local replay only after bootstrap authenticates the gateway. */
 export function activateReloadCache(wsUrl: string): void {
-  const url = new URL(wsUrl, window.location.href);
-  scope = `${url.origin}${url.pathname}`;
+  scope = gatewayScope(wsUrl);
+}
+
+export function sessionReloadCache(wsUrl: string) {
+  const owner = scope && gatewayScope(wsUrl);
+  const isCurrent = () => owner === scope;
+  return {
+    isCurrent,
+    seed: isCurrent() ? readReloadSessions() : [],
+    save(rows: readonly ChatSummary[]) {
+      if (isCurrent()) writeReloadCache("activeSessions", rows.filter(row => !row.archived).slice(0, 200));
+    },
+  };
 }
 
 export function readReloadCache(name: string): unknown {

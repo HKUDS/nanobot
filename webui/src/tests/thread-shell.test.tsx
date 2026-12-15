@@ -19,6 +19,7 @@ import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { ThreadTranscript } from "@/lib/thread-transcript";
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
+import { createSessionCatalog } from "@/lib/session-catalog";
 import { ClientProvider } from "@/providers/ClientProvider";
 import type {
   CliAppsPayload,
@@ -64,7 +65,7 @@ function makeClient() {
     }
     return lifecycle.reconcileCanonicalCompletion(chatId, expectedRunGeneration, completedTurnIds, snapshot);
   });
-  return {
+  const client = {
     get status() {
       return status;
     },
@@ -103,7 +104,7 @@ function makeClient() {
         errorHandlers.delete(handler);
       };
     },
-    setChannelSessions: vi.fn(),
+    requestMutation: vi.fn(),
     onSessionsChanged: () => () => {},
     onSessionUpdate: (handler: (chatId: string, scope?: string) => void) => {
       sessionUpdateHandlers.add(handler);
@@ -136,6 +137,7 @@ function makeClient() {
     close: vi.fn(),
     updateUrl: vi.fn(),
   };
+  return Object.assign(client, { sessionCatalog: createSessionCatalog(client, lifecycle.preferenceScope) });
 }
 
 function wrap(

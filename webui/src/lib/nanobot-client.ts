@@ -6,7 +6,6 @@ import { decodeNotification } from "../../../packages/client-events/notification
 import type {
   ActiveDialogueIntent,
   ActiveDialogueRow,
-  ChatSummary,
   ConnectionStatus,
   InboundEvent,
   Outbound,
@@ -22,6 +21,7 @@ import type {
 import { webuiThreadCache } from "./webui-thread-cache";
 import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
 import { createHostWebSocket } from "./runtime";
+import { createSessionCatalog } from "./session-catalog";
 import { isChannelChatAlias } from "./session-identity";
 import { createSubagentTaskStore } from "./subagent-task-store";
 import {
@@ -304,7 +304,7 @@ export class NanobotClient {
   private knownChats = new Set<string>();
   /** Temporary chats are connection-owned and intentionally not reattached. */
   private temporaryChatIds = new Set<string>();
-  private sessionKeysByAlias = new Map<string, string>();
+  readonly sessionCatalog: ReturnType<typeof createSessionCatalog>;
   private readonly runs = new ClientRunLedger();
   readonly subagentTasks = createSubagentTaskStore(this);
   readonly runStore: Pick<ClientRunLedger, "subscribe" | "getSnapshot" | "subscribeActive" | "getActiveSnapshot"> = this.runs;
@@ -335,6 +335,7 @@ export class NanobotClient {
     this.maxFrameBytes = this.normalizeMaxFrameBytes(options.maxFrameBytes);
     this.socketFactory = options.socketFactory ?? createDefaultSocket;
     this.currentUrl = options.url;
+    this.sessionCatalog = createSessionCatalog(this, options.url);
   }
 
   get status(): ConnectionStatus {
@@ -345,15 +346,8 @@ export class NanobotClient {
     return this.readyChatId;
   }
 
-  /** Channel aliases are scoped to this client's session list, never decoded. */
-  setChannelSessions(sessions: readonly ChatSummary[]): void {
-    this.sessionKeysByAlias = new Map(sessions
-      .filter(({ kind }) => kind === "channel")
-      .map(({ chatId, key }) => [chatId, key]));
-  }
-
   sessionKeyForChat(chatId: string): string | null {
-    return isChannelChatAlias(chatId) ? this.sessionKeysByAlias.get(chatId) ?? null : `websocket:${chatId}`;
+    return this.sessionCatalog.sessionKeyForChat(chatId);
   }
 
   /** Stable browser preference namespace without authentication or query parameters. */
@@ -1284,7 +1278,7 @@ export class NanobotClient {
       if ((parsed.event === "turn_end" || parsed.event === "recovery_state")
         && (this.knownChats.has(correlatedChatId) || this.temporaryChatIds.has(correlatedChatId))) {
         const channelSession = isChannelChatAlias(correlatedChatId);
-        const sessionKey = this.sessionKeysByAlias.get(correlatedChatId);
+        const sessionKey = channelSession ? this.sessionKeyForChat(correlatedChatId) : null;
         if (!channelSession || sessionKey) {
           for (const handler of this.taskNoticeHandlers) {
             // Optional browser features must not interrupt delivery or cleanup.

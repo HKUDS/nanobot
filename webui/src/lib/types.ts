@@ -1,5 +1,9 @@
 import type { ContextCompaction, NotificationEvent, RecoveryState, RetryStatus as WireRetryStatus } from "../../../packages/client-events/notifications";
+import type { CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceScopePayload } from "../../../packages/client-core/sessions";
 export type { RecoveryState } from "../../../packages/client-events/notifications";
+export type {
+  ChatSummary, CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceAccessMode, WorkspaceScopePayload,
+} from "../../../packages/client-core/sessions";
 
 type Role = "user" | "assistant" | "tool" | "system";
 
@@ -254,12 +258,6 @@ export interface SessionMention {
   title: string;
 }
 
-/** Stable public handle returned by the session-list endpoint. */
-export interface SessionHandle {
-  id: string;
-  name: string;
-}
-
 interface UISessionMessage {
   message_id: string;
   session: SessionHandle;
@@ -484,14 +482,6 @@ export interface UIFileEdit {
   turn_diff?: { added: number; deleted: number; diff?: UIFileDiff } | null;
 }
 
-export type CodexFastMode = boolean | "ultrafast";
-
-export interface SessionModelOptions {
-  /** Null explicitly inherits the preset/provider value. */
-  reasoning_effort: string | null;
-  codex_fast_mode: CodexFastMode | null;
-}
-
 export interface ModelOptionsCapability {
   reasoning_effort: { default: string | null; values: string[] };
   codex_fast_mode?: { default: CodexFastMode; ultrafast_supported?: boolean };
@@ -516,53 +506,7 @@ export interface ActiveDialogueIntent {
   pinned?: boolean;
 }
 
-export interface ChatSummary {
-  archived?: boolean;
-  kind?: "channel";
-  channelPlatformEnabled?: boolean;
-  /** Canonical persisted key for HTTP, routing, and caches. */
-  key: string;
-  channel: string;
-  /** WebSocket address: native chat ID or a server-issued opaque channel alias. */
-  chatId: string;
-  createdAt: string | null;
-  updatedAt: string | null;
-  /** Latest visible message or display thread activity; never a visit or metadata write. */
-  conversationActivityMs?: number | null;
-  title?: string;
-  preview: string;
-  /** Model preset persisted for this session; null means it still follows the global default. */
-  modelPreset?: string | null;
-  modelOptions?: SessionModelOptions;
-  /** Unix epoch seconds when this session currently has a turn in flight. */
-  runStartedAt?: number | null;
-  /** Durable recovery state that needs attention after an interrupted turn. */
-  recoveryState?: RecoveryState | null;
-  workspaceScope?: WorkspaceScopePayload | null;
-  /** Persisted sessions keep their project; only unpersisted drafts can change it. */
-  projectLocked?: boolean;
-  /** Stable, server-owned @handle for this session. */
-  handle?: SessionHandle | null;
-}
-
-export type WorkspaceAccessMode = "restricted" | "full";
 export type WebuiDefaultAccessMode = "default" | "full";
-
-export interface WorkspaceScopePayload {
-  project_path: string;
-  project_name?: string;
-  access_mode: WorkspaceAccessMode;
-  restrict_to_workspace?: boolean;
-  sandbox_status?: {
-    restrict_to_workspace: boolean;
-    workspace_root: string;
-    level: string;
-    enforced: boolean;
-    provider: string;
-    provider_label: string;
-    summary: string;
-  };
-}
 
 export interface ProjectDirectory {
   name: string;
