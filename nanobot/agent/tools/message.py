@@ -23,7 +23,7 @@ from nanobot.security.workspace_access import current_tool_workspace
 class MessageReplyReceipt:
     target: tuple[str, str] | None
     input_ids: tuple[str, ...]
-    sent_texts: set[str] = field(default_factory=set)
+    sent_texts: list[str] = field(default_factory=list)
 
 
 _CURRENT_REPLY: ContextVar[MessageReplyReceipt | None] = ContextVar("message_reply", default=None)
@@ -253,7 +253,7 @@ class MessageTool(Tool):
         try:
             await self._send_callback(msg)
             if receipt is not None and receipt.target == (channel, chat_id):
-                receipt.sent_texts.add(content)
+                receipt.sent_texts.append(content)
             media_info = f" with {len(media)} attachments" if media else ""
             button_info = (
                 f" with {sum(len(row) for row in button_rows)} button(s)"

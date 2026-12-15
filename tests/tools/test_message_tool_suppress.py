@@ -69,6 +69,24 @@ class TestMessageToolSuppressLogic:
             assert not session.metadata.get("_stopped_at_iteration_limit")
             assert all(m.get("role") != "assistant" or m.get("tool_calls") for m in session.messages)
 
+    @pytest.mark.parametrize("same_batch", [False, True])
+    async def test_progress_does_not_skip_budget_finalization(self, tmp_path, same_batch):
+        loop = _make_loop(tmp_path)
+        send = AsyncMock()
+        loop.tools.get("message").set_send_callback(send)
+        (tmp_path / "sales.txt").write_text("Sales fell 20%.")
+        progress = ToolCallRequest(id="p", name="message", arguments={"content": "Working"})
+        read = ToolCallRequest(id="r", name="read_file", arguments={"path": "sales.txt"})
+        batches = [[progress, read]] if same_batch else [[progress], [read]]
+        loop.settings_store.update(max_tool_iterations=len(batches))
+        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            *(LLMResponse(content=None, tool_calls=batch) for batch in batches),
+            LLMResponse(content="Sales fell 20%."),
+        ])
+        result = await loop._process_message(InboundMessage("telegram", "user", "123", "Analyze"))
+        send.assert_awaited_once()
+        assert result is not None and result.content == "Sales fell 20%."
+
     @pytest.mark.parametrize("streaming", [False, True])
     @pytest.mark.parametrize("answer", ["Report", "Repo", "Report ready. Sales fell 20%.", "Sales fell 20%."])
     async def test_only_exact_echo_is_suppressed(self, tmp_path, streaming, answer):

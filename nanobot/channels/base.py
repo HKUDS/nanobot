@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -61,7 +62,7 @@ class BaseChannel(ABC):
         self.logger = logger.bind(channel=self.name)
         self.bus = bus
         self._settings_store: SettingsStore | None = None
-        self._reply_images: dict[tuple[str, str | None], ReplyImageStream] = {}
+        self._reply_images: defaultdict[tuple[str, str | None], ReplyImageStream] = defaultdict(ReplyImageStream)
         self._running = False
 
     async def transcribe_audio(self, file_path: str | Path) -> str:

@@ -608,7 +608,7 @@ class AgentRunner:
 
         response_input_ids: tuple[str, ...] = ()
         iteration = -1
-        unread_tool_results = False
+        last_batch: Literal["sent", "pending"] | None = None
         followup_requested = False
         while (
             iteration + 1 < spec.max_iterations
@@ -616,7 +616,7 @@ class AgentRunner:
             or await self._continuation_prompt(spec) is not None
         ):
             iteration += 1
-            unread_tool_results = False
+            last_batch = None
             # A response boundary already admitted its follow-up request. Do not
             # reread continuation state for that same decision at loop entry.
             followup_requested = False
@@ -783,7 +783,8 @@ class AgentRunner:
                         compacted_tool_results=request_state.compacted_tool_results,
                         on_settled=settle_tool_results,
                     )
-                unread_tool_results = bool(context.tool_results)
+                if context.tool_results:
+                    last_batch = "sent" if len(receipt.sent_texts) == len(response.tool_calls) else "pending"
                 sent_texts.update(receipt.sent_texts)
                 empty_content_retries = 0
                 length_recovery.reset()
@@ -799,13 +800,12 @@ class AgentRunner:
 
             clean = hook.finalize_content(context, response.content)
             recovered_text = length_recovery.recovered_text
-            has_recovered_text = bool(recovered_text)
+            has_answer = bool(recovered_text or sent_texts)
             if (
                 response.finish_reason
                 not in {"error", "length", "refusal", "content_filter"}
                 and is_blank_text(clean)
-                and not sent_texts
-                and not has_recovered_text
+                and not has_answer
             ):
                 empty_content_retries += 1
                 if empty_content_retries < _MAX_EMPTY_RETRIES:
@@ -948,7 +948,7 @@ class AgentRunner:
             # If injections are found we keep the stream alive (resuming=True)
             # so streaming channels don't prematurely finalize the card.
             normal_response = (
-                (assistant_message is not None or sent_texts or has_recovered_text)
+                (assistant_message is not None or has_answer)
                 and response.finish_reason not in {"error", "length", "refusal", "content_filter"}
             )
             ordinary_budget_remaining = iteration + 1 < spec.max_iterations
@@ -993,13 +993,7 @@ class AgentRunner:
                     continue
                 failure_error_kind = kind
                 break
-            if is_blank_text(clean) and not sent_texts:
-                if has_recovered_text:
-                    final_content = recovered_text
-                    context.final_content = final_content
-                    context.stop_reason = stop_reason
-                    await hook.after_iteration(context)
-                    break
+            if is_blank_text(clean) and not has_answer:
                 final_content = None
                 stop_reason = "empty_final_response"
                 error = stop_reason
@@ -1024,14 +1018,15 @@ class AgentRunner:
             break
         else:
             await end_length_segment(interrupted=False)
-            stop_reason = "completed" if sent_texts else "max_iterations"
+            # An earlier progress message cannot answer a later tool result.
+            stop_reason = "completed" if last_batch == "sent" else "max_iterations"
             # Once a goal allowed tool work beyond the ordinary budget, its
             # closure deserves an answer, not a claim that work is unfinished.
             goal_overrun = iteration + 1 > spec.max_iterations
             terminal_content = None
-            if not sent_texts:
+            if stop_reason == "max_iterations":
                 handoff = spec.finalize_on_max_iterations == "handoff"
-                if spec.finalize_on_max_iterations is True or (handoff and unread_tool_results):
+                if spec.finalize_on_max_iterations is True or (handoff and last_batch == "pending"):
                     terminal_content, usage, finalization_failure = await self._try_finalize_after_max_iterations(
                         spec,
                         hook,

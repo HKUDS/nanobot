@@ -39,6 +39,7 @@ from nanobot.channels.contracts import (
     resolve_channel_action_target,
 )
 from nanobot.channels.outbox import RETRY_SECONDS, DeliveryOutbox
+from nanobot.channels.reply_images import is_reply
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import command_result
 from nanobot.config.live_settings import SettingsStore
@@ -854,14 +855,11 @@ class ChannelManager:
                     await channel.send_batch(batch)
                 return
             # Render once, in destination order, not on every transport retry.
-            parts = (msg,)
-            if isinstance(msg.event, StreamDeltaEvent | StreamEndEvent | StreamedResponseEvent) or (
-                msg.event is None and "response_input_ids" in msg.metadata
-            ):
-                parts = await channel.prepare_reply(
+            if is_reply(msg):
+                batch = await channel.prepare_reply(
                     msg, workspace=self.config.workspace_path, media_dir=self._data_dir / "media",
                 )
-            for part in parts:
+            for part in batch:
                 if part.delivery_id is not None:
                     # Acquire before claiming: queued cancellation must remain pending.
                     async with self._outbound_sends:
