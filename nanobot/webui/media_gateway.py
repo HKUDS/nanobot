@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
+import os
 import secrets
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from cryptography.fernet import Fernet, InvalidToken
 from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
 
@@ -40,6 +43,9 @@ class WebUIMediaGateway:
         self.logger = logger
         self._media_dir: Callable[[str | None], Path] = media_dir or _default_media_dir
         self.secret = secret or secrets.token_bytes(32)
+        self._documents = (
+            Fernet(Fernet.generate_key()) if os.getenv("NANOBOT_DESKTOP_DOCUMENTS") == "1" else None
+        )
 
     def serve_signed_media(
         self,
@@ -58,13 +64,40 @@ class WebUIMediaGateway:
             scope_for_session=scope_for_session,
         )
 
-    def sign_or_stage_media_path(self, path: Path) -> dict[str, str] | None:
+    def sign_or_stage_media_path(self, path: Path, *, session_key: str = "") -> dict[str, str] | None:
+        documents = self._documents
+
+        def ticket(source: Path, info: os.stat_result) -> str:
+            assert documents is not None
+            ref = json.dumps([session_key, str(source), info.st_dev, info.st_ino], ensure_ascii=False)
+            return documents.encrypt(ref.encode()).decode("ascii")
+
         return sign_or_stage_media_path(
             path,
             secret=self.secret,
             media_dir=self._media_dir,
             logger=self.logger,
+            document_ticket=ticket if documents and session_key else None,
         )
+
+    def resolve_document(
+        self, ticket: str, scope_for_session: Callable[[str], WorkspaceScope | None],
+    ) -> Path | None:
+        """Recheck the original file and current project without a path cache or a second download."""
+        if not self._documents or not ticket:
+            return None
+        try:
+            session_key, raw, device, inode = json.loads(self._documents.decrypt(ticket))
+            scope = scope_for_session(session_key)
+            source = Path(raw)
+            if not scope or not source.is_relative_to(scope.project_path.resolve()):
+                return None
+            if source.resolve(strict=True) != source or not source.is_file():
+                return None
+            info = source.stat()
+            return source if (info.st_dev, info.st_ino) == (device, inode) else None
+        except (InvalidToken, OSError, ValueError, RuntimeError):
+            return None
 
     def rewrite_local_markdown_images(
         self,
@@ -79,10 +112,10 @@ class WebUIMediaGateway:
             sign_path=self.sign_or_stage_media_path,
         )
 
-    def augment_transcript_media(self, paths: list[str]) -> list[dict[str, Any]]:
+    def augment_transcript_media(self, paths: list[str], *, session_key: str = "") -> list[dict[str, Any]]:
         return signed_media_attachments(
             paths,
-            sign_path=self.sign_or_stage_media_path,
+            sign_path=lambda path: self.sign_or_stage_media_path(path, session_key=session_key),
         )
 
     def local_attachment_url(self, path: str, *, session_key: str) -> str:

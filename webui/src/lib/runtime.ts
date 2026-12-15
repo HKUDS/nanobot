@@ -52,7 +52,10 @@ type HostSocketBridge = Required<Pick<
 declare global {
   interface Window {
     nanobotHost?: NanobotHostApi;
-    webkit?: { messageHandlers?: { nanobotTitlebarDrag?: { postMessage(value: null): void } } };
+    webkit?: { messageHandlers?: {
+      nanobotTitlebarDrag?: { postMessage(value: null): void };
+      nanobotDocument?: { postMessage(ticket: string): Promise<boolean> };
+    } };
   }
 }
 

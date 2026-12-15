@@ -572,6 +572,17 @@ class GatewayHTTPHandler:
             ])
         if got == "/api/remote-instances":
             return await self._read_remote_instances(connection, request)
+        if got == "/api/webui/local-document":
+            if not self._allow_local_access(connection, request.headers):
+                return _http_error(403, "Local access required")
+            secret = self.config.token_issue_secret.strip() or self.config.token.strip()
+            if not secret or not _issue_route_secret_matches(request.headers, secret):
+                return _http_error(401, "Unauthorized")
+            ticket = _case_insensitive_header(request.headers, "X-Nanobot-Document")
+            path = await asyncio.to_thread(self.media.resolve_document, ticket, self._media_scope_for_session)
+            if path is None:
+                return _http_error(404, "Document unavailable")
+            return _http_json_response({"path": str(path)}, extra_headers=_NO_STORE_HEADERS)
         if self.config.token_issue_path:
             issue_expected = _normalize_config_path(self.config.token_issue_path)
             if got == issue_expected:
@@ -618,8 +629,8 @@ class GatewayHTTPHandler:
 
         return connection.respond(404, "Not Found")
 
-    def _allow_remote_instances(self, connection: Any, headers: Any) -> bool:
-        # A public/reverse-proxied WebUI must not gain access to host SSH credentials.
+    def _allow_local_access(self, connection: Any, headers: Any) -> bool:
+        # A public/reverse-proxied WebUI must not gain local desktop or SSH access.
         if not (_is_loopback_host(self.config.host)
                 and _is_local_browser_request(connection, headers)):
             return False
@@ -634,7 +645,7 @@ class GatewayHTTPHandler:
     async def _read_remote_instances(self, connection: Any, request: WsRequest) -> Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
-        if not self._allow_remote_instances(connection, request.headers):
+        if not self._allow_local_access(connection, request.headers):
             return _http_error(403, "remote_connections_local_only")
         parsed = urlsplit(request.path)
         try:
@@ -661,7 +672,7 @@ class GatewayHTTPHandler:
 
         from nanobot.webui.remote_ssh import RemoteError
 
-        if not self._allow_remote_instances(connection, headers):
+        if not self._allow_local_access(connection, headers):
             return MutationResult.failure(403, "remote_connections_local_only")
         try:
             return MutationResult.success(await self.remote_instances.action(action, payload))
@@ -1329,7 +1340,7 @@ class GatewayHTTPHandler:
         data = build_webui_thread_response(
             decoded_key, history=history, include_model_requests=include_model_requests,
             augment_user_media=lambda paths, local: self.media.augment_transcript_user_media(paths, local, session_key=decoded_key),
-            augment_assistant_media=self.media.augment_transcript_media,
+            augment_assistant_media=lambda paths: self.media.augment_transcript_media(paths, session_key=decoded_key),
             augment_assistant_text=lambda text: self.media.rewrite_local_markdown_images(
                 text,
                 workspace_path=scope.project_path,
