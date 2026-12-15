@@ -14,7 +14,6 @@ const expectedChannels = [
   "linear",
   "matrix",
   "mattermost",
-  "mochat",
   "msteams",
   "napcat",
   "qq",

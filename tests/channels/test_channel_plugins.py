@@ -2649,9 +2649,7 @@ def test_optional_dependency_metadata_for_enable():
     for dep_name in (
         "dingtalk-stream",
         "lark-oapi",
-        "msgpack",
         "python-telegram-bot",
-        "python-socketio",
         "qq-botpy",
         "slack-sdk",
         "slackify-markdown",
@@ -2687,7 +2685,6 @@ def test_optional_dependency_metadata_for_enable():
         "feishu",
         "linear",
         "matrix",
-        "mochat",
         "msteams",
         "napcat",
         "qq",
@@ -2708,10 +2705,6 @@ def test_optional_dependency_metadata_for_enable():
             "aiohttp>=3.9.0,<4.0.0",
             "mistune>=3.0.0,<4.0.0",
             "nh3>=0.2.17,<1.0.0",
-        ),
-        "mochat": (
-            "python-socketio>=5.16.0,<6.0.0",
-            "msgpack>=1.1.0,<2.0.0",
         ),
         "msteams": ("PyJWT>=2.0,<3.0", "cryptography>=41.0"),
         "napcat": ("aiohttp>=3.9.0,<4.0.0",),

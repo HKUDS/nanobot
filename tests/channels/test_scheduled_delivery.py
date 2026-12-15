@@ -435,7 +435,7 @@ async def test_scheduled_delivery_security_invariants_and_unavailable_adapters(t
     adapter_names = (
         "whatsapp", "telegram", "discord", "slack", "matrix", "mattermost", "feishu",
         "qq", "wecom", "weixin", "napcat", "msteams", "linear", "signal", "dingtalk",
-        "mochat", "email",
+        "email",
     )
     for name in adapter_names:
         with monkeypatch.context() as mp:
