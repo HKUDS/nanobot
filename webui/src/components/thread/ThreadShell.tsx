@@ -32,8 +32,6 @@ import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuo
 import type { QuoteSelection } from "./AssistantSelectionAction";
 import { QuoteHighlights, revealQuote } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
-import { Button } from "@/components/ui/button";
-import { LoadingRing } from "@/components/ui/loading-ring";
 import { ShakeBox } from "@/components/ui/motion-primitives";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
 import { ChatCreationCancelledError } from "@/lib/nanobot-client";
@@ -58,7 +56,7 @@ import { modelFailureLine, isImageRequestFailure, resolveModelRequestFailureCopy
 import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/ThreadViewport";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
 import { execSessionCommands } from "@/components/thread/activity/exec-session-model";
-import { useNanobotStream, type SendAttachment, type SendOptions } from "@/hooks/useNanobotStream";
+import { createSendingMessage, useNanobotStream, type SendAttachment, type SendOptions } from "@/hooks/useNanobotStream";
 import { useFilePreviewState, type FilePreviewState, type FilePreviewStore } from "@/hooks/useFilePreviewState";
 import {
   ApiError,
@@ -238,6 +236,7 @@ interface ThreadShellProps {
     workspaceScope?: WorkspaceScopePayload | null,
     initialMessage?: string,
     modelPreset?: string | null,
+    onAssigned?: (chatId: string) => void,
   ) => Promise<string | null>;
   pendingFirstMessage?: PendingFirstMessage & { id: string; chatId: string } | null;
   onPendingFirstMessageConsumed?: (id: string) => void;
@@ -289,6 +288,12 @@ interface PendingFirstMessage {
   content: string;
   images?: SendAttachment[];
   options?: SendOptions;
+}
+
+interface OpeningMessage extends PendingFirstMessage {
+  draftKey: string;
+  draft?: ComposerDraft;
+  prompt?: ReturnType<typeof createSendingMessage>;
 }
 
 interface InstalledSettingItemsOptions<Payload, Item> {
@@ -483,7 +488,7 @@ function ThreadShellContent({
       fetchWorkspaceDirectories(getToken(), path, query, showHidden, allowPartial),
     [getToken],
   );
-  const [openingMessage, setOpeningMessage] = useState<(PendingFirstMessage & { draftKey: string }) | null>(null);
+  const [openingMessage, setOpeningMessage] = useState<OpeningMessage | null>(null);
   const openingAttemptRef = useRef(0);
   const booting = openingMessage !== null;
   const [slashCommands, setSlashCommands] = useState<SlashCommand[]>([]);
@@ -585,9 +590,11 @@ function ThreadShellContent({
     return () => observer.disconnect();
   }, [alignSidebar, contextSidebarHost, sidebarOpen, inlineComposer, composerDestination, composerMount, composerSurface]);
   const filePreviewCloseTimerRef = useRef<number | null>(null);
-  const pendingFirstRef = useRef<(PendingFirstMessage & { draft?: ComposerDraft; draftKey: string }) | null>(null);
+  const pendingFirstRef = useRef<OpeningMessage | null>(null);
   const [restoredDraft, setRestoredDraft] = useState<{ chatId: string; revision: number } | null>(null);
   const [pendingFirstTargetChatId, setPendingFirstTargetChatId] = useState<string | null>(null);
+  // Navigation can render the assigned chat before the creation promise returns.
+  const [landingChatId, setLandingChatId] = useState<string | null>(null);
   useEffect(() => {
     setRestoredDraft((previous) => (previous && previous.chatId !== chatId ? null : previous));
     return () => {
@@ -654,8 +661,8 @@ function ThreadShellContent({
     streamChatId, undefined, false, handleTurnEnd, undefined, undefined,
     { key: historyKey, cache: messageCacheRef.current, temporary },
   );
-  const send = useCallback((content: string, images?: SendAttachment[], options?: SendOptions) => {
-    if (!options?.createLocalTrigger || !chatId) return sendToThread(content, images, options);
+  const send = useCallback((content: string, images?: SendAttachment[], options?: SendOptions, prompt?: OpeningMessage["prompt"]) => {
+    if (!options?.createLocalTrigger || !chatId) return sendToThread(content, images, options, prompt);
     const { workspaceScope, intent } = options;
     return { sideChannel: true as const, delivery: createLocalTrigger(client, chatId, content, { workspaceScope, intent }, notify) };
   }, [chatId, client, notify, sendToThread]);
@@ -869,7 +876,12 @@ function ThreadShellContent({
     chatId,
   ]);
 
-  const showHeroComposer = displayMessages.length === 0 && !initialHistoryLoading;
+  // Keep the preview out of history and the run ledger until the gateway assigns its chat.
+  const opening = !session && !openingHistoryKey && openingMessage?.draftKey === draftKey;
+  const landingChat = !!chatId && chatId === landingChatId;
+  const firstPrompt = opening || landingChat ? openingMessage?.prompt : undefined;
+  const viewportMessages = useMemo(() => firstPrompt ? [firstPrompt] : displayMessages, [firstPrompt, displayMessages]);
+  const showHeroComposer = viewportMessages.length === 0 && !initialHistoryLoading;
   const composerVariant = showHeroComposer ? emptyComposerVariant : "thread";
   // Hide the picker through the first-send handoff, before the saved session row arrives.
   const projectLocked = !session ? booting : session.projectLocked !== false
@@ -1165,7 +1177,7 @@ function ThreadShellContent({
     }
     pendingFirstRef.current = null;
     setPendingFirstTargetChatId(null);
-    const submitted = send(pending.content, pending.images, pending.options);
+    const submitted = send(pending.content, pending.images, pending.options, pending.prompt);
     if (submitted && !submitted.sideChannel) {
       activeViewportTurnByChatIdRef.current.set(chatId, submitted.turnId);
       setSubmittedViewportTurn({ chatId, turnId: submitted.turnId });
@@ -1255,12 +1267,16 @@ function ThreadShellContent({
       const delivery = new Promise<boolean>((resolve) => { finish = resolve; });
       const pending = {
         content, images, options: withWorkspaceScope(options), finish,
+        prompt: options?.createLocalTrigger ? undefined : createSendingMessage(content, images, options),
         draftKey, draft: activeDraftStore.get(draftKey, persistDraft),
       };
+      setLandingChatId(null);
       setOpeningMessage(pending);
       let newId;
       try {
-        newId = await onCreateChat?.(workspaceScope, options?.createLocalTrigger ? undefined : content, localModelPreset);
+        newId = await onCreateChat?.(
+          workspaceScope, pending.prompt ? content : undefined, localModelPreset, pending.prompt ? setLandingChatId : undefined,
+        );
       } catch (error: unknown) {
         if (attempt !== openingAttemptRef.current || error instanceof ChatCreationCancelledError) {
           return false;
@@ -1564,11 +1580,8 @@ function ThreadShellContent({
         imageInputBlocked={imageInputBlocked}
         onInspectImagePreset={inspectImagePreset}
         disabled={session ? !chatId || !!pendingWorkspaceScope || temporaryReadOnly : booting}
-        placeholder={temporaryReadOnly
-          ? t("temporaryChat.disconnectedPlaceholder")
-          : !session && booting
-            ? t(connectionOffline ? "thread.composer.waitingForConnection" : "thread.composer.placeholderOpening")
-            : undefined}
+        onCancelSend={opening ? cancelOpeningMessage : undefined}
+        placeholder={temporaryReadOnly ? t("temporaryChat.disconnectedPlaceholder") : undefined}
         inputAriaLabel={composerInputAriaLabel}
         targetPaneControl={composerTargetControl}
         isStreaming={turnActive}
@@ -1585,7 +1598,7 @@ function ThreadShellContent({
         onModelBadgeClick={modelBadge.needsSetup ? onOpenModelSettings : undefined}
         onManageModels={onOpenModelSettings}
         renderContextUsage={renderContextUsage}
-        variant={session ? composerVariant : "hero"}
+        variant={session || firstPrompt ? composerVariant : "hero"}
         surfaceRef={setComposerSurface}
         slashCommands={availableSlashCommands}
         onMentionSearch={requestMentionCatalogs}
@@ -1634,36 +1647,8 @@ function ThreadShellContent({
     </ShakeBox>
   );
 
-  const emptyState = !session && openingMessage?.draftKey === draftKey ? (
-    <div
-      role="status"
-      className={cn(
-        "mx-4 flex max-h-full w-full max-w-2xl flex-col gap-2 overflow-y-auto",
-        openingMessage.options?.createLocalTrigger ? "items-center" : "items-end",
-      )}
-    >
-      {!openingMessage.options?.createLocalTrigger ? (
-        <div className="max-w-full rounded-xl bg-muted px-4 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {openingMessage.content}
-          {openingMessage.images?.map(({ preview }, index) => (
-            <div key={index} className="text-sm">{preview.name || t("message.fileAttachment")}</div>
-          ))}
-        </div>
-      ) : null}
-      <span className="flex items-center gap-2 text-xs text-muted-foreground">
-        <LoadingRing className="size-3.5" />
-        <span>{t(connectionOffline ? "thread.composer.waitingForConnection" : "thread.composer.placeholderOpening")}</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={cancelOpeningMessage}
-          className="h-6 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground"
-        >
-          {t("common.cancel")}
-        </Button>
-      </span>
-    </div>
+  const emptyState = opening && openingMessage.options?.createLocalTrigger ? (
+    <span role="status" className="text-xs text-muted-foreground">{t("thread.composer.placeholderOpening")}</span>
   ) : initialHistoryLoading ? (
     <ThreadLoadingSkeleton />
   ) : (
@@ -1807,6 +1792,9 @@ function ThreadShellContent({
           <ThreadViewport
             ref={viewportRef}
             toastViewport={<ThreadToastViewport>
+              {opening && connectionOffline && (
+                <PersistentToast tone="info" message={t("thread.composer.waitingForConnection")} />
+              )}
               {promptNavigation.operation === "search" && promptNavigation.error && (
                 <PersistentToast tone="error" message={promptNavigation.error}
                   action={promptNavigation.searchRetryable ? { label: t("common.retry"), run: promptNavigation.retry } : undefined}
@@ -1847,12 +1835,13 @@ function ThreadShellContent({
                   )} />
               ) : null}
             </ThreadToastViewport>}
-            messages={displayMessages}
+            messages={viewportMessages}
             messagesKey={messagesKey}
+            fromWelcome={landingChat}
             navigation={promptNavigation}
             navigationFrame={navigationFrame}
-            temporary={temporary}
-            isStreaming={turnActive}
+            temporary={temporary || (opening && temporaryChatEnabled)}
+            isStreaming={firstPrompt ? !connectionOffline && !openingMessage?.options?.sideChannel : turnActive}
             runStartedAt={currentRunStartedAt}
             retryStatus={retryStatus}
             emptyState={emptyState}
@@ -1861,8 +1850,8 @@ function ThreadShellContent({
             onRetryInitial={refreshHistory}
             composer={inlineComposerHost}
             onComposerLayoutChange={alignSidebar}
-            activeTurnId={viewportTurnId}
-            submittedPromptTurnId={submittedViewportTurnId}
+            activeTurnId={firstPrompt?.turnId ?? viewportTurnId}
+            submittedPromptTurnId={firstPrompt?.turnId ?? submittedViewportTurnId}
             conversationKey={historyKey}
             conversationReady={messagesReady}
             showScrollToBottomButton={!!session}
