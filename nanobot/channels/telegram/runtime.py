@@ -1507,7 +1507,8 @@ class TelegramChannel(BaseChannel):
             return
         meta = metadata or {}
         int_chat_id = int(chat_id)
-        if stream_end or delta.strip():
+        # Tool-only iterations end a stream segment without producing a visible message.
+        if delta.strip() or (stream_end and not resuming and not merge_next):
             thread_id = meta.get("message_thread_id")
             if thread_id is None and meta.get("message_id"):
                 with suppress(ValueError, TypeError):

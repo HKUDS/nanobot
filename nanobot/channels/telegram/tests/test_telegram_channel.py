@@ -1718,7 +1718,10 @@ async def test_tool_hints_are_quiet_and_scoped_to_topic_and_turn() -> None:
         channel="telegram", chat_id="123", content="", event=ProgressEvent(), metadata={"message_thread_id": 1},
     ))
     await channel.send_reasoning_delta("123", "not a hint", {"message_thread_id": 1})
+    # Each tool-only model iteration ends its stream before the next tool starts.
+    await channel.send_delta("123", "", {"message_thread_id": 1}, stream_end=True, resuming=True)
     await hint("<three>")
+    await channel.send_delta("123", "", {"message_thread_id": 1}, stream_end=True, resuming=True, merge_next=True)
     assert not sent
     await channel.send_delta("123", "answer", {"message_thread_id": 1})
     assert [m["text"] for m in sent] == [
