@@ -1,5 +1,5 @@
 // Generated from webui/src/icons/svg/*.svg (16x16) and webui/src/icons/svg-24/*.svg (24x24).
-// See ./README.md for construction rules and the update pipeline.
+// See ICONS.md at the repository root for construction rules and update pipeline.
 import { createIcon } from "./factory";
 export type { IconComponent, IconProps } from "./factory";
 
