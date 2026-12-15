@@ -483,7 +483,7 @@ describe("reconnect across chat selection and transport generations", () => {
     fireEvent.keyDown(waitInput, { key: "Enter" });
 
     expect(onCreateWait).toHaveBeenCalledOnce();
-    expect(screen.getByText("Opening a new topic")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: /^Thinking\b/ })).toBeVisible();
 
     // Disconnect while chat creation is in flight: label updates and Cancel escapes cleanly.
     act(() => waitSockets[0].close());
@@ -531,8 +531,9 @@ describe("reconnect across chat selection and transport generations", () => {
     fireEvent.change(cancelInput, { target: { value: "Keep my draft" } });
     fireEvent.keyDown(cancelInput, { key: "Enter" });
 
-    expect(screen.getByText("Opening a new topic")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
     act(() => cancelSockets[0].close());
+    expect(screen.queryByRole("status", { name: /^Thinking\b/ })).not.toBeInTheDocument();
     expect(screen.getByText("Waiting for connection to restore…")).toBeInTheDocument();
 
     await act(async () => {

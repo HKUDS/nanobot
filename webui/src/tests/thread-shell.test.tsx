@@ -797,7 +797,8 @@ describe("ThreadShell", () => {
     expect(onCreateChat).toHaveBeenCalledTimes(1);
     view.rerender(shell("other"));
     view.rerender(shell(null));
-    expect(screen.getByRole("textbox")).toHaveValue("original first message");
+    expect(store.get("new:chat")?.text).toBe("original first message");
+    expect(screen.getByText("original first message")).toBeVisible();
     await act(async () => {
       view.rerender(shell("created"));
       completeCreate("created");
@@ -2230,7 +2231,7 @@ describe("ThreadShell", () => {
       expect(picker()).toBeEnabled();
       fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "start for real" } });
       fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-      expect(onCreateChat).toHaveBeenCalledWith(scope, "start for real", null);
+      expect(onCreateChat).toHaveBeenCalledWith(scope, "start for real", null, expect.any(Function));
       expect(picker()).not.toBeInTheDocument();
 
       await act(async () => { finishCreate(null); });

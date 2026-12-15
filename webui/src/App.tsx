@@ -1082,12 +1082,14 @@ function Shell({
     workspaceScope?: WorkspaceScopePayload | null,
     initialMessage?: string,
     modelPreset?: string | null,
+    onAssigned?: (chatId: string) => void,
   ) => {
     const visit = ++creationNavigation.current;
     try {
       const scope = workspaceScope ?? activeWorkspaceScope;
       const chatId = await createChat(scope, modelPreset, initialMessage);
       if (visit !== creationNavigation.current) return null;
+      onAssigned?.(chatId);
       const key = `websocket:${chatId}`;
       pendingCreatedSessionKeyRef.current = key;
       navigate({
@@ -1143,6 +1145,7 @@ function Shell({
       workspaceScope?: WorkspaceScopePayload | null,
       initialMessage?: string,
       modelPreset?: string | null,
+      onAssigned?: (chatId: string) => void,
     ) => {
       const visit = ++creationNavigation.current;
       const chatId = await client.newTemporaryChat();
@@ -1154,6 +1157,7 @@ function Shell({
         client.discardTemporaryChat(chatId);
         return null;
       }
+      onAssigned?.(chatId);
       const session = createTemporaryChatSession(chatId);
       const restrictedScope = workspaceScope
         ? normalizeWorkspaceScope(scopeWithAccessMode(workspaceScope, "restricted"))

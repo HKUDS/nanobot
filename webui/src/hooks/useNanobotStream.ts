@@ -81,6 +81,29 @@ export interface SendOptions {
   continueActiveTurn?: boolean;
 }
 
+export function createSendingMessage(content: string, images?: SendAttachment[], options?: SendOptions) {
+  const turnId = crypto.randomUUID();
+  return {
+    id: crypto.randomUUID(),
+    inputId: `user:${turnId}`,
+    role: "user",
+    content: options?.quotedContext ? formatQuotedUserMessage(content, options.quotedContext) : content,
+    turnId,
+    turnPhase: "user",
+    turnSeq: 0,
+    deliveryStatus: "sending",
+    createdAt: Date.now(),
+    ...(images?.length ? { media: images.map(({ preview }) => (
+      preview.kind === "video" && preview.url?.startsWith("data:")
+        ? { kind: preview.kind, name: preview.name }
+        : preview
+    )) } : {}),
+    ...(options?.cliApps?.length ? { cliApps: options.cliApps } : {}),
+    ...(options?.mcpPresets?.length ? { mcpPresets: options.mcpPresets } : {}),
+    ...(options?.sessionMentions?.length ? { sessionMentions: options.sessionMentions } : {}),
+  } satisfies UIMessage;
+}
+
 export interface SubmittedTurn {
   delivery?: Promise<void>;
   turnId: string;
@@ -197,6 +220,7 @@ export function useNanobotStream(
     content: string,
     images?: SendAttachment[],
     options?: SendOptions,
+    prepared?: ReturnType<typeof createSendingMessage>,
   ) => SubmittedTurn | null;
   recallTurn: (turnId: string) => void;
   transcribeAudio: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
@@ -1154,7 +1178,7 @@ export function useNanobotStream(
   ]);
 
   const send = useCallback(
-    (content: string, images?: SendAttachment[], options?: SendOptions) => {
+    (content: string, images?: SendAttachment[], options?: SendOptions, prepared?: ReturnType<typeof createSendingMessage>) => {
       if (!chatId) return null;
       const hasAttachments = !!images && images.length > 0;
       // Text is optional when files are attached — the agent will still see
@@ -1165,22 +1189,14 @@ export function useNanobotStream(
       const sideChannel = options?.sideChannel === true;
       const finalizeActiveTurn = options?.finalizeActiveTurn === true;
       const continueActiveTurn = options?.continueActiveTurn === true;
-      const outboundContent = options?.quotedContext
-        ? formatQuotedUserMessage(content, options.quotedContext)
-        : content;
+      const outgoing = prepared ?? createSendingMessage(content, images, options);
+      const { turnId, content: outboundContent } = outgoing;
       flushPendingStreamEvents();
       if (finalizeActiveTurn) {
         client.finishRunLocally(chatId);
         setRetryStatus(null);
       }
-      const turnId = crypto.randomUUID();
-      const userMessageId = crypto.randomUUID();
       if (sideChannel) transcriptRef.current.sideChannelTurnIds.add(turnId);
-      const previews = hasAttachments ? images!.map(({ preview }) => (
-        preview.kind === "video" && preview.url?.startsWith("data:")
-          ? { kind: preview.kind, name: preview.name }
-          : preview
-      )) : undefined;
       setMessages((prev) => {
         let projection = { ...transcriptRef.current.projection, messages: prev };
         if ((!sideChannel && !continueActiveTurn) || finalizeActiveTurn) {
@@ -1193,28 +1209,9 @@ export function useNanobotStream(
         }
         const base = finalizeActiveTurn ? finalizeStreamedTurn(prev) : prev;
         sendingTurnIdsRef.current.add(turnId);
-        const next: UIMessage[] = [
-          ...base,
-          {
-            id: userMessageId,
-            inputId: `user:${turnId}`,
-            role: "user" as const,
-            content: outboundContent,
-            turnId,
-            turnPhase: "user",
-            turnSeq: 0,
-            deliveryStatus: "sending" as const,
-            createdAt: Date.now(),
-            ...(previews ? { media: previews } : {}),
-            ...(options?.cliApps?.length ? { cliApps: options.cliApps } : {}),
-            ...(options?.mcpPresets?.length ? { mcpPresets: options.mcpPresets } : {}),
-            ...(options?.sessionMentions?.length
-              ? { sessionMentions: options.sessionMentions }
-              : {}),
-            },
-        ];
+        const next = [...base, outgoing];
         transcriptRef.current.projection = { ...projection, messages: next };
-        transcriptRef.current.registerInput(next[next.length - 1]);
+        transcriptRef.current.registerInput(outgoing);
         return next;
       });
       const wireMedia = hasAttachments ? images!.map((i) => i.media) : undefined;
