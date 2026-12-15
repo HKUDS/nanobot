@@ -727,22 +727,6 @@ def _image_block_data_url(block: Any, types: Any) -> str | None:
     return None
 
 
-def _mcp_image_tool_result(text_parts: list[str], artifacts: list[dict[str, Any]]) -> str:
-    payload: dict[str, Any] = {
-        "artifacts": artifacts,
-        "next_step": (
-            "These images were returned by an MCP tool and saved as local artifacts. "
-            "Call the message tool with the artifact 'path' values in the media "
-            "parameter to deliver the images to the user. Do not paste base64 or raw "
-            "paths into your reply unless the user asks for debug details."
-        ),
-    }
-    text = "\n".join(part for part in text_parts if part)
-    if text:
-        payload["text"] = text
-    return json.dumps(payload, ensure_ascii=False)
-
-
 class MCPTool(Tool):
     """A tool advertised through MCP discovery, independent of its transport."""
 
@@ -858,7 +842,9 @@ class MCPToolWrapper(_MCPWrapperBase, MCPTool):
             text_parts.append(str(block))
 
         if artifacts:
-            return _mcp_image_tool_result(text_parts, artifacts)
+            from nanobot.utils.artifacts import generated_image_tool_result
+
+            return generated_image_tool_result(artifacts, text="\n".join(part for part in text_parts if part))
         return "\n".join(text_parts) or "(no output)"
 
     def _store_image_block(

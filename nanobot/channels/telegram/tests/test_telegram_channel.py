@@ -16,6 +16,7 @@ from nanobot.bus.delivery import ChannelNotReadyError
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, outbound_message_for_event
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import RuntimeEventContext, TurnCompleted
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.telegram.manifest import SETUP_SPEC
 from nanobot.channels.telegram.runtime import (
@@ -38,6 +39,7 @@ from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults
 from nanobot.events import ContextCompactionEvent
+from nanobot.providers.base import LLMResponse
 
 
 class _FakeHTTPXRequest:
@@ -1551,6 +1553,101 @@ def test_is_allowed_legacy_sender_formats() -> None:
 
 
 @pytest.mark.asyncio
+async def test_private_topic_title_and_hint_only_turn(monkeypatch) -> None:
+    assert TelegramConfig().auto_topic_title is False
+    assert TelegramConfig().auto_topic_title_max_chars == 48
+    channel = _make_channel(auto_topic_title=True, auto_topic_title_max_chars=9)
+    bot = channel._app.bot
+    bot.edit_forum_topic = AsyncMock()
+    channel._start_typing = Mock()
+    channel._add_reaction = AsyncMock()
+    chat = {"type": "private", "id": 123}
+    user = {"id": 123, "is_bot": False, "first_name": "Alice"}
+
+    def incoming(message_id, **fields):
+        return telegram.Update.de_json({
+            "update_id": message_id, "message": {
+                "chat": chat, "from": user, "message_id": message_id, "message_thread_id": 7,
+                "date": 123, **fields,
+            },
+        }, bot=None)
+
+    created = incoming(7, forum_topic_created={"name": "New", "icon_color": 1, "is_name_implicit": True})
+    provider = AsyncMock()
+    provider.chat_stream_with_retry.return_value = LLMResponse("Chat setup guide")
+    running, finish = asyncio.Event(), asyncio.Event()
+
+    async def poll():
+        running.set()
+        await finish.wait()
+
+    monkeypatch.setattr(channel, "_run_app", poll)
+    task = asyncio.create_task(channel.start())
+    await running.wait()
+    try:
+        await channel._on_topic_update(created, None)
+        await channel._process_message_update(incoming(8, text="First request"))
+        await channel._process_message_update(incoming(9, text="Second request"))
+        msg = await channel.bus.consume_inbound()
+        ctx = RuntimeEventContext(msg.channel, msg.chat_id, msg.session_key, msg.metadata)
+        event = TurnCompleted(context=ctx, runtime=SimpleNamespace(model="active", provider=provider))
+        await channel.bus.publish_event(ProgressEvent(content="run", tool_hint=True), channel=msg.channel,
+                                        chat_id=msg.chat_id, metadata=msg.metadata)
+        await channel.bus.publish(event)
+        await asyncio.gather(*channel._title_tasks.values())
+        for _ in range(2):
+            outbound = await asyncio.wait_for(channel.bus.consume_outbound(), timeout=1)
+            await ChannelManager._send_once(channel, outbound)
+        assert [m["text"] for m in bot.sent_messages] == ["<blockquote expandable>run</blockquote>"]
+        assert provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]["content"] == "First request"
+        bot.edit_forum_topic.assert_awaited_once_with(chat_id=123, message_thread_id=7, name="Chat")
+        await channel.bus.publish(event)
+        await asyncio.sleep(0)
+        provider.chat_stream_with_retry.assert_awaited_once()
+    finally:
+        finish.set()
+        await task
+
+
+@pytest.mark.asyncio
+async def test_auto_topic_title_respects_manual_edits_and_group_topics() -> None:
+    channel = _make_channel(auto_topic_title=True)
+    channel._start_typing = Mock()
+    channel._add_reaction = AsyncMock()
+    bot = channel._app.bot
+    bot.edit_forum_topic = AsyncMock()
+    update = _make_telegram_update(chat_type="private", text="Name this")
+    update.message.message_thread_id = 7
+    update.message.forum_topic_created = SimpleNamespace(is_name_implicit=False)
+    await channel._on_topic_update(update, None)
+    assert not channel._pending_topics
+    update.message.forum_topic_created.is_name_implicit = True
+    update.message.chat.type = "supergroup"
+    await channel._on_topic_update(update, None)
+    assert not channel._pending_topics
+    update.message.chat.type = "private"
+    await channel._on_topic_update(update, None)
+    update.message.forum_topic_created = None
+    await channel._process_message_update(update)
+    msg = await channel.bus.consume_inbound()
+    ctx = RuntimeEventContext(msg.channel, msg.chat_id, msg.session_key, msg.metadata)
+    started = asyncio.Event()
+
+    async def generate(**kwargs):
+        started.set()
+        await asyncio.Event().wait()
+
+    provider = SimpleNamespace(chat_stream_with_retry=generate)
+    await channel._on_turn_completed(TurnCompleted(context=ctx, runtime=SimpleNamespace(model="m", provider=provider)))
+    await asyncio.wait_for(started.wait(), timeout=1)
+    update.message.forum_topic_edited = SimpleNamespace(name="My own title")
+    await channel._on_topic_update(update, None)
+    await asyncio.sleep(0)
+    bot.edit_forum_topic.assert_not_awaited()
+    assert not channel._title_tasks and not channel._pending_topics
+
+
+@pytest.mark.asyncio
 async def test_send_topic_routing_and_structured_tool_events() -> None:
     # Progress messages preserve message_thread_id.
     channel = _make_channel()
@@ -1564,6 +1661,7 @@ async def test_send_topic_routing_and_structured_tool_events() -> None:
         )
     )
     assert channel._app.bot.sent_messages[0]["message_thread_id"] == 42
+    assert channel._app.bot.sent_messages[0]["disable_notification"] is True
 
     # Structured tool start renders truncated expandable blockquote in topic with reply target.
     channel = _make_channel(reply_to_message=True)
@@ -1578,6 +1676,8 @@ async def test_send_topic_routing_and_structured_tool_events() -> None:
         metadata={"message_id": 10, "message_thread_id": 42},
     )
     await ChannelManager._send_once(channel, channel.prepare_tool_events(msg))
+    assert not channel._app.bot.sent_messages
+    await channel.send_delta("123", "", msg.metadata, stream_end=True)
 
     assert len(channel._app.bot.sent_messages) == 1
     sent = channel._app.bot.sent_messages[0]
@@ -1599,6 +1699,66 @@ async def test_send_topic_routing_and_structured_tool_events() -> None:
     )
     assert channel._app.bot.sent_messages[0]["message_thread_id"] == 42
     assert channel._app.bot.sent_messages[0]["reply_parameters"].message_id == 10
+
+
+@pytest.mark.asyncio
+async def test_tool_hints_are_quiet_and_scoped_to_topic_and_turn() -> None:
+    channel = _make_channel(reply_to_message=True)
+    sent = channel._app.bot.sent_messages
+
+    async def hint(text, topic=1, message=10):
+        await channel.send(OutboundMessage(
+            channel="telegram", chat_id="123", content=text, event=ProgressEvent(tool_hint=True),
+            metadata={"message_thread_id": topic, "message_id": message},
+        ))
+
+    await hint("one & two")
+    await hint("other", topic=2)
+    await ChannelManager._send_once(channel, OutboundMessage(
+        channel="telegram", chat_id="123", content="", event=ProgressEvent(), metadata={"message_thread_id": 1},
+    ))
+    await channel.send_reasoning_delta("123", "not a hint", {"message_thread_id": 1})
+    # Each tool-only model iteration ends its stream before the next tool starts.
+    await channel.send_delta("123", "", {"message_thread_id": 1}, stream_end=True, resuming=True)
+    await hint("<three>")
+    await channel.send_delta("123", "", {"message_thread_id": 1}, stream_end=True, resuming=True, merge_next=True)
+    assert not sent
+    await channel.send_delta("123", "answer", {"message_thread_id": 1})
+    assert [m["text"] for m in sent] == [
+        "<blockquote expandable>one &amp; two\n&lt;three&gt;</blockquote>", "answer",
+    ]
+    assert sent[0]["disable_notification"] and not sent[1].get("disable_notification")
+    await hint("next", topic=2, message=11)
+    await channel.send(OutboundMessage(channel="telegram", chat_id="123", content="done", metadata={"message_thread_id": 2}))
+    assert [m["text"] for m in sent[2:]] == [
+        "<blockquote expandable>other</blockquote>", "<blockquote expandable>next</blockquote>", "done",
+    ]
+    assert [m["reply_parameters"].message_id for m in sent[2:4]] == [10, 11]
+    assert all(m["message_thread_id"] == 2 for m in sent[2:])
+    assert not sent[-1].get("disable_notification")
+
+
+@pytest.mark.asyncio
+async def test_telegram_progress_silent_on_rich_and_plain_fallback_and_hint_overflow() -> None:
+    channel = _make_channel(rich_messages=True, coalesce_tool_hints=False)
+    bot = channel._app.bot
+    bot.do_api_request = AsyncMock()
+    msg = OutboundMessage(channel="telegram", chat_id="123", content="working", event=ProgressEvent(content="working"))
+    await channel.send(msg)
+    assert bot.do_api_request.await_args.kwargs["api_kwargs"]["disable_notification"] is True
+    bot.send_message = AsyncMock(side_effect=[telegram.error.BadRequest("parse"), None])
+    await channel.send(OutboundMessage(channel="telegram", chat_id="123", content="read", event=ProgressEvent(tool_hint=True)))
+    assert bot.send_message.await_count == 2
+    assert all(call.kwargs["disable_notification"] for call in bot.send_message.await_args_list)
+
+    channel = _make_channel()
+    await channel.send(OutboundMessage(
+        channel="telegram", chat_id="123", content="&" * 4096 + "<x>", event=ProgressEvent(tool_hint=True),
+    ))
+    await channel.send_delta("123", "", stream_end=True)
+    assert [m["text"] for m in channel._app.bot.sent_messages] == [
+        f"<blockquote expandable>{'&amp;' * 4096}</blockquote>", "<blockquote expandable>&lt;x&gt;</blockquote>",
+    ]
 
 
 @pytest.mark.asyncio

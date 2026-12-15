@@ -25,6 +25,7 @@ class AgentHookContext:
     tool_events: list[dict[str, str]] = field(default_factory=list)
     tool_batch_id: str | None = None
     streamed_content: bool = False
+    sent_texts: tuple[str, ...] = ()
     # Raw segments observed this round, retained only if its terminal response fails.
     streamed_content_parts: list[str] = field(default_factory=list, repr=False)
     streamed_reasoning: bool = False

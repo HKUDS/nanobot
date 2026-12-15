@@ -66,6 +66,23 @@
           "false": "關閉"
         }
       },
+      "coalesceToolHints": {
+        "label": "合併連續的工具呼叫提示",
+        "choices": {
+          "true": "開啟",
+          "false": "關閉"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "用 AI 自動為私聊話題命名",
+        "choices": {
+          "true": "開啟",
+          "false": "關閉"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "話題標題長度上限（1–128 個字元）"
+      },
       "streamEditInterval": {
         "label": "更新間隔（秒）"
       },

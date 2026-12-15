@@ -66,6 +66,23 @@
           "false": "Выкл"
         }
       },
+      "coalesceToolHints": {
+        "label": "Объединять подсказки о последовательных вызовах инструментов",
+        "choices": {
+          "true": "Вкл",
+          "false": "Выкл"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "Названия тем в личном чате от ИИ",
+        "choices": {
+          "true": "Вкл",
+          "false": "Выкл"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Максимальная длина названия (1–128 символов)"
+      },
       "streamEditInterval": {
         "label": "Интервал обновления (секунды)"
       },

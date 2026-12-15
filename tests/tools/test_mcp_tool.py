@@ -910,7 +910,7 @@ async def test_tool_wrapper_execute_image_blocks(tmp_path: Path) -> None:
     assert artifact["provider"] == "mcp:test"
     assert Path(artifact["path"]).is_file()
     assert _PNG_B64 not in result
-    assert "message tool" in payload["next_step"]
+    assert "![description](<markdown_path>)" in payload["next_step"]
 
     # Unstorable/corrupt base64 image yields explicit notice.
     invalid_dir = tmp_path / "invalid"

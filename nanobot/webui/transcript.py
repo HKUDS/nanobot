@@ -12,11 +12,16 @@ from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Mapping, NamedTuple, NotRequired, Sequence, TypedDict, cast
-from urllib.parse import unquote, urlparse
 
 from loguru import logger
 
 from nanobot.bus.events import INBOUND_META_LOCAL_MEDIA, INBOUND_META_TURN_ID
+from nanobot.channels.markdown_images import (
+    IMAGE_EXTENSIONS,
+    VIDEO_EXTENSIONS,
+    local_media_path,
+    project_markdown_images,
+)
 from nanobot.command.builtin import USER_SHELL_COMMAND
 from nanobot.runtime_context import public_history_message
 from nanobot.session.automation_turns import is_automation_kind
@@ -45,7 +50,6 @@ from nanobot.webui.history import (
     record_from_fact,
     turn_record_page,
 )
-from nanobot.webui.markdown_images import project_markdown_images
 from nanobot.webui.metadata import WEBUI_MESSAGE_SOURCE_METADATA_KEY, WEBUI_TURN_METADATA_KEY
 from nanobot.webui.session_identity import webui_session_key
 from nanobot.webui.transcript_replay import (
@@ -83,20 +87,6 @@ _MAX_TRANSCRIPT_PAGE_RECORDS = 4_000
 _MAX_TRANSCRIPT_PAGE_BYTES = 20 * 1024 * 1024
 _MAX_INLINE_TRACE_DETAIL_BYTES = 32 * 1024
 _WEBUI_TURN_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-_INLINE_MARKDOWN_IMAGE_EXTS: frozenset[str] = frozenset({
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".webp",
-    ".gif",
-    ".svg",
-})
-_INLINE_MARKDOWN_VIDEO_EXTS: frozenset[str] = frozenset({
-    ".mp4",
-    ".mov",
-    ".webm",
-})
-_INLINE_MARKDOWN_MEDIA_EXTS = _INLINE_MARKDOWN_IMAGE_EXTS | _INLINE_MARKDOWN_VIDEO_EXTS
 _TURN_DISPLAY_EVENTS: frozenset[str] = frozenset({
     "reasoning_delta",
     "reasoning_end",
@@ -154,27 +144,12 @@ def rewrite_local_markdown_images(
     *,
     workspace_path: Path,
     sign_path: Callable[[Path], Mapping[str, Any] | None],
+    media_dir: Path | None = None,
 ) -> str:
-    """Rewrite markdown media paths inside the workspace to signed WebUI media URLs."""
+    """Rewrite allowed Markdown destinations to signed WebUI media URLs."""
     def resolve_url(raw_url: str) -> str | None:
-        url = raw_url.strip()
-        if not url or url.startswith(("/api/media/", "#")):
-            return None
-        parsed = urlparse(url)
-        if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
-            return None
-        path_text = unquote(url)
-        if Path(path_text).suffix.lower() not in _INLINE_MARKDOWN_MEDIA_EXTS:
-            return None
-        candidate = Path(path_text).expanduser()
-        if not candidate.is_absolute():
-            candidate = workspace_path / candidate
-        try:
-            resolved = candidate.resolve(strict=False)
-            resolved.relative_to(workspace_path)
-        except (OSError, ValueError):
-            return None
-        if not resolved.is_file():
+        resolved = local_media_path(raw_url, workspace_path, media_dir, video=True)
+        if resolved is None:
             return None
         signed = sign_path(resolved)
         return str(signed.get("url")) if signed and signed.get("url") else None
@@ -184,9 +159,9 @@ def rewrite_local_markdown_images(
 
 def _media_kind_from_name(name: str) -> str:
     ext = Path(name).suffix.lower()
-    if ext in _INLINE_MARKDOWN_IMAGE_EXTS:
+    if ext in IMAGE_EXTENSIONS:
         return "image"
-    if ext in _INLINE_MARKDOWN_VIDEO_EXTS:
+    if ext in VIDEO_EXTENSIONS:
         return "video"
     return "file"
 

@@ -66,6 +66,23 @@
           "false": "כבוי"
         }
       },
+      "coalesceToolHints": {
+        "label": "איחוד הודעות רצופות על שימוש בכלים",
+        "choices": {
+          "true": "פעיל",
+          "false": "כבוי"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "כותרות לנושאים פרטיים בעזרת AI",
+        "choices": {
+          "true": "פעיל",
+          "false": "כבוי"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "אורך כותרת מרבי (1–128 תווים)"
+      },
       "streamEditInterval": {
         "label": "זמן בין עדכונים (שניות)"
       },

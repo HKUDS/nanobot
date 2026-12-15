@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -12,6 +13,7 @@ from loguru import logger
 from nanobot.bus.events import INBOUND_META_INPUT_ID, InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.reply_images import ReplyImageStream, prepare_reply_images
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import as_text_message
 from nanobot.config.live_settings import SettingsStore
@@ -60,6 +62,7 @@ class BaseChannel(ABC):
         self.logger = logger.bind(channel=self.name)
         self.bus = bus
         self._settings_store: SettingsStore | None = None
+        self._reply_images: defaultdict[tuple[str, str | None], ReplyImageStream] = defaultdict(ReplyImageStream)
         self._running = False
 
     async def transcribe_audio(self, file_path: str | Path) -> str:
@@ -156,6 +159,12 @@ class BaseChannel(ABC):
     def tool_hint_max_length(self) -> int:
         """Read the current hint limit when projecting structured tool activity."""
         return self._settings_store.current.tool_hint_max_length if self._settings_store is not None else 40
+
+    async def prepare_reply(
+        self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
+    ) -> tuple[OutboundMessage, ...]:
+        """Render local images as attachments unless the channel handles Markdown natively."""
+        return await prepare_reply_images(msg, self._reply_images, workspace, media_dir)
 
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
         """Project tool activity once before delivery; override for native UI.

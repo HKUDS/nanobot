@@ -709,10 +709,10 @@ class WebUIOutboundDelivery:
             )
             if delta:
                 buffered.chunks.append(delta)
-            full_text = "".join(buffered.chunks)
-            rewritten = await self._rewrite_markdown_images(full_text)
-            completed_text = rewritten
-            if delta or rewritten != full_text:
+            # Persist source Markdown so a restarted gateway can sign the images again.
+            completed_text = "".join(buffered.chunks)
+            rewritten = await self._rewrite_markdown_images(completed_text)
+            if delta or rewritten != completed_text:
                 payload["text"] = rewritten
         else:
             payload = {"event": "delta", "chat_id": chat_id, "text": delta}

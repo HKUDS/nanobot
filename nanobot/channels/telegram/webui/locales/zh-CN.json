@@ -66,6 +66,23 @@
           "false": "关闭"
         }
       },
+      "coalesceToolHints": {
+        "label": "合并连续的工具调用提示",
+        "choices": {
+          "true": "开启",
+          "false": "关闭"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "用 AI 自动为私聊话题命名",
+        "choices": {
+          "true": "开启",
+          "false": "关闭"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "话题标题长度上限（1–128 个字符）"
+      },
       "streamEditInterval": {
         "label": "更新间隔（秒）"
       },

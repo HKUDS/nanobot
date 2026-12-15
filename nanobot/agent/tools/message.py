@@ -3,7 +3,7 @@
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
@@ -23,7 +23,7 @@ from nanobot.security.workspace_access import current_tool_workspace
 class MessageReplyReceipt:
     target: tuple[str, str] | None
     input_ids: tuple[str, ...]
-    delivered: bool = False
+    sent_texts: list[str] = field(default_factory=list)
 
 
 _CURRENT_REPLY: ContextVar[MessageReplyReceipt | None] = ContextVar("message_reply", default=None)
@@ -57,10 +57,7 @@ def capture_message_reply(
         ),
         media=ArraySchema(
             StringSchema(""),
-            description=(
-                "Optional list of existing file paths to attach. "
-                "Use artifact paths returned by generate_image here when delivering generated images."
-            ),
+            description="Existing file paths to attach to this separate message.",
         ),
         buttons=ArraySchema(
             ArraySchema(StringSchema("Button label")),
@@ -125,8 +122,7 @@ class MessageTool(Tool):
         return (
             "Send separate messages requested by the user or task, optionally with attachments. "
             "For normal replies, including scheduled reminders and reports, answer directly; "
-            "the final reply is delivered to the current chat automatically. "
-            "Use this tool to deliver generated images via media."
+            "the final reply is delivered to the current chat automatically."
         )
 
     def _resolve_media(self, media: list[str]) -> list[str]:
@@ -257,7 +253,7 @@ class MessageTool(Tool):
         try:
             await self._send_callback(msg)
             if receipt is not None and receipt.target == (channel, chat_id):
-                receipt.delivered = True
+                receipt.sent_texts.append(content)
             media_info = f" with {len(media)} attachments" if media else ""
             button_info = (
                 f" with {sum(len(row) for row in button_rows)} button(s)"

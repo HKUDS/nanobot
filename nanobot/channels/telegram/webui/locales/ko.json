@@ -66,6 +66,23 @@
           "false": "끄기"
         }
       },
+      "coalesceToolHints": {
+        "label": "연속된 도구 실행 알림 합치기",
+        "choices": {
+          "true": "켜기",
+          "false": "끄기"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "AI로 개인 채팅 주제 제목 생성",
+        "choices": {
+          "true": "켜기",
+          "false": "끄기"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "주제 제목 최대 길이(1~128자)"
+      },
       "streamEditInterval": {
         "label": "갱신 간격(초)"
       },

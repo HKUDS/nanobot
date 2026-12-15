@@ -1153,6 +1153,12 @@ class WebSocketChannel(BaseChannel):
     async def send_batch(self, messages: Sequence[OutboundMessage]) -> None:
         await self._outbound.deliver(messages)
 
+    async def prepare_reply(
+        self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
+    ) -> tuple[OutboundMessage, ...]:
+        # WebUI signs image destinations in place for live replies and transcript replay.
+        return (msg,)
+
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
         return msg
 
