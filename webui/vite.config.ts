@@ -247,8 +247,10 @@ export default defineConfig(({ mode }) => {
       ],
       coverage: {
         provider: "v8",
-        include: ["src/**/*.{ts,tsx}"],
-        exclude: ["src/tests/**", "src/dev/**", "src/**/*.d.ts"],
+        // With external sources, V8 matches absolute paths rather than paths relative to webui.
+        allowExternal: true,
+        include: ["**/webui/src/**/*.{ts,tsx}", "**/packages/client-core/**/*.ts"],
+        exclude: ["**/webui/src/tests/**", "**/webui/src/dev/**", "**/*.d.ts"],
         reporter: ["text", "json-summary"],
         thresholds: {
           statements: 85,

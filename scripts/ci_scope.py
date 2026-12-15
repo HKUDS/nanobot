@@ -62,6 +62,7 @@ RULES = (
     (("scripts/check_client_import_boundaries.*",), WEBUI | TUI, "shared client import boundary checker"),
     (("nanobot/command/locales/*.json",), PYTHON | WEBUI | TUI | DOCKER, "shared slash command translations"),
     (("packages/client-events/*",), WEBUI | TUI | DOCKER, "shared client event protocol"),
+    (("packages/client-core/*",), WEBUI | DOCKER, "client core"),
     (("webui/browser/*.spec.ts", "webui/test-timings.json"), WEBUI,
      "Playwright tests or shard weights; not production bundle inputs"),
     (("webui/*", "nanobot/channels/*/webui/*", "nanobot/channels/*/tests/webui/*"),

@@ -95,6 +95,7 @@ IGNORED_NON_PYTHON_PATTERNS = (
     "webui/*",
     "tui/*",
     "packages/client-events/*",
+    "packages/client-core/*",
     "nanobot/channels/*/webui/*",
     "nanobot/channels/*/tests/webui/*",
     "tests/fixtures/sigstore/README.md",

@@ -13,6 +13,7 @@ interface TurnRecord {
 }
 
 interface ChatRecord {
+  snapshot: RunState;
   generation: number;
   latestTurnId: string | null;
   effectiveStartedAt: number | null;
@@ -45,6 +46,7 @@ export type RunObservation = Readonly<{
   turnId: string | null;
   systemCommand?: boolean;
   lifecycleSignal?: boolean;
+  goalState?: GoalState;
 }> & (
   | { kind: "admission" | "input"; owner?: { turnId: string; startedAt?: number } }
   | { kind: "status"; activity: "running" | "idle"; startedAt?: number }
@@ -72,12 +74,32 @@ interface ObservationResult {
   effects: readonly RunEffect[];
 }
 
-export interface RunState {
+export type GoalState = Readonly<{
+  active: boolean;
+  status?: "active" | "blocked";
+  ui_summary?: string;
+  objective?: string;
+  recap?: string;
+}>;
+
+export type RunState = Readonly<{
   active: boolean;
   generation: number;
   latestTurnId: string | null;
   startedAt: number | null;
   unsettled: boolean;
+  goalState?: GoalState;
+}>;
+
+const IDLE: RunState = Object.freeze({
+  active: false, generation: 0, latestTurnId: null, startedAt: null, unsettled: false,
+});
+
+type ActivityListener = (chatId: string, active: boolean) => void;
+
+function sameGoal(a?: GoalState, b?: GoalState): boolean {
+  return a === b || (a !== undefined && b !== undefined && a.active === b.active && a.status === b.status
+    && a.ui_summary === b.ui_summary && a.objective === b.objective && a.recap === b.recap);
 }
 
 const COMPLETED_TURN_FENCE_MAX = 256;
@@ -85,16 +107,31 @@ const COMPLETED_TURN_FENCE_MAX = 256;
 export class ClientRunLedger {
   private chats = new Map<string, ChatRecord>();
 
-  view(chatId: string): RunState {
-    const chat = this.chats.get(chatId);
-    return {
-      active: chat?.anonymousActive === true || chat?.effectiveStartedAt != null || this.hasOpenTurn(chat),
-      generation: chat?.generation ?? 0,
-      latestTurnId: chat?.latestTurnId ?? null,
-      startedAt: chat?.effectiveStartedAt ?? null,
-      unsettled: this.hasOpenTurn(chat),
+  private listeners = new Map<string, Set<() => void>>();
+  private activeListeners = new Set<ActivityListener>();
+  private activeIds: readonly string[] = Object.freeze([]);
+
+  getSnapshot(chatId: string | null): RunState {
+    return chatId ? this.chats.get(chatId)?.snapshot ?? IDLE : IDLE;
+  }
+
+  subscribe(chatId: string | null, notify: () => void): () => void {
+    if (!chatId) return () => {};
+    const listeners = this.listeners.get(chatId) ?? new Set();
+    this.listeners.set(chatId, listeners);
+    listeners.add(notify);
+    return () => {
+      listeners.delete(notify);
+      if (!listeners.size && this.listeners.get(chatId) === listeners) this.listeners.delete(chatId);
     };
   }
+
+  getActiveSnapshot = (): readonly string[] => this.activeIds;
+
+  subscribeActive = (notify: ActivityListener): (() => void) => {
+    this.activeListeners.add(notify);
+    return () => { this.activeListeners.delete(notify); };
+  };
 
   isCompleted({ chatId, turnId }: TurnRef): boolean {
     const chat = this.chats.get(chatId);
@@ -106,7 +143,7 @@ export class ClientRunLedger {
   }
 
   states(): readonly Readonly<{ chatId: string; state: RunState }>[] {
-    return Array.from(this.chats.keys(), (chatId) => ({ chatId, state: this.view(chatId) }));
+    return Array.from(this.chats, ([chatId, chat]) => ({ chatId, state: chat.snapshot }));
   }
 
   unresolvedChatIds(): string[] {
@@ -131,16 +168,38 @@ export class ClientRunLedger {
 
   transition(command: Command): readonly RunEffect[] {
     if (command.kind === "transport-lost") return this.applyCommand(command);
-    const before = this.view(command.chatId);
-    return this.withRunStatus(command.chatId, before, this.applyCommand(command));
+    const before = this.getSnapshot(command.chatId);
+    return this.commit(command.chatId, before, this.applyCommand(command));
   }
 
-  private withRunStatus(chatId: string, before: RunState, effects: readonly RunEffect[]): readonly RunEffect[] {
-    const state = this.view(chatId);
-    if (state.active === before.active && state.startedAt === before.startedAt
-      && state.latestTurnId === before.latestTurnId && state.generation === before.generation
-      && state.unsettled === before.unsettled) return effects;
-    return [...effects, { kind: "run-status", chatId, state }];
+  clearGoal(chatId: string): void {
+    this.commit(chatId, this.getSnapshot(chatId), [], null);
+  }
+
+  /** Commit both views before notifying either. Goal-only changes must not close a stream. */
+  private commit(
+    chatId: string, before: RunState, effects: readonly RunEffect[], goal?: GoalState | null,
+  ): readonly RunEffect[] {
+    const chat = goal ? this.ensureChat(chatId) : this.chats.get(chatId);
+    const unsettled = this.hasOpenTurn(chat);
+    const active = chat?.anonymousActive === true || chat?.effectiveStartedAt != null || unsettled;
+    const generation = chat?.generation ?? 0;
+    const latestTurnId = chat?.latestTurnId ?? null;
+    const startedAt = chat?.effectiveStartedAt ?? null;
+    const runChanged = active !== before.active || startedAt !== before.startedAt || unsettled !== before.unsettled
+      || latestTurnId !== before.latestTurnId || generation !== before.generation;
+    const nextGoal = goal === undefined ? chat?.snapshot.goalState : goal ?? undefined;
+    const goalState = sameGoal(before.goalState, nextGoal) ? before.goalState
+      : nextGoal && Object.freeze({ ...nextGoal });
+    if (!runChanged && goalState === before.goalState) return effects;
+    const state = chat ? Object.freeze({ active, generation, latestTurnId, startedAt, unsettled, goalState }) : IDLE;
+    if (chat) chat.snapshot = state;
+    if (active !== before.active) {
+      this.activeIds = Object.freeze(active ? [...this.activeIds, chatId] : this.activeIds.filter(id => id !== chatId));
+      for (const notify of this.activeListeners) notify(chatId, active);
+    }
+    for (const notify of this.listeners.get(chatId) ?? []) notify();
+    return runChanged ? [...effects, { kind: "run-status", chatId, state }] : effects;
   }
 
   private applyCommand(command: Command): readonly RunEffect[] {
@@ -186,7 +245,7 @@ export class ClientRunLedger {
         this.chats.delete(command.chatId);
         break;
       case "restore-pending": {
-        if (this.view(command.chatId).generation !== command.generation || this.view(command.chatId).active) break;
+        if (this.getSnapshot(command.chatId).generation !== command.generation || this.getSnapshot(command.chatId).active) break;
         const chat = this.ensureChat(command.chatId);
         if (command.turnId
           ? chat.closed.has(command.turnId) || chat.fenced.has(command.turnId)
@@ -223,9 +282,10 @@ export class ClientRunLedger {
   }
 
   observe(observation: RunObservation): ObservationResult {
-    const before = this.view(observation.chatId);
+    const before = this.getSnapshot(observation.chatId);
     const result = this.applyObservation(observation);
-    return { ...result, effects: this.withRunStatus(observation.chatId, before, result.effects) };
+    const goal = result.forward === "drop" || observation.systemCommand ? undefined : observation.goalState;
+    return { ...result, effects: this.commit(observation.chatId, before, result.effects, goal) };
   }
 
   private applyObservation(observation: RunObservation): ObservationResult {
@@ -287,7 +347,7 @@ export class ClientRunLedger {
       }
       return { forward, effects };
     }
-    if (observation.kind === "activity" && !this.view(chatId).active
+    if (observation.kind === "activity" && !this.getSnapshot(chatId).active
       && (turnId !== null || !chat?.latestTurnId || !this.isCompleted({ chatId, turnId: chat.latestTurnId }))) {
       chat = this.ensureChat(chatId);
       this.advance(chat, turnId);
@@ -339,9 +399,9 @@ export class ClientRunLedger {
   }
 
   applyCanonical(request: CanonicalRequest): { accepted: boolean; effects: readonly RunEffect[] } {
-    const before = this.view(request.chatId);
+    const before = this.getSnapshot(request.chatId);
     const result = this.applyCanonicalSnapshot(request);
-    return { ...result, effects: this.withRunStatus(request.chatId, before, result.effects) };
+    return { ...result, effects: this.commit(request.chatId, before, result.effects) };
   }
 
   private applyCanonicalSnapshot(request: CanonicalRequest): { accepted: boolean; effects: readonly RunEffect[] } {
@@ -375,6 +435,7 @@ export class ClientRunLedger {
     let chat = this.chats.get(chatId);
     if (!chat) {
       chat = {
+        snapshot: IDLE,
         generation: 0,
         latestTurnId: null,
         effectiveStartedAt: null,

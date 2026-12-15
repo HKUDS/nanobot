@@ -1,4 +1,4 @@
-import type { CanonicalRunSnapshot } from "./nanobot-client";
+import type { CanonicalRunSnapshot } from "../../../packages/client-core/client-run-ledger";
 import type { WebuiThreadPersistedPayload } from "./types";
 
 export function persistedCanonicalRunState(body: WebuiThreadPersistedPayload): {

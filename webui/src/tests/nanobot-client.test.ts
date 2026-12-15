@@ -1053,7 +1053,7 @@ describe("NanobotClient", () => {
     client.close();
   });
 
-  it("records goal_state per chat from goal_state and turn_end frames without a subscriber", () => {
+  it("records goal_state per chat before notifying completion, without a transcript subscriber", () => {
     const { client, socket } = openClient();
     socket.fakeMessage({
       event: "goal_state",
@@ -1075,12 +1075,13 @@ describe("NanobotClient", () => {
     });
     expect(client.getGoalState("chat-goal-a")).toEqual({ active: false });
 
-    socket.fakeMessage({
-      event: "turn_end",
-      chat_id: "chat-te",
-      goal_state: { active: true, objective: "Long task" },
-    });
-    expect(client.getGoalState("chat-te")).toEqual({ active: true, objective: "Long task" });
+    socket.fakeMessage({ event: "goal_status", chat_id: "chat-goal-b", status: "running", started_at: 123 });
+    const atCompletion = vi.fn();
+    client.onRunCompletion((id) => atCompletion(client.getRunState(id).active, client.getGoalState(id)));
+    const goal = { active: false, status: "blocked", recap: "Waiting for approval" };
+    socket.fakeMessage({ event: "turn_end", chat_id: "chat-goal-b", goal_state: goal });
+    expect(atCompletion).toHaveBeenCalledWith(false, goal);
+    expect(client.getGoalState("chat-goal-b")).toEqual(goal);
     client.close();
   });
 

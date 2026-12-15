@@ -8,7 +8,8 @@ import { DEFAULT_TRANSCRIPTION_SETTINGS } from "@/components/settings/capabiliti
 import { useSessions } from "@/hooks/useSessions";
 import { clearStoredComposerDrafts } from "@/lib/composer-draft";
 import { TOAST_ACTION_MS } from "@/components/ui/toast";
-import type { NanobotClientOptions, RunState, StreamError } from "@/lib/nanobot-client";
+import type { NanobotClientOptions, StreamError } from "@/lib/nanobot-client";
+import { ClientRunLedger } from "../../../packages/client-core/client-run-ledger";
 import { activateReloadCache, clearReloadCache, writeReloadCache } from "@/lib/reload-cache";
 import type {
   ActiveDialogueRow,
@@ -42,10 +43,11 @@ const errorHandlers = new Set<(error: StreamError) => void>();
 const statusHandlers = new Set<(status: ConnectionStatus) => void>();
 const activeDialogueHandlers = new Set<(rows: ActiveDialogueRow[]) => void>();
 const updateActiveDialogueSpy = vi.fn();
-const runStatusHandlers = new Set<(chatId: string, state: RunState) => void>();
-const runState = (startedAt: number | null): RunState => ({
-  active: startedAt !== null, startedAt, latestTurnId: null, generation: 0, unsettled: false,
-});
+let runs: ClientRunLedger;
+function setRunning(active: boolean) {
+  runs.observe({ kind: "status", chatId: "chat-a", turnId: null,
+    activity: active ? "running" : "idle", startedAt: active ? 12_345 : undefined });
+}
 const sessionsChangedHandlers = new Set<() => void>();
 function onSessionsChanged(handler: () => void) {
   sessionsChangedHandlers.add(handler);
@@ -367,12 +369,10 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
       sidebarStateUpdateHandlers.add(handler);
       return () => sidebarStateUpdateHandlers.delete(handler);
     };
-    onRunStatus = (handler: (chatId: string, state: RunState) => void) => {
-      runStatusHandlers.add(handler);
-      return () => runStatusHandlers.delete(handler);
-    };
+    runStore = runs;
+    onRunStatus = () => () => {};
     onRunCompletion = () => () => {};
-    getRunState = () => runState(null);
+    getRunState = (chatId: string) => this.runStore.getSnapshot(chatId);
     restorePendingRun = vi.fn();
     getRunTurnId = () => null;
     getUnsettledRunChatIds = () => [];
@@ -468,7 +468,7 @@ describe("App layout", () => {
     statusHandlers.clear();
     activeDialogueHandlers.clear();
     updateActiveDialogueSpy.mockClear();
-    runStatusHandlers.clear();
+    runs = new ClientRunLedger();
     sessionUpdateHandlers.clear();
     sessionsChangedHandlers.clear();
     sidebarStateUpdateHandlers.clear();
@@ -3589,14 +3589,10 @@ describe("App layout", () => {
       const drawer = await openOverview();
       await findDrawerButton(drawer, "Working chat");
 
-      act(() => {
-        for (const handler of runStatusHandlers) handler("chat-a", runState(12_345));
-      });
+      act(() => setRunning(true));
       expect(within(drawer).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
 
-      act(() => {
-        for (const handler of runStatusHandlers) handler("chat-a", runState(null));
-      });
+      act(() => setRunning(false));
       expect(within(drawer).queryByRole("img", { name: "Agent running" }))
         .not.toBeInTheDocument();
       expect(within(drawer).getByRole("img", { name: "New activity" })).toBeInTheDocument();
@@ -3641,14 +3637,10 @@ describe("App layout", () => {
       await waitFor(() => expect(document.title).toContain("Active work"));
 
       const open = await openOverview();
-      act(() => {
-        for (const handler of runStatusHandlers) handler("chat-a", runState(12_345));
-      });
+      act(() => setRunning(true));
       expect(within(open).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
 
-      act(() => {
-        for (const handler of runStatusHandlers) handler("chat-a", runState(null));
-      });
+      act(() => setRunning(false));
       expect(within(open).queryByRole("img", { name: "Agent running" }))
         .not.toBeInTheDocument();
       expect(within(open).getByRole("img", { name: "New activity" })).toBeInTheDocument();
@@ -3815,14 +3807,10 @@ describe("App layout", () => {
       const drawer = await openOverview();
       await waitFor(() => expect(attachSpy).toHaveBeenCalledWith("chat-a"));
       expect(within(drawer).queryByRole("img", { name: "Agent running" })).not.toBeInTheDocument();
-      act(() => {
-        for (const handler of runStatusHandlers) handler("chat-a", runState(12_345));
-      });
+      act(() => setRunning(true));
       expect(within(drawer).getByRole("img", { name: "Agent running" })).toBeInTheDocument();
       expect(within(drawer).getByRole("img", { name: "New activity" })).toBeInTheDocument();
-      act(() => {
-        for (const handler of runStatusHandlers) handler("chat-a", runState(null));
-      });
+      act(() => setRunning(false));
       mockSessions = mockSessions.map((session) => ({ ...session }));
       rerender(<App />);
       expect(within(drawer).queryByRole("img", { name: "Agent running" })).not.toBeInTheDocument();

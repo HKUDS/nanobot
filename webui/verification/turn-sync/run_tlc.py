@@ -42,7 +42,7 @@ COUNTS = re.compile(
 )
 IMPLEMENTATION_FILES = (
     "webui/src/hooks/useReconnectRuns.ts", "webui/src/hooks/useNanobotStream.ts",
-    "webui/src/lib/client-run-ledger.ts", "webui/src/lib/nanobot-client.ts",
+    "packages/client-core/client-run-ledger.ts", "webui/src/lib/nanobot-client.ts",
     "webui/src/lib/canonical-run-snapshot.ts", "webui/src/lib/latest-thread-request.ts",
     "webui/src/lib/thread-transcript.ts", "webui/src/lib/webui-thread-cache.ts",
     "webui/src/components/thread/ThreadShell.tsx", "webui/src/lib/types.ts",

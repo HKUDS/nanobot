@@ -2,6 +2,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ClientRunLedger } from "../../../packages/client-core/client-run-ledger";
 import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { useSessions } from "@/hooks/useSessions";
 import * as api from "@/lib/api";
@@ -36,6 +37,7 @@ function fakeClient() {
     defaultChatId: null as string | null,
     setChannelSessions: vi.fn(),
     onStatus: () => () => {},
+    runStore: new ClientRunLedger(),
     onRunCompletion: () => () => {},
     onError: () => () => {},
     onChat: () => () => {},
