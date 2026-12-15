@@ -23,7 +23,8 @@ import { isChannelChatAlias } from "@/lib/session-identity";
 import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { StartupShell } from "@/components/StartupShell";
-import { ComposerDraftStore } from "@/lib/composer-draft";
+import type { ComposerDraftStore } from "@/lib/composer-draft";
+import { QueuedGuidanceContext } from "@/lib/queued-guidance-presence";
 import { LazyThreadShell as ThreadShell, preloadThreadShell } from "@/components/thread/lazy-thread-shell";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
@@ -85,7 +86,6 @@ import { deriveTitle, displayTitle } from "@/lib/format";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
 import { switchModelPreset } from "@/lib/switch-model-preset";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { FilePreviewStore } from "@/hooks/useFilePreviewState";
 import { ClientProvider, useClient } from "@/providers/ClientProvider";
 import { BackgroundProvider } from "@/providers/BackgroundProvider";
@@ -411,6 +411,7 @@ export default function App() {
 
   return (
     <ClientProvider
+      key={state.generation}
       client={state.client}
       token={state.token}
       modelName={state.modelName}
@@ -419,22 +420,27 @@ export default function App() {
       allowUpdateFlow={state.runtimeSurface !== "native"}
     >
       <BrowserNotifications client={state.client} />
-      <BackgroundProvider><RemoteInstances><ToastProvider><AutomationDeletionProvider><Shell
-        runtimeSurface={state.runtimeSurface}
-        onModelNameChange={changeModelName}
-        onLogout={logout}
-        onNativeEngineRestart={restartEngine}
-      /></AutomationDeletionProvider></ToastProvider></RemoteInstances></BackgroundProvider>
+      <QueuedGuidanceContext.Provider value={state.queue}>
+        <BackgroundProvider><RemoteInstances><ToastProvider><AutomationDeletionProvider><Shell
+          runtimeSurface={state.runtimeSurface}
+          draftStore={state.draftStore}
+          onModelNameChange={changeModelName}
+          onLogout={logout}
+          onNativeEngineRestart={restartEngine}
+        /></AutomationDeletionProvider></ToastProvider></RemoteInstances></BackgroundProvider>
+      </QueuedGuidanceContext.Provider>
     </ClientProvider>
   );
 }
 
 function Shell({
+  draftStore,
   runtimeSurface,
   onModelNameChange,
   onLogout,
   onNativeEngineRestart,
 }: {
+  draftStore: ComposerDraftStore;
   runtimeSurface: RuntimeSurface;
   onModelNameChange: (modelName: string | null) => void;
   onLogout: () => void;
@@ -637,7 +643,6 @@ function Shell({
   // Pane shells can unmount during navigation. Keep replay state for this app
   // session, pinning temporary chats because they cannot reload disk history.
   const retainedTemporaryChatIdsRef = useRef(new Set<string>());
-  const [draftStore] = useState(() => new ComposerDraftStore());
   const [filePreviewStore] = useState(() => new FilePreviewStore());
   const [threadMessageCache] = useState(() => new ThreadMessageCache(
     (key) => retainedTemporaryChatIdsRef.current.has(key),
@@ -996,7 +1001,7 @@ function Shell({
         const key = client.sessionKeyForChat(chatId);
         if (key) {
           threadMessageCache.delete(key);
-          if (scope === "thread") webuiThreadCache.delete(key);
+          if (scope === "thread") client.threadCache.delete(key);
         }
       }
       if (scope === "thread" || scope === "history_invalidated") recordThreadUpdate(chatId);

@@ -18,7 +18,8 @@ import type {
   GoalStateWsPayload,
   WorkspaceScopePayload,
 } from "./types";
-import { webuiThreadCache } from "./webui-thread-cache";
+import { WebuiThreadCache } from "./webui-thread-cache";
+import { gatewayScope, type ReloadCache } from "./reload-cache";
 import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
 import { GatewayConnection } from "../../../packages/client-core/gateway-connection";
 import { GatewayRequests } from "../../../packages/client-core/gateway-requests";
@@ -169,6 +170,7 @@ export function isSystemCommandTurnId(value: string | null | undefined): value i
 
 export interface NanobotClientOptions {
   url: string;
+  reloadCache?: ReloadCache;
   reconnect?: boolean;
   /** Maximum UTF-8 bytes accepted for one websocket message. */
   maxFrameBytes?: number;
@@ -272,6 +274,7 @@ export class NanobotClient {
   private knownChats = new Set<string>();
   /** Temporary chats are connection-owned and intentionally not reattached. */
   private temporaryChatIds = new Set<string>();
+  readonly threadCache: WebuiThreadCache;
   readonly sessionCatalog: ReturnType<typeof createSessionCatalog>;
   private readonly runs = new ClientRunLedger();
   readonly subagentTasks = createSubagentTaskStore(this);
@@ -284,12 +287,14 @@ export class NanobotClient {
   private maxFrameBytes: number | undefined;
   private socketFactory?: (url: string) => WebSocket;
   private currentUrl: string;
+  private readonly storageScope?: string;
   private readyChatId: string | null = null;
 
   constructor(options: NanobotClientOptions) {
     this.maxFrameBytes = this.normalizeMaxFrameBytes(options.maxFrameBytes);
     this.socketFactory = options.socketFactory;
     this.currentUrl = options.url;
+    this.storageScope = options.reloadCache?.scope;
     const { onReauth } = options;
     this.connection = new GatewayConnection({
       open: events => openGatewaySocket(this.currentUrl, events, this.socketFactory),
@@ -313,7 +318,8 @@ export class NanobotClient {
       fits: frame => this.frameFitsTransport(frame),
       written: () => { this.lastSocketMessageSend = null; },
     });
-    this.sessionCatalog = createSessionCatalog(this, options.url);
+    this.threadCache = new WebuiThreadCache(options.reloadCache);
+    this.sessionCatalog = createSessionCatalog(this, options.reloadCache);
   }
 
   get status(): ConnectionStatus {
@@ -330,8 +336,7 @@ export class NanobotClient {
 
   /** Stable browser preference namespace without authentication or query parameters. */
   get preferenceScope(): string {
-    const url = new URL(this.currentUrl, window.location.href);
-    return `${url.protocol}//${url.host}${url.pathname}`;
+    return this.storageScope ?? gatewayScope(this.currentUrl);
   }
 
   /** Set the URL and optional socket factory for the next connection. */
@@ -908,7 +913,7 @@ export class NanobotClient {
       const chatId = parsed.chat_id;
       const key = this.sessionKeyForChat(chatId);
       if (key) {
-        webuiThreadCache.delete(key);
+        this.threadCache.delete(key);
         this.subagentTasks.invalidate(key);
       }
       this.pendingInboundByChat.delete(chatId);

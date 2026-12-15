@@ -1,17 +1,15 @@
 import { ClientSessionCatalog } from "../../../packages/client-core/client-session-catalog";
 import { ApiError, deleteSession, listSessions } from "./api";
 import type { NanobotClient } from "./nanobot-client";
-import { sessionReloadCache } from "./reload-cache";
+import { readReloadSessions, type ReloadCache } from "./reload-cache";
 import { switchModelPreset } from "./switch-model-preset";
-import { webuiThreadCache } from "./webui-thread-cache";
 
 const CHAT_CREATE_TIMEOUT_MS = 60_000;
 
 type Client = Pick<NanobotClient, "status" | "onStatus" | "onSessionUpdate" | "onSessionsChanged"
-  | "requestMutation" | "newChat" | "forkChat" | "sendSystemCommand">;
+  | "requestMutation" | "newChat" | "forkChat" | "sendSystemCommand" | "threadCache">;
 
-export function createSessionCatalog(client: Client, wsUrl: string) {
-  const cache = sessionReloadCache(wsUrl);
+export function createSessionCatalog(client: Client, cache?: ReloadCache) {
   return new ClientSessionCatalog({
     async read(token, includeArchived) {
       try {
@@ -39,15 +37,13 @@ export function createSessionCatalog(client: Client, wsUrl: string) {
       const timer = setTimeout(refresh, 250);
       return () => clearTimeout(timer);
     },
-    save: cache.save,
+    save: rows => cache?.write("activeSessions", rows.filter(row => !row.archived).slice(0, 200)),
     now: () => new Date().toISOString(),
     create: scope => client.newChat(CHAT_CREATE_TIMEOUT_MS, scope),
     fork: (source, index, title) => client.forkChat(source, index, title, CHAT_CREATE_TIMEOUT_MS),
     switchPreset: (id, preset) => switchModelPreset(client, id, preset),
     connected: () => client.status === "open",
     delete: (key, options) => deleteSession(client, key, options),
-    evict(key) {
-      if (cache.isCurrent()) webuiThreadCache.delete(key);
-    },
-  }, cache.seed);
+    evict: key => client.threadCache.delete(key),
+  }, cache ? readReloadSessions(cache) : []);
 }

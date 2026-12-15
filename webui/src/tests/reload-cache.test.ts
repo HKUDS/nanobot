@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { activateReloadCache, clearReloadCache, readReloadSessions, writeReloadCache } from "@/lib/reload-cache";
+import { gatewayScope, ReloadCache, readReloadSessions } from "@/lib/reload-cache";
 import { parseWebuiThreadPayload } from "@/lib/api";
 import { WebuiThreadCache } from "@/lib/webui-thread-cache";
 import { canonicalThreadPayload } from "./thread-test-payload";
 
-afterEach(() => { clearReloadCache(); vi.restoreAllMocks(); });
+afterEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); });
+
+const scope = gatewayScope("ws://localhost:8765/");
+const threadKey = `nanobot.reload.v2.${encodeURIComponent(scope)}.thread`;
 
 const thread = canonicalThreadPayload({ schemaVersion: 3, revision: "rev-1", messages: [
   { id: "a", role: "assistant", content: "Saved answer", createdAt: 1 },
@@ -12,16 +15,21 @@ const thread = canonicalThreadPayload({ schemaVersion: 3, revision: "rev-1", mes
 
 describe("tab reload cache", () => {
   it("restores authenticated replay into a fresh cache and retains it for another reload", () => {
-    activateReloadCache("ws://localhost:8765/?token=old");
-    new WebuiThreadCache().set("websocket:a", thread);
-    activateReloadCache("ws://localhost:8765/?token=renewed");
-    expect(new WebuiThreadCache().get("websocket:a")).toEqual(thread);
-    expect(new WebuiThreadCache().get("websocket:a")).toEqual(thread);
-    expect(new WebuiThreadCache().get("websocket:b")).toBeUndefined();
+    const original = new ReloadCache(gatewayScope("ws://localhost:8765/?token=old"));
+    const first = new WebuiThreadCache(original);
+    first.set("websocket:a", thread);
+    original.retire();
+    const renewed = new ReloadCache(gatewayScope("ws://localhost:8765/?token=renewed"));
+    expect(new WebuiThreadCache(renewed).get("websocket:a")).toEqual(thread);
+    first.set("websocket:a", { ...thread, revision: "stale" });
+    first.clear();
+    expect(new WebuiThreadCache(renewed).get("websocket:a")).toEqual(thread);
+    expect(new WebuiThreadCache(renewed).get("websocket:b")).toBeUndefined();
+    expect(Object.keys(sessionStorage)).toEqual([threadKey]);
   });
 
   it.each(["inline", "references"])("restores all 50 growing graph frames from compact tab storage (%s)", (format) => {
-    activateReloadCache("ws://localhost:8765/?token=first");
+    const reload = new ReloadCache(scope);
     const nodes = Array.from({ length: 300 }, (_, index) => ({
       path: `/workspace/${index}.md`, name: `${index}.md`, tokens: 256, state: "loaded",
     }));
@@ -48,13 +56,13 @@ describe("tab reload cache", () => {
           ...(format === "inline" ? { graph: structuredClone(graphs[0]) } : { graph_ref: "0" }) } }, ...events],
       ...(format === "references" ? { context_graphs: table, context_graph_nodes: nodes, context_graph_edges: edges } : {}),
     });
-    const cache = new WebuiThreadCache();
+    const cache = new WebuiThreadCache(reload);
     cache.set("websocket:growing", body);
     expect(cache.get("websocket:growing")).toBe(body);
-    const raw = sessionStorage.getItem("nanobot.reload.v1.thread");
+    const raw = sessionStorage.getItem(threadKey);
     expect(raw).not.toBeNull();
     expect(raw!.length).toBeLessThanOrEqual(512 * 1024);
-    const restored = new WebuiThreadCache().get("websocket:growing");
+    const restored = new WebuiThreadCache(reload).get("websocket:growing");
     expect(restored).toEqual(body);
     expect(restored).not.toHaveProperty("context_graphs");
     expect(restored).not.toHaveProperty("context_graph_nodes");
@@ -70,41 +78,43 @@ describe("tab reload cache", () => {
   });
 
   it("does not restore another gateway's data or data after logout", () => {
-    activateReloadCache("ws://localhost:8765/");
-    new WebuiThreadCache().set("websocket:a", thread);
-    activateReloadCache("ws://localhost:8888/");
-    expect(new WebuiThreadCache().get("websocket:a")).toBeUndefined();
-    clearReloadCache();
-    activateReloadCache("ws://localhost:8765/");
-    expect(new WebuiThreadCache().get("websocket:a")).toBeUndefined();
+    const local = new ReloadCache(scope);
+    const remote = new ReloadCache(gatewayScope("ws://localhost:8888/remote-session/secret", "gateway-b"));
+    new WebuiThreadCache(local).set("websocket:a", thread);
+    expect(new WebuiThreadCache(remote).get("websocket:a")).toBeUndefined();
+    new WebuiThreadCache(remote).set("websocket:a", { ...thread, revision: "remote" });
+    local.retire(true);
+    expect(new WebuiThreadCache(new ReloadCache(scope)).get("websocket:a")).toBeUndefined();
+    const rotated = new ReloadCache(gatewayScope("ws://localhost:8888/remote-session/new", "gateway-b"));
+    expect(new WebuiThreadCache(rotated).get("websocket:a")?.revision).toBe("remote");
+    expect(Object.keys(sessionStorage).join()).not.toContain("secret");
   });
 
   it("removes deleted sessions and ignores malformed replay", () => {
-    activateReloadCache("ws://localhost:8765/");
-    const cache = new WebuiThreadCache();
+    const reload = new ReloadCache(scope);
+    const cache = new WebuiThreadCache(reload);
     cache.set("websocket:a", thread);
     cache.delete("websocket:a");
-    expect(new WebuiThreadCache().get("websocket:a")).toBeUndefined();
-    writeReloadCache("thread", { key: "websocket:a", body: { projection: "events", events: [{}] } });
-    expect(new WebuiThreadCache().get("websocket:a")).toBeUndefined();
+    expect(new WebuiThreadCache(reload).get("websocket:a")).toBeUndefined();
+    reload.write("thread", { key: "websocket:a", body: { projection: "events", events: [{}] } });
+    expect(new WebuiThreadCache(reload).get("websocket:a")).toBeUndefined();
   });
 
   it("keeps memory caching working when storage fails", () => {
-    activateReloadCache("ws://localhost:8765/");
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
-    const cache = new WebuiThreadCache();
+    const cache = new WebuiThreadCache(new ReloadCache(scope));
     cache.set("websocket:a", thread);
     expect(cache.get("websocket:a")).toEqual(thread);
   });
 
   it("does not persist oversized replay and validates session summaries", () => {
-    activateReloadCache("ws://localhost:8765/");
-    writeReloadCache("thread", { key: "large", body: "x".repeat(600_000) });
-    expect(sessionStorage.getItem("nanobot.reload.v1.thread")).toBeNull();
-    writeReloadCache("activeSessions", [{ key: "bad" }, {
+    const reload = new ReloadCache(scope);
+    reload.write("thread", { key: "large", body: "x".repeat(600_000) });
+    expect(sessionStorage.getItem(threadKey)).toBeNull();
+    reload.write("activeSessions", [{ key: "bad" }, {
       key: "websocket:a", channel: "websocket", chatId: "a", preview: "Answer", title: "Topic",
     }]);
-    expect(readReloadSessions()).toEqual([{
+    expect(readReloadSessions(reload)).toEqual([{
       key: "websocket:a", channel: "websocket", chatId: "a", preview: "Answer", title: "Topic",
       createdAt: null, updatedAt: null, conversationActivityMs: null,
     }]);

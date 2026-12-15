@@ -50,7 +50,6 @@ import type { NanobotClient } from "@/lib/nanobot-client";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import type { SubagentTaskSnapshot, WebuiThreadPersistedPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 
 export { useSubagentTasks };
 
@@ -74,7 +73,7 @@ export interface SubagentComposerSlotProps {
 }
 
 interface SubagentTasksProviderProps {
-  client: Pick<NanobotClient, "requestMutation" | "subagentTasks">;
+  client: Pick<NanobotClient, "requestMutation" | "subagentTasks" | "threadCache">;
   sessionKey: string | null;
   token: string;
   enabled: boolean;
@@ -277,7 +276,7 @@ export function SubagentTasksProvider({
       }
       const cached = latestThreadRef.current;
       if (cached && cached.taskId === task.task_id && cached.payload.revision) {
-        webuiThreadCache.set(targetSessionKey, cached.payload);
+        client.threadCache.set(targetSessionKey, cached.payload);
       }
       await onOpenPromotedChat(
         targetSessionKey,
