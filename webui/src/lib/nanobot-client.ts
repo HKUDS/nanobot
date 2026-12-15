@@ -341,6 +341,10 @@ export class NanobotClient {
     return this.connection.getSnapshot();
   }
 
+  get connectionSession(): symbol | undefined {
+    return this.connection.writableSession;
+  }
+
   get defaultChatId(): string | null {
     return this.readyChatId;
   }

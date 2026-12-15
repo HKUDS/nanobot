@@ -32,12 +32,22 @@ test("a replacement keeps the new socket's tail even when it arrived before HTTP
   const replay = new ThreadReplay();
   replay.record(answer, { now: 1 });
   replay.markDisconnected();
+  const session = Symbol();
+  replay.markConnected(session);
   const first = { ...answer, turn_id: "new" };
   replay.record(first, { now: 2 });
-  const read = replay.revision;
+  const saved = replay.save();
+  const restored = new ThreadReplay(saved);
+  restored.markConnected(session);
+  const read = restored.revision;
   const next = { ...first, turn_seq: 2, text: "B" };
-  replay.record(next, { now: 3 });
-  expect(replay.afterReplacement(read).map((entry) => entry.event)).toEqual([first, next]);
-  replay.finishReconnect();
-  expect(replay.afterReplacement(read).map((entry) => entry.event)).toEqual([next]);
+  restored.record(next, { now: 3 });
+  expect(restored.afterReplacement(read).map((entry) => entry.event)).toEqual([first, next]);
+  restored.finishReconnect();
+  const settled = new ThreadReplay(restored.save());
+  expect(settled.afterReplacement(read).map((entry) => entry.event)).toEqual([next]);
+
+  const later = new ThreadReplay(saved);
+  later.markConnected(Symbol());
+  expect(later.afterReplacement(0)).toEqual([]);
 });

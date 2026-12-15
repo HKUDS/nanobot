@@ -15,6 +15,7 @@ interface Contribution<E> {
 export interface ReplayCheckpoint<E> {
   revision: number;
   live: Contribution<E>[];
+  reconnect?: Readonly<{ revision: number; session?: symbol }>;
 }
 interface ReplayItem<E> {
   event: E;
@@ -33,25 +34,39 @@ function channelBody(event: ReplayEvent): boolean {
 export class ThreadReplay<E extends ReplayEvent> {
   private live: Contribution<E>[];
   private current: number;
-  private disconnectedAt?: number;
+  private reconnect: ReplayCheckpoint<E>["reconnect"];
 
   constructor(saved?: ReplayCheckpoint<E>, private readonly retain = true) {
     this.current = saved?.revision ?? 0;
     this.live = saved && retain ? [...saved.live] : [];
+    this.reconnect = retain ? saved?.reconnect : undefined;
   }
 
   get revision(): number { return this.current; }
   get hasLive(): boolean { return this.live.length > 0; }
-  save(): ReplayCheckpoint<E> { return { revision: this.current, live: [...this.live] }; }
+  save(): ReplayCheckpoint<E> {
+    return { revision: this.current, live: [...this.live], reconnect: this.reconnect };
+  }
   advance(): number { return ++this.current; }
 
-  markDisconnected(): void { this.disconnectedAt = this.current; }
-  finishReconnect(): void { this.disconnectedAt = undefined; }
+  markDisconnected(): void {
+    if (this.retain) this.reconnect = { revision: this.current };
+  }
+
+  markConnected(session: symbol): void {
+    if (!this.reconnect || this.reconnect.session === session) return;
+    // A cached thread can miss another outage while unmounted. In that case
+    // everything already in its journal predates the current connection.
+    const revision = this.reconnect.session === undefined ? this.reconnect.revision : this.current;
+    this.reconnect = { revision, session };
+  }
+
+  finishReconnect(): void { this.reconnect = undefined; }
 
   /** The response identifies a replaced history, but the socket disconnect is
    * the ordering boundary. New traffic may predate the replacement HTTP read. */
   afterReplacement(readRevision: number): Contribution<E>[] {
-    const boundary = this.disconnectedAt ?? readRevision;
+    const boundary = this.reconnect?.revision ?? readRevision;
     return this.live.filter((entry) => entry.revision > boundary);
   }
 

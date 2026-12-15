@@ -191,6 +191,7 @@ export class ThreadTranscript {
   get messages(): UIMessage[] { return this.projection.messages; }
   get liveRevision(): number { return this.replay.revision; }
   markDisconnected(): void { this.replay.markDisconnected(); }
+  markConnected(session: symbol): void { this.replay.markConnected(session); }
   finishReconnect(): void { this.replay.finishReconnect(); }
 
   replayAfterReplacement(readRevision: number, target: ThreadTranscript): void {

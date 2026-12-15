@@ -1112,6 +1112,8 @@ export function useNanobotStream(
         flushPendingStreamEvents();
         taintStreamingRows();
         transcriptRef.current.markDisconnected();
+      } else if (client.connectionSession) {
+        transcriptRef.current.markConnected(client.connectionSession);
       }
     });
     const unsub = client.onTranscript(chatId, (event) => {
