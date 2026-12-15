@@ -2122,7 +2122,6 @@ describe("Settings channels", () => {
         ["signal", "Signal", "Open Signal setup"],
         ["msteams", "Microsoft Teams", "Open Teams setup"],
         ["napcat", "NapCat", "Open NapCat setup"],
-        ["mochat", "MoChat", "Open MoChat setup guide"],
       ] as const;
 
       vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
