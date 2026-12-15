@@ -39,6 +39,7 @@ const GLOBAL_WEBUI_PREFIXES = [
   "webui/src/i18n/",
   "webui/scripts/",
   "packages/client-events/",
+  "packages/client-core/",
   "nanobot/webui/",
   "nanobot/channels/websocket/",
   "nanobot/command/locales/",
@@ -467,6 +468,7 @@ export function buildWebuiGraph(repoRoot) {
   walkFiles(path.join(repoRoot, "webui", "src"), repoRoot, allFiles);
   walkFiles(path.join(repoRoot, "webui", "browser"), repoRoot, allFiles);
   walkFiles(path.join(repoRoot, "packages", "client-events"), repoRoot, allFiles);
+  walkFiles(path.join(repoRoot, "packages", "client-core"), repoRoot, allFiles);
   walkFiles(path.join(repoRoot, "nanobot", "command", "locales"), repoRoot, allFiles);
 
   const channelsDir = path.join(repoRoot, "nanobot", "channels");

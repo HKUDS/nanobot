@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { ArrowRight, CircleHelp, Eye, EyeOff } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -560,7 +561,8 @@ function Shell({
   const restartSawDisconnectRef = useRef(false);
   const restartStartedAtRef = useRef(0);
   const [isRestarting, setIsRestarting] = useState(false);
-  const [runningChatIds, setRunningChatIds] = useState<Set<string>>(() => new Set());
+  const { runStore } = client;
+  const runningChatIdList = useSyncExternalStore(runStore.subscribeActive, runStore.getActiveSnapshot);
   const [updatedChatIds, setUpdatedChatIds] = useState<Set<string>>(readSessionUpdateChatIds);
   const [workspaces, setWorkspaces] = useState<WorkspacesPayload | null>(null);
   const { skills, loading: skillsLoading, error: skillsError } = useSkills(getToken);
@@ -607,7 +609,6 @@ function Shell({
       ? Object.fromEntries(Object.entries(current).map(([id, edit]) => [id, edit.pending ? { error: t("connection.closed") } : edit]))
       : current);
   }), [client, t]);
-  const runningChatIdsRef = useRef<Set<string>>(new Set());
   const visibleChatIdsRef = useRef<ReadonlySet<string>>(new Set());
   const pendingCreatedSessionKeyRef = useRef<string | null>(null);
   const temporarySessionsRef = useRef<Record<string, ChatSummary>>({});
@@ -837,7 +838,7 @@ function Shell({
     if (!activeTabKey || !activeKey || !activeTabState?.paneKeys.includes(activeKey)) return;
     lastActivePaneByTabRef.current.set(activeTabKey, activeKey);
   }, [activeKey, activeTabKey, activeTabState]);
-  const runningChatIdList = useMemo(() => Array.from(runningChatIds), [runningChatIds]);
+  const runningChatIds = useMemo(() => new Set(runningChatIdList), [runningChatIdList]);
   const updatedChatIdList = useMemo(() => Array.from(updatedChatIds), [updatedChatIds]);
   const recoveryChatIdList = useMemo(
     () => sessions
@@ -1692,30 +1693,19 @@ function Shell({
   }, [client, onModelNameChange]);
 
   useEffect(() => {
-    return client.onRunStatus((chatId, state) => {
-      if (state.active) {
-        if (runningChatIdsRef.current.has(chatId)) return;
-        const nextRunning = new Set(runningChatIdsRef.current);
-        nextRunning.add(chatId);
-        runningChatIdsRef.current = nextRunning;
-        setRunningChatIds(nextRunning);
-        setUpdatedChatIds((current) => {
-          if (!current.has(chatId)) return current;
-          const next = new Set(current);
-          next.delete(chatId);
-          return next;
-        });
-        return;
-      }
-
-      if (!runningChatIdsRef.current.has(chatId)) return;
-      const nextRunning = new Set(runningChatIdsRef.current);
-      nextRunning.delete(chatId);
-      runningChatIdsRef.current = nextRunning;
-      setRunningChatIds(nextRunning);
-      recordThreadUpdate(chatId);
+    // A run can start and finish between paints. Track unread edges, not renders.
+    const clearUpdate = (chatId: string) => setUpdatedChatIds((current) => {
+      if (!current.has(chatId)) return current;
+      const next = new Set(current);
+      next.delete(chatId);
+      return next;
     });
-  }, [client, recordThreadUpdate]);
+    runStore.getActiveSnapshot().forEach(clearUpdate);
+    return runStore.subscribeActive((chatId, active) => {
+      if (active) clearUpdate(chatId);
+      else recordThreadUpdate(chatId);
+    });
+  }, [runStore, recordThreadUpdate]);
 
   useEffect(() => {
     let wasOpen = client.status === "open";

@@ -23,10 +23,11 @@ import { webuiThreadCache } from "./webui-thread-cache";
 import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
 import { createHostWebSocket } from "./runtime";
 import { isChannelChatAlias } from "./session-identity";
-import { ClientRunLedger } from "./client-run-ledger";
-import type { CanonicalRunSnapshot, RunEffect, RunObservation, RunState } from "./client-run-ledger";
+import {
+  ClientRunLedger, type CanonicalRunSnapshot, type RunEffect, type RunObservation, type RunState,
+} from "../../../packages/client-core/client-run-ledger";
 
-export type { CanonicalRunSnapshot, RunState } from "./client-run-ledger";
+export type { CanonicalRunSnapshot, RunState };
 
 /** WebSocket readyState constants, referenced by value to stay portable
  * across runtimes that don't expose a global ``WebSocket`` (tests, SSR). */
@@ -228,8 +229,14 @@ function runObservation(event: InboundEvent): RunObservation | null {
       return { ...base, kind: "status", activity: event.status, startedAt: event.started_at };
     case "turn_failure_notice":
       return null;
-    case "turn_end":
-      return { ...base, kind: "completed" };
+    case "goal_state":
+    case "turn_end": {
+      const goal = event.goal_state;
+      return {
+        ...base, kind: event.event === "turn_end" ? "completed" : "progress",
+        goalState: typeof goal?.active === "boolean" ? goal : undefined,
+      };
+    }
     case "error":
       return { ...base, kind: "rejection" };
     case "delta":
@@ -298,9 +305,9 @@ export class NanobotClient {
   private temporaryChatIds = new Set<string>();
   private sessionKeysByAlias = new Map<string, string>();
   private readonly runs = new ClientRunLedger();
+  readonly runStore: Pick<ClientRunLedger, "subscribe" | "getSnapshot" | "subscribeActive" | "getActiveSnapshot"> = this.runs;
   /** Last tracked application frame written, for conservative transport-error attribution. */
   private lastSocketMessageSend: { chatId: string; turnId: string } | null = null;
-  private goalStateByChatId = new Map<string, GoalStateWsPayload>();
   private pendingChatRequest: PendingChatRequest | null = null;
   private pendingTranscriptions = new Map<string, PendingRequest<string>>();
   private pendingSystemCommands = new Map<string, PendingRequest<SystemCommandReply>>();
@@ -443,7 +450,7 @@ export class NanobotClient {
   }
 
   getRunState(chatId: string): RunState {
-    return this.runs.view(chatId);
+    return this.runs.getSnapshot(chatId);
   }
 
   /** Restore pending history only within its original lifecycle generation. */
@@ -453,7 +460,7 @@ export class NanobotClient {
 
   /** Canonical lifecycle turn currently owning the run, retained after completion. */
   getRunTurnId(chatId: string): string | null {
-    return this.runs.view(chatId).latestTurnId;
+    return this.getRunState(chatId).latestTurnId;
   }
 
   isRunCompleted(chatId: string, turnId: string): boolean {
@@ -470,11 +477,11 @@ export class NanobotClient {
   }
 
   getRunGeneration(chatId: string): number {
-    return this.runs.view(chatId).generation;
+    return this.getRunState(chatId).generation;
   }
 
   hasUnsettledRun(chatId: string): boolean {
-    return this.runs.view(chatId).unsettled;
+    return this.getRunState(chatId).unsettled;
   }
 
   onRunCompletion(handler: RunCompletionHandler): Unsubscribe {
@@ -535,7 +542,11 @@ export class NanobotClient {
 
   /** Last ``goal_state`` payload for *chatId*, if any frame has arrived this connection. */
   getGoalState(chatId: string): GoalStateWsPayload | undefined {
-    return this.goalStateByChatId.get(chatId);
+    return this.getRunState(chatId).goalState;
+  }
+
+  clearGoalState(chatId: string): void {
+    this.runs.clearGoal(chatId);
   }
 
   private applyRunEffects(effects: readonly RunEffect[]): void {
@@ -581,16 +592,6 @@ export class NanobotClient {
           return exhaustive;
         }
       }
-    }
-  }
-
-  private recordGoalStateSnapshot(chatId: string, ev: InboundEvent): void {
-    if (ev.event === "goal_state") {
-      this.goalStateByChatId.set(chatId, ev.goal_state);
-      return;
-    }
-    if (ev.event === "turn_end" && ev.goal_state != null && typeof ev.goal_state === "object") {
-      this.goalStateByChatId.set(chatId, ev.goal_state);
     }
   }
 
@@ -1122,7 +1123,6 @@ export class NanobotClient {
       this.pendingInboundByChat.delete(chatId);
       this.disconnectedStreamsByChat.delete(chatId);
       this.turnPromptsByChat.delete(chatId);
-      this.goalStateByChatId.delete(chatId);
       this.applyRunEffects(this.runs.transition({ kind: "forget", chatId }));
       this.dispatch(chatId, parsed);
       this.emitSessionUpdate(chatId, "history_invalidated");
@@ -1276,7 +1276,6 @@ export class NanobotClient {
           this.recordTurnPrompt(correlatedChatId, promptTurnId, parsed.text);
         }
       }
-      this.recordGoalStateSnapshot(correlatedChatId, parsed);
       if ((parsed.event === "turn_end" || parsed.event === "recovery_state")
         && (this.knownChats.has(correlatedChatId) || this.temporaryChatIds.has(correlatedChatId))) {
         const channelSession = isChannelChatAlias(correlatedChatId);
@@ -1550,7 +1549,6 @@ export class NanobotClient {
     this.disconnectedStreamsByChat.delete(chatId);
     this.turnPromptsByChat.delete(chatId);
     const effects = this.runs.transition({ kind: "forget", chatId });
-    this.goalStateByChatId.delete(chatId);
     this.sendQueue = this.sendQueue.filter((frame) => (
       !("chat_id" in frame) || frame.chat_id !== chatId
     ));

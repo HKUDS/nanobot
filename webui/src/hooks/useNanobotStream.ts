@@ -1,5 +1,5 @@
 import { acceptsCompactionPhase } from "../../../packages/client-events/notifications";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStreamBatch } from "@/hooks/useStreamBatch";
 
 import { useClient } from "@/providers/ClientProvider";
@@ -225,8 +225,11 @@ export function useNanobotStream(
   const publishHistory = useCallback(() => setHistoryState(transcriptRef.current.paging), []);
   const [refreshSeq, setRefreshSeq] = useState(0);
   const refreshHistory = useCallback(() => setRefreshSeq((value) => value + 1), []);
-  const [runState, setRunState] = useState(() => chatId ? client.getRunState(chatId) : null);
-  const isStreaming = runState?.active ?? false;
+  const { runStore } = client;
+  const { active: isStreaming, startedAt: runStartedAt, goalState } = useSyncExternalStore(
+    useCallback((notify) => runStore.subscribe(chatId, notify), [chatId, runStore]),
+    () => runStore.getSnapshot(chatId),
+  );
   const [stopPending, setStopPending] = useState(false);
   const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearStop = useCallback(() => {
@@ -235,7 +238,6 @@ export function useNanobotStream(
     setStopPending(false);
   }, []);
   useEffect(() => { clearStop(); return clearStop; }, [chatId, client, clearStop]);
-  const runStartedAt = runState?.startedAt ?? null;
   const historyRunGenerationRef = useRef({ chatId, generation: chatId ? client.getRunGeneration(chatId) : 0 });
   if (historyRunGenerationRef.current.chatId !== chatId) {
     historyRunGenerationRef.current = { chatId, generation: chatId ? client.getRunGeneration(chatId) : 0 };
@@ -283,7 +285,6 @@ export function useNanobotStream(
     )));
   }, [completedTurnIds, initialMessages]);
   const [retryStatus, setRetryStatus] = useState<RetryStatus | null>(null);
-  const [goalState, setGoalState] = useState<GoalStateWsPayload | undefined>(undefined);
   const [recoveryState, setRecoveryState] = useState<RecoveryState | null>(null);
   const [streamError, setStreamError] = useState<StreamError | null>(null);
 
@@ -496,9 +497,7 @@ export function useNanobotStream(
   useEffect(() => {
     if (!chatId) return;
     return client.onRunStatus((runChatId, state) => {
-      if (runChatId !== chatId) return;
-      setRunState(state);
-      if (state.active) return;
+      if (runChatId !== chatId || state.active) return;
       clearStop();
       flushPendingStreamEvents();
       setMessages((prev) => {
@@ -527,10 +526,8 @@ export function useNanobotStream(
     setMessages(transcriptRef.current.messages);
     setExecSourceMessages(transcriptRef.current.messages);
     setMessageScope({ chatId, historyKey, client });
-    setRunState(chatId ? client.getRunState(chatId) : null);
     setStreamError(null);
     setRetryStatus(null);
-    setGoalState(chatId ? client.getGoalState(chatId) : undefined);
     setRecoveryState(null);
     drainStreamEvents();
   }, [chatId, client, historyKey, messageCacheKey, temporary, drainStreamEvents, setMessages]);
@@ -600,7 +597,6 @@ export function useNanobotStream(
     setLiveInputs(null);
     setRetryStatus(null);
     setRecoveryState(null);
-    setGoalState(undefined);
     setStreamError(null);
     return owner;
   }, [cancelOlderRead, drainStreamEvents, setMessages]);
@@ -630,6 +626,7 @@ export function useNanobotStream(
       const previous = transcriptRef.current;
       const pageGeneration = body?.page?.history_generation;
       const changed = pageGeneration && previous.paging.historyGeneration && pageGeneration !== previous.paging.historyGeneration;
+      if (changed && chatId) client.clearGoalState(chatId);
       const owner = changed ? resetHistory() : previous;
       const decision = invalidatedRead.current?.owner === owner ? invalidatedRead.current.read
         : ownRead ? read : owner.begin(seed ? "initial" : "latest");
@@ -936,10 +933,7 @@ export function useNanobotStream(
         return;
       }
 
-      if (ev.event === "goal_state") {
-        setGoalState(ev.goal_state);
-        return;
-      }
+      if (ev.event === "goal_state") return;
 
       if (ev.event === "goal_status") {
         if (ev.status === "running") setStreamError(null);
@@ -980,9 +974,6 @@ export function useNanobotStream(
           setLiveInputs(null);
         }
         if (typeof ev.turn_id === "string") transcriptRef.current.sideChannelTurnIds.delete(ev.turn_id);
-        if ("goal_state" in ev && ev.goal_state != null && typeof ev.goal_state === "object") {
-          setGoalState(ev.goal_state);
-        }
         setRetryStatus(null);
         if (ev.outcome === "failed" && ev.failure_kind !== "model") notifyFailure(ev);
         const modelRequestFailed = ev.outcome === "failed" && ev.failure_kind === "model";

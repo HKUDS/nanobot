@@ -78,7 +78,9 @@ def test_inspect_webui_bundle_detects_channel_owned_ui_source(tmp_path: Path) ->
     assert status.newest_source == channel_ui
 
 
-@pytest.mark.parametrize("asset", ["packages/client-events/notifications.ts", "nanobot/command/locales/core.json"])
+@pytest.mark.parametrize("asset", [
+    "packages/client-events/notifications.ts", "packages/client-core/client-run-ledger.ts", "nanobot/command/locales/core.json",
+])
 def test_shared_client_assets_make_existing_bundle_stale(tmp_path: Path, asset: str) -> None:
     source = tmp_path / "webui"
     dist = tmp_path / "nanobot/web/dist"

@@ -460,13 +460,7 @@ interface AgentUIBlob {
   data?: unknown;
 }
 
-export interface GoalStateWsPayload {
-  active: boolean;
-  status?: "active" | "blocked";
-  ui_summary?: string;
-  objective?: string;
-  recap?: string;
-}
+export type GoalStateWsPayload = import("../../../packages/client-core/client-run-ledger").GoalState;
 
 export interface ToolProgressEvent {
   version?: number;
