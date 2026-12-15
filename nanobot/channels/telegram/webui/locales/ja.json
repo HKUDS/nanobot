@@ -66,6 +66,23 @@
           "false": "オフ"
         }
       },
+      "coalesceToolHints": {
+        "label": "連続するツール実行通知をまとめる",
+        "choices": {
+          "true": "オン",
+          "false": "オフ"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "個人チャットのトピック名をAIで生成",
+        "choices": {
+          "true": "オン",
+          "false": "オフ"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "トピック名の最大文字数（1～128文字）"
+      },
       "streamEditInterval": {
         "label": "更新間隔（秒）"
       },

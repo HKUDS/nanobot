@@ -66,6 +66,23 @@
           "false": "Désactivé"
         }
       },
+      "coalesceToolHints": {
+        "label": "Regrouper les indications successives des outils",
+        "choices": {
+          "true": "Activé",
+          "false": "Désactivé"
+        }
+      },
+      "autoTopicTitle": {
+        "label": "Titres par IA pour les sujets privés",
+        "choices": {
+          "true": "Activé",
+          "false": "Désactivé"
+        }
+      },
+      "autoTopicTitleMaxChars": {
+        "label": "Longueur maximale du titre (1 à 128 caractères)"
+      },
       "streamEditInterval": {
         "label": "Intervalle d’actualisation (secondes)"
       },
