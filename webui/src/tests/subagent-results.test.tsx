@@ -8,23 +8,10 @@ import { SubagentThreadMessages } from "@/components/thread/SubagentTaskResults"
 import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
 import { setAppLanguage } from "@/i18n";
 import { DEFAULT_LOCAL_PREFS, LOCAL_PREFS_STORAGE_KEY, writeLocalPreferences } from "@/lib/local-preferences";
-import type { ConnectionStatus, InboundEvent, SubagentTaskSnapshot, UIMessage } from "@/lib/types";
+import type { SubagentTaskSnapshot, UIMessage } from "@/lib/types";
+import { taskTestClient } from "./subagent-test-client";
 
-const requestMutation = vi.fn();
-const chatHandlers = new Set<(event: InboundEvent) => void>();
-const statusHandlers = new Set<(status: ConnectionStatus) => void>();
-const client = {
-  requestMutation,
-  onChat: vi.fn((_chatId: string, handler: (event: InboundEvent) => void) => {
-    chatHandlers.add(handler);
-    return () => { chatHandlers.delete(handler); };
-  }),
-  onStatus: vi.fn((handler: (status: ConnectionStatus) => void) => {
-    statusHandlers.add(handler);
-    handler("open");
-    return () => { statusHandlers.delete(handler); };
-  }),
-};
+const { client, emitTask, requestMutation, statusHandlers, reset } = taskTestClient();
 const messages: UIMessage[] = [
   { id: "prompt-a", role: "user", content: "Inspect config", turnId: "turn-a", createdAt: 100_000 },
   { id: "answer-a", role: "assistant", content: "Main answer", turnId: "turn-a", createdAt: 101_000 },
@@ -47,11 +34,6 @@ function childThread(answer: string): Response {
     { event: "user_message", chat_id: "task-1", starts_turn: true, projection_id: "child-prompt", turn_id: "child-turn", text: "Inspect the saved child session", created_at_ms: 100_000 },
     { event: "message", chat_id: "task-1", projection_id: "child-answer", turn_id: "child-turn", text: answer },
   ] }), { headers: { "content-type": "application/json" } });
-}
-function emitTask(snapshot: SubagentTaskSnapshot) {
-  act(() => {
-    chatHandlers.forEach((handler) => handler({ event: "subagent_task", chat_id: "a", task: snapshot }));
-  });
 }
 function layout({ threadMessages = messages, sessionKey = "websocket:a", liveEvents = true, historyEnabled = false, active = true, onActivityToggle }: {
   threadMessages?: UIMessage[];
@@ -81,25 +63,12 @@ async function resetScenario() {
   vi.unstubAllGlobals();
   localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
   await setAppLanguage("en");
-  requestMutation.mockReset();
-  client.onChat.mockClear();
-  client.onStatus.mockClear();
-  chatHandlers.clear();
-  statusHandlers.clear();
+  reset();
   vi.stubGlobal("fetch", vi.fn(async () => response([task()])));
 }
 
 describe("subagent result archives", () => {
-  beforeEach(async () => {
-    localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
-    await setAppLanguage("en");
-    requestMutation.mockReset();
-    client.onChat.mockClear();
-    client.onStatus.mockClear();
-    chatHandlers.clear();
-    statusHandlers.clear();
-    vi.stubGlobal("fetch", vi.fn(async () => response([task()])));
-  });
+  beforeEach(resetScenario);
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();

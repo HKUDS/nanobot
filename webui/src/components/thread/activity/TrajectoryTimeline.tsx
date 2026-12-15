@@ -1553,7 +1553,7 @@ function TrajectorySubagentRow({
       {matchedTask && taskRunning && subagents?.stop ? (
         <button
           type="button"
-          disabled={subagents.stoppingId === matchedTask.task_id}
+          disabled={subagents.stoppingId !== null}
           onClick={(event) => {
             event.stopPropagation();
             void subagents.stop(matchedTask);

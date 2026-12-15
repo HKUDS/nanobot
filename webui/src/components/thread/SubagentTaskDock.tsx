@@ -28,7 +28,7 @@ export const SubagentTaskDock = memo(function SubagentTaskDock({ inputKey = null
   return <TaskDock key={context.sessionKey} allTasks={context.tasks} inputKey={inputKey} />;
 });
 
-function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; inputKey: string | null }) {
+function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentTask[]; inputKey: string | null }) {
   const { t } = useTranslation("common");
   const context = useSubagentTasks()!;
   const panelId = useId();

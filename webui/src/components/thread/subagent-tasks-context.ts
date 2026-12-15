@@ -7,7 +7,7 @@ export interface SubagentTasksContextValue {
   sessionKey: string | null;
   available: boolean;
   detailOpen: boolean;
-  tasks: ObservedSubagentTask[];
+  tasks: readonly ObservedSubagentTask[];
   stopError: string | null;
   stoppingId: string | null;
   open: (task: SubagentTaskSnapshot, trigger: HTMLButtonElement) => void;

@@ -369,6 +369,7 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
       sidebarStateUpdateHandlers.add(handler);
       return () => sidebarStateUpdateHandlers.delete(handler);
     };
+    get subagentTasks() { return this.identities.subagentTasks; }
     runStore = runs;
     onRunStatus = () => () => {};
     onRunCompletion = () => () => {};

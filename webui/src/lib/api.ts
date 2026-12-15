@@ -742,10 +742,7 @@ export async function updateAutomation(
   return mutation<AutomationsPayload>(transport, "automation.update", { id, values });
 }
 
-export interface SubagentTaskWindow {
-  turnIds: string[];
-  trackedIds: string[];
-}
+export type SubagentTaskWindow = import("../../../packages/client-core/client-subagent-tasks").SubagentTaskWindow;
 
 export async function fetchSubagentTasks(
   token: string, sessionKey: string, window: SubagentTaskWindow,
