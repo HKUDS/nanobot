@@ -107,7 +107,9 @@ def _rich_quote_text(value: str | list[Any] | dict[str, Any]) -> str:
             return value
         case list():
             return "".join(map(_rich_quote_text, value))
-        case {"text": text} | {"alternative_text": text} | {"expression": text}:
+        case {"blocks": children} | {"items": children}:
+            return "\n".join(filter(None, map(_rich_quote_text, children)))
+        case {"text": text} | {"alternative_text": text} | {"expression": text} | {"caption": text}:
             return _rich_quote_text(text)
         case _:
             return ""
@@ -1762,13 +1764,15 @@ class TelegramChannel(BaseChannel):
         external = getattr(message, "external_reply", None)
         if quote:
             self.logger.debug("Telegram reply context: quote")
-            # PTB 22.x keeps rich_texts in the raw Bot API fields.
+            # PTB 22.x keeps both rich quote selections and rich messages in api_kwargs.
             text = quote.text or "\n".join(
-                map(_rich_quote_text, quote.to_dict().get("rich_texts", []))
+                map(_rich_quote_text, quote.api_kwargs.get("rich_texts", []))
             )
         elif reply:
             self.logger.debug("Telegram reply context: reply_to_message")
             text = getattr(reply, "text", None) or getattr(reply, "caption", None) or ""
+            if not text and isinstance(reply, Message):
+                text = _rich_quote_text(reply.api_kwargs.get("rich_message", {}))
         elif external:
             self.logger.debug("Telegram reply context: external_reply")
             text = ""

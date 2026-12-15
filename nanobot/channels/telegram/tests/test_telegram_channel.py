@@ -1807,9 +1807,17 @@ async def test_telegram_reply_context_in_topic() -> None:
     channel._start_typing = lambda _chat_id: None
     chat = {"id": 123, "type": "private"}
     reply = {
-        "message_id": 2, "date": 1, "chat": chat, "text": "Hello world",
+        "message_id": 2, "date": 1, "chat": chat,
         "from": {"id": 999, "is_bot": True, "first_name": "Bot"},
     }
+    weather = {"blocks": [
+        {"type": "paragraph", "text": ["Weather in ", {"type": "bold", "text": "Beijing"}]},
+        {"type": "list", "items": [
+            {"label": "•", "blocks": [{"type": "paragraph", "text": "Sunny, 29°C"}]},
+        ]},
+    ]}
+    weather_reply = {**reply, "rich_message": weather}
+    plain_reply = {**reply, "text": "Hello world"}
     quote = {"text": "world", "position": 6, "is_manual": True}
     rich = {"text": "", "position": 0, "rich_texts": [["Hello ", {"type": "bold", "text": "world"}]]}
     external = {
@@ -1817,8 +1825,9 @@ async def test_telegram_reply_context_in_topic() -> None:
         "chat": {"id": -100456, "type": "supergroup", "title": "Design"}, "message_id": 7,
     }
     for fields, expected, source_id in [
-        ({"reply_to_message": reply}, "[Reply to bot: Hello world]", 2),
-        ({"reply_to_message": reply, "quote": quote}, "[Reply to bot: world]", 2),
+        ({"reply_to_message": plain_reply}, "[Reply to bot: Hello world]", 2),
+        ({"reply_to_message": plain_reply, "quote": quote}, "[Reply to bot: world]", 2),
+        ({"reply_to_message": weather_reply}, "[Reply to bot: Weather in Beijing\nSunny, 29°C]", 2),
         ({"quote": quote}, "[Reply to: world]", None),
         ({"quote": rich}, "[Reply to: Hello world]", None),
         ({"quote": {"text": "", "position": 0}}, "[Quoted message]", None),
