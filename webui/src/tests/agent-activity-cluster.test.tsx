@@ -2950,8 +2950,8 @@ describe("AgentActivityCluster", () => {
       for (let second = 1; second <= 5; second += 1) {
         act(() => { vi.advanceTimersByTime(1_000); });
         expect(disclosure).toHaveAttribute("aria-label", `Editing ${second}s`);
-        expect(headerLabel).toHaveAttribute("data-sheen-text", "Editing");
-        expect(within(headerLabel).getByText(`${second}s`)).toHaveClass("tabular-nums");
+        expect(headerLabel).toHaveTextContent(/^Editing$/);
+        expect(within(disclosure).getByText(`${second}s`)).toHaveClass("tabular-nums");
       }
 
       expect(renderCounts).toEqual({
@@ -2984,16 +2984,16 @@ describe("AgentActivityCluster", () => {
           "aria-label",
           `Editing ${second}s, Collapse activity`,
         );
-        expect(headerLabel).toHaveTextContent(`Editing ${second}s`);
+        expect(disclosure).toHaveTextContent(`Editing ${second}s`);
         expect(headerLabel).toHaveAttribute("data-sheen-text", "Editing");
       }
 
       act(() => { vi.advanceTimersByTime(44_000); });
-      expect(headerLabel).toHaveTextContent("Editing 59s");
+      expect(disclosure).toHaveTextContent("Editing 59s");
       act(() => { vi.advanceTimersByTime(1_000); });
-      expect(headerLabel).toHaveTextContent("Editing 1m");
+      expect(disclosure).toHaveTextContent("Editing 1m");
       act(() => { vi.advanceTimersByTime(1_000); });
-      expect(headerLabel).toHaveTextContent("Editing 1m 1s");
+      expect(disclosure).toHaveTextContent("Editing 1m 1s");
 
       expect(renderCounts).toEqual({
         shell: 0,
