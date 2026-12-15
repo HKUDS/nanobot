@@ -135,12 +135,15 @@ test("the elapsed label keeps a compact gap before the collapsed activity", asyn
   const wheel = page.getByTestId("latest-activity-wheel");
   await expect(wheel).toBeVisible();
 
+  const sheen = toggle.locator("[data-sheen-text]");
+  const labelWidth = (await sheen.boundingBox())!.width;
   let initialGap: number | undefined;
   let elapsed = 0;
   for (const [seconds, label] of [[1, "1s"], [9, "9s"], [10, "10s"], [20, "20s"], [59, "59s"], [60, "1m"], [61, "1m 1s"]] as const) {
     await page.clock.fastForward((seconds - elapsed) * 1000);
     elapsed = seconds;
     await expect(toggle).toHaveAccessibleName(`读取中 ${label}`);
+    expect((await sheen.boundingBox())!.width, `sheen width at ${label}`).toBeCloseTo(labelWidth, 1);
     const wheelBox = (await wheel.boundingBox())!;
     const headerBox = (await toggle.boundingBox())!;
     const gap = wheelBox.x - (headerBox.x + headerBox.width);
