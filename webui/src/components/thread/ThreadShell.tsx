@@ -218,7 +218,7 @@ interface ThreadShellProps {
   session: ChatSummary | null;
   openingHistoryKey?: string | null;
   searchTarget?: SearchMessageTarget;
-  sessions?: ChatSummary[];
+  sessions?: readonly ChatSummary[];
   titleOverrides?: Record<string, string>;
   title: string;
   temporary?: boolean;

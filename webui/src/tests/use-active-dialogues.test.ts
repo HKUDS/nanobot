@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useQueuedPrompt } from "@/components/thread/useQueuedPrompt";
 import { RECENT_CONVERSATION_MS, RECENT_VIEW_MS, useActiveDialogues, useDialogueFeed, type TemporaryDialogue } from "@/hooks/use-active-dialogues";
+import * as api from "@/lib/api";
 import { NanobotClient } from "@/lib/nanobot-client";
 import type { ActiveDialogueRow, InboundEvent, Outbound } from "@/lib/types";
 
@@ -171,7 +172,7 @@ it.each([false, true])("publishes only real durable composer queue edges, tempor
   expect(a.socket.intents).toEqual(temporary ? [] : [intent, { ...intent, queued: false }]);
 });
 
-it("reports channel unread and queue edges under the catalog key, even when the notice arrives first", () => {
+it("reports channel unread and queue edges under the catalog key, even when the notice arrives first", async () => {
   const a = host();
   const id = "channel.dG9waWM", key = "telegram:123:topic:5";
   const item = catalog(id).values().next().value!;
@@ -180,12 +181,16 @@ it("reports channel unread and queue edges under the catalog key, even when the 
   const updatedChatIds = new Set([id]);
   shell.rerender({ ...initial, updatedChatIds });
   expect(a.socket.intents).toEqual([]);
-  a.client.setChannelSessions([session]);
+  const list = vi.spyOn(api, "listSessions").mockResolvedValueOnce([session]).mockResolvedValue([]);
+  const unsubscribe = a.client.sessionCatalog.subscribe("token", false, () => {});
+  await act(async () => {});
   shell.rerender({ ...initial, catalog: new Map([[key, { ...item, session }]]), updatedChatIds });
   const composer = renderHook(() => useQueuedPrompt(id, { isStreaming: true, activeTurnId: "turn" },
     { disabled: false, onSend: vi.fn(), validate: () => true, onSendAttempt: vi.fn() }));
   act(() => { composer.result.current.enqueue(composer.result.current.collect({ text: "follow up" })); });
-  a.client.setChannelSessions([]);
+  await a.client.sessionCatalog.refresh();
+  unsubscribe();
+  list.mockRestore();
   shell.rerender(initial);
   act(() => composer.result.current.clear());
   expect(a.socket.intents).toEqual([

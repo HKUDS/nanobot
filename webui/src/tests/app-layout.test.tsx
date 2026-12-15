@@ -320,11 +320,14 @@ vi.mock("@/lib/bootstrap", () => ({
 
 vi.mock("@/lib/nanobot-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/nanobot-client")>();
+  const { createSessionCatalog } = await import("@/lib/session-catalog");
   class MockClient {
     private readonly identities: InstanceType<typeof actual.NanobotClient>;
+    readonly sessionCatalog: ReturnType<typeof createSessionCatalog>;
     constructor(options: NanobotClientOptions) {
       clientOptions = options;
       this.identities = new actual.NanobotClient(options);
+      this.sessionCatalog = createSessionCatalog(this, options.url);
     }
     onTaskNotice = () => () => {};
     onActiveDialogues = (handler: (rows: ActiveDialogueRow[]) => void) => {
@@ -377,8 +380,8 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
     restorePendingRun = vi.fn();
     getRunTurnId = () => null;
     getUnsettledRunChatIds = () => [];
-    setChannelSessions = (sessions: readonly ChatSummary[]) => this.identities.setChannelSessions(sessions);
-    sessionKeyForChat = (chatId: string) => this.identities.sessionKeyForChat(chatId);
+    forkChat = vi.fn();
+    sessionKeyForChat = (chatId: string) => this.sessionCatalog.sessionKeyForChat(chatId);
     getRunGeneration = () => 0;
     hasUnsettledRun = () => false;
     canReconcileCanonicalCompletion = () => true;

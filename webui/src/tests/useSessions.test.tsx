@@ -6,8 +6,9 @@ import { ClientRunLedger } from "../../../packages/client-core/client-run-ledger
 import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { useSessions } from "@/hooks/useSessions";
 import * as api from "@/lib/api";
+import { createSessionCatalog } from "@/lib/session-catalog";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
-import { activateReloadCache, clearReloadCache, writeReloadCache } from "@/lib/reload-cache";
+import { activateReloadCache, clearReloadCache, readReloadSessions, writeReloadCache } from "@/lib/reload-cache";
 import { ClientProvider } from "@/providers/ClientProvider";
 import { canonicalThreadPayload } from "./thread-test-payload";
 import type { WebuiThreadPersistedPayload } from "@/lib/types";
@@ -29,13 +30,13 @@ function useHistoryOnly(key: string | null) {
   return { messages, messagesKey, messagesReady, ...history, refresh: refreshHistory, loadOlder };
 }
 
-function fakeClient() {
+function fakeClient(url = "ws://localhost:8765/") {
   const sessionUpdateHandlers = new Set<(chatId: string, scope?: string) => void>();
   const archiveHandlers = new Set<() => void>();
-  return {
+  const client = {
     status: "open" as const,
     defaultChatId: null as string | null,
-    setChannelSessions: vi.fn(),
+    requestMutation: vi.fn(),
     onStatus: () => () => {},
     runStore: new ClientRunLedger(),
     onRunCompletion: () => () => {},
@@ -62,6 +63,7 @@ function fakeClient() {
     close: vi.fn(),
     updateUrl: vi.fn(),
   };
+  return Object.assign(client, { sessionCatalog: createSessionCatalog(client, url) });
 }
 
 function wrap(
@@ -91,6 +93,58 @@ describe("useSessions", () => {
   }
 
   beforeEach(resetMocks);
+
+  it("shares reads and optimistic chats between observers of the same client", async () => {
+    const client = fakeClient();
+    vi.mocked(api.listSessions).mockResolvedValue([]);
+    client.newChat.mockResolvedValue("new");
+    const first = renderHook(() => useSessions(), { wrapper: wrap(client) });
+    const second = renderHook(() => useSessions(), { wrapper: wrap(client) });
+    await waitFor(() => expect(second.result.current.loading).toBe(false));
+    expect(api.listSessions).toHaveBeenCalledTimes(1);
+    await act(async () => { await first.result.current.createChat(null, null, "Shared draft"); });
+    expect(second.result.current.sessions[0]?.preview).toBe("Shared draft");
+    first.unmount();
+    await act(async () => { await second.result.current.refresh(); });
+    expect(second.result.current.sessions[0]?.key).toBe("websocket:new");
+    second.unmount();
+  });
+
+  it("switches clients without waiting for an outstanding read from the old host", async () => {
+    let finish!: (rows: []) => void;
+    const row = { key: "websocket:b", channel: "websocket", chatId: "b", preview: "Remote", createdAt: null, updatedAt: null };
+    vi.mocked(api.listSessions).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce([row]);
+    activateReloadCache("ws://localhost:8765/");
+    try {
+      let owner = fakeClient();
+      const { result, rerender } = renderHook(() => useSessions(), { wrapper: props => wrap(owner)(props) });
+      activateReloadCache("ws://remote/");
+      owner = fakeClient("ws://remote/");
+      rerender();
+      expect(api.listSessions).toHaveBeenCalledTimes(2);
+      await act(async () => finish([]));
+      expect(result.current.sessions).toEqual([row]);
+      expect(readReloadSessions().map(session => session.key)).toEqual([row.key]);
+      expect(fakeClient().sessionCatalog.getSnapshot().sessions).toEqual([]);
+    } finally {
+      clearReloadCache();
+    }
+  });
+
+  it("does not restore a deleted chat from a list already in flight", async () => {
+    const row = { key: "websocket:a", channel: "websocket", chatId: "a", preview: "Alpha", createdAt: null, updatedAt: null };
+    let finish!: (rows: typeof row[]) => void;
+    vi.mocked(api.listSessions).mockResolvedValueOnce([row])
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    vi.mocked(api.deleteSession).mockResolvedValue({ deleted: true });
+    const { result } = renderHook(() => useSessions(), { wrapper: wrap(fakeClient()) });
+    await waitFor(() => expect(result.current.sessions).toEqual([row]));
+    act(() => { void result.current.refresh(); });
+    await act(async () => { await result.current.deleteChat(row.key); });
+    await act(async () => finish([row]));
+    expect(result.current.sessions).toEqual([]);
+  });
 
   it("loads, revalidates cached lists, locks persisted drafts, and coalesces update bursts", async () => {
     // 1. Distinguishes initial loading from revalidating a successfully loaded empty list

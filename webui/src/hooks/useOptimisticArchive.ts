@@ -31,7 +31,7 @@ function restorePinOrder(pins: readonly string[], previous: readonly string[], r
 }
 
 export function useOptimisticArchive(
-  sessions: ChatSummary[], archivedKeys: string[], archivesLoaded: boolean, loaded: boolean,
+  sessions: readonly ChatSummary[], archivedKeys: readonly string[], archivesLoaded: boolean, loaded: boolean,
   pins: string[], updateSidebar: (update: SidebarUpdate) => void,
   updateConfirmed: (update: SidebarUpdate) => Promise<void>, refresh: () => Promise<void>,
 ) {

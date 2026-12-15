@@ -189,7 +189,7 @@ interface ThreadComposerProps {
   onMentionSearch?: () => void;
   cliApps?: CliAppInfo[];
   mcpPresets?: McpPresetInfo[];
-  sessions?: ChatSummary[];
+  sessions?: readonly ChatSummary[];
   skills?: SkillSummary[];
   onStop?: () => void;
   stopPending?: boolean;
@@ -290,7 +290,7 @@ function mentionInsertion(draft: AnchoredDraft, name: string, start: number, end
   };
 }
 
-function sessionMentionOptions(sessions: ChatSummary[]): SessionMention[] {
+function sessionMentionOptions(sessions: readonly ChatSummary[]): SessionMention[] {
   return sessions.flatMap((session) => {
     if (!session.handle) return [];
     return [{

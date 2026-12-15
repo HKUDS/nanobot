@@ -84,7 +84,7 @@ interface SettingsPageProps {
     modelPreset?: string | null,
   ) => boolean | void | Promise<boolean | void>;
   titleOverrides?: Record<string, string>;
-  sessions?: ChatSummary[];
+  sessions?: readonly ChatSummary[];
   onLogout?: () => void;
   isRestarting: boolean;
   hostChromeInset: boolean;

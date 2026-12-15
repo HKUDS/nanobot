@@ -77,7 +77,7 @@ function parseSessionSearchQuery(raw: string): ParsedSearchQuery {
 
 interface SessionSearchDialogProps {
   open: boolean;
-  sessions: ChatSummary[];
+  sessions: readonly ChatSummary[];
   activeKey: string | null;
   loading: boolean;
   titleOverrides?: Record<string, string>;
