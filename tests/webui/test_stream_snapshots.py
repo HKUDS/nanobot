@@ -129,24 +129,32 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
     assert "/api/media/" in first["text"] and second["text"] == first["text"] + " more"
     stored = history.read("websocket:snapshots")
     ends = [row for row in stored if row["event"] == "stream_end"]
-    assert [row["text"] for row in ends] == [first["text"], second["text"], "unrelated"]
+    assert [row["text"] for row in ends] == ["![plot](diagram.png)", "![plot](diagram.png) more", "unrelated"]
     reasoning = next(row for row in stored if row["event"] == "reasoning_end")
     assert reasoning["text"] == "thinking"
     assert [row["text_from_seq"] for row in ends] == [frames[0]["turn_seq"], frames[0]["turn_seq"], frames[2]["turn_seq"]]
     assert reasoning["text_from_seq"] == next(frame["turn_seq"] for frame in live if frame["event"] == "reasoning_delta")
     assert all(row["event"] not in {"delta", "reasoning_delta"} for row in stored)
     records = _stored_records(history.sessions)
-    assert "diagram.png" not in json.dumps(records)
+    assert "/api/media/" not in json.dumps(records)
     complete = await _http_thread(gateway, "snapshots")
     projected = [event for event in complete["events"] if event["event"] == "stream_end"]
-    assert [(event["stream_id"], event["turn_seq"], event["text"]) for event in projected] == [
-        (row["stream_id"], row["turn_seq"], row["text"]) for row in ends
+    assert [(event["stream_id"], event["turn_seq"]) for event in projected] == [
+        (row["stream_id"], row["turn_seq"]) for row in ends
     ]
-    signed_url = first["text"].split("(", 1)[1].split(")", 1)[0]
-    parsed = urlsplit(signed_url)
-    assert parsed.fragment == "nb-size=18x5"
-    _, _, _, signature, signed_payload = parsed.path.split("/")
-    assert gateway.media.serve_signed_media(signature, signed_payload).status_code == 200
+    assert [event["text"] for event in projected] == [first["text"], second["text"], "unrelated"]
+
+    def check_image(owner, text):
+        url = text.removeprefix("![plot](").removesuffix(")")
+        parsed = urlsplit(url)
+        assert parsed.fragment == "nb-size=18x5"
+        _, _, _, signature, payload = parsed.path.split("/")
+        response = owner.media.serve_signed_media(signature, payload)
+        assert response.status_code == 200
+        assert response.body == (tmp_path / "diagram.png").read_bytes()
+        return url
+
+    signed_url = check_image(gateway, first["text"])
 
     monkeypatch.setattr(transcript, "_MAX_TRANSCRIPT_PAGE_RECORDS", 2)
 
@@ -159,18 +167,25 @@ async def test_signed_snapshots_survive_http_pagination_and_restart_without_rewr
         ranges = [page["page"]["record_range"] for page in pages]
         assert ranges[0]["start"] == 0 and ranges[-1]["end"] == len(stored)
         assert all(left["end"] == right["start"] for left, right in zip(ranges, ranges[1:]))
-        assert [event for page in pages for event in page["events"]] == complete["events"]
         assert pages[-1]["completed_turn_ids"] == ["turn-one"]
-        return pages
+        return pages, [event for page in pages for event in page["events"]]
 
-    pages = await all_pages(gateway)
+    pages, events = await all_pages(gateway)
+    assert events == complete["events"]
     assert _stored_records(history.sessions) == records
     await history.sessions.state.aclose()
     restarted_sessions = SessionManager(tmp_path)
     try:
         restarted, _ = _gateway(SimpleNamespace(sessions=restarted_sessions), tmp_path, monkeypatch)
-        restarted_pages = await all_pages(restarted)
+        restarted_pages, replay = await all_pages(restarted)
         assert [page["page"] for page in restarted_pages] == [page["page"] for page in pages]
+        # Only the signed URL should change, in both the partial and final snapshots.
+        new_url = check_image(restarted, next(e["text"] for e in replay if e["event"] == "stream_end"))
+        assert new_url != signed_url
+        assert replay == [
+            {**e, "text": e["text"].replace(signed_url, new_url)} if e["event"] == "stream_end" else e
+            for e in events
+        ]
         assert _stored_records(restarted_sessions) == records
     finally:
         await restarted_sessions.state.aclose()

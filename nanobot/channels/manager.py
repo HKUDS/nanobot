@@ -39,6 +39,7 @@ from nanobot.channels.contracts import (
     resolve_channel_action_target,
 )
 from nanobot.channels.outbox import RETRY_SECONDS, DeliveryOutbox
+from nanobot.channels.reply_images import is_reply
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import command_result
 from nanobot.config.live_settings import SettingsStore
@@ -852,12 +853,19 @@ class ChannelManager:
                 async with self._outbound_sends:
                     # Partial delivery must never cause a blind replay of the batch.
                     await channel.send_batch(batch)
-            elif msg.delivery_id is not None:
-                # Acquire before claiming: queued cancellation must remain pending.
-                async with self._outbound_sends:
-                    await self._send_scheduled(channel, msg)
-            else:
-                await self._send_with_retry(channel, msg)
+                return
+            # Render once, in destination order, not on every transport retry.
+            if is_reply(msg):
+                batch = await channel.prepare_reply(
+                    msg, workspace=self.config.workspace_path, media_dir=self._data_dir / "media",
+                )
+            for part in batch:
+                if part.delivery_id is not None:
+                    # Acquire before claiming: queued cancellation must remain pending.
+                    async with self._outbound_sends:
+                        await self._send_scheduled(channel, part)
+                else:
+                    await self._send_with_retry(channel, part)
 
         task = asyncio.create_task(send(), name=f"outbound-{msg.channel}-{msg.chat_id}")
         self._outbound_tasks[task] = key

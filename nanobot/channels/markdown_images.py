@@ -4,11 +4,18 @@ from bisect import bisect_right
 from collections.abc import Callable
 from io import StringIO
 from itertools import accumulate
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.helpers import parseLinkDestination
 from markdown_it.rules_inline import StateInline, image
 from markdown_it.token import Token
+
+from nanobot.security.workspace_policy import resolve_allowed_path
+
+IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"})
+VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".webm"})
 
 
 def _image_with_span(state: StateInline, silent: bool) -> bool:
@@ -57,8 +64,9 @@ def _source_position(
 
 def project_markdown_images(
     text: str, *, resolve_url: Callable[[str], str | None] | None = None,
+    replace_image: Callable[[str, str], str | None] | None = None,
 ) -> str:
-    """Keep alt text for search, or rewrite inline destinations only for media replay."""
+    """Rewrite destinations, replace inline images, or keep just their labels for search."""
     if "![" not in text:
         return text
     env = {"image_refs": set[str]()}
@@ -72,7 +80,8 @@ def project_markdown_images(
         if not block.map:
             continue
         first, last = block.map
-        if block.type == "definition" and resolve_url is None and block.meta["id"] in env["image_refs"]:
+        if (block.type == "definition" and resolve_url is None and replace_image is None
+                and block.meta["id"] in env["image_refs"]):
             parts.append(text[cursor:lines[first]])
             cursor = lines[last]
             continue
@@ -82,7 +91,13 @@ def project_markdown_images(
         position = _source_position(block.content, first, source, lines)
         for token in images:
             start, end = token.meta["span"]
-            if resolve_url is None:
+            if replace_image is not None:
+                if "label" in token.meta:
+                    continue
+                replacement = replace_image(str(token.attrGet("src")), _image_label(token))
+                if replacement is None:
+                    continue
+            elif resolve_url is None:
                 replacement = _image_label(token)
             else:
                 if "label" in token.meta:  # Reference definitions may also serve ordinary links.
@@ -99,3 +114,46 @@ def project_markdown_images(
             cursor = position(end)
     parts.append(text[cursor:])
     return "".join(parts)
+
+
+def local_media_path(url: str, workspace: Path, media_dir: Path | None, *, video: bool = False) -> Path | None:
+    """Resolve inline media only within the active workspace or the instance's media store."""
+    if not url or url.startswith(("/api/media/", "#")):
+        return None
+    try:
+        parsed = urlsplit(url)
+        if parsed.netloc or parsed.query or parsed.fragment:
+            return None
+        # urlsplit treats a Windows drive letter as a scheme. Keep the drive,
+        # but reject URLs, drive-relative paths and network shares.
+        path = Path(unquote(url))
+        if (parsed.scheme or path.drive) and not (len(path.drive) == 2 and path.is_absolute()):
+            return None
+        extensions = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS if video else IMAGE_EXTENSIONS
+        if path.suffix.lower() not in extensions:
+            return None
+        resolved = resolve_allowed_path(
+            path, workspace=workspace, allowed_root=workspace,
+            extra_allowed_roots=[media_dir] if media_dir else None,
+        )
+        if resolved.suffix.lower() in extensions and resolved.is_file():
+            return resolved
+    except (ValueError, OSError, RuntimeError):
+        pass
+    return None
+
+
+def extract_reply_images(text: str, workspace: Path, media_dir: Path) -> tuple[str, list[str]]:
+    """Convert local Markdown images to ordered attachments without touching links or code."""
+    paths: dict[str, None] = {}
+
+    def extract(url: str, label: str) -> str | None:
+        if url.startswith(("http://", "https://", "//", "/api/media/")):
+            return None
+        path = local_media_path(url, workspace, media_dir)
+        if path is None:
+            return label
+        paths[str(path)] = None
+        return ""
+
+    return project_markdown_images(text, replace_image=extract).rstrip(), list(paths)

@@ -2691,25 +2691,30 @@ async def test_send_delta_streaming_merging_source_metadata_and_image_rewrites(
     img_channel = WebSocketChannel(
         {"enabled": True, "allowFrom": ["*"], "streaming": True},
         bus,
-        gateway=_basic_handler(bus, workspace_path=workspace),
+        gateway=_basic_handler(bus, workspace_path=workspace, session_manager=history.sessions),
     )
-    img_ws1 = AsyncMock()
-    img_channel._attach(img_ws1, "chat-img-chunked")
-    await img_channel.send_delta("chat-img-chunked", "![Diagram](", stream_id="sid")
-    await img_channel.send_delta("chat-img-chunked", "diagram.png)", stream_id="sid")
-    await img_channel.send_delta("chat-img-chunked", "", stream_id="sid", stream_end=True)
-    assert img_ws1.send.await_count == 3
-    final_chunked = json.loads(img_ws1.send.call_args_list[2][0][0])
-    assert final_chunked["event"] == "stream_end"
-    assert final_chunked["text"].startswith("![Diagram](/api/media/")
-
-    img_ws2 = AsyncMock()
-    img_channel._attach(img_ws2, "chat-img-inline")
-    await img_channel.send_delta("chat-img-inline", "![Diagram](diagram.png)", stream_id="sid", stream_end=True)
-    img_ws2.send.assert_awaited_once()
-    final_inline = json.loads(img_ws2.send.await_args.args[0])
-    assert final_inline["event"] == "stream_end"
-    assert final_inline["text"].startswith("![Diagram](/api/media/")
+    generated = fake_media_dir("generated") / "image.png"
+    generated.write_bytes((workspace / "diagram.png").read_bytes())
+    restarted = _basic_handler(bus, workspace_path=workspace).media
+    for chat, chunks in (
+        ("chat-img-chunked", ["![Diagram](", f"<{generated.as_posix()}>)", ""]),
+        ("chat-img-inline", ["![Diagram](diagram.png)"]),
+    ):
+        ws = AsyncMock()
+        img_channel._attach(ws, chat)
+        for chunk in chunks[:-1]:
+            await history.stream(img_channel, "send_delta", chat, chunk, stream_id="sid")
+        await history.stream(img_channel, "send_delta", chat, chunks[-1], stream_id="sid", stream_end=True)
+        assert ws.send.await_count == len(chunks)
+        live = _sent_ws_payloads(ws)[-1]
+        key = f"websocket:{chat}"
+        stored, = history.read(key)
+        assert stored["text"] == "".join(chunks)
+        replay, = history.build(key, augment_assistant_text=restarted.rewrite_local_markdown_images)["events"]
+        for event in (live, replay):
+            assert event["event"] == "stream_end"
+            assert event["text"].startswith("![Diagram](/api/media/")
+        assert live["text"] != replay["text"]
 
 
 @pytest.mark.asyncio

@@ -37,6 +37,7 @@ class AgentProgressHook(AgentHook):
         self._workspace = workspace
         self._tool_workspaces: dict[str, str] = {}
         self._stream_buf = ""
+        self._published_chars = 0
         self._think_extractor = IncrementalThinkExtractor()
         self._reasoning_open = False
 
@@ -50,10 +51,9 @@ class AgentProgressHook(AgentHook):
         return strip_think(text) or None
 
     async def on_stream(self, context: AgentHookContext, delta: str) -> None:
-        prev_clean = strip_think(self._stream_buf)
         self._stream_buf += delta
         new_clean = strip_think(self._stream_buf)
-        incremental = new_clean[len(prev_clean) :]
+        incremental = new_clean[self._published_chars:]
 
         if await self._think_extractor.feed(self._stream_buf, self.emit_reasoning):
             context.streamed_reasoning = True
@@ -62,6 +62,10 @@ class AgentProgressHook(AgentHook):
             # Answer text has started; close the reasoning segment so the UI can
             # lock the bubble before the answer renders below it.
             await self.emit_reasoning_end()
+            # Hold only a possible echo; release the full prefix as soon as it differs.
+            if not self._published_chars and any(text.startswith(new_clean) for text in context.sent_texts):
+                return
+            self._published_chars = len(new_clean)
             if self._publish and self._streaming:
                 await self._publish(StreamDeltaEvent(content=incremental))
 
@@ -73,6 +77,7 @@ class AgentProgressHook(AgentHook):
             ))
         if not context.stream_continues_current_message:
             self._stream_buf = ""
+            self._published_chars = 0
             self._think_extractor.reset()
 
     async def before_iteration(self, context: AgentHookContext) -> None:
