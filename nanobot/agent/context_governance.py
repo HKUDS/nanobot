@@ -108,7 +108,7 @@ def with_replay_opener(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 HistoryConsolidator = Callable[
-    [list[dict[str, Any]], MeasuredArchivePrefix | None],
+    [list[dict[str, Any]], MeasuredArchivePrefix | HistorySummary | None],
     Awaitable[str | HistorySummary | None],
 ]
 ProviderCompactionConsolidator = Callable[
@@ -595,14 +595,6 @@ class ContextGovernor:
             return None
         return measured, source
 
-    @staticmethod
-    def _summary_transcript(
-        compaction: ContextCompactionState,
-        summary: str,
-    ) -> list[dict[str, Any]]:
-        """Rebuild only the stable system prefix around a replacement summary."""
-        return compaction.summary_transcript_builder(summary)
-
     async def summarize_provider_compaction(
         self,
         state: ModelRequestState,
@@ -704,45 +696,42 @@ class ContextGovernor:
             # recovered batch. Its system prefix alone needs no archive call.
             summary = (compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None)
             summary = summary or await compaction.consolidate_history(rows, state.measured_prefix())
-            if not summary:
+            # The retry question comes *after* the recovered call/result pair.
+            needs_opener = compaction.recovered_batch is not None and delta_messages and delta_messages[0].get("tool_calls")
+            while summary:
+                if isinstance(summary, str):
+                    summary = HistorySummary(summary)
+                replay = await self.prepare_in_background(compaction.summary_transcript_builder, summary.text)
+                if summary.retained:
+                    replay.extend(with_replay_opener(rows[-summary.retained:]))
+                elif needs_opener or not any(m.get("role") == "user" for m in delta_messages):
+                    replay.append({"role": "user", "content": SUMMARY_CONTINUATION_TEXT})
+                prepared = await self.prepare_in_background(
+                    self.prepare_messages_for_model, state.config, [*replay, *delta_messages],
+                )
+                try:
+                    prepared, replacements = await self.prepare_in_background(
+                        self._fit_pending_file_reads, state.config, prepared, delta_messages,
+                        tool_definitions=tool_definitions, token_scale=summary.scale,
+                    )
+                    break
+                except ContextWindowExceededError:
+                    if not summary.retained:
+                        raise
+                    # Only accepted messages belong in the next summary, never the pending input.
+                    summary = await compaction.consolidate_history(replay, summary)
+            else:
                 raise ContextWindowExceededError(
                     session_key=state.config.session_key,
                     estimated_tokens=measured,
                     input_budget=self.input_budget(state.config),
                     source=_source,
                 )
-
-            # The retry question comes *after* the recovered call/result pair.
-            needs_opener = compaction.recovered_batch is not None and delta_messages and delta_messages[0].get("tool_calls")
-            continuation = (
-                [{"role": "user", "content": SUMMARY_CONTINUATION_TEXT}]
-                if needs_opener or not any(m.get("role") == "user" for m in delta_messages) else []
-            )
-            if isinstance(summary, str):
-                summary = HistorySummary(summary)
             boundary = compaction.raw_accepted_boundary
             if summary.retained:
                 if summary.retained > len(positions) or positions[-summary.retained] <= 0:
                     raise ValueError("Cannot map the retained history to the original transcript")
                 boundary = positions[-summary.retained]
-                continuation = with_replay_opener(rows[-summary.retained:])
-            summary_transcript = await self.prepare_in_background(
-                self._summary_transcript, compaction, summary.text,
-            )
-            prepared = await self.prepare_in_background(
-                self.prepare_messages_for_model, state.config,
-                [
-                    *summary_transcript,
-                    *continuation,
-                    *delta_messages,
-                ],
-            )
-            prepared, replacements = await self.prepare_in_background(
-                self._fit_pending_file_reads, state.config,
-                prepared,
-                delta_messages,
-                tool_definitions=tool_definitions, token_scale=summary.scale,
-            )
             # Commit only after the complete request fits, on the owning loop.
             # Source files remain available for a narrower read. Previously
             # accepted results and all tool call/result pairs remain unchanged.

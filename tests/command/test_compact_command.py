@@ -296,6 +296,53 @@ async def test_same_archive_cut_and_replay_after_restart(tmp_path, trigger, adja
         assert [(m["tool_call_id"], m["content"]) for m in replay[3:5]] == [("a", "listing a"), ("b", "listing b")]
 
 
+@pytest.mark.parametrize("command", ["/compact", "continue"])
+async def test_compact_across_multiple_windows(tmp_path, command):
+    key = "cli:rolling"
+    async with _make_loop(tmp_path) as loop:
+        loop.set_runtime_context_window(32_768)
+        loop.provider.generation = GenerationSettings(max_tokens=8192)
+        session = loop.sessions.get_or_create(key)
+        session.add_message("user", "older context")
+        session.commit_summary_checkpoint("original checkpoint")
+        parts = [f"part {i}" for i in range(12)]
+        for i, part in enumerate(parts):
+            session.add_message("assistant" if i % 2 else "user", part)
+        loop.sessions.save(session)
+
+        def estimate(messages, *_):
+            overhead = 2313 if "original checkpoint" in messages[0]["content"] else 1000
+            return overhead + 11_000 * sum(m["content"] in parts for m in messages), "test"
+
+        loop.provider.estimate_prompt_tokens.side_effect = estimate
+        chat = loop.provider.chat_stream_with_retry
+        if command == "/compact":
+            chat.side_effect = [LLMResponse(content="partial"), LLMResponse(content=None, finish_reason="error")]
+            await loop.process_direct(command, session_key=key)
+            assert chat.await_count == 2
+            saved = await loop.sessions.state.get(key)
+            assert saved.metadata["_last_summary"]["text"] == "original checkpoint"
+            assert saved.last_archived == 1
+            assert loop.context.memory.read_unprocessed_history(0) == []
+            chat.reset_mock()
+
+        chat.side_effect = [LLMResponse(content=f"checkpoint {i}") for i in range(1, 6)] + [LLMResponse(content="done")]
+        await loop.process_direct(command, session_key=key)
+        requests = [call.kwargs["messages"] for call in chat.await_args_list]
+        assert len(requests) == (5 if command == "/compact" else 6)
+        for i, request in enumerate(requests[:5]):
+            if i:
+                assert f"checkpoint {i}" in request[0]["content"]
+            assert [m["content"] for m in request[1:-1]] == parts[2 * i:2 * i + 2]
+        assert [e["content"] for e in loop.context.memory.read_unprocessed_history(0)] == ["checkpoint 5"]
+
+    async with _make_loop(tmp_path) as loop:
+        await loop.process_direct("follow up", session_key=key)
+        replay = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        assert "checkpoint 5" in replay[0]["content"]
+        assert [m["content"] for m in replay[1:3]] == parts[-2:]
+
+
 @pytest.mark.parametrize("command", ["/compact", "resume listings"])
 async def test_stored_and_live_tool_history_use_the_same_projection(tmp_path, command):
     from nanobot.agent.context_governance import BACKFILL_CONTENT

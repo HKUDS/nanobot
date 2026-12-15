@@ -746,15 +746,17 @@ def _fitting_prefix(
         if not pending and rows[i + 1].get("role") in ("user", "assistant"):
             ends.append(i + 1)
 
+    next_end = len(rows)
     for end in reversed(ends):
+        # A later pass can split the tail, but not a single message or tool exchange.
+        group = ContextGovernor.merge_adjacent_users(rows[end:next_end])
+        tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, group, tools)
+        if math.ceil(tokens * scale) > budget:
+            return None
+        next_end = end
         prefix = ContextGovernor.merge_adjacent_users(rows[:end])
         instruction = _archive_instruction(sum(m["role"] != "system" for m in prefix))
         tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, [*prefix, instruction], tools)
-        if math.ceil(tokens * scale) > budget:
-            continue
-        # Don't spend a model call if the suffix alone is already too big.
-        tail = ContextGovernor.merge_adjacent_users(rows[end:])
-        tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, tail, tools)
         if math.ceil(tokens * scale) <= budget:
             return end
     return None
@@ -1149,44 +1151,47 @@ class Consolidator:
         result = await self.summarize_history(
             rows, runtime=runtime, session_key=session.key, tools=tools, current_session=current,
         )
-        if not result:
-            return None
-        tail = rows[-result.retained:] if result.retained else []
-        if tail:
-            archive_end = positions[-result.retained]
-            if archive_end <= session.last_archived:
-                raise ArchiveError("Cannot map the retained history to a session row")
-        replay = await asyncio.to_thread(
-            build, history=tail, session_summary={"text": result.text, "last_active": session.updated_at.isoformat()},
-        )
-        replay = await asyncio.to_thread(ContextGovernor.merge_adjacent_users, replay)
-        tokens, _ = await asyncio.to_thread(estimate_prompt_tokens_chain, runtime.provider, runtime.model, replay, tools)
         budget = self._input_token_budget(runtime) - CONTEXT_SAFETY_BUFFER
-        estimated = math.ceil(tokens * result.scale)
-        if estimated > budget:
-            raise ArchiveError(f"Compacted replay exceeds the input budget: {estimated}/{budget}")
-        return replace(result, retained=session.total_message_count - archive_end)
+        while result:
+            tail = rows[-result.retained:] if result.retained else []
+            replay = await asyncio.to_thread(
+                build, history=tail, session_summary={"text": result.text, "last_active": session.updated_at.isoformat()},
+            )
+            merged = await asyncio.to_thread(ContextGovernor.merge_adjacent_users, replay)
+            tokens, _ = await asyncio.to_thread(estimate_prompt_tokens_chain, runtime.provider, runtime.model, merged, tools)
+            estimated = math.ceil(tokens * result.scale)
+            if estimated <= budget:
+                if tail:
+                    archive_end = positions[-result.retained]
+                    if archive_end <= session.last_archived:
+                        raise ArchiveError("Cannot map the retained history to a session row")
+                return replace(result, retained=session.total_message_count - archive_end)
+            if not tail:
+                raise ArchiveError(f"Compacted replay exceeds the input budget: {estimated}/{budget}")
+            result = await self.summarize_history(replay, result, runtime=runtime, session_key=session.key, tools=tools)
+        return None
 
     def get_lock(self, session_key: str) -> asyncio.Lock:
         """Return the shared consolidation lock for one session."""
         return self._locks.setdefault(session_key, asyncio.Lock())
 
     async def summarize_history(
-        self, rows: list[dict[str, Any]], measured_prefix: MeasuredArchivePrefix | None = None, *,
+        self, rows: list[dict[str, Any]], previous: MeasuredArchivePrefix | HistorySummary | None = None, *,
         runtime: LLMRuntime, session_key: str, tools: list[dict[str, Any]],
         saved_session: Session | None = None, current_session: Session | None = None,
     ) -> HistorySummary | None:
-        """Use the same prefix selection for a live turn and a stored session."""
+        """Summarize one prefix. Later passes keep the scale, not the original request's usage."""
         history = await asyncio.to_thread(ContextGovernor.merge_adjacent_users, rows)
         session = saved_session or current_session
-        if session and not measured_prefix and history and history[-1].get("role") == "assistant":
+        measured_prefix = previous if isinstance(previous, MeasuredArchivePrefix) else None
+        if session and not previous and history and history[-1].get("role") == "assistant":
             digest = session.metadata.get("_archive_input_digest")
             usage = LLMUsage.from_dict(session.metadata.get("_last_usage"))
             if digest and usage and usage.context_tokens:
                 saved = MeasuredArchivePrefix(runtime.provider, runtime.model, history[:-1], tools, usage.context_tokens)
                 if await asyncio.to_thread(saved.digest, runtime) == digest:
                     measured_prefix = saved
-        scale = 1.0
+        scale = previous.scale if isinstance(previous, HistorySummary) else 1.0
         if measured_prefix and measured_prefix.matches(runtime, history, tools):
             local, _ = await asyncio.to_thread(
                 estimate_prompt_tokens_chain, runtime.provider, runtime.model, measured_prefix.messages, tools,
@@ -1204,6 +1209,8 @@ class Consolidator:
             if end is None:
                 raise
             retained = len(rows) - end
+            if isinstance(previous, HistorySummary) and retained >= previous.retained:
+                raise
             text = await summarize(await asyncio.to_thread(ContextGovernor.merge_adjacent_users, rows[:end]))
         return HistorySummary(text, retained, scale) if text else None
 
