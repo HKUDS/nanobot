@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { isLocalAttachment } from "../../../../packages/client-events/attachments";
+import { WaitingPromptStore, restorePrompt, pausePrompt, type WaitingPrompt, type WaitingRun } from "../../../../packages/client-core/waiting-prompt";
 import { attachmentCaption, readAnchors, type AttachmentAnchor } from "@/lib/inline-attachments";
 import type { AttachedImage, RestoredReadyImage } from "@/hooks/useAttachedImages";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
@@ -22,25 +23,18 @@ export interface QueuedPromptContent {
   sessionMentions?: SessionMention[];
 }
 
-interface QueuedPrompt extends QueuedPromptContent {
+interface QueuedPrompt extends QueuedPromptContent, WaitingPrompt {
   id: string;
-  autoAfterTurnId?: string;
-  autoPaused?: boolean;
-  autoSendPageId?: string;
 }
 
-let queuedPromptPageId: string | undefined;
+let pageIds = new WeakMap<QueuedGuidance, string>();
 
-function getQueuedPromptPageId(): string {
-  return queuedPromptPageId ??= crypto.randomUUID();
-}
-
-function canAutoSendQueuedPrompt(prompt: QueuedPrompt): boolean {
-  return !prompt.autoPaused && prompt.autoSendPageId === getQueuedPromptPageId();
-}
-
-function pauseQueuedPrompt(prompt: QueuedPrompt): QueuedPrompt {
-  return { ...prompt, autoAfterTurnId: undefined, autoSendPageId: undefined, autoPaused: true };
+function pageId(owner: QueuedGuidance): string {
+  const current = pageIds.get(owner);
+  if (current) return current;
+  const id = crypto.randomUUID();
+  pageIds.set(owner, id);
+  return id;
 }
 
 function mergeQueuedPrompt(first: QueuedPrompt, next: QueuedPrompt): QueuedPrompt {
@@ -140,10 +134,10 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
     ...(record.autoPaused === true ? { autoPaused: true } : {}),
     ...(typeof record.autoSendPageId === "string" ? { autoSendPageId: record.autoSendPageId } : {}),
   };
-  return canAutoSendQueuedPrompt(prompt) ? prompt : pauseQueuedPrompt(prompt);
+  return prompt;
 }
 
-function readQueuedPrompt(storageKey: string): QueuedPrompt | null {
+function readQueuedPrompt(storageKey: string, owner: QueuedGuidance): QueuedPrompt | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(storageKey);
@@ -152,6 +146,7 @@ function readQueuedPrompt(storageKey: string): QueuedPrompt | null {
     return parsed.slice(0, QUEUED_PROMPTS_LIMIT)
       .map((item, index) => normalizeQueuedPrompt(item, index))
       .filter((item): item is QueuedPrompt => item != null)
+      .map((item) => restorePrompt(item, pageId(owner)))
       .reduce<QueuedPrompt | null>((pending, prompt) => (
         pending ? mergeQueuedPrompt(pending, prompt) : prompt
       ), null);
@@ -174,92 +169,32 @@ function storeQueuedPrompt(storageKey: string, prompt: QueuedPrompt | null): voi
   }
 }
 
-interface QueuedPromptSnapshot {
-  prompt: QueuedPrompt | null;
-  sending: boolean;
-  error: string | null;
-}
+// Delivery can outlive the composer while attachments upload. Only mounted or
+// sending topics need a live store. The browser owns persistence and page expiry.
+const queuedPromptStores = new Map<string, { owner: QueuedGuidance; store: WaitingPromptStore<QueuedPrompt> }>();
 
-// Delivery can outlive the composer during attachment upload or topic navigation.
-// Keep one owner per mounted/sending topic; idle, unmounted owners are reloaded from storage.
-const queuedPromptStores = new Map<string, QueuedPromptStore>();
-
-class QueuedPromptStore {
-  private snapshot: QueuedPromptSnapshot;
-  private listeners = new Set<() => void>();
-
-  constructor(private storageKey: string | null, readonly owner: QueuedGuidance) {
-    this.snapshot = { prompt: storageKey ? readQueuedPrompt(storageKey) : null, sending: false, error: null };
-  }
-
-  getSnapshot = () => this.snapshot;
-
-  subscribe = (listener: () => void) => {
-    if (this.storageKey) queuedPromptStores.set(this.storageKey, this);
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-      this.release();
-    };
-  };
-
-  private release() {
-    if (this.storageKey && !this.snapshot.sending && this.listeners.size === 0
-      && queuedPromptStores.get(this.storageKey) === this) queuedPromptStores.delete(this.storageKey);
-  }
-
-  private publish(next: QueuedPromptSnapshot) {
-    if (this.storageKey && !this.owner.retired && next.prompt !== this.snapshot.prompt) {
-      storeQueuedPrompt(this.storageKey, next.prompt);
-      if (Boolean(next.prompt) !== Boolean(this.snapshot.prompt)) this.owner.publishStored(this.storageKey, !!next.prompt);
-    }
-    this.snapshot = next;
-    for (const listener of this.listeners) listener();
-    this.release();
-  }
-
-  set = (next: QueuedPrompt | null | ((current: QueuedPrompt | null) => QueuedPrompt | null)) => {
-    const prompt = typeof next === "function" ? next(this.snapshot.prompt) : next;
-    if (prompt !== this.snapshot.prompt) this.publish({ ...this.snapshot, prompt, error: null });
-  };
-
-  send(prompt: QueuedPrompt, send: () => void | boolean | Promise<void | boolean>) {
-    if (this.snapshot.sending) return;
-    const retained = pauseQueuedPrompt(prompt);
-    this.publish({ prompt: retained, sending: true, error: null });
-    const finish = (accepted: void | boolean, error?: unknown) => {
-      const failed = accepted === false || error !== undefined;
-      this.publish({
-        prompt: failed ? retained : null,
-        sending: false,
-        error: failed ? error instanceof Error ? error.message : "Message not sent; queued draft retained" : null,
-      });
-    };
-    try {
-      const result = send();
-      if (result instanceof Promise) void result.then((accepted) => finish(accepted), (error: unknown) => finish(false, error));
-      else finish(result);
-    } catch (error) {
-      finish(false, error);
-    }
-  }
-}
-
-function queuedPromptStoreFor(storageKey: string | null, owner: QueuedGuidance): QueuedPromptStore {
-  if (!storageKey) return new QueuedPromptStore(null, owner);
-  let store = queuedPromptStores.get(storageKey);
-  if (store?.owner !== owner) {
-    store = new QueuedPromptStore(storageKey, owner);
-    queuedPromptStores.set(storageKey, store);
-  }
+function queuedPromptStoreFor(key: string | null, owner: QueuedGuidance): WaitingPromptStore<QueuedPrompt> {
+  const current = key ? queuedPromptStores.get(key) : undefined;
+  if (current?.owner === owner) return current.store;
+  const store: WaitingPromptStore<QueuedPrompt> = new WaitingPromptStore<QueuedPrompt>(key ? readQueuedPrompt(key, owner) : null, {
+    persistent: !!key,
+    pageId: () => pageId(owner),
+    retired: () => owner.retired,
+    persist: (prompt, previous) => {
+      if (!key) return;
+      storeQueuedPrompt(key, prompt);
+      if (!!previous !== !!prompt) owner.publishStored(key, !!prompt);
+    },
+    retain: () => { if (key && !owner.retired) queuedPromptStores.set(key, { owner, store }); },
+    release: () => { if (key && queuedPromptStores.get(key)?.store === store) queuedPromptStores.delete(key); },
+  });
+  if (key) queuedPromptStores.set(key, { owner, store });
   return store;
 }
 
 function expireQueuedPromptAuthorization(): void {
-  queuedPromptPageId = undefined;
-  for (const store of queuedPromptStores.values()) {
-    store.set((prompt) => prompt && !prompt.autoPaused ? pauseQueuedPrompt(prompt) : prompt);
-  }
+  pageIds = new WeakMap();
+  for (const { store } of queuedPromptStores.values()) store.pause();
 }
 
 // Saved content survives a page's lifetime; permission to execute it does not.
@@ -305,12 +240,6 @@ export function queuedImagesToSendImages(images?: QueuedPromptImage[]): SendAtta
   });
 }
 
-interface QueuedPromptRun {
-  isStreaming: boolean;
-  activeTurnId: string | null;
-  completedTurnIds?: readonly string[];
-}
-
 interface QueuedPromptDelivery {
   disabled: boolean;
   onSend: (
@@ -325,7 +254,7 @@ interface QueuedPromptDelivery {
 // Composer supplies draft content and UI feedback, not persistence or execution permission.
 export function useQueuedPrompt(
   pendingQueueKey: string | null,
-  { isStreaming, activeTurnId, completedTurnIds = EMPTY_COMPLETED_TURN_IDS }: QueuedPromptRun,
+  { isStreaming, activeTurnId, completedTurnIds = EMPTY_COMPLETED_TURN_IDS }: WaitingRun,
   { disabled, onSend, validate, onSendAttempt }: QueuedPromptDelivery,
   temporaryChatId?: string,
 ) {
@@ -343,16 +272,7 @@ export function useQueuedPrompt(
   const setQueuedPrompt = store.set;
   const interactionDisabled = disabled || snapshot.sending;
   const queuedPromptCounterRef = useRef(0);
-  const previousQueueRunRef = useRef({ key: pendingQueueKey, isStreaming });
-
-  useEffect(() => {
-    if (!isStreaming || !activeTurnId) return;
-    setQueuedPrompt((prompt) => (
-      !prompt || prompt.autoPaused || prompt.autoAfterTurnId === activeTurnId
-        ? prompt
-        : { ...prompt, autoAfterTurnId: activeTurnId }
-    ));
-  }, [activeTurnId, isStreaming, pendingQueueKey, setQueuedPrompt]);
+  const previousKey = useRef(pendingQueueKey);
 
   // Prepare the complete message without publishing it, for validation or return to the editor.
   const collect = useCallback((content: QueuedPromptContent): QueuedPrompt => {
@@ -361,14 +281,14 @@ export function useQueuedPrompt(
       id: `queued-prompt-${Date.now()}-${queuedPromptCounterRef.current}`,
       text: content.anchors?.length ? content.text : content.text.trim(),
       anchors: content.anchors,
-      autoSendPageId: getQueuedPromptPageId(),
+      autoSendPageId: pageId(queue),
       images: content.images,
       ...(activeTurnId ? { autoAfterTurnId: activeTurnId } : {}),
       ...(content.quotedContext ? { quotedContext: content.quotedContext } : {}),
       sessionMentions: content.sessionMentions,
     };
     return queuedPrompt ? mergeQueuedPrompt(queuedPrompt, prompt) : prompt;
-  }, [activeTurnId, queuedPrompt]);
+  }, [activeTurnId, queuedPrompt, queue]);
 
   const enqueue = useCallback((prompt: QueuedPrompt): boolean => {
     if (!validate(prompt)) return false;
@@ -380,15 +300,13 @@ export function useQueuedPrompt(
     setQueuedPrompt(null);
   }, [setQueuedPrompt]);
 
-  const pause = useCallback(() => {
-    setQueuedPrompt((prompt) => prompt ? pauseQueuedPrompt(prompt) : null);
-  }, [setQueuedPrompt]);
+  const pause = store.pause;
 
   const send = useCallback(
     (prompt: QueuedPrompt, extraOptions?: SendOptions) => {
       if (interactionDisabled) return;
       if (!validate(prompt)) {
-        setQueuedPrompt(pauseQueuedPrompt(prompt));
+        setQueuedPrompt(pausePrompt(prompt));
         return;
       }
       const text = attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim();
@@ -404,28 +322,22 @@ export function useQueuedPrompt(
             ...(isStreaming ? { continueActiveTurn: true } : {}),
           }
         : undefined;
-      store.send(prompt, () => (
+      const attempted = store.send(queuedPrompt, prompt, () => (
         options ? onSend(text, queuedImages, options)
           : queuedImages?.length ? onSend(text, queuedImages)
           : onSend(text)
       ));
-      onSendAttempt();
+      if (attempted) onSendAttempt();
     },
-    [interactionDisabled, isStreaming, onSend, onSendAttempt, store, validate, setQueuedPrompt],
+    [interactionDisabled, isStreaming, onSend, onSendAttempt, store, validate, setQueuedPrompt, queuedPrompt],
   );
 
   useEffect(() => {
-    const previous = previousQueueRunRef.current;
-    previousQueueRunRef.current = { key: pendingQueueKey, isStreaming };
-    // Switching to an idle session is not completion of the previous session's run.
-    if (previous.key !== pendingQueueKey) return;
-    if (isStreaming || interactionDisabled || !queuedPrompt || !canAutoSendQueuedPrompt(queuedPrompt)) return;
-    const waitingTurnCompleted = storageKey !== null && queuedPrompt.autoAfterTurnId !== undefined
-      ? completedTurnIds.includes(queuedPrompt.autoAfterTurnId)
-      : previous.isStreaming;
-    if (!waitingTurnCompleted) return;
-    send(queuedPrompt);
-  }, [completedTurnIds, interactionDisabled, send, isStreaming, pendingQueueKey, queuedPrompt, storageKey]);
+    const switched = previousKey.current !== pendingQueueKey;
+    previousKey.current = pendingQueueKey;
+    const ready = store.observe({ isStreaming, activeTurnId, completedTurnIds }, interactionDisabled || switched);
+    if (ready && ready === queuedPrompt) send(ready);
+  }, [activeTurnId, completedTurnIds, interactionDisabled, send, isStreaming, pendingQueueKey, queuedPrompt, store]);
 
   return { snapshot, collect, enqueue, clear, pause, send };
 }
