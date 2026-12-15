@@ -1690,12 +1690,10 @@ async def test_mcp_http_proxy_mounts_and_selected_transport_routing(
 
                 event_loop_thread = threading.get_ident()
 
-                def resolve(host, *args, _use_proxy=use_proxy):
-                    # DNS (including local miss before proxy delegation) must run off the loop thread.
+                def resolve(host, *args):
+                    # Both proxy routes must tolerate a local DNS miss off the event loop.
                     assert threading.get_ident() != event_loop_thread
-                    if _use_proxy:
-                        raise socket.gaierror
-                    return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
+                    raise socket.gaierror
 
                 @asynccontextmanager
                 async def sse_client(url, *, httpx_client_factory):

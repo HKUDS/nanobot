@@ -35,7 +35,8 @@ from nanobot.security.network import (
     PinnedDNSAsyncTransport,
     UnsafeURLRequestError,
     httpx_env_proxy_mounts,
-    resolve_url_target,
+    proxy_allows_remote_dns,
+    validate_url_target,
 )
 from nanobot.utils.helpers import build_image_content_blocks
 
@@ -1147,9 +1148,8 @@ class WebFetchTool(Tool):
         return result
 
     def _check_target(self, url: str) -> tuple[bool, str]:
-        # NO_PROXY routes still require local resolution in PinnedDNSAsyncTransport.
-        ok, error, _ = resolve_url_target(url, trust_remote_dns=bool(self.proxy))
-        return ok, error
+        proxied = proxy_allows_remote_dns(url, use_shared_proxy=bool(self.proxy))
+        return validate_url_target(url, trust_remote_dns=proxied)
 
     @asynccontextmanager
     async def _open_page(

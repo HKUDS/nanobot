@@ -30,8 +30,8 @@ from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.network import NetworkConfig
 from nanobot.security.network import (
     PinnedDNSAsyncTransport,
-    env_proxy_applies_to_url,
     httpx_env_proxy_mounts,
+    proxy_allows_remote_dns,
     resolve_url_target,
     validate_url_target,
 )
@@ -314,10 +314,11 @@ async def _probe_http_url(url: str, timeout: float = 3.0, *, proxy: str | None =
     port = parsed.port
     if not port:
         port = 443 if parsed.scheme == "https" else 80
-    ok, _, resolved_ips = await asyncio.to_thread(resolve_url_target, url, trust_remote_dns=bool(proxy))
+    proxied = proxy_allows_remote_dns(url, use_shared_proxy=bool(proxy))
+    ok, _, resolved_ips = await asyncio.to_thread(resolve_url_target, url, trust_remote_dns=proxied)
     if not ok:
         return False
-    if proxy or env_proxy_applies_to_url(url):
+    if proxied:
         return True
     for target_host in resolved_ips or (host,):
         try:
@@ -363,8 +364,13 @@ def _pinned_transport_kwargs(proxy: str | None = None) -> dict[str, Any]:
     return kwargs
 
 
-async def _validate_mcp_request_url(request: httpx.Request, *, trust_remote_dns: bool = False) -> None:
-    ok, error = await asyncio.to_thread(validate_url_target, str(request.url), trust_remote_dns=trust_remote_dns)
+def _validate_mcp_url(url: str, use_shared_proxy: bool) -> tuple[bool, str]:
+    proxied = proxy_allows_remote_dns(url, use_shared_proxy=use_shared_proxy)
+    return validate_url_target(url, trust_remote_dns=proxied)
+
+
+async def _validate_mcp_request_url(request: httpx.Request, *, use_shared_proxy: bool = False) -> None:
+    ok, error = await asyncio.to_thread(_validate_mcp_url, str(request.url), use_shared_proxy)
     if not ok:
         raise httpx.RequestError(
             f"Blocked unsafe MCP URL {_redact_url(str(request.url))} ({error})",
@@ -1074,9 +1080,9 @@ async def connect_mcp_servers(
                 raise ValueError("The shared proxy is available for HTTP and SSE MCP connections")
             proxy = (network or NetworkConfig()).resolve_proxy(cfg.use_proxy)
             selected_proxies[name] = proxy
-            check_request = partial(_validate_mcp_request_url, trust_remote_dns=bool(proxy))
+            check_request = partial(_validate_mcp_request_url, use_shared_proxy=bool(proxy))
             if transport_type in {"sse", "streamableHttp"}:
-                ok, error = await asyncio.to_thread(validate_url_target, cfg.url, trust_remote_dns=bool(proxy))
+                ok, error = await asyncio.to_thread(_validate_mcp_url, cfg.url, bool(proxy))
                 if not ok:
                     logger.warning(
                         "MCP server '{}': blocked unsafe URL {} ({})",

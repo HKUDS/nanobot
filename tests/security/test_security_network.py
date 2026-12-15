@@ -13,10 +13,10 @@ from nanobot.security.network import (
     PinnedDNSAsyncTransport,
     configure_ssrf_whitelist,
     contains_internal_url,
-    env_proxy_applies_to_url,
     httpx_env_proxy_mounts,
     is_loopback_host,
     pin_resolved_url_dns,
+    proxy_allows_remote_dns,
     resolve_url_target,
     validate_url_target,
 )
@@ -314,8 +314,12 @@ def test_env_proxy_helpers_and_contains_internal_url(monkeypatch) -> None:
         mp.setenv("HTTPS_PROXY", "http://proxy.example:8080")
         mp.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 
-        assert env_proxy_applies_to_url("https://example.com/page")
-        assert not env_proxy_applies_to_url("http://localhost:8765/mcp")
+        assert proxy_allows_remote_dns("https://example.com/page")
+        assert not proxy_allows_remote_dns("https://example.com:invalid/page")
+        assert not proxy_allows_remote_dns("http://example.com/page")
+        mp.setenv("ALL_PROXY", "http://fallback.example:8080")
+        assert proxy_allows_remote_dns("http://example.com/page")
+        assert not proxy_allows_remote_dns("http://localhost:8765/mcp")
 
         mounts = httpx_env_proxy_mounts()
         assert any(transport is None for transport in mounts.values())
