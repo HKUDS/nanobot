@@ -315,6 +315,133 @@ describe("trajectory-graph-model", () => {
     ]);
   });
 
+  it("models bidirectional subagent lifecycle: create fork -> send sync -> check merge and cancel stopped cap", () => {
+    const lifecycle = build([
+      traceMessage("t-sub", [
+        { call_id: "s-create", name: "subagent", arguments: { action: "create", label: "research" }, phase: "end" },
+        { call_id: "r1", name: "read_file", arguments: { path: "notes.md" }, phase: "end" },
+        { call_id: "s-send", name: "subagent", arguments: { action: "send", label: "research", message: "focus on auth" }, phase: "end" },
+        { call_id: "s-check", name: "subagent", arguments: { action: "check", label: "research" }, phase: "end" },
+      ]),
+    ]);
+
+    expect(lifecycle.hasBranches).toBe(true);
+    expect(lifecycle.maxLane).toBe(1);
+    expect(lifecycle.stats.subagents).toBe(1);
+    expect(lifecycle.rows.map((r) => ({ kind: r.kind, lane: r.lane, label: r.subagentLabel }))).toEqual([
+      { kind: "subagent-fork", lane: 1, label: "research" },
+      { kind: "inspect", lane: 0, label: undefined },
+      { kind: "subagent-send", lane: 1, label: "research" },
+      { kind: "subagent-merge", lane: 0, label: "research" },
+    ]);
+    expect(lifecycle.rows[2]).toMatchObject({
+      kind: "subagent-send",
+      lane: 1,
+      branchColor: "brand",
+      mergeColor: "brand",
+      subagentLabel: "research",
+    });
+    expect(lifecycle.rows[3]).toMatchObject({
+      kind: "subagent-merge",
+      lane: 0,
+      mergeColor: "brand",
+      subagentLabel: "research",
+    });
+    expect(lifecycle.branches).toEqual([
+      expect.objectContaining({
+        kind: "sync-to-branch",
+        lane: 1,
+        color: "brand",
+        fromRow: 2,
+        toRow: 2,
+        outcome: "merged",
+      }),
+      expect.objectContaining({
+        kind: "async",
+        lane: 1,
+        color: "brand",
+        fromRow: 0,
+        toRow: 3,
+        outcome: "merged",
+      }),
+    ]);
+
+    // Failed subagent check paints fork, merge, and edge in error color
+    const failedMerge = build([
+      traceMessage("t-sub-err", [
+        { call_id: "s-create", name: "subagent", arguments: { action: "create", label: "audit" }, phase: "end" },
+        { call_id: "s-check", name: "subagent", arguments: { action: "check", label: "audit" }, phase: "error", error: "timed out" },
+      ]),
+    ]);
+    expect(failedMerge.rows[0]?.branchColor).toBe("error");
+    expect(failedMerge.rows[1]).toMatchObject({
+      kind: "subagent-merge",
+      lane: 0,
+      status: "error",
+      mergeColor: "error",
+    });
+    expect(failedMerge.branches[0]).toMatchObject({
+      kind: "async",
+      color: "error",
+      outcome: "error",
+      fromRow: 0,
+      toRow: 1,
+    });
+
+    // Subagent cancel terminates the side branch with a stopped cap and frees its lane
+    const cancelled = build([
+      traceMessage("t-sub-cancel", [
+        { call_id: "s-create", name: "subagent", arguments: { action: "create", label: "scraper" }, phase: "end" },
+        { call_id: "r1", name: "read_file", arguments: { path: "index.ts" }, phase: "end" },
+        { call_id: "s-cancel", name: "subagent", arguments: { action: "cancel", label: "scraper" }, phase: "end" },
+        { call_id: "s-next", name: "subagent", arguments: { action: "create", label: "fallback" }, phase: "end" },
+      ]),
+    ]);
+
+    expect(cancelled.maxLane).toBe(1);
+    expect(cancelled.stats.subagents).toBe(2);
+    expect(cancelled.rows[2]).toMatchObject({
+      lane: 1,
+      branchColor: "stopped",
+      status: "stopped",
+      subagentLabel: "scraper",
+    });
+    expect(cancelled.rows[3]).toMatchObject({
+      kind: "subagent-fork",
+      lane: 1,
+      subagentLabel: "fallback",
+    });
+    expect(cancelled.branches).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "async",
+          lane: 1,
+          color: "stopped",
+          fromRow: 0,
+          toRow: null,
+          outcome: "stopped",
+        }),
+      ]),
+    );
+
+    // Distinct subagents & unnamed trace-only lifecycle count accurately without double-counting
+    const twoTasks = build([
+      traceMessage("t-two", [
+        { call_id: "c1", name: "subagent", arguments: { action: "create", label: "research" }, phase: "end" },
+        { call_id: "c2", name: "subagent", arguments: { action: "create", label: "tests" }, phase: "end" },
+        { call_id: "s1", name: "subagent", arguments: { action: "send", label: "research" }, phase: "end" },
+        { call_id: "k1", name: "subagent", arguments: { action: "check", label: "research" }, phase: "end" },
+        { call_id: "k2", name: "subagent", arguments: { action: "check", label: "tests" }, phase: "end" },
+      ]),
+    ]);
+    expect(twoTasks.stats.subagents).toBe(2);
+
+    const unnamedLifecycle = build([
+      traceMessage("t-unnamed", [], ['subagent("create")', 'subagent("send")', 'subagent("check")']),
+    ]);
+    expect(unnamedLifecycle.stats.subagents).toBe(1);
+  });
+
   it("merges wait=true subagent branches back into Lane 0 (single and parallel batches) and closes background subagents on read_session", () => {
     // 1. Parallel wait=true subagent batch fans out onto lanes 1..3 and merges all strands back into Lane 0.
     const parallelWaitSettled = build([
