@@ -154,7 +154,7 @@ When a conversation grows long, nanobot summarizes earlier turns while keeping y
 
 ### File and diagram previews
 
-In a compatible macOS desktop window, click or right-click a generated document to open the original in its app or show it in Finder. This works only for an unchanged file in the current local project. If the original changes or disappears, you can still use the download arrow to save the copy attached to the message, if available. Remote hosts and regular browsers keep their download controls.
+In a compatible desktop window, click or right-click a generated document to open the original in its default app or show it in Finder, File Explorer, or your Linux file manager. This works only for an unchanged file in the current local project. The download arrow saves the attached copy, even if the original has changed or disappeared, as long as the copy is still available. Remote hosts and regular browsers keep their download controls.
 
 In a streaming reply, a Mermaid block shows source until its closing fence arrives. The visible diagram then renders while the rest of the reply continues. If the renderer fails to load, a retry icon appears next to Copy. Hover over it or focus it to read the error, or click it to render the diagram again without refreshing the chat.
 
