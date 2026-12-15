@@ -46,13 +46,13 @@ RUN for channel in $(printf '%s' "$NANOBOT_CHANNELS" | tr ',' ' '); do \
     done
 
 # Keep the Render template outside the data directory so a mounted disk won't hide it.
-COPY render-config.json ./
+COPY deploy/render-config.json ./
 
 RUN useradd -m -u 1000 -s /bin/bash nanobot && \
     mkdir -p /home/nanobot/.nanobot && \
     chown -R nanobot:nanobot /home/nanobot /app/.venv
 
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh
 
 # Render mounts its persistent disk as root. entrypoint.sh fixes ownership before dropping privileges.
