@@ -1,9 +1,9 @@
+import type { GatewayEvents, GatewaySocket } from "../../../packages/client-core/gateway-connection";
 import type { RuntimeCapabilities, RuntimeSurface } from "./types";
 
 export interface RuntimeHost {
   surface: RuntimeSurface;
   capabilities: RuntimeCapabilities;
-  socketFactory?: (url: string) => WebSocket;
   restartEngine?: () => Promise<void>;
   openLogs?: () => Promise<void>;
   exportDiagnostics?: () => Promise<string>;
@@ -49,11 +49,6 @@ type HostSocketBridge = Required<Pick<
   "closeSocket" | "onSocketEvent" | "openSocket" | "sendSocket"
 >>;
 
-const HOST_WS_CONNECTING = 0;
-const HOST_WS_OPEN = 1;
-const HOST_WS_CLOSING = 2;
-const HOST_WS_CLOSED = 3;
-
 declare global {
   interface Window {
     nanobotHost?: NanobotHostApi;
@@ -81,11 +76,9 @@ export function createRuntimeHost(
     can_restart_engine: false,
     ...(capabilities ?? {}),
   };
-  const bridge = getHostSocketBridge();
   return {
     surface,
     capabilities: mergedCapabilities,
-    socketFactory: bridge ? createHostWebSocket : undefined,
     restartEngine: api?.restartEngine?.bind(api),
     openLogs: api?.openLogs?.bind(api),
     exportDiagnostics: api?.exportDiagnostics?.bind(api),
@@ -111,12 +104,20 @@ export function isManagedDesktopWindow(): boolean {
   return getHostApi() !== null || window.navigator.userAgent.split(" ").some(token => token.startsWith("nanobot-window/"));
 }
 
-export function createHostWebSocket(url: string): WebSocket {
-  const api = getHostSocketBridge();
-  if (!api) {
-    throw new Error("Host WebSocket bridge is not available");
-  }
-  return new HostWebSocket(api, url) as unknown as WebSocket;
+export function openGatewaySocket(url: string, events: GatewayEvents, factory?: (url: string) => WebSocket): GatewaySocket {
+  const api = !factory && getHostSocketBridge();
+  if (api) return openNativeSocket(api, url, events);
+  if (!factory && url.startsWith("nanobot-host://")) throw new Error("Host WebSocket bridge is not available");
+  const socket = factory ? factory(url) : new WebSocket(url);
+  socket.onopen = events.opened;
+  socket.onmessage = event => { if (typeof event.data === "string") events.message(event.data); };
+  socket.onerror = events.error;
+  socket.onclose = event => events.closed(event?.code);
+  return {
+    get writable() { return socket.readyState === 1; },
+    send: data => socket.send(data),
+    close: () => socket.close(),
+  };
 }
 
 function getHostSocketBridge(): HostSocketBridge | null {
@@ -138,96 +139,69 @@ function getHostSocketBridge(): HostSocketBridge | null {
   };
 }
 
-class HostWebSocket {
-  binaryType: BinaryType = "blob";
-  onclose: ((this: WebSocket, ev: CloseEvent) => unknown) | null = null;
-  onerror: ((this: WebSocket, ev: Event) => unknown) | null = null;
-  onmessage: ((this: WebSocket, ev: MessageEvent) => unknown) | null = null;
-  onopen: ((this: WebSocket, ev: Event) => unknown) | null = null;
-  readyState: number = HOST_WS_CONNECTING;
-  readonly url: string;
+// While the ID is outstanding this listener also sees unrelated sockets.
+const MAX_EARLY_EVENTS = 128;
 
-  private id: string | null = null;
-  private readonly queued: string[] = [];
-  private readonly unsubscribe: () => void;
-
-  constructor(
-    private readonly api: HostSocketBridge,
-    url: string,
-  ) {
-    this.url = url;
-    this.unsubscribe = api.onSocketEvent((event) => this.handleEvent(event));
-    void api.openSocket(url).then(
-      (id) => {
-        this.id = id;
-      },
-      () => {
-        this.readyState = HOST_WS_CLOSED;
-        this.onerror?.call(this as unknown as WebSocket, new Event("error"));
-        this.onclose?.call(this as unknown as WebSocket, closeEvent());
-        this.unsubscribe();
-      },
-    );
-  }
-
-  close(): void {
-    if (this.readyState === HOST_WS_CLOSING || this.readyState === HOST_WS_CLOSED) {
-      return;
-    }
-    this.readyState = HOST_WS_CLOSING;
-    if (this.id) {
-      void this.api.closeSocket(this.id);
-    } else {
-      this.readyState = HOST_WS_CLOSED;
-      this.unsubscribe();
-    }
-  }
-
-  send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
-    if (typeof data !== "string") {
-      throw new Error("Host WebSocket bridge only supports text frames");
-    }
-    if (this.readyState === HOST_WS_OPEN && this.id) {
-      void this.api.sendSocket(this.id, data);
-      return;
-    }
-    this.queued.push(data);
-  }
-
-  private handleEvent(event: HostSocketEvent): void {
-    if (!this.id || event.id !== this.id) return;
-    if (event.type === "open") {
-      this.readyState = HOST_WS_OPEN;
-      this.onopen?.call(this as unknown as WebSocket, new Event("open"));
-      while (this.queued.length > 0 && this.id) {
-        const data = this.queued.shift();
-        if (data !== undefined) void this.api.sendSocket(this.id, data);
+function openNativeSocket(api: HostSocketBridge, url: string, events: GatewayEvents): GatewaySocket {
+  let id: string | undefined;
+  let closed = false;
+  // The bridge can publish open and ready before openSocket resolves its ID.
+  const early: HostSocketEvent[] = [];
+  const release = (owned: string) => { void api.closeSocket(owned).catch(() => {}); };
+  function receive(event: HostSocketEvent) {
+    if (closed) return;
+    if (id === undefined) {
+      if (early.length < MAX_EARLY_EVENTS) early.push(event);
+      else if (early.length === MAX_EARLY_EVENTS) {
+        // A partial prefix is unsafe to replay. Defer until the listener is installed.
+        early.push(event);
+        queueMicrotask(fail);
       }
       return;
     }
-    if (event.type === "message") {
-      this.onmessage?.call(
-        this as unknown as WebSocket,
-        new MessageEvent("message", { data: event.data }),
-      );
-      return;
+    if (event.id !== id) return;
+    switch (event.type) {
+      case "open": events.opened(); break;
+      case "message": events.message(event.data); break;
+      case "error": events.error(); break;
+      case "close":
+        closed = true;
+        unsubscribe();
+        events.closed(event.code);
     }
-    if (event.type === "error") {
-      this.onerror?.call(this as unknown as WebSocket, new Event("error"));
-      return;
-    }
-    this.readyState = HOST_WS_CLOSED;
-    this.onclose?.call(
-      this as unknown as WebSocket,
-      closeEvent(event.code, event.reason),
-    );
-    this.unsubscribe();
   }
-}
-
-function closeEvent(code = 1006, reason = ""): CloseEvent {
-  if (typeof CloseEvent !== "undefined") {
-    return new CloseEvent("close", { code, reason });
+  const unsubscribe = api.onSocketEvent(receive);
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    unsubscribe();
+    early.length = 0;
+    if (id !== undefined) release(id);
+  };
+  function fail() {
+    if (closed) return;
+    close();
+    events.error();
+    events.closed();
   }
-  return new Event("close") as CloseEvent;
+  try {
+    void api.openSocket(url).then(owned => {
+      if (closed) return release(owned);
+      id = owned;
+      if (early.length > MAX_EARLY_EVENTS) return fail();
+      for (const event of early) receive(event);
+      early.length = 0;
+    }, fail);
+  } catch (error) {
+    close();
+    throw error;
+  }
+  return {
+    get writable() { return !closed && id !== undefined; },
+    send(data) {
+      if (closed || id === undefined) throw new Error("Host socket is not open");
+      return api.sendSocket(id, data);
+    },
+    close,
+  };
 }

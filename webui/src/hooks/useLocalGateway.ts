@@ -80,9 +80,7 @@ export function useLocalGateway(prefetchChat: () => void) {
     if (owner.current !== client) throw new DOMException("Gateway client changed", "AbortError");
     const url = deriveWsUrl(boot.ws_path, boot.token, boot.ws_url);
     const credentials = bootstrapCredentials(boot, fallbackSurface);
-    const host = createRuntimeHost(credentials.runtimeSurface, boot.runtime_capabilities);
-    if (host.socketFactory) client.updateUrl(url, host.socketFactory);
-    else client.updateUrl(url);
+    client.updateUrl(url);
     client.updateMaxFrameBytes(boot.limits?.transport.max_frame_bytes);
     setState((current) => current.status === "ready" && current.client === client ? {
       ...current,
@@ -110,11 +108,9 @@ export function useLocalGateway(prefetchChat: () => void) {
         const url = deriveWsUrl(boot.ws_path, boot.token, boot.ws_url);
         activateReloadCache(url);
         const credentials = bootstrapCredentials(boot, "browser");
-        const host = createRuntimeHost(credentials.runtimeSurface, boot.runtime_capabilities);
         const client: NanobotClient = new NanobotClient({
           url,
           maxFrameBytes: boot.limits?.transport.max_frame_bytes,
-          socketFactory: host.socketFactory,
           onReauth: async (signal) => {
             try {
               return (await refreshClient(client, secret, credentials.runtimeSurface, signal)).url;
