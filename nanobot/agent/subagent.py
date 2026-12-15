@@ -127,6 +127,7 @@ class SubagentService:
 
     MAX_ACTIVE = 128
     CANCEL_WAIT_SECONDS = 5.0
+    CANCEL_BATCH_SIZE = 8
 
     def __init__(
         self,
@@ -157,6 +158,7 @@ class SubagentService:
         )
         self._run_slots = asyncio.Semaphore(self.max_concurrent_subagents)
         self._active: dict[str, _ActiveChild] = {}
+        self._cancelling_parents: dict[str, int] = {}
         self._admitting = 0
         self._closed = False
 
@@ -461,9 +463,15 @@ class SubagentService:
             else:
                 try:
                     await self._wait_for_run_slot(entry)
-                    if entry.cancelled:
+                    if entry.cancelled or self._closed:
                         outcome = SubagentTurnOutcome(stop_reason="cancelled", cancelled=True)
-                    else:
+                    elif not entry.promoted and self._cancelling_parents.get(entry.parent_key, 0) > 0:
+                        header = await self.sessions.state.read_header(entry.session_key)
+                        if header is None or not self.sessions.types.public_history(header.metadata):
+                            entry.suppress_notice = True
+                            entry.cancelled = True
+                            outcome = SubagentTurnOutcome(stop_reason="cancelled", cancelled=True)
+                    if outcome is None:
                         await self._update_task_fields(entry.session_key, {"state": "running"})
                         await self._notify_parent_ui(entry.parent_key)
                         msg_metadata: dict[str, Any] = {SUBAGENT_RUN_META: entry.task_id}
@@ -480,14 +488,14 @@ class SubagentService:
                             input_role="user",
                             metadata=msg_metadata,
                         )
-                        if entry.cancelled:
+                        if entry.cancelled or self._closed:
                             outcome = SubagentTurnOutcome(stop_reason="cancelled", cancelled=True)
                         else:
                             entry.enqueue_started = True
                             await self._enqueue_turn(msg)
                             entry.dispatched = True
                             entry.dispatched_event.set()
-                            if entry.cancelled:
+                            if entry.cancelled or self._closed:
                                 await self._cancel_session(entry.session_key)
                                 outcome = SubagentTurnOutcome(stop_reason="cancelled", cancelled=True)
                             else:
@@ -691,13 +699,43 @@ class SubagentService:
             raise SubagentControlError("task unavailable")
         return projected
 
+    async def _cancel_entries(
+        self,
+        entries: list[_ActiveChild],
+        *,
+        suppress_notice: bool = False,
+        force: bool = False,
+    ) -> int:
+        # Cancel queued (not yet dispatched) children first so freeing run slots on running
+        # children does not wake queued siblings, and bound batch concurrency to stay well
+        # within SessionState's 64-op admission queue limit.
+        ordered = [entry for entry in entries if not entry.dispatched] + [
+            entry for entry in entries if entry.dispatched
+        ]
+        cancelled = 0
+        for start in range(0, len(ordered), self.CANCEL_BATCH_SIZE):
+            batch = ordered[start:start + self.CANCEL_BATCH_SIZE]
+            results = await asyncio.gather(*(
+                self._cancel_entry(entry, suppress_notice=suppress_notice, force=force)
+                for entry in batch
+            ))
+            cancelled += sum(1 for item in results if item)
+        return cancelled
+
     async def cancel_by_parent(self, parent_key: str) -> int:
         """Cancel all still-background subagents owned by *parent_key* (skips promoted chats)."""
         entries = [entry for entry in list(self._active.values()) if entry.parent_key == parent_key]
         if not entries:
             return 0
-        results = await asyncio.gather(*(self._cancel_entry(entry, suppress_notice=True) for entry in entries))
-        return sum(1 for cancelled in results if cancelled)
+        self._cancelling_parents[parent_key] = self._cancelling_parents.get(parent_key, 0) + 1
+        try:
+            return await self._cancel_entries(entries, suppress_notice=True)
+        finally:
+            remaining = self._cancelling_parents.get(parent_key, 1) - 1
+            if remaining <= 0:
+                self._cancelling_parents.pop(parent_key, None)
+            else:
+                self._cancelling_parents[parent_key] = remaining
 
     async def promote(
         self,
@@ -809,13 +847,7 @@ class SubagentService:
         entries = list(self._active.values())
         if not entries:
             return
-        # Bound concurrent cancellation settlements so shutdown stays within SessionState's queue limit.
-        batch_size = 16
-        for start in range(0, len(entries), batch_size):
-            await asyncio.gather(*(
-                self._cancel_entry(entry, suppress_notice=True, force=True)
-                for entry in entries[start:start + batch_size]
-            ))
+        await self._cancel_entries(entries, suppress_notice=True, force=True)
 
     def get_running_count_by_parent(self, parent_key: str) -> int:
         return sum(

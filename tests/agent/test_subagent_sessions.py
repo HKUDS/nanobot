@@ -972,3 +972,51 @@ async def test_subagent_create_admission_respects_max_active_under_concurrent_bu
     finally:
         block.set()
         await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_cancel_by_parent_handles_more_subagents_than_session_queue_capacity(
+    tmp_path: Path,
+) -> None:
+    """72 active subagents (exceeding SessionState's 64-op queue) all cancel cleanly on /stop."""
+    bus = MessageBus()
+    started = 0
+    all_slots_busy = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handle(_call: dict[str, Any]) -> LLMResponse:
+        nonlocal started
+        started += 1
+        if started >= 4:
+            all_slots_busy.set()
+        await release.wait()
+        return LLMResponse(content="done")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    loop.subagents.max_concurrent_subagents = 4
+    loop.subagents._run_slots = asyncio.Semaphore(4)
+    parent_key = "websocket:parent-72-stop"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+
+    worker = asyncio.create_task(loop.run())
+    try:
+        total = 72
+        for i in range(total):
+            await loop.subagents.create(f"Task {i}", parent_key=parent_key)
+        await asyncio.wait_for(all_slots_busy.wait(), timeout=5.0)
+        started_before_cancel = started
+
+        cancelled = await loop._cancel_active_tasks(parent_key)
+        assert cancelled == total
+
+        records = await loop.subagents.alist_for_parent(parent_key)
+        assert len(records) == total
+        states = {r["state"] for r in records}
+        assert states == {"cancelled"}, f"Expected all cancelled, got {[r['state'] for r in records]}"
+        assert len(loop.subagents._active) == 0
+        # Queued subtasks must not spuriously start executing while parent cancellation drains.
+        assert started == started_before_cancel
+    finally:
+        release.set()
+        await stop_loop(loop, worker, timeout=10.0)

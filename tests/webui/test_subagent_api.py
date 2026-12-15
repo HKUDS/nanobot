@@ -321,3 +321,68 @@ async def test_webui_subagent_cancel_mutation(
     finally:
         release.set()
         await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_webui_delete_parent_session_with_72_subagents_succeeds(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deleting a parent chat with 72 background subagents must not overflow SessionState's queue (500)."""
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path / "data")
+    bus = MessageBus()
+    started = 0
+    all_slots_busy = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handle(_messages: list[dict[str, Any]]) -> LLMResponse:
+        nonlocal started
+        started += 1
+        if started >= 4:
+            all_slots_busy.set()
+        await release.wait()
+        return LLMResponse(content="done")
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    loop = make_agent_loop(workspace=workspace, bus=bus, provider=_StaticProvider(handle))
+    loop.subagents.max_concurrent_subagents = 4
+    loop.subagents._run_slots = asyncio.Semaphore(4)
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=bus,
+        session_manager=loop.sessions,
+        static_dist_path=None,
+        workspace_path=workspace,
+        default_restrict_to_workspace=True,
+        runtime_model_name=lambda: "test-model",
+        runtime_surface="gateway",
+        runtime_capabilities_overrides=None,
+        discard_session=loop.discard_session,
+        subagent_service=loop.subagents,
+    )
+    parent_key = "websocket:parent-72-delete"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+    ws_conn = SimpleNamespace(remote_address=("127.0.0.1", 54321))
+
+    worker = asyncio.create_task(loop.run())
+    try:
+        total = 72
+        for i in range(total):
+            await loop.subagents.create(f"Delete task {i}", parent_key=parent_key)
+        await asyncio.wait_for(all_slots_busy.wait(), timeout=5.0)
+
+        result = await gateway.http.dispatch_webui_mutation(
+            ws_conn,
+            "session.delete",
+            {"key": parent_key},
+        )
+        assert result.status_code == 200
+        assert result.result == {"deleted": True}
+        assert await loop.sessions.state.read_header(parent_key) is None
+        assert await loop.subagents.alist_for_parent(parent_key) == []
+        assert len(loop.subagents._active) == 0
+    finally:
+        release.set()
+        await stop_loop(loop, worker, timeout=10.0)
