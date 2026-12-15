@@ -122,9 +122,13 @@ def local_media_path(url: str, workspace: Path, media_dir: Path | None, *, video
         return None
     try:
         parsed = urlsplit(url)
-        if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
+        if parsed.netloc or parsed.query or parsed.fragment:
             return None
-        path = Path(unquote(parsed.path))
+        # urlsplit treats a Windows drive letter as a scheme. Keep the drive,
+        # but reject URLs, drive-relative paths and network shares.
+        path = Path(unquote(url))
+        if (parsed.scheme or path.drive) and not (len(path.drive) == 2 and path.is_absolute()):
+            return None
         extensions = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS if video else IMAGE_EXTENSIONS
         if path.suffix.lower() not in extensions:
             return None
