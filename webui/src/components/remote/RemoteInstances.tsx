@@ -12,7 +12,7 @@ import { HostNavigationContext, HostSwitcher, RemoteHostMenu, type HostPicker } 
 import { useSidebarHostBridge } from "./useSidebarHostBridge";
 import { readPairReturn, subscribePairReturn } from "@/lib/remote-pair-return";
 import { RemoteContext, type HostConnectionState } from "./remote-context";
-import { NOTIFICATION_OPEN_EVENT } from "@/lib/browser-notifications";
+import { NOTIFICATION_OPEN_EVENT } from "@/lib/task-notifications";
 
 /** Keep host views alive; navigation belongs in each view's sidebar, not a second header. */
 export function RemoteInstances({ children }: { children: ReactNode }) {

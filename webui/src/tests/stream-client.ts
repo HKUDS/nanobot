@@ -5,6 +5,7 @@ export function createStreamClient(onSend: (frame: string) => void = () => {}) {
   const socket = {
     readyState: 1,
     onopen: null as (() => void) | null,
+    onclose: null as (() => void) | null,
     onmessage: null as ((event: MessageEvent) => void) | null,
     send: onSend,
     close() {},

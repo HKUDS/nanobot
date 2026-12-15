@@ -1,11 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BrowserNotificationSettings } from "@/components/settings/notifications/BrowserNotificationSettings";
+import { TaskNotificationSettings } from "@/components/settings/notifications/TaskNotificationSettings";
 import { NotificationSettings } from "@/components/settings/notifications/NotificationSettings";
-import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
+import { TaskNotifications, useBrowserNotificationLifecycle } from "@/components/TaskNotifications";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
-import { enableBrowserNotifications, NOTIFICATION_OPEN_EVENT, notificationChatUrl, notificationProblem, showBrowserNotification, taskNoticeKey } from "@/lib/browser-notifications";
+import { enableBrowserNotifications, notificationProblem, showBrowserNotification } from "@/lib/browser-notifications";
+import { NOTIFICATION_OPEN_EVENT, notificationChatUrl, taskNotification } from "@/lib/task-notifications";
 import { DEFAULT_LOCAL_PREFS, readLocalPreferences, writeLocalPreferences } from "@/lib/local-preferences";
 import type { TaskNotice } from "@/lib/nanobot-client";
 import i18n from "@/i18n";
@@ -17,13 +18,13 @@ const getRegistration = vi.fn();
 
 function Harness({ enabled = false }: { enabled?: boolean }) {
   const [preferences, setPreferences] = useState({ ...DEFAULT_LOCAL_PREFS, browserNotifications: enabled });
-  return <BrowserNotificationSettings localPrefs={preferences} onChangeLocalPrefs={setPreferences} />;
+  return <TaskNotificationSettings localPrefs={preferences} onChangeLocalPrefs={setPreferences} />;
 }
 
 function LifecycleHarness({ settings = true }: { settings?: boolean }) {
   useBrowserNotificationLifecycle();
   const preferences = useLocalPreferences();
-  return settings ? <BrowserNotificationSettings localPrefs={preferences}
+  return settings ? <TaskNotificationSettings localPrefs={preferences}
     onChangeLocalPrefs={(update) => writeLocalPreferences(typeof update === "function" ? update(readLocalPreferences()) : update)} /> : null;
 }
 
@@ -265,7 +266,7 @@ describe("notification settings", () => {
     let resolve!: (permission: string) => void;
     requestPermission.mockImplementation(() => new Promise((done) => { resolve = done; }));
     const save = vi.fn();
-    const { unmount } = render(<BrowserNotificationSettings localPrefs={DEFAULT_LOCAL_PREFS} onChangeLocalPrefs={save} />);
+    const { unmount } = render(<TaskNotificationSettings localPrefs={DEFAULT_LOCAL_PREFS} onChangeLocalPrefs={save} />);
     fireEvent.click(screen.getByRole("switch"));
     unmount();
     await act(async () => { resolve("granted"); });
@@ -278,17 +279,17 @@ it("subscribes to task notices with localized text, opt-in reply previews, and c
   await i18n.changeLanguage("zh-CN");
   let handler!: (notice: TaskNotice) => void;
   const unsubscribe = vi.fn();
-  const client = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return unsubscribe; } };
-  const { unmount } = render(<BrowserNotifications client={client} />);
+  const client = { captureTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return unsubscribe; } };
+  const { unmount } = render(<TaskNotifications client={{ ...client, canOpenTaskNotification: vi.fn() }} />);
   writeLocalPreferences({ ...readLocalPreferences(), notificationReplyPreview: true });
   const failedEvent = { event: "turn_end", chat_id: "other", turn_id: "turn", outcome: "failed", failure_message: "PRIVATE TOKEN" } as const;
   handler({ event: failedEvent, temporary: false });
   await waitFor(() => expect(postMessage).toHaveBeenCalled());
   expect(postMessage.mock.calls[0][0]).toMatchObject({ body: "任务失败，点击查看详情。", url: notificationChatUrl("other", false) });
   expect(JSON.stringify(postMessage.mock.calls[0][0])).not.toContain("PRIVATE TOKEN");
-  expect(client.readTurnReply).not.toHaveBeenCalled();
+  expect(client.captureTurnReply).not.toHaveBeenCalled();
   expect(client.readTurnPrompt).not.toHaveBeenCalled();
-  expect(taskNoticeKey({ event: failedEvent, temporary: false })).toBe('["other","turn","end"]');
+  expect(taskNotification({ event: failedEvent, temporary: false })?.key).toBe('["other","turn","end"]');
   unmount();
   expect(unsubscribe).toHaveBeenCalledOnce();
   resetNotificationEnv();
@@ -298,7 +299,7 @@ it("subscribes to task notices with localized text, opt-in reply previews, and c
   await i18n.changeLanguage("en");
   const readTurnReply = vi.fn((chat: string, turn: string) => chat === "one" && turn === "second" ? "Two tests passed." : undefined);
   const readTurnPrompt = vi.fn((chat: string, turn: string) => chat === "one" && turn === "second" ? "Run the suite" : undefined);
-  render(<BrowserNotifications client={{ readTurnReply, readTurnPrompt, onTaskNotice: (value) => { handler = value; return () => {}; } }} />);
+  render(<TaskNotifications client={{ captureTurnReply: (chat, turn) => () => readTurnReply(chat, turn), readTurnPrompt, canOpenTaskNotification: vi.fn(), onTaskNotice: (value) => { handler = value; return () => {}; } }} />);
   const completeEvent = { event: "turn_end", chat_id: "one", turn_id: "first" } as const;
   handler({ event: completeEvent, temporary: false });
   await waitFor(() => expect(postMessage).toHaveBeenCalledTimes(1));
@@ -315,11 +316,11 @@ it("subscribes to task notices with localized text, opt-in reply previews, and c
 
   // Does not report cancellation or interruption as completion.
   vi.stubGlobal("Notification", { permission: "granted" });
-  const outcomeClient = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return () => {}; } };
-  render(<BrowserNotifications client={outcomeClient} />);
+  const outcomeClient = { captureTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: (value: typeof handler) => { handler = value; return () => {}; } };
+  render(<TaskNotifications client={{ ...outcomeClient, canOpenTaskNotification: vi.fn() }} />);
   const cancelledEvent = { event: "turn_end", chat_id: "one", turn_id: "turn", outcome: "cancelled" } as const;
   handler({ event: cancelledEvent, temporary: false });
-  expect(taskNoticeKey({ event: cancelledEvent, temporary: false })).toBeNull();
+  expect(taskNotification({ event: cancelledEvent, temporary: false })).toBeNull();
   expect(postMessage).not.toHaveBeenCalled();
   handler({ event: { ...cancelledEvent, outcome: "interrupted" }, temporary: false });
   await waitFor(() => expect(postMessage).toHaveBeenCalled());
@@ -327,15 +328,15 @@ it("subscribes to task notices with localized text, opt-in reply previews, and c
 
   // Keys recovery alerts by recovery identity, not by chat mounting.
   const recoveryEvent = { event: "recovery_state", chat_id: "one", recovery_id: "attempt", status: "awaiting_user" } as const;
-  expect(taskNoticeKey({ event: recoveryEvent, temporary: false })).toBe('["one","attempt","awaiting_user"]');
-  expect(taskNoticeKey({ event: { ...recoveryEvent, status: "recovered" }, temporary: false })).toBeNull();
+  expect(taskNotification({ event: recoveryEvent, temporary: false })?.key).toBe('["one","attempt","awaiting_user"]');
+  expect(taskNotification({ event: { ...recoveryEvent, status: "recovered" }, temporary: false })).toBeNull();
 });
 
 it("keeps validated notification navigation alive through sign-out and reveals the owning host", () => {
-  const client = { readTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: () => () => {} };
+  const client = { captureTurnReply: vi.fn(), readTurnPrompt: vi.fn(), onTaskNotice: () => () => {} };
   function AuthBoundary({ authenticated }: { authenticated: boolean }) {
     useBrowserNotificationLifecycle();
-    return authenticated ? <BrowserNotifications client={client} /> : null;
+    return authenticated ? <TaskNotifications client={{ ...client, canOpenTaskNotification: vi.fn() }} /> : null;
   }
   const { rerender } = render(<AuthBoundary authenticated />);
   const reveal = vi.fn();

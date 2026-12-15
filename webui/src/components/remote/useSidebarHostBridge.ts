@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { HOST_BRIDGE, bridgeMessage, isLocalShellOrigin, readEmbeddedHost, readHostAnchor, type EmbeddedHost, type HostAnchor } from "./host-bridge";
 import type { HostFrame } from "./useHostSessions";
-import { NOTIFICATION_OPEN_EVENT } from "@/lib/browser-notifications";
+import { NOTIFICATION_OPEN_EVENT } from "@/lib/task-notifications";
 
 interface Peer { source: Window; origin: string; nonce: string }
 export function useSidebarHostBridge(frames: HostFrame[], selectedId: string | undefined,
