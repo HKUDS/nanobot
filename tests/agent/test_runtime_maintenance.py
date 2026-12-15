@@ -4,7 +4,6 @@ import json
 import os
 import sys
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -12,6 +11,7 @@ import pytest
 from nanobot.agent.runner import AgentRunResult
 from nanobot.agent.tools.context import current_request_context
 from nanobot.bus.events import InboundMessage
+from nanobot.bus.outbound_events import TurnFailureNotice
 from nanobot.bus.runtime_events import RuntimeModelChanged
 from nanobot.command.results import message_text
 from nanobot.cron.bound_runner import run_bound_cron_job
@@ -194,23 +194,24 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
 
     # 4. Rejected input keeps failure delivery owned
     async with _make_agent(loop_factory) as agent:
-        entered, release = asyncio.Event(), asyncio.Event()
+        notice = asyncio.get_running_loop().create_future()
+        release = asyncio.Event()
 
         async def reject(msg):
             raise SessionConflictError("session changed before admission")
 
-        async def fail(**kwargs):
-            entered.set()
+        async def hold_delivery(msg):
+            notice.set_result(msg.event)
             await release.wait()
 
         with monkeypatch.context() as mp:
             mp.setattr(agent, "_dispatch_inbound", reject)
-            mp.setattr(agent.turn_delivery_factory, "unrouted", lambda *args: SimpleNamespace(fail=fail))
+            mp.setattr(agent.bus, "publish_outbound", hold_delivery)
             await agent.bus.publish_inbound(message())
             consumer = asyncio.create_task(agent.run())
             try:
                 async with asyncio.timeout(3):
-                    await entered.wait()
+                    assert await notice == TurnFailureNotice("internal")
                 assert agent.bus.inbound_size == 0
                 assert not agent._active_tasks
                 with pytest.raises(RuntimeBusyError):

@@ -40,6 +40,8 @@ describe("NanobotTui transcript", () => {
         liveText: ["Could not connect to the model provider"], replayText: ["Could not connect to the model provider"] },
       { name: "tool failure", event: { event: "turn_end", chat_id: "chat", turn_id: "tool", outcome: "failed", failure_kind: "tool" } as const,
         liveText: ["Un outil a échoué avant la fin de la requête"], replayText: ["工具執行失敗"] },
+      { name: "context limit", event: failedTurn("context_window_exceeded"),
+        liveText: ["fenêtre de contexte", "/new"], replayText: ["上下文視窗", "/new"] },
       { name: "output limit", event: failedTurn("empty_final_response_length"),
         liveText: ["Le modèle a atteint sa limite de sortie avant de donner une réponse finale."], replayText: ["模型在給出最終答覆前已達輸出上限。"] },
     ]

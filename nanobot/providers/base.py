@@ -1567,6 +1567,14 @@ class LLMProvider(ABC):
             return "rate_limit"
         if response.error_status_code is not None and response.error_status_code >= 500:
             return "server"
+        overflow_codes = ("context_window_exceeded", "context_length_exceeded")
+        tokens = (response.error_kind, response.error_code, response.error_type)
+        if any(cls._normalize_error_token(token) in overflow_codes for token in tokens):
+            return "context_window_exceeded"
+        if response.finish_reason == "error" and response.error_status_code in (None, 400, 422):
+            detail = (response.content or "").lower()
+            if any(marker in detail for marker in (*overflow_codes, "maximum context length", "prompt is too long")):
+                return "context_window_exceeded"
         return "unknown"
 
     async def _run_with_retry(

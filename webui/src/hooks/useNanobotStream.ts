@@ -9,7 +9,7 @@ import { fetchLatestWebuiThread } from "@/lib/latest-thread-request";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/components/ui/toast";
 import { nonModelFailureLine } from "../../../packages/client-events/turn-failure";
-import { emptyFinalMessageKey, resolveModelRequestFailureCopy, isImageRequestFailure } from "@/lib/model-request-failure";
+import { modelFailureLine, resolveModelRequestFailureCopy, isImageRequestFailure } from "@/lib/model-request-failure";
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
 import { historyContentSnapshot, sameHistoryContent } from "@/lib/thread-display-projection";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
@@ -778,9 +778,8 @@ export function useNanobotStream(
     // A request may start before its acceptance frame reaches this tab.
     const startedInputs = new Set<string>();
     const notifyFailure = (failure: { failure_kind?: string; failure_error_kind?: string }) => {
-      const emptyFinal = emptyFinalMessageKey(failure.failure_error_kind);
       const message = failure.failure_kind === "model"
-        ? emptyFinal ? i18n.t(emptyFinal) : resolveModelRequestFailureCopy({ errorKind: failure.failure_error_kind }, i18n.t).title
+        ? modelFailureLine(failure.failure_error_kind, i18n) ?? resolveModelRequestFailureCopy({ errorKind: failure.failure_error_kind }, i18n.t).title
         : nonModelFailureLine(failure.failure_kind, i18n.resolvedLanguage ?? i18n.language);
       showToast?.({ tone: "error", message });
     };

@@ -874,6 +874,7 @@ async def test_model_failure_recovery_image_rejection_and_sanitization(tmp_path:
         ("connection", True),
         ("empty_final_response", False),
         ("empty_final_response_length", False),
+        ("context_window_exceeded", False),
     ):
         case = _case_dir(tmp_path, f"model_fail_{error_kind}")
         coordinator, bus, sessions = _coordinator(case)

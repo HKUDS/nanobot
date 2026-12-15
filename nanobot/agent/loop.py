@@ -1382,7 +1382,7 @@ class AgentLoop:
                         logger.warning("Session input rejected for {}: {}", key, exc)
                         if msg.is_user_input:
                             delivery = self.turn_delivery_factory.unrouted(msg, key)
-                            await delivery.fail(publish_completion=key not in self._pending_queues)
+                            await delivery.fail(exc, publish_completion=key not in self._pending_queues)
         finally:
             await self.aclose()
 
@@ -1666,7 +1666,7 @@ class AgentLoop:
                         logger.opt(exception=log_content).error(
                             "Error processing message for session {}", session_key,
                         )
-                        await delivery.fail(publish_completion=True)
+                        await delivery.fail(exc, publish_completion=True)
                     finally:
                         # A deleted session or failed notice delivery must not strand the automation caller.
                         self._automation_turns.complete(msg, error=exc)

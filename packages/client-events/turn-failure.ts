@@ -17,3 +17,22 @@ export function nonModelFailureLine(kind: string | undefined, locale: string): s
   const copy = Object.hasOwn(messages, locale) ? messages[locale as keyof typeof messages] : messages.en
   return kind === "tool" ? copy.tool : copy.internal
 }
+
+const contextWindowMessages = {
+  en: "This request exceeds the model's context window. Shorten your input or start a new session with /new.",
+  es: "La solicitud supera la ventana de contexto del modelo. Acorta el mensaje o inicia una sesión con /new.",
+  fr: "La requête dépasse la fenêtre de contexte du modèle. Raccourcissez le message ou ouvrez une nouvelle session avec /new.",
+  id: "Permintaan ini melebihi jendela konteks model. Persingkat pesan atau mulai sesi baru dengan /new.",
+  ja: "モデルのコンテキスト上限を超えました。入力を短くするか、/new で新しいセッションを開始してください。",
+  ko: "모델의 컨텍스트 한도를 초과했습니다. 입력을 줄이거나 /new 명령으로 새 세션을 시작하세요.",
+  "pt-BR": "A solicitação excede a janela de contexto do modelo. Encurte a mensagem ou inicie uma nova sessão com /new.",
+  ru: "Запрос превышает размер контекстного окна модели. Сократите сообщение или начните новый сеанс с помощью /new.",
+  vi: "Yêu cầu vượt quá cửa sổ ngữ cảnh của mô hình. Hãy rút ngắn nội dung hoặc bắt đầu phiên mới bằng /new.",
+  "zh-CN": "请求超出模型的上下文窗口。请缩短输入，或用 /new 开启新会话。",
+  "zh-TW": "請求超出模型的上下文視窗。請縮短輸入，或用 /new 開啟新對話。",
+} satisfies Record<keyof typeof messages, string>
+
+export function contextWindowFailureLine(locale: string): string {
+  const key = Object.hasOwn(contextWindowMessages, locale) ? locale as keyof typeof contextWindowMessages : "en"
+  return contextWindowMessages[key]
+}
