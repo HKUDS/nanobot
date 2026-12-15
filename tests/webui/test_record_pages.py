@@ -199,7 +199,7 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
     result = history.build(
         key,
         augment_assistant_text=lambda text: f"augmented:{text}",
-        augment_assistant_media=lambda _paths: [],
+        augment_assistant_media=lambda _paths, _urls: [],
     )
     progress = [event for event in result["events"] if event.get("kind") == "progress"]
     assert [event["text"] for event in progress] == ["augmented:", "plain text"]
