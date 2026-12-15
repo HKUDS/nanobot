@@ -1235,16 +1235,54 @@ describe("NanobotClient", () => {
     }
   });
 
-  it("does not replay an unacknowledged gateway stop after reconnect", async () => {
+  it.each(["gateway.stop", "attachment.inspect", "temporary_chat.file_preview"])(
+    "does not replay connection-owned %s after reconnect", async (action) => {
+      const { client, socket } = openClient({ reconnect: true, maxBackoffMs: 10 });
+      const result = client.requestMutation(action).catch(error => error);
+      expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({ type: "webui_request", action, payload: {} });
+      socket.fakeCloseWithCode(1006);
+      await vi.advanceTimersByTimeAsync(20);
+      const next = lastSocket();
+      next.fakeOpen();
+      expect(next.sent).toEqual([]);
+      await expect(result).resolves.toMatchObject({ status: 503 });
+      client.close();
+    },
+  );
+
+  it("sends a sidebar write from an open listener only once alongside a pending archive", async () => {
     const { client, socket } = openClient({ reconnect: true, maxBackoffMs: 10 });
-    const pending = expect(client.requestMutation("gateway.stop", {})).rejects.toMatchObject({ status: 503 });
-    expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({ type: "webui_request", action: "gateway.stop", payload: {} });
-    socket.fakeCloseWithCode(1006);
-    await pending;
+    const archive = client.archiveSessions(["websocket:a"], true);
+    socket.close();
+    let sidebar: Promise<unknown> | undefined;
+    client.onStatus(status => {
+      if (status === "open") sidebar = client.requestMutation("sidebar.update");
+    });
+    await vi.advanceTimersByTimeAsync(20);
+    const next = lastSocket();
+    next.fakeOpen();
+    expect(next.sent).toHaveLength(2);
+    expect(next.sent).toContain(socket.sent[0]);
+    const fresh = next.sent.map(raw => JSON.parse(raw)).find(frame => frame.action === "sidebar.update");
+    next.fakeMessage({ event: "webui_response", request_id: fresh.request_id, ok: true, result: "saved" });
+    next.fakeMessage({ event: "webui_response", request_id: lastRequestId(socket), ok: true, result: { ok: true } });
+    await expect(sidebar).resolves.toBe("saved");
+    await expect(archive).resolves.toEqual({ ok: true });
+    client.close();
+  });
+
+  it("checks the same bytes it sends against the current transport limit on every attempt", async () => {
+    const { client, socket } = openClient({ reconnect: true, maxBackoffMs: 10, maxFrameBytes: 1024 });
+    const toJSON = vi.fn(() => ({ name: "中".repeat(80) }));
+    const result = client.requestMutation("sidebar.update", { toJSON }).catch(error => error);
+    expect(toJSON).toHaveBeenCalledTimes(1);
+    socket.close();
+    client.updateMaxFrameBytes(200);
     await vi.advanceTimersByTimeAsync(20);
     const next = lastSocket();
     next.fakeOpen();
     expect(next.sent).toEqual([]);
+    await expect(result).resolves.toMatchObject({ status: 413 });
     client.close();
   });
 
@@ -1465,6 +1503,23 @@ describe("NanobotClient", () => {
       await expect(interrupted).rejects.toThrow("socket closed");
       client.close();
     }
+  });
+
+  it("does not upload expired audio or run a timed-out silent command when the socket opens", async () => {
+    const client = createClient();
+    client.connect();
+    const audio = expect(client.transcribeAudio("data:audio/webm;base64,AAAA", { timeoutMs: 20 })).rejects.toThrow("timed out");
+    const command = expect(client.sendSystemCommand("chat", "/model fast", { timeoutMs: 20 })).rejects.toThrow("timed out");
+    client.sendMessage("chat", "keep me");
+    await vi.advanceTimersByTimeAsync(20);
+    await Promise.all([audio, command]);
+    const socket = lastSocket();
+    socket.fakeOpen();
+    expect(socket.sent.map(raw => JSON.parse(raw))).toEqual([
+      { type: "attach", chat_id: "chat" },
+      expect.objectContaining({ type: "message", content: "keep me" }),
+    ]);
+    client.close();
   });
 
   it("handles audio transcription requests, results outside chat dispatch, errors, and socket close", async () => {

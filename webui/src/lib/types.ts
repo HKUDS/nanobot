@@ -1715,25 +1715,7 @@ export type InboundEvent =
       event: "sidebar_state_updated";
       state: SidebarStatePayload;
     }
-  | { event: "transcription_result"; request_id: string; text: string }
-  | {
-      event: "transcription_error";
-      request_id?: string;
-      detail?: string;
-      provider?: string;
-    }
-  | {
-      event: "webui_response";
-      request_id: string;
-      ok: true;
-      result: unknown;
-    }
-  | {
-      event: "webui_response";
-      request_id: string;
-      ok: false;
-      error: { status: number; message: string };
-    }
+  | import("../../../packages/client-core/gateway-requests").GatewayReply
   | {
       event: "error";
       request_id?: string;
@@ -1855,22 +1837,13 @@ export type FilePreviewPayload = FilePreviewMetadata & (
 );
 
 export type Outbound =
-  | { type: "new_chat"; workspace_scope?: WorkspaceScopePayload; request_id?: string }
-  | { type: "new_temporary_chat"; request_id?: string }
-  | {
-      type: "webui_request";
-      request_id: string;
-      action: string;
-      payload: Record<string, unknown>;
-    }
-  | { type: "fork_chat"; source_chat_id: string; before_user_index: number; title?: string; request_id?: string }
+  | import("../../../packages/client-core/gateway-requests").GatewayRequest
   | { type: "attach"; chat_id: string; include_streams?: true }
   | { type: "set_sidebar_state"; state: SidebarStatePayload }
   | { type: "get_active_dialogues" }
   | ({ type: "update_active_dialogue"; key: string } & ActiveDialogueIntent)
   | { type: "discard_temporary_chat"; chat_id: string }
   | { type: "set_workspace_scope"; chat_id: string; workspace_scope: WorkspaceScopePayload }
-  | { type: "transcribe_audio"; request_id: string; data_url: string; duration_ms?: number }
   | {
       type: "message";
       chat_id: string;
