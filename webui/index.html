@@ -57,13 +57,21 @@
         color: #fafafa;
       }
 
-      /* Physical window edges, including during startup. GTK measures both sides. */
+      /* Physical window edges, including during startup. */
       html.window-controls-left :is(.startup-topbar, [data-workspace-topbar]) {
         padding-left: 76px;
       }
       html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) {
         padding-left: var(--window-controls-left, 16px);
         padding-right: var(--window-controls-right, 16px);
+        min-height: calc(3rem + var(--window-controls-right-height, 0px));
+      }
+      /* Both bars end with the actions. Reserve the extra row in flow, keeping the left group in place. */
+      html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) > :not(:last-child) {
+        margin-bottom: var(--window-controls-right-height, 0px);
+      }
+      html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) > :last-child {
+        margin-top: var(--window-controls-right-height, 0px);
       }
 
       /* Work around iOS standalone's scroll-edge blur with a fixed color surface.
