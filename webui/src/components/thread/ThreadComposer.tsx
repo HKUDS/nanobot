@@ -165,6 +165,8 @@ interface ThreadComposerProps {
   targetPaneControl?: ReactNode;
   expandable?: boolean;
   compactWhenIdle?: boolean;
+  /** Force the narrow single-row thread layout inside narrow side sheets. */
+  narrow?: boolean;
   isStreaming?: boolean;
   activeTurnId?: string | null;
   completedTurnIds?: readonly string[];
@@ -453,6 +455,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   targetPaneControl,
   expandable = true,
   compactWhenIdle = false,
+  narrow = false,
   isStreaming = false,
   activeTurnId = null,
   completedTurnIds,
@@ -668,7 +671,8 @@ export const ThreadComposer = memo(function ThreadComposer({
   // Coarser than hasTouchPrimaryPointer on purpose: tablets with a physical
   // keyboard still get the newline-on-Enter behavior.
   const hasCoarsePointer = useMediaQuery("(pointer: coarse)");
-  const mobileWorkspaceControls = useMediaQuery("(max-width: 639px)");
+  const viewportMobileControls = useMediaQuery("(max-width: 639px)");
+  const mobileWorkspaceControls = narrow || viewportMobileControls;
   const isHero = variant === "hero";
   const mobileInlineThread = mobileWorkspaceControls && !isHero;
   const { readingTextSize, customReadingTextSize } = useLocalPreferences();

@@ -1874,6 +1874,9 @@
     "subagents": {
       "stopFailed": "无法停止此任务。",
       "stopTask": "停止 {{label}}",
+      "openAsChat": "在对话中打开",
+      "openAsChatFailed": "无法在对话中打开此任务。",
+      "fromParent": "来自 {{parent}}",
       "states": {
         "queued": "排队中",
         "running": "执行中",

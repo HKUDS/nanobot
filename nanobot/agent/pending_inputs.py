@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
-
-from loguru import logger
 
 from nanobot.agent.execution_policy import ExecutionControlError
 from nanobot.bus.events import InboundMessage
@@ -21,9 +19,6 @@ class PendingInputs:
     prepare: Callable[[InboundMessage], Awaitable[dict[str, Any] | None]]
     consume: Callable[[Iterable[InboundMessage]], None] | None = None
     session_key: str | None = None
-    running_subagents: Callable[[], int] | None = None
-    terminal_wait_seconds: float = 300.0
-    _terminal_wait_deadline: float | None = field(default=None, init=False, repr=False)
 
     async def drain(
         self, *, first_msg: InboundMessage | None = None,
@@ -59,23 +54,4 @@ class PendingInputs:
                     self.queue.put_nowait(message)
 
     async def wait_at_terminal(self) -> list[dict[str, Any]]:
-        items = await self.drain()
-        if items or self.running_subagents is None or self.running_subagents() == 0:
-            return items
-
-        now = asyncio.get_running_loop().time()
-        if self._terminal_wait_deadline is None:
-            self._terminal_wait_deadline = now + self.terminal_wait_seconds
-        remaining = self._terminal_wait_deadline - now
-        if remaining <= 0:
-            return []
-
-        try:
-            message = await asyncio.wait_for(self.queue.get(), timeout=remaining)
-        except asyncio.TimeoutError:
-            logger.warning(
-                "Timeout waiting for sub-agent completion before session {} exits",
-                self.session_key,
-            )
-            return []
-        return await self.drain(first_msg=message)
+        return await self.drain()

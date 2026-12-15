@@ -1874,6 +1874,9 @@
     "subagents": {
       "stopFailed": "이 작업을 중지할 수 없습니다.",
       "stopTask": "{{label}} 중지",
+      "openAsChat": "채팅에서 열기",
+      "openAsChatFailed": "이 작업을 채팅에서 열 수 없습니다.",
+      "fromParent": "{{parent}}에서",
       "states": {
         "queued": "대기 중",
         "running": "실행 중",

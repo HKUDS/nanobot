@@ -199,7 +199,6 @@ async def test_projection_filters_internal_history_and_preserves_trusted_attribu
     })
     session.add_message("assistant", "<think>private reasoning</think>old reply")
     session.add_message("user", "do not show me", **{HIDDEN_HISTORY_META: {"kind": "internal"}})
-    session.add_message("user", "[Subagent 'private']\n\nTask: secret\n\nResult: private\nSummarize this naturally")
     session.add_message("user", "/new", _command=True)
     session.add_message("assistant", "internal tool call", tool_calls=[{"id": "call-1"}])
     session.add_message("tool", "unsanitized tool output", tool_call_id="call-1")

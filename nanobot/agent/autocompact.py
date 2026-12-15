@@ -78,7 +78,6 @@ class AutoCompact:
             if (
                 not key
                 or is_dream_session(key)
-                or key.startswith("subagent:")
                 or key in self._archiving
             ):
                 continue
@@ -87,6 +86,9 @@ class AutoCompact:
             if not await self.sessions.state.has_unarchived_messages(key):
                 continue
             session = await self.sessions.state.get_header(key)
+            types = getattr(self.sessions, "types", None)
+            if types is not None and not types.public_history(session.metadata):
+                continue
             try:
                 runtime = await resolve_runtime(session)
             except (KeyError, ValueError):

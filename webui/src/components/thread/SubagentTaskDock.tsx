@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState 
 import { useTranslation } from "react-i18next";
 
 import { MarkdownText } from "@/components/MarkdownText";
-import { ErrorTaskIcon, StopIcon } from "@/icons";
+import { StopIcon } from "@/icons";
 import { SubagentTaskButton, useSubagentTasks } from "@/components/thread/SubagentTasks";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
@@ -250,7 +250,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
   </div>;
 }
 
-function TaskTree({ tasks, maxHeight }: { tasks: ObservedSubagentTask[]; maxHeight: number }) {
+function TaskTree({ tasks, maxHeight }: { tasks: readonly ObservedSubagentTask[]; maxHeight: number }) {
   const { t } = useTranslation("common");
   const context = useSubagentTasks()!;
   return <div data-testid="subagent-task-tree" style={{ maxHeight }} className="min-h-0 overflow-y-auto overscroll-contain p-1.5 pt-0 scrollbar-thin">
@@ -267,10 +267,10 @@ function TaskTree({ tasks, maxHeight }: { tasks: ObservedSubagentTask[]; maxHeig
         className="cursor-pointer rounded-lg transition-colors duration-150 hover:bg-muted/50 focus-within:bg-muted/50 motion-reduce:transition-none">
         <div className="flex min-w-0 items-center gap-0.5">
           <SubagentTaskButton task={task} surface="activity" />
-          {task.state === "queued" || task.state === "running" ? <HoverHint content={t("thread.subagents.stopTask", { label: task.label })}>
+          {!task.promoted && (task.state === "queued" || task.state === "running") ? <HoverHint content={t("thread.subagents.stopTask", { label: task.title })}>
             <Button type="button" variant="ghost" size="icon"
               className="h-11 w-11 shrink-0 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive motion-reduce:transition-none sm:h-9 sm:w-9"
-              aria-label={t("thread.subagents.stopTask", { label: task.label })} aria-busy={context.stoppingId === task.task_id}
+              aria-label={t("thread.subagents.stopTask", { label: task.title })} aria-busy={context.stoppingId === task.task_id}
               disabled={context.stoppingId !== null} onClick={() => void context.stop(task)}>
               <BlurMorph contentKey={context.stoppingId === task.task_id ? "stopping" : "stop"} variant="icon">
                 {context.stoppingId === task.task_id ? <LoadingRing className="h-3.5 w-3.5" /> : <StopIcon className="h-3.5 w-3.5" fill="currentColor" aria-hidden />}
@@ -278,15 +278,6 @@ function TaskTree({ tasks, maxHeight }: { tasks: ObservedSubagentTask[]; maxHeig
             </Button>
           </HoverHint> : null}
         </div>
-        <AnimatedPresencePanel open={Boolean(isActiveSubagentTask(task) && task.tool_events.length)}>
-          {isActiveSubagentTask(task) && task.tool_events.length ? <ul className="ml-[21px] mr-2 space-y-1 border-l border-border/60 pb-2 pl-4 text-[11px] leading-4 text-muted-foreground">
-            {task.tool_events.map((tool, index) => <li key={`${index}:${tool.name}`} className="flex min-h-5 min-w-0 items-center gap-2">
-              {tool.status === "error" ? <ErrorTaskIcon className="h-3 w-3 shrink-0 text-destructive" aria-hidden />
-                : <span className="h-1 w-1 shrink-0 rounded-full bg-current opacity-50" aria-hidden />}
-              <span className="truncate font-mono">{tool.name}</span>
-            </li>)}
-          </ul> : null}
-        </AnimatedPresencePanel>
         <AnimatedPresencePanel open={Boolean(task.error || (task.state === "done" && task.result))}>
           {task.error ? <p className="ml-[38px] line-clamp-2 break-words pb-2 pr-3 text-xs leading-5 text-destructive">{task.error}</p>
             : task.state === "done" && task.result ? <div className="ml-[38px] min-w-0 pb-2 pr-3">
@@ -295,6 +286,5 @@ function TaskTree({ tasks, maxHeight }: { tasks: ObservedSubagentTask[]; maxHeig
         </AnimatedPresencePanel>
       </li>)}
     </ol>
-    {context.stopError ? <p role="alert" className="px-3 pt-2 text-xs text-destructive">{context.stopError}</p> : null}
   </div>;
 }

@@ -8,7 +8,6 @@ export interface SubagentTasksContextValue {
   available: boolean;
   detailOpen: boolean;
   tasks: readonly ObservedSubagentTask[];
-  stopError: string | null;
   stoppingId: string | null;
   open: (task: SubagentTaskSnapshot, trigger: HTMLButtonElement) => void;
   stop: (task: SubagentTaskSnapshot) => Promise<void>;

@@ -41,6 +41,7 @@ import {
   type ShellView,
 } from "@/shell-route";
 import { PaneWorkbench } from "@/components/workbench/PaneWorkbench";
+import type { SubagentHandoffMessage } from "@/components/thread/SubagentTasks";
 import { transitionSession, type ShellTransitionKind } from "@/components/thread/session-transition";
 import {
   MAX_WORKBENCH_PANES,
@@ -1950,6 +1951,40 @@ function Shell({
     onSelectChat(paneKey);
   }, [onSelectChat]);
 
+  const onOpenSubagentChat = useCallback(async (
+    sessionKey: string,
+    initialMessage?: SubagentHandoffMessage,
+    beforeNavigate?: () => void,
+  ) => {
+    pendingCreatedSessionKeyRef.current = sessionKey;
+    const chatId = sessionKey.startsWith("websocket:")
+      ? sessionKey.slice("websocket:".length)
+      : null;
+    try {
+      await refresh();
+    } catch {
+      // Proceed even if catalog refresh fails transiently; deep-link hydration will still load.
+    }
+    const route: ShellRoute = {
+      view: "chat",
+      activeKey: sessionKey,
+      settingsSection: "overview",
+    };
+    transitionSession(() => {
+      beforeNavigate?.();
+      if (chatId && initialMessage) {
+        setPendingAutomationMessage({
+          id: `subagent-handoff:${chatId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+          chatId,
+          content: initialMessage.content,
+          images: initialMessage.images,
+          options: initialMessage.options,
+        });
+      }
+      commitNavigation(route, { viewed: true, focusComposer: true });
+    }, true, "promote-subagent");
+  }, [commitNavigation, refresh]);
+
   const onSelectSidebarTab = useCallback((tabKey: string) => {
     const tab = workbenchTab(workbenchState, tabKey);
     if (!tab) return;
@@ -2368,6 +2403,8 @@ function Shell({
                               onOpenModelSettings={onOpenModelSettings}
                               onInspectImagePreset={onInspectImagePreset}
                               onOpenSandboxSettings={onOpenSandboxSettings}
+                              onOpenSubagentChat={temporaryChatActive ? undefined : onOpenSubagentChat}
+                              onSelectSession={onSelectChat}
                               skills={skills}
                             />
                           );
@@ -2436,6 +2473,8 @@ function Shell({
                             onOpenModelSettings={onOpenModelSettings}
                             onInspectImagePreset={onInspectImagePreset}
                             onOpenSandboxSettings={onOpenSandboxSettings}
+                            onOpenSubagentChat={onOpenSubagentChat}
+                            onSelectSession={onSelectChat}
                             skills={skills}
                           />
                         );

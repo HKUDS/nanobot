@@ -299,7 +299,7 @@ async def test_prompt_snapshot_uses_approved_plugin_bytes_after_replacement(
                 replaced.set()
                 if writer is not None:
                     writer.join(timeout=10)
-                await loop.subagents.close()
+                await loop.aclose()
 
 
 def test_plugin_mcp_enable_containment_and_namespaces(

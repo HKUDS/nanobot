@@ -30,7 +30,7 @@ from nanobot.webui.ws_http import GatewayHTTPHandler
 if TYPE_CHECKING:
     from aiohttp import web
 
-    from nanobot.agent.subagent import SubagentManager
+    from nanobot.agent.subagent import SubagentService
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.cron.service import CronService
@@ -64,6 +64,7 @@ class GatewayServices:
     cron_service: CronService | None
     local_trigger_store: LocalTriggerStore | None
     pending_automations_for_session: PendingAutomationLookup | None
+    subagent_service: SubagentService | None = None
     enqueue_if_idle: EnqueueIfIdle | None = None
 
     async def handle_body_request(self, request: web.BaseRequest) -> web.StreamResponse:
@@ -101,8 +102,8 @@ def build_gateway_services(
     skill_state_action: Callable[[set[str]], None] | None = None,
     recovery_action: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
     request_gateway_stop: Callable[[], None] | None = None,
-    subagent_manager: SubagentManager | None = None,
     discard_session: Callable[[str], Awaitable[None]] | None = None,
+    subagent_service: SubagentService | None = None,
     enqueue_if_idle: EnqueueIfIdle | None = None,
     logger: Any = default_logger,
 ) -> GatewayServices:
@@ -150,7 +151,7 @@ def build_gateway_services(
         workspaces=workspaces,
         logger=logger,
     )
-    session_projection = WebUISessionProjection(session_manager, subagent_manager=subagent_manager, log=logger)
+    session_projection = WebUISessionProjection(session_manager, log=logger)
     http = GatewayHTTPHandler(
         config=config,
         session_manager=session_manager,
@@ -184,8 +185,8 @@ def build_gateway_services(
         skill_state_action=skill_state_action,
         recovery_action=recovery_action,
         request_gateway_stop=request_gateway_stop,
-        subagent_manager=subagent_manager,
         discard_session=discard_session,
+        subagent_service=subagent_service,
         log=logger,
     )
     endpoint = WebUIGatewayEndpoint(config=config, http=http, tokens=tokens)
@@ -207,5 +208,6 @@ def build_gateway_services(
         cron_service=cron_service,
         local_trigger_store=local_trigger_store,
         pending_automations_for_session=pending_automations_for_session,
+        subagent_service=subagent_service,
         enqueue_if_idle=enqueue_if_idle,
     )

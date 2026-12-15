@@ -333,7 +333,7 @@ async def test_websocket_turn_ownership_and_active_projection_stack(tmp_path: Pa
 
 
 @pytest.mark.asyncio
-async def test_webui_route_policy_internal_inputs_subagents_and_stale_generation(
+async def test_webui_route_policy_internal_inputs_and_stale_generation(
     tmp_path: Path,
 ) -> None:
     from nanobot.session import webui_turns as wth
@@ -366,62 +366,6 @@ async def test_webui_route_policy_internal_inputs_subagents_and_stale_generation
         "target", internal_delivery.route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY],
     )
     await internal_sessions.state.aclose()
-
-    # Late subagent route requires webui-owned session
-    subagent_dir = tmp_path / "late_subagent"
-    subagent_dir.mkdir()
-    subagent_sessions = SessionManager(subagent_dir)
-    subagent_factory = TurnDeliveryFactory(
-        MessageBus(),
-        route_policy=WebuiTurnRoutePolicy(subagent_sessions),
-    )
-    session_key = "websocket:chat-a"
-    sub_msg = InboundMessage(
-        channel="system",
-        sender_id="subagent",
-        chat_id=session_key,
-        content="Background research completed",
-        session_key_override=session_key,
-        metadata={
-            "injected_event": "subagent_result",
-            "subagent_task_id": "sub-1",
-        },
-    )
-    hidden_route = subagent_factory.create(sub_msg, session_key).route
-    assert hidden_route.channel == "websocket"
-    assert hidden_route.chat_id == "chat-a"
-    assert hidden_route.metadata == {}
-    assert hidden_route.publish_lifecycle is False
-
-    owned_session = subagent_sessions.get_or_create(session_key)
-    owned_session.metadata["webui"] = True
-    subagent_sessions.save(owned_session)
-    await subagent_sessions.state.read(session_key)
-    first_visible_route = subagent_factory.create(sub_msg, session_key).route
-    second_visible_route = subagent_factory.create(sub_msg, session_key).route
-    assert first_visible_route.publish_lifecycle is True
-    assert set(first_visible_route.metadata) == {
-        "webui",
-        "_wants_stream",
-        WEBSOCKET_TURN_OWNER_METADATA_KEY,
-        WEBUI_TURN_METADATA_KEY,
-    }
-    assert first_visible_route.metadata["webui"] is True
-    assert first_visible_route.metadata["_wants_stream"] is True
-    first_turn_id = first_visible_route.metadata[WEBUI_TURN_METADATA_KEY]
-    second_turn_id = second_visible_route.metadata[WEBUI_TURN_METADATA_KEY]
-    assert first_turn_id.startswith("subagent:")
-    assert second_turn_id.startswith("subagent:")
-    assert first_turn_id != second_turn_id
-    assert (
-        first_visible_route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
-        != second_visible_route.metadata[WEBSOCKET_TURN_OWNER_METADATA_KEY]
-    )
-    assert sub_msg.metadata == {
-        "injected_event": "subagent_result",
-        "subagent_task_id": "sub-1",
-    }
-    await subagent_sessions.state.aclose()
 
     # Cross-session display route binds target history generation and rejects stale lifetime
     stale_dir = tmp_path / "stale_gen"

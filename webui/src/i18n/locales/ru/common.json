@@ -1876,6 +1876,9 @@
     "subagents": {
       "stopFailed": "Не удалось остановить эту задачу.",
       "stopTask": "Остановить {{label}}",
+      "openAsChat": "Открыть в чате",
+      "openAsChatFailed": "Не удалось открыть эту задачу в чате.",
+      "fromParent": "Из {{parent}}",
       "states": {
         "queued": "В очереди",
         "running": "Выполняется",

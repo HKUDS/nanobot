@@ -5,6 +5,7 @@ import {
   changeAutomationChat,
   parseWebuiThreadPayload,
   cancelMcpOAuth,
+  cancelSubagentTask,
   configureChannel,
   completeMcpOAuth,
   completeProviderOAuth,
@@ -33,10 +34,9 @@ import {
   fetchSidebarState,
   fetchSkillDetail,
   fetchSkills,
+  fetchSubagentTasks,
   fetchTrendingMarketplaceSkills,
   fetchWebuiThread,
-  fetchSubagentThread,
-  fetchSubagentTasks,
   fetchWebuiThreadTraceDetail,
   fetchWorkspaces,
   importMcpConfig,
@@ -45,6 +45,7 @@ import {
   listSlashCommands,
   loginProviderOAuth,
   logoutProviderOAuth,
+  promoteSubagentTask,
   migrateModelConfigurations,
   disableNanobotFeature,
   enableNanobotFeature,
@@ -210,27 +211,6 @@ describe("webui API helpers", () => {
     await expect(searchSessionHistory("token", "body", [id], new AbortController().signal)).rejects.toThrow();
     expect(fetch).toHaveBeenCalledOnce();
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).chatIds).toEqual([id]);
-  });
-
-  it("fetches subagent threads and splits large task windows into bounded reads", async () => {
-    await fetchSubagentThread("tok", "websocket:chat-1", "task-1");
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/sessions/websocket%3Achat-1/subagents/task-1/webui-thread",
-      expect.objectContaining({ headers: { Authorization: "Bearer tok" } }),
-    );
-
-    resetMocks();
-    vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ tasks: [] }) } as Response);
-    const turnIds = Array.from({ length: 400 }, (_, index) => `turn-${index}-${"x".repeat(32)}`);
-    await expect(fetchSubagentTasks("tok", "websocket:chat-1", {
-      turnIds, trackedIds: ["task-1"],
-    })).resolves.toEqual({ tasks: [] });
-    const urls = vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url), "http://localhost"));
-    expect(urls.length).toBeGreaterThan(1);
-    expect(urls.every((url) => url.search.length <= 5001)).toBe(true);
-    expect(urls.every((url) => url.searchParams.get("scope") === "window")).toBe(true);
-    expect(urls.flatMap((url) => url.searchParams.getAll("turn_id"))).toEqual(turnIds);
-    expect(urls.flatMap((url) => url.searchParams.getAll("track"))).toEqual(["task-1"]);
   });
 
   it("fetches WebUI thread snapshots with pagination, 304 revalidation, and deferred trace details", async () => {
@@ -1457,6 +1437,92 @@ describe("webui API helpers", () => {
         headers: { Authorization: "Bearer tok" },
       }),
     );
+  });
+
+  it("parses promoted subagent parent provenance in listSessions and runs subagent endpoints", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        sessions: [
+          {
+            key: "websocket:task-1",
+            created_at: "2026-12-13T10:00:00",
+            updated_at: "2026-12-13T10:01:00",
+            title: "Audit config",
+            preview: "Verified",
+            parent_session_key: "websocket:parent-1",
+            parent_handle: "main",
+            handle: { id: "handle_0123456789abcdef0123456789abcdef", name: "audit" },
+          },
+        ],
+      }),
+    } as Response);
+    const sessions = await listSessions("tok");
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]).toMatchObject({
+      key: "websocket:task-1",
+      chatId: "task-1",
+      parentSessionKey: "websocket:parent-1",
+      parentHandle: "main",
+    });
+
+    const taskSnapshot = {
+      task_id: "task-1",
+      session_key: "websocket:task-1",
+      parent_session_key: "websocket:parent-1",
+      title: "Audit config",
+      task_description: "Inspect",
+      model_preset: "fast",
+      state: "running",
+      promoted: false,
+      revision: 1,
+      origin_turn_id: null,
+      origin_message_id: null,
+      created_at: 1,
+      completed_at: null,
+      elapsed_seconds: 1,
+      result: null,
+      stop_reason: null,
+      error: null,
+    };
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ tasks: [taskSnapshot] }),
+    } as Response);
+    const listed = await fetchSubagentTasks("tok", "websocket:parent-1");
+    expect(listed.tasks).toEqual([taskSnapshot]);
+
+    const promotedSnapshot = { ...taskSnapshot, promoted: true, revision: 2 };
+    requestMutation.mockResolvedValueOnce({
+      chat_id: "task-1",
+      session_key: "websocket:task-1",
+      parent_session_key: "websocket:parent-1",
+      task: promotedSnapshot,
+    });
+    const promoted = await promoteSubagentTask(mutationTransport, "websocket:parent-1", "task-1");
+    expect(requestMutation).toHaveBeenCalledWith(
+      "subagent.promote",
+      { session_key: "websocket:parent-1", task_id: "task-1" },
+      20_000,
+    );
+    expect(promoted).toEqual({
+      chat_id: "task-1",
+      session_key: "websocket:task-1",
+      parent_session_key: "websocket:parent-1",
+      task: promotedSnapshot,
+    });
+
+    const cancelledSnapshot = { ...taskSnapshot, state: "cancelled", revision: 3 };
+    requestMutation.mockResolvedValueOnce({ task: cancelledSnapshot });
+    const cancelled = await cancelSubagentTask(mutationTransport, "websocket:parent-1", "task-1");
+    expect(requestMutation).toHaveBeenCalledWith(
+      "subagent.cancel",
+      { session_key: "websocket:parent-1", task_id: "task-1" },
+      20_000,
+    );
+    expect(cancelled).toEqual(cancelledSnapshot);
   });
 });
 

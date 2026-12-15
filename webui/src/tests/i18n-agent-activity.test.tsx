@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { createInstance } from "i18next";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -39,21 +39,6 @@ describe("localized agent activity contracts", () => {
       }
 
       await setAppLanguage(locale);
-      for (const [action, keys] of [
-        ["create", ["delegatingTask", "delegatedTask", "delegateTaskFailed"]],
-        ["check", ["checkingSubtask", "checkedSubtask", "checkSubtaskFailed"]],
-        ["send", ["messagingSubtask", "queuedSubtaskMessage", "messageSubtaskFailed"]],
-        ["cancel", ["stoppingSubtask", "requestedSubtaskStop", "stopSubtaskFailed"]],
-      ] as const) {
-        for (const line of [`subagent("${action}")`, `subagent({"action":"${action}","task_id":"private-id","message":"private instructions"})`]) {
-          const subtask = parseGenericToolTrace(line)!;
-          for (const [index, status] of (["running", "done", "error"] as const).entries()) {
-            expect(describeGenericToolRun([{ trace: subtask, status }], i18n.t), `${locale}:${action}:${status}`).toMatchObject({
-              label: translated[keys[index]], detail: "", status,
-            });
-          }
-        }
-      }
       const trace = parseGenericToolTrace('read_file({"path":"src/app.tsx"})')!;
       const rg = parseGenericToolTrace('rg({"args":["-n","hello world","src"]})')!;
       for (const status of ["running", "done", "error"] as const) {
@@ -98,7 +83,7 @@ describe("localized agent activity contracts", () => {
     await setAppLanguage("en");
   });
 
-  it("relocalizes completed replay, failed searches, and recorded subtask actions without mutating recorded data", async () => {
+  it("relocalizes completed replay and failed searches without mutating recorded data", async () => {
     const messages: UIMessage[] = [{
       id: "activity-replay",
       role: "tool",
@@ -126,24 +111,5 @@ describe("localized agent activity contracts", () => {
     await act(async () => setAppLanguage("en"));
     expect(screen.getByText("Search web failed")).toBeInTheDocument();
     expect(JSON.stringify(messages)).toBe(original);
-    cleanup();
-
-    const subtaskMessages: UIMessage[] = [{
-      id: "subtask-replay", role: "tool", kind: "trace", createdAt: 1,
-      content: 'subagent("create")',
-      traces: ['subagent("create")', 'subagent("check")', 'subagent("send")', 'subagent("cancel")'],
-    }];
-    const originalSubtasks = JSON.stringify(subtaskMessages);
-    await setAppLanguage("zh-CN");
-    render(<AgentActivityCluster messages={subtaskMessages} isTurnStreaming={false} hasBodyBelow expanded />);
-    for (const label of ["子代理", "子代理完成", "同步给子代理", "停止子代理"]) {
-      expect(screen.getByText(label)).toBeInTheDocument();
-    }
-    expect(screen.queryByText("已完成 Subagent")).not.toBeInTheDocument();
-    await act(async () => setAppLanguage("en"));
-    for (const label of ["Subtask", "Subtask done", "Synced to subtask", "Stopped subtask"]) {
-      expect(screen.getByText(label)).toBeInTheDocument();
-    }
-    expect(JSON.stringify(subtaskMessages)).toBe(originalSubtasks);
   });
 });

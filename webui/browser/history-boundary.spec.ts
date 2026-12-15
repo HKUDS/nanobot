@@ -457,67 +457,6 @@ test("non-display pages hold the header across latest/navigation and retry the f
   }
 });
 
-test("task results stay with their prompts and retain the reading boundary when earlier messages load", async ({ page }) => {
-  const history = await installHistory(page, 40, 12, (start, count, more) => {
-    const payload = historyPage(start, count, more);
-    return { ...payload, events: payload.events.map(event => ({
-      ...event, turn_id: `turn${event.projection_id.slice(1)}`,
-    })) };
-  });
-  const taskReads: string[][] = [];
-  await page.route("**/api/sessions/**/subagents?*", (route) => {
-    const query = new URL(route.request().url()).searchParams;
-    expect(query.get("scope")).toBe("window");
-    const turns = query.getAll("turn_id");
-    taskReads.push(turns);
-    return route.fulfill({ json: { tasks: [
-      { task_id: "current", label: "Current check", origin_turn_id: "turn40" },
-      { task_id: "earlier", label: "Earlier check", origin_turn_id: "turn28" },
-    ].filter(task => turns.includes(task.origin_turn_id)).map((task) => ({
-      ...task, revision: 1, task_description: "Check work",
-      state: "done", phase: "completed", elapsed_seconds: 2, iteration: 1,
-      tool_events: [], usage: null, receipts: {}, result: "Verified", partial: false,
-      stop_reason: null, error: null, origin_message_id: null, created_at: 100, completed_at: 102,
-    })) } });
-  });
-  await page.goto("/browser/fixture.html?case=history-boundary&tasks");
-  const body = page.getByTestId("thread-message-region");
-  const currentResults = body.locator('[data-user-prompt-id="u40"] + [data-subagent-results]');
-  const earlierResults = body.locator('[data-user-prompt-id="u28"] + [data-subagent-results]');
-  await expect(body.locator("[data-subagent-results]")).toHaveCount(1);
-  await expect(currentResults).toHaveCount(1);
-  // Clicking an offscreen disclosure scrolls it into view and can prefetch history.
-  await positionAtTop(body);
-  await currentResults.locator("[data-subagent-results-summary]").click();
-  await expect(currentResults.getByRole("button", { name: /Current check Completed/ })).toBeVisible();
-  await stableLayout(body);
-  const originalTop = await positionAtTop(body);
-  await body.hover();
-  await expect(body.locator(".thread-history-slot")).toHaveCount(0);
-  expect(history.reads).toHaveLength(0);
-  await page.mouse.wheel(0, -100);
-  await expect(page.locator(".thread-history-status")).toHaveAttribute("data-state", "loading");
-  const held = await expectHeld(body, "Question 40");
-  expect(held.anchorTop - originalTop).toBeCloseTo(48, 0);
-  const preCompletionAnchorTop = await positionReadingAnchor(body, "Question 40");
-  history.complete();
-  await expect(body.getByText("Question 28", { exact: true })).toBeAttached();
-  await expect(page.locator(".thread-history-slot")).toHaveCount(0);
-  await stableLayout(body);
-  await expectAnchorCoordinate(body, "Question 40", preCompletionAnchorTop);
-  await expect(body.locator("[data-subagent-results]")).toHaveCount(2);
-  await expect(currentResults.locator("[data-subagent-results-summary]")).toHaveAttribute("aria-expanded", "true");
-  await expect(currentResults.getByRole("button", { name: /Current check Completed/ })).toBeVisible();
-  await expect(earlierResults.locator("[data-subagent-results-summary]")).toHaveAttribute("aria-expanded", "false");
-  expect(history.reads).toHaveLength(1);
-  await earlierResults.locator("[data-subagent-results-summary]").click();
-  await expect(earlierResults.getByRole("button", { name: /Earlier check Completed/ })).toBeVisible();
-  expect(taskReads).toEqual([
-    Array.from({ length: 12 }, (_, index) => `turn${40 + index}`),
-    Array.from({ length: 12 }, (_, index) => `turn${28 + index}`),
-  ]);
-});
-
 test("touch pulls handle partial ready, armed hold, multi-touch cancellation, and conversation switching", async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
   {

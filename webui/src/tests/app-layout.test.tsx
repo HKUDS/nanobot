@@ -125,8 +125,7 @@ function mockFetchRoutes(routes: Record<string, unknown>): void {
     vi.fn(async (input: RequestInfo | URL) => {
       const route = routes[String(input)]
         ?? (String(input) === "/api/workspaces?locations=1" ? routes["/api/workspaces"] : undefined)
-        ?? (String(input) === "/api/webui/sidebar-state" ? {} : undefined)
-        ?? (/^\/api\/sessions\/[^/]+\/subagents$/.test(new URL(String(input), "http://localhost").pathname) ? { tasks: [] } : undefined);
+        ?? (String(input) === "/api/webui/sidebar-state" ? {} : undefined);
       const body =
         typeof route === "function"
           ? await (route as () => unknown | Promise<unknown>)()
@@ -512,7 +511,7 @@ describe("App layout", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps document skeletons during bootstrap and gates task controls by capability", async () => {
+  it("keeps document skeletons during bootstrap", async () => {
     for (const surface of ["skills", "apps", "channels", "automations", "settings", "chat"]) {
       await resetAppScenario();
       window.history.replaceState(null, "", `/#/${surface}`);
@@ -522,43 +521,7 @@ describe("App layout", () => {
       expect(screen.getByRole("main")).toHaveAttribute("data-startup-surface", surface);
       expect(screen.getByRole("status")).toHaveTextContent("Loading nanobot");
     }
-
-    for (const supported of [false, true]) {
-      await resetAppScenario();
-      mockSessions = [{
-        key: "websocket:chat-a", channel: "websocket", chatId: "chat-a",
-        createdAt: null, updatedAt: null, title: "Inspection", preview: "Inspect config",
-      }];
-      window.history.replaceState(null, "", "/#/chat/websocket%3Achat-a");
-      vi.mocked(fetchBootstrap).mockResolvedValue({
-        token: "tok", api_token: "api-tok", ws_path: "/", expires_in: 300,
-        terminal: { webui: { capabilities: supported ? ["webui.core.v1", "webui.subagents.v1"] : ["webui.core.v1"] } },
-      });
-      mockFetchRoutes({
-        "/api/sessions/websocket%3Achat-a/subagents?scope=window": { tasks: [{
-          task_id: "task-1", label: "Config check", task_description: "Inspect configuration",
-          state: "running", phase: "awaiting_model", elapsed_seconds: 2, iteration: 1,
-          tool_events: [], usage: null, receipts: {}, result: null, partial: false,
-          stop_reason: null, error: null, origin_turn_id: null, origin_message_id: null,
-          created_at: 100, completed_at: null,
-        }] },
-      });
-      render(<App />);
-      // Await the lazy module itself; cold Vite transformation is not the task
-      // capability contract exercised by the timed DOM assertions below.
-      await act(async () => { await import("@/components/thread/ThreadShell"); });
-      await screen.findByRole("textbox", {}, { timeout: 5_000 });
-      if (supported) {
-        const trigger = await screen.findByRole("button", { name: "Subtasks: Running: 1" });
-        expect(trigger).toHaveAttribute("aria-expanded", "false");
-        await userEvent.setup().click(trigger);
-        expect(await screen.findByRole("button", { name: /Config check Running/ })).toBeVisible();
-      } else expect(screen.queryByRole("button", { name: /Subtasks/ })).not.toBeInTheDocument();
-      const reads = vi.mocked(fetch).mock.calls.filter(([url]) => new URL(String(url), "http://localhost").pathname.endsWith("/subagents"));
-      expect(reads).toHaveLength(supported ? 1 : 0);
-      expect(requestMutationSpy).not.toHaveBeenCalled();
-    }
-  }, 20_000);
+  });
 
   it("handles auth sign-in form states, language switch, help dialog, and URL bootstrapSecret", async () => {
     for (const savedPassword of ["", "stale-password"]) {

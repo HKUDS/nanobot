@@ -18,7 +18,6 @@ import typer
 from typer.testing import CliRunner
 
 from nanobot.agent.memory import MemoryStore
-from nanobot.agent.subagent import SubagentManager
 from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
@@ -89,7 +88,6 @@ class _GatewayAgentContractStub:
     """Minimal stable AgentLoop surface required by gateway assembly tests."""
 
     tools = ToolRegistry()
-    subagents = MagicMock(spec=SubagentManager)
 
     @cached_property
     def settings_store(self) -> SettingsStore:
@@ -3041,7 +3039,6 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             enabled_channels: list[str] = []
 
             def __init__(self, *_args, **_kwargs) -> None:
-                seen["webui_subagent_manager"] = _kwargs["webui_subagent_manager"]
                 seen["webui_discard_session"] = _kwargs["webui_discard_session"]
                 seen["enqueue_if_idle"] = _kwargs["enqueue_if_idle"]
 
@@ -3081,7 +3078,6 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             agent = seen["agent"]
             agent_kwargs = seen["agent_from_config_kwargs"]
             kwargs = seen["local_trigger_queue_kwargs"]
-            assert seen["webui_subagent_manager"] is agent.subagents
             assert seen["webui_discard_session"] == agent.discard_session
             assert seen["enqueue_if_idle"] == agent.enqueue_if_idle
             assert isinstance(agent_kwargs["provider"].provider, UnconfiguredProvider) is bool(setup_error)
@@ -3107,7 +3103,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             assert websocket_delivery.route.turn_id == "turn-1"
             assert websocket_delivery.route.metadata["_websocket_turn_owner"]
             slack_delivery = turn_delivery_factory.create(
-                InboundMessage(channel="system", sender_id="subagent", chat_id="slack:C1", content="Done"),
+                InboundMessage(channel="system", sender_id="system", chat_id="slack:C1", content="Done"),
                 "slack:C1:1234.5678",
             )
             assert slack_delivery.route.metadata["slack"] == {"thread_ts": "1234.5678"}

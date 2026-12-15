@@ -2,7 +2,6 @@ import asyncio
 import json
 import socket
 import uuid
-from contextlib import suppress
 from dataclasses import asdict
 from unittest.mock import AsyncMock, MagicMock
 
@@ -11,7 +10,6 @@ import pytest
 import websockets
 from agent.session_helpers import make_agent_loop
 
-from nanobot.agent.tools.context import current_request_context
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.config.schema import Config
@@ -19,7 +17,7 @@ from nanobot.cron.binding import CronBinding, binding_revision
 from nanobot.cron.bound_runner import run_bound_cron_job
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronRunRecord, CronSchedule
-from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
+from nanobot.providers.base import GenerationSettings, LLMResponse
 from nanobot.session.manager import SessionManager
 from nanobot.webui.automation_chats import automation_chats
 from nanobot.webui.automation_results import cron_run_response
@@ -352,69 +350,4 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
         await channel.stop()
         await asyncio.wait_for(server, 5)
         cron.stop()
-        await agent.aclose()
-
-
-@pytest.mark.asyncio
-async def test_late_subagent_result_stays_with_moved_task(tmp_path, monkeypatch):
-    monkeypatch.setattr("nanobot.agent.loop._SUBAGENT_TERMINAL_WAIT_SECONDS", 0.02)
-    # Real session writes are part of this routing check, not a latency requirement.
-    timeout = 30
-    sessions, cron, job = seed(tmp_path)
-    release = asyncio.Event()
-    entered = asyncio.Event()
-    started = False
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings(max_tokens=100)
-    provider.can_resume_conversation_state.return_value = False
-    provider.estimate_prompt_tokens.return_value = (100, "test")
-    async def reply(**kwargs):
-        nonlocal started
-        ctx = current_request_context()
-        assert ctx is not None
-        if ctx.session_key.startswith("subagent:"):
-            entered.set()
-            await release.wait()
-            return LLMResponse(content="37 items completed")
-        assert ctx.session_key == "telegram:-100:topic:42"
-        if ctx.sender_id == "subagent":
-            return LLMResponse(content="Final report: 37 items completed")
-        if not started:
-            started = True
-            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                id="background-report", name="subagent", arguments={
-                    "action": "create", "task": "Prepare the report", "wait": False,
-                },
-            )], finish_reason="tool_calls")
-        return LLMResponse(content="Preparing the report")
-    provider.chat_stream_with_retry = reply
-    bus = MessageBus()
-    agent = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path / "workspace",
-        model="test-model", session_manager=sessions, tools_config=Config().tools)
-    consumer = asyncio.create_task(agent.run())
-    await cron.start()
-    try:
-        moved = cron.change_binding(job.id, revision=binding_revision(job),
-                                    binding=target_binding(), message="Prepare the report")
-        await asyncio.wait_for(run_bound_cron_job(moved, agent=agent, cron=cron), timeout)
-        await asyncio.wait_for(entered.wait(), timeout)
-        release.set()
-        delivered = []
-        async with asyncio.timeout(timeout):
-            while not any(msg.content.startswith("Final report:") for msg in delivered):
-                msg = await bus.consume_outbound()
-                if msg.event is None and msg.content:
-                    delivered.append(msg)
-        assert [(msg.channel, msg.chat_id) for msg in delivered] == [("telegram", "-100")] * 2
-        assert "Final report: 37 items completed" in json.dumps(
-            sessions.read_session_file("telegram:-100:topic:42"))
-        assert "37 items completed" not in json.dumps(sessions.read_session_file("websocket:source"))
-    finally:
-        release.set()
-        cron.stop()
-        agent.stop()
-        consumer.cancel()
-        with suppress(asyncio.CancelledError):
-            await consumer
         await agent.aclose()

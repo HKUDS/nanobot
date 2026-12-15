@@ -1874,6 +1874,9 @@
     "subagents": {
       "stopFailed": "Impossible d’arrêter cette tâche.",
       "stopTask": "Arrêter {{label}}",
+      "openAsChat": "Ouvrir dans le chat",
+      "openAsChatFailed": "Impossible d’ouvrir cette tâche dans le chat.",
+      "fromParent": "Depuis {{parent}}",
       "states": {
         "queued": "En attente",
         "running": "En cours",

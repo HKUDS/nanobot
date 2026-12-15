@@ -95,14 +95,14 @@ async def test_cancel_stops_active_goal_work_but_not_unrelated_work_for_blocked_
     assert (await loop.sessions.state.read_header(session.key)).metadata[GOAL_STATE_KEY]["status"] == "cancelled"
 
 
-@pytest.mark.parametrize("source", ["automation", "subagent", "stale"])
+@pytest.mark.parametrize("source", ["automation", "continuation", "stale"])
 async def test_cancellation_requires_a_current_user_request(loop, source):
     msg = cancel_message()
     session = await loop.sessions.state.get(msg.session_key)
     if source == "automation":
         msg.metadata = {"_cron_trigger": {"job_id": "job"}}
-    elif source == "subagent":
-        msg.sender_id = "subagent"
+    elif source == "continuation":
+        msg.metadata = {"_internal_continuation": True}
     else:
         msg.session_generation = session.generation
         await loop.sessions.state.reset(session.key)

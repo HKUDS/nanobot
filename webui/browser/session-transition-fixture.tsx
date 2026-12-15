@@ -20,7 +20,6 @@ export function installSessionTransitionPreviewApi() {
     if (url.pathname === "/api/commands") return Response.json({ commands: [
       { command: "/cancel_goal", title: "Cancel goal", description: "Cancel the goal", icon: "square", lifecycle: "side_channel", accepts_args: false },
     ] });
-    if (url.pathname.endsWith("/subagents")) return Response.json({ tasks: [] });
     if (url.pathname.endsWith("/webui-thread")) {
       const topic = decodeURIComponent(url.pathname.split("/")[3]).split(":")[1];
       return Response.json({ schemaVersion: 3, projection: "events", events: [
@@ -74,7 +73,7 @@ export function SessionTransitionFixture() {
   const [drafts] = useState(() => new ComposerDraftStore());
   const dark = new URLSearchParams(location.search).has("dark");
   document.documentElement.classList.toggle("dark", dark);
-  return <ClientProvider client={client} token="fixture" webuiCapabilities={["webui.core.v1", "webui.subagents.v1"]}>
+  return <ClientProvider client={client} token="fixture" webuiCapabilities={["webui.core.v1"]}>
     <main className="thread-workspace flex min-w-0 flex-col overflow-hidden bg-background text-foreground" style={{ height: "100dvh" }} data-session={topic}>
       <nav aria-label="Sessions" className="flex shrink-0 flex-wrap gap-4 px-4 py-2 text-xs">
         {(workbench ? groups.flat() : ["plain", "goal", "tasks", "together", "blocked", "cold"]).map(key => <button key={key} onClick={() => transitionSession(() => setTopic(key), key !== topic && (!workbench || !panes.includes(key)))}>{key}</button>)}

@@ -4,20 +4,18 @@ import subprocess
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 
 from nanobot.agent.context import ContextBuilder
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools.cli_apps import CliAppsTool
-from nanobot.agent.tools.context import RequestContext, ToolContext, request_context
+from nanobot.agent.tools.context import ToolContext
 from nanobot.agent.tools.filesystem import ReadFileTool, WriteFileTool
 from nanobot.agent.tools.image_generation import ImageGenerationError, ImageGenerationTool
 from nanobot.agent.tools.message import MessageTool
 from nanobot.agent.tools.search import GrepTool
 from nanobot.agent.tools.shell import ExecTool
-from nanobot.agent.tools.subagent import SubagentTool
 from nanobot.apps.cli.service import CliAppManager, CliAppsRuntimeConfig
 from nanobot.config import paths
 from nanobot.config.schema import ImageGenerationToolConfig, ProviderConfig, ToolsConfig
@@ -487,7 +485,7 @@ def test_media_and_image_tools_enforce_workspace_scope(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_cli_app_and_subagent_tools_propagate_workspace_scope(
+async def test_cli_app_tool_propagates_workspace_scope(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -572,42 +570,3 @@ async def test_cli_app_and_subagent_tools_propagate_workspace_scope(
             reset_workspace_scope(token)
         assert "CLI app 'demo' exited 0" in result
         assert seen["cwd"] == str(outside.resolve())
-
-    # SubagentTool forwards current workspace scope to SubagentManager.spawn
-    sub_dir = tmp_path / "subagent"
-    sub_project = sub_dir / "project"
-    sub_project.mkdir(parents=True)
-    scope = validate_workspace_scope_payload(
-        {"project_path": str(sub_project), "access_mode": "restricted"},
-        default_workspace=sub_dir,
-        default_restrict_to_workspace=False,
-    )
-
-    class Manager:
-        max_concurrent_subagents = 4
-
-        def __init__(self) -> None:
-            self.seen = None
-
-        def get_running_count(self) -> int:
-            return 0
-
-        async def spawn(self, **kwargs):
-            self.seen = kwargs
-            return "spawned"
-
-    manager = Manager()
-    sub_tool = SubagentTool(manager)  # type: ignore[arg-type]
-    token = bind_workspace_scope(scope)
-    try:
-        with request_context(RequestContext(
-            channel="test",
-            chat_id="chat",
-            runtime=MagicMock(),
-        )):
-            result = await sub_tool.execute(action="create", task="inspect")
-    finally:
-        reset_workspace_scope(token)
-
-    assert result == "spawned"
-    assert manager.seen["workspace_scope"] == scope

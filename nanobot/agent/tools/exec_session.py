@@ -776,7 +776,7 @@ def format_session_poll(session_id: str, poll: _SessionPoll) -> str:
 class ExecSessionTool(Tool):
     """Interact with or wait for a running exec session."""
 
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
     config_key = "exec"
 
     @classmethod
@@ -935,7 +935,7 @@ class ExecSessionTool(Tool):
 class ListExecSessionsTool(Tool):
     """List active exec sessions."""
 
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
     config_key = "exec"
 
     @classmethod

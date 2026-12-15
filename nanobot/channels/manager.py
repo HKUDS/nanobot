@@ -54,7 +54,7 @@ from nanobot.utils.restart import (
 if TYPE_CHECKING:
     import socket
 
-    from nanobot.agent.subagent import SubagentManager
+    from nanobot.agent.subagent import SubagentService
     from nanobot.cron.service import CronService
     from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
@@ -132,8 +132,8 @@ class ChannelManager:
         webui_recovery_action: (
             Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None
         ) = None,
-        webui_subagent_manager: SubagentManager | None = None,
         webui_discard_session: Callable[[str], Awaitable[None]] | None = None,
+        webui_subagent_service: SubagentService | None = None,
         enqueue_if_idle: EnqueueIfIdle | None = None,
         config_path: Path | None = None,
     ):
@@ -163,8 +163,8 @@ class ChannelManager:
         self._webui_skill_state_action = webui_skill_state_action
         self._webui_recovery_action = webui_recovery_action
         self._webui_request_gateway_stop = webui_request_gateway_stop
-        self._webui_subagent_manager = webui_subagent_manager
         self._webui_discard_session = webui_discard_session
+        self._webui_subagent_service = webui_subagent_service
         self._enqueue_if_idle = enqueue_if_idle
         self.channels: dict[str, BaseChannel] = {}
         self._channel_owners: dict[str, str] = {}
@@ -266,8 +266,8 @@ class ChannelManager:
                 skill_state_action=self._webui_skill_state_action,
                 recovery_action=self._webui_recovery_action,
                 request_gateway_stop=self._webui_request_gateway_stop,
-                subagent_manager=self._webui_subagent_manager,
                 discard_session=self._webui_discard_session,
+                subagent_service=self._webui_subagent_service,
                 enqueue_if_idle=self._enqueue_if_idle,
                 logger=logger,
             )

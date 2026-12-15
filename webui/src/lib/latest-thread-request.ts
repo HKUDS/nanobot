@@ -57,7 +57,7 @@ export function fetchLatestWebuiThread(
     });
     const ownsChat = (id: string) => chatId === null ? client.sessionKeyForChat(id) === key : id === chatId;
     const unsubscribeSessionUpdate = client.onSessionUpdate((updatedChatId, scope) => {
-      if (scope !== "metadata" && ownsChat(updatedChatId)) {
+      if (scope !== "metadata" && scope !== "subagents" && ownsChat(updatedChatId)) {
         current.controller.abort(INVALIDATED_THREAD_READ);
       }
     });

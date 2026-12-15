@@ -22,7 +22,10 @@ export function createSessionCatalog(client: Client, wsUrl: string) {
       }
     },
     watch(invalidate) {
-      const update = client.onSessionUpdate(invalidate);
+      const update = client.onSessionUpdate((_chatId, scope) => {
+        if (scope === "subagents") return;
+        invalidate();
+      });
       const archive = client.onSessionsChanged(invalidate);
       let opened = false;
       const status = client.onStatus(value => {

@@ -205,8 +205,8 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
     policy_dir.mkdir()
     async with _catalog_run(
         policy_dir, _step(("find", "tool_search", {"query": "barometer hygrometer"}),
-                          ("find_delegate", "tool_search", {"query": "subagent"})),
-        _step(("delegate", "call_tool", _dispatch("subagent", action="check")),
+                          ("find_runtime", "tool_search", {"query": "learn_about_runtime"})),
+        _step(("runtime_info", "call_tool", _dispatch("learn_about_runtime")),
               ("guess", "call_tool", _dispatch(_BAROMETER, station="north")),
               ("guess_native", _Hygrometer.name, {"station": "north"}),
               ("guess_write", "write_file", {"path": "blocked.txt", "content": "blocked"})),
@@ -215,7 +215,7 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
         key = "cli:restricted"
         allowed = _sensor(client, "rainfall")
         loop.tools.register(allowed)
-        disabled = frozenset({_BAROMETER, _Hygrometer.name, "write_file", "subagent"})
+        disabled = frozenset({_BAROMETER, _Hygrometer.name, "write_file", "learn_about_runtime"})
         await loop.sessions.state.get(key)
         await loop.sessions.state.set_policy(key, SessionPolicy(disabled_tools=disabled))
         await loop.process_direct("Try the disabled tools.", session_key=key)
@@ -224,9 +224,9 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
         assert _serialized(after_search.schemas) == _serialized(initial.schemas)
         found = json.loads(after_search.tool_reply("find"))
         assert not found["tools"] and not found["other_matches"] and "barometer" not in str(found)
-        delegate = json.loads(after_search.tool_reply("find_delegate"))
-        assert "subagent" not in [f["name"] for f in delegate["tools"]] + delegate["other_matches"]
-        for call_id in ("guess", "delegate"):
+        runtime_matches = json.loads(after_search.tool_reply("find_runtime"))
+        assert "learn_about_runtime" not in [f["name"] for f in runtime_matches["tools"]] + runtime_matches["other_matches"]
+        for call_id in ("guess", "runtime_info"):
             assert "not available" in final.tool_reply(call_id)
         for call_id in ("guess_native", "guess_write"):
             assert "not found" in final.tool_reply(call_id)

@@ -1,9 +1,11 @@
 import type { ContextCompaction, NotificationEvent, RecoveryState, RetryStatus as WireRetryStatus } from "../../../packages/client-events/notifications";
 import type { CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceScopePayload } from "../../../packages/client-core/sessions";
+import type { SubagentTaskSnapshot, SubagentTaskState } from "../../../packages/client-core/subagent-tasks";
 export type { RecoveryState } from "../../../packages/client-events/notifications";
 export type {
   ChatSummary, CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceAccessMode, WorkspaceScopePayload,
 } from "../../../packages/client-core/sessions";
+export type { SubagentTaskSnapshot, SubagentTaskState };
 
 type Role = "user" | "assistant" | "tool" | "system";
 
@@ -71,13 +73,6 @@ interface TurnUsage {
 }
 
 export type RoundUsage = TurnUsage;
-
-export type SubagentTaskSnapshot = import("../../../packages/client-core/subagent-tasks").SubagentTaskSnapshot;
-export type { SubagentTaskState } from "../../../packages/client-core/subagent-tasks";
-
-export interface SubagentTasksPayload {
-  tasks: SubagentTaskSnapshot[];
-}
 
 export interface ResponseSource {
   provider: string;
@@ -504,6 +499,17 @@ export interface ActiveDialogueIntent {
   queued?: boolean;
   unread?: boolean;
   pinned?: boolean;
+}
+
+export interface SubagentTasksPayload {
+  tasks: SubagentTaskSnapshot[];
+}
+
+export interface PromotedSubagentChat {
+  chat_id: string;
+  session_key: string;
+  parent_session_key: string;
+  task: SubagentTaskSnapshot;
 }
 
 export type WebuiDefaultAccessMode = "default" | "full";
@@ -1535,7 +1541,6 @@ interface InboundTurnMetadata {
 
 export type InboundEvent =
   | { event: "history_invalidated"; chat_id: string }
-  | { event: "subagent_task"; chat_id: string; task: SubagentTaskSnapshot }
   | { event: "ready"; chat_id: string; client_id: string; upload?: unknown }
   | {
       event: "attached";

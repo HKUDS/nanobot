@@ -589,7 +589,7 @@ class SessionState:
 
     async def create_child(
         self, parent_key: str, key: str, *, metadata: Mapping[str, Any],
-        content: str, policy: SessionPolicy,
+        content: str | None = None, policy: SessionPolicy,
     ) -> Session:
         """Establish a child and its parent before execution leaves the owner."""
         values = deepcopy(dict(metadata))
@@ -610,15 +610,24 @@ class SessionState:
                 )
                 child = Session(key=key, policy=effective, metadata=values)
                 child.metadata[PARENT_SESSION_KEY] = parent_key
-                child.add_message("user", content)
+                if content is not None:
+                    child.add_message("user", content)
                 self._commit(child)
                 return child
 
             child = self._store.run_write(write)
+            if child.policy.persist and (not child.policy.log_content or child.policy.disabled_tools):
+                with self._cache_lock:
+                    self._policies[key] = child.policy
             self._publish(child)
             return self._draft(child)
 
         return await self._execute((parent_key, key), create, operation_name="create_child")
+
+    async def is_private(self, key: str) -> bool:
+        """Return whether *key* currently refers to a non-public (background) session."""
+        header = self.peek_header(key) or await self.read_header(key)
+        return header is not None and not self._types.public_history(header.metadata)
 
     @staticmethod
     def _refresh(draft: Session, fresh: Session) -> None:
@@ -1072,6 +1081,12 @@ class SessionState:
             operation_name="typed_session_headers", write=False,
         )
 
+    async def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
+        return await self._execute(
+            None, self._store.active_subagent_headers,
+            operation_name="active_subagent_headers", write=False,
+        )
+
     async def recovery_candidates(self, key_prefix: str) -> list[tuple[str, bool]]:
         """Take one ordered read snapshot before startup admits new work."""
         return await self._execute(
@@ -1384,7 +1399,10 @@ class SessionState:
                     if current in removed:
                         continue
                     removed.add(current)
-                    pending.extend(self._store.child_session_keys(current))
+                    for child_key in self._store.child_session_keys(current):
+                        child_meta = self._store.read_metadata(child_key)
+                        if child_meta is None or not self._types.public_history(child_meta["metadata"]):
+                            pending.append(child_key)
                     pending.extend(transient_children.get(current, ()))
                     deleted = self._store.delete(current) or deleted
                 return deleted, removed

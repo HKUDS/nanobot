@@ -1874,6 +1874,9 @@
     "subagents": {
       "stopFailed": "このタスクを停止できませんでした。",
       "stopTask": "{{label}} を停止",
+      "openAsChat": "チャットで開く",
+      "openAsChatFailed": "このタスクをチャットで開けませんでした。",
+      "fromParent": "{{parent}} から",
       "states": {
         "queued": "待機中",
         "running": "実行中",

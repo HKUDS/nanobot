@@ -961,36 +961,29 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
         ("assistant", "tail answer"),
     ]
 
-    # Backfill skips internal subagent results
-    key_sub = "websocket:t-subagent"
+    # Backfill skips hidden history entries
+    key_hidden = "websocket:t-hidden"
     for ev in (
-        {"event": "message", "chat_id": "t-subagent", "text": "summary one"},
-        {"event": "turn_end", "chat_id": "t-subagent"},
-        {"event": "message", "chat_id": "t-subagent", "text": "summary two"},
-        {"event": "turn_end", "chat_id": "t-subagent"},
+        {"event": "message", "chat_id": "t-hidden", "text": "summary one"},
+        {"event": "turn_end", "chat_id": "t-hidden"},
+        {"event": "message", "chat_id": "t-hidden", "text": "summary two"},
+        {"event": "turn_end", "chat_id": "t-hidden"},
     ):
-        history.append(key_sub, ev)
-    legacy_raw = (
-        "[Subagent 'legacy' completed successfully]\n\n"
-        "Task: t\n\n"
-        "Result:\nr\n\n"
-        "Summarize this naturally for the user."
-    )
-    sub_out = history.build(
-        key_sub,
+        history.append(key_hidden, ev)
+    hidden_out = history.build(
+        key_hidden,
         session_messages=[
-            {"role": "user", "content": legacy_raw},
             {"role": "assistant", "content": "summary one"},
             {
                 "role": "user",
                 "content": "marked result",
-                HIDDEN_HISTORY_META: {"kind": "subagent_result", "subagent_task_id": "sub-1"},
+                HIDDEN_HISTORY_META: {"kind": "internal"},
             },
             {"role": "assistant", "content": "summary two"},
         ],
     )
-    assert sub_out is not None
-    assert [(m["role"], m["content"]) for m in _conversation_events(sub_out)] == [
+    assert hidden_out is not None
+    assert [(m["role"], m["content"]) for m in _conversation_events(hidden_out)] == [
         ("assistant", "summary one"),
         ("assistant", "summary two"),
     ]

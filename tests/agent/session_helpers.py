@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import faulthandler
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypedDict, Unpack
@@ -13,7 +12,6 @@ from nanobot.agent.hook import AgentHook, AgentTurnHookFactory
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.model_presets import PresetCatalogLoader, PresetSnapshotLoader
 from nanobot.agent.model_runtime import ModelRuntimeResolver
-from nanobot.agent.subagent_status import SubagentStatus
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage
@@ -89,17 +87,6 @@ def visible_message(message: dict) -> dict:
     if marker is not None:
         message = {**message, RUNTIME_CONTEXT_HISTORY_META: marker}
     return public_history_message(message)
-
-
-async def save_completed_subagent(loop: AgentLoop, task_id: str, owner: str) -> None:
-    """Persist the child that owns a synthetic completion notification."""
-    assert loop.subagents.sessions is not None
-    now = time.monotonic()
-    await loop.subagents.sessions.create(SubagentStatus(
-        task_id=task_id, label=task_id, task_description="Background work",
-        owner=owner, started_at=now, finished_at=now, completed_at=time.time(),
-        state="done", phase="done",
-    ))
 
 
 async def run_session(loop: AgentLoop, msg: InboundMessage) -> None:

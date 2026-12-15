@@ -1324,10 +1324,6 @@ export class NanobotClient {
   }
 
   private dispatch(chatId: string, ev: InboundEvent): void {
-    if (ev.event === "subagent_task") {
-      const key = this.sessionKeyForChat(chatId);
-      if (key) this.subagentTasks.observe(key, ev.task);
-    }
     const transcript = this.transcriptHandlers.get(chatId);
     if (transcript) {
       transcript.handler(ev);

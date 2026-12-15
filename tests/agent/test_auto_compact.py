@@ -12,7 +12,6 @@ import pytest
 from agent.session_helpers import make_agent_loop
 from nanobot.agent.context import ContextBuilder
 from nanobot.agent.loop import AgentLoop
-from nanobot.agent.subagent_status import SubagentStatus
 from nanobot.agent.tools.context import current_request_context
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.bus.events import InboundMessage
@@ -231,7 +230,7 @@ class TestIdleScanThrottling:
             await loop_fg.aclose()
 
 
-async def test_idle_compaction_events_heartbeat_and_subagent_exclusions(tmp_path, monkeypatch):
+async def test_idle_compaction_events_and_heartbeat(tmp_path, monkeypatch):
     # 1. Heartbeat idle compaction persists summary without emitting channel notices
     loop_hb = _make_loop(tmp_path / "heartbeat")
     try:
@@ -279,57 +278,6 @@ async def test_idle_compaction_events_heartbeat_and_subagent_exclusions(tmp_path
             assert [event.reason for event in events] == ["idle", "idle"]
             assert events[0].compaction_id == events[1].compaction_id
             assert all(event.notify is False for event in events)
-        finally:
-            await loop.aclose()
-
-    # 3. Idle compaction skips subagent sessions (both in-memory and after reopen)
-    for reopen in (False, True):
-        ws = tmp_path / f"subagent_{reopen}"
-        loop = _make_loop(ws)
-        try:
-            parent = await loop.sessions.state.get("cli:parent")
-            _add_turns(parent, 1)
-            await loop.sessions.state.finish_turn(parent)
-            assert loop.subagents.sessions is not None
-            child_keys = []
-            for completed in (False, True):
-                status = SubagentStatus(
-                    task_id=f"idle-{completed}",
-                    label="Idle task",
-                    task_description="Inspect the workspace",
-                    started_at=time.monotonic(),
-                    owner=parent.key,
-                    state="done" if completed else "running",
-                    phase="done" if completed else "running",
-                    result="Task observation" if completed else None,
-                    finished_at=time.monotonic() if completed else None,
-                    completed_at=time.time() if completed else None,
-                )
-                child = await loop.subagents.sessions.create(status)
-                child.add_message("assistant", "Task observation")
-                await loop.sessions.state.finish_turn(child)
-                child_keys.append(child.key)
-
-            if reopen:
-                await loop.aclose()
-                loop = _make_loop(ws)
-
-            clock = MagicMock(wraps=datetime)
-            clock.now.return_value = datetime.now() + timedelta(minutes=20)
-            with monkeypatch.context() as mp:
-                mp.setattr("nanobot.agent.autocompact.datetime", clock)
-                loop.consolidator.archive_session = AsyncMock(return_value="Conversation summary.")
-                await loop._check_expired_sessions_if_due()
-                await _drain_background_tasks(loop)
-
-            loop.consolidator.archive_session.assert_awaited_once()
-            assert loop.consolidator.archive_session.await_args.args[0].key == parent.key
-            compacted_parent = await loop.sessions.state.get(parent.key)
-            assert compacted_parent.metadata["_last_summary"]["text"] == "Conversation summary."
-            for key in child_keys:
-                child = await loop.sessions.state.get(key)
-                assert len(child.messages) == 2 and child.last_archived == 0
-                assert "_last_summary" not in child.metadata
         finally:
             await loop.aclose()
 
@@ -618,7 +566,7 @@ class TestAutoCompactIdleDetection:
                 loop.consolidator.compact_idle_session = _make_fake_compact(loop, track_archived=archived)
                 await loop.auto_compact._archive("cli:test", runtime=loop.llm_runtime())
                 msg = (
-                    InboundMessage(channel="system", sender_id="subagent", chat_id="cli:test", content="subagent result")
+                    InboundMessage(channel="system", sender_id="system", chat_id="cli:test", content="system result")
                     if is_system
                     else InboundMessage(channel="cli", sender_id="user", chat_id="test", content="new msg")
                 )

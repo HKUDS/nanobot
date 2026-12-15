@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Columns2,
   ComposeIcon,
+  CornerDownRight,
   Globe2,
   MessageCircleMore,
   MoreHorizontal,
@@ -56,6 +57,7 @@ import {
 import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import { sidebarShortcutAria, sidebarShortcutLabel } from "@/lib/sidebar-shortcuts";
 import type { UpdateMethod } from "@/lib/api";
+import { resolveParentSession } from "@/lib/subagent-tasks";
 import type { ChatSummary, SessionHandle } from "@/lib/types";
 import type { ShellView } from "@/shell-route";
 import { useLiquidGlass } from "@/lib/liquid-glass";
@@ -340,6 +342,15 @@ export function WorkspaceTopBar({
     : t("workspace.navigation.darkMode");
 
   const channelChat = activeSession?.session.kind === "channel";
+  const parentProvenance = useMemo(() => {
+    const parent = activeSession?.session.parentSessionKey
+      ? intelligence.byKey.get(activeSession.session.parentSessionKey)
+      : null;
+    return resolveParentSession(
+      activeSession?.session,
+      parent ? { handle: parent.session.handle, title: parent.title } : null,
+    );
+  }, [activeSession, intelligence.byKey]);
   const inChannelWorkspace = (inChat && channelChat) || (view === "overview" && typeof overviewScope === "object" && isChannelWorkspace(overviewScope.projectId));
   const activeScope: OverviewScope = activeSession ? { projectId: activeSession.project.id } : "all";
   const currentProjectSessions = useMemo(() => {
@@ -764,6 +775,26 @@ export function WorkspaceTopBar({
             <MutedHandleBadge handle={activeSession.session.handle} />
             {editor || <span className="inline-flex min-w-0 items-center gap-0.5">
               {sessionTitle(activeSession)}
+              {parentProvenance ? (
+                <HoverHint content={t("thread.subagents.fromParent", { parent: parentProvenance.label })} side="bottom">
+                  <button
+                    type="button"
+                    data-testid="topbar-subagent-parent"
+                    disabled={!parentProvenance.navigable}
+                    aria-label={t("thread.subagents.fromParent", { parent: parentProvenance.label })}
+                    onClick={parentProvenance.navigable ? () => onSelectSession(parentProvenance.key) : undefined}
+                    className={cn(
+                      "ms-1 inline-flex h-6 max-w-[7.5rem] shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-muted-foreground",
+                      parentProvenance.navigable
+                        ? "host-no-drag bg-foreground/[0.045] transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none dark:bg-white/[0.06] dark:hover:bg-white/[0.11]"
+                        : "cursor-default bg-foreground/[0.035] text-muted-foreground/75 dark:bg-white/[0.04]",
+                    )}
+                  >
+                    <CornerDownRight className="h-3 w-3 shrink-0" aria-hidden />
+                    <span className="truncate">{parentProvenance.label}</span>
+                  </button>
+                </HoverHint>
+              ) : null}
               {switcher}
             </span>}
           </div>

@@ -20,9 +20,13 @@ import { ModelFallbackNotice } from "@/components/thread/ModelFallbackNotice";
 import { SandboxNotice } from "@/components/thread/SandboxNotice";
 import { useSandboxNotice } from "@/components/thread/useSandboxNotice";
 import { RecoveryNotice } from "@/components/thread/RecoveryNotice";
-import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
+import {
+  SubagentTasksProvider,
+  type SubagentComposerSlotProps,
+  type SubagentHandoffMessage,
+} from "@/components/thread/SubagentTasks";
 import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
-import { latestSubagentInputKey } from "@/lib/subagent-tasks";
+import { latestSubagentInputKey, resolveParentSession } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
 import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
 import type { QuoteSelection } from "./AssistantSelectionAction";
@@ -271,6 +275,12 @@ interface ThreadShellProps {
   onOpenModelSettings?: () => void;
   onInspectImagePreset?: (name: string) => void;
   onOpenSandboxSettings?: (target: "sandbox" | "sandbox-launcher") => void;
+  onOpenSubagentChat?: (
+    sessionKey: string,
+    initialMessage?: SubagentHandoffMessage,
+    beforeNavigate?: () => void,
+  ) => Promise<void> | void;
+  onSelectSession?: (sessionKey: string) => void;
   skills?: SkillSummary[];
 }
 
@@ -424,6 +434,8 @@ function ThreadShellContent({
   onOpenModelSettings,
   onInspectImagePreset,
   onOpenSandboxSettings,
+  onOpenSubagentChat,
+  onSelectSession,
   skills = EMPTY_SKILLS,
   notify,
 }: ThreadShellProps & { notify: ReturnType<typeof useToast> }) {
@@ -433,17 +445,6 @@ function ThreadShellContent({
   const channelSession = session?.kind === "channel";
   // Only native deep links can infer their stream ID before catalog hydration.
   const streamChatId = chatId ?? (openingHistoryKey?.startsWith("websocket:") ? openingHistoryKey.slice("websocket:".length) : null);
-  const [visibleWindow, setVisibleWindow] = useState<{ key: string | null; turnIds: string[]; hasMessages: boolean } | null>(null);
-  const reportVisibleMessages = useCallback((messages: UIMessage[]) => {
-    // Saved results attach to turns, so only the rendered user turns matter here.
-    const turnIds = [...new Set(messages.flatMap((message) => (
-      message.role === "user" && message.turnId ? [message.turnId] : []
-    )))];
-    setVisibleWindow((current) => current?.key === historyKey && current.hasMessages === (messages.length > 0)
-      && current.turnIds.length === turnIds.length
-      && current.turnIds.every((turnId, index) => turnId === turnIds[index])
-      ? current : { key: historyKey, turnIds, hasMessages: messages.length > 0 });
-  }, [historyKey]);
   const previewSessionKey = channelSession ? null : session?.key ?? null;
   const mentionSessions = useMemo(
     () => sessions.filter((candidate) => candidate.key !== historyKey).map((candidate) => {
@@ -511,17 +512,20 @@ function ThreadShellContent({
   const { state: previewState, openFile, resolveFile, selectTab, closeTab, close: closePreview, setWidth: setFilePreviewWidth } =
     useFilePreviewState(previewSessionKey, filePreviewStore);
   const [contextSidebarOpen, setContextSidebarOpen] = useState(false);
+  const [subagentSidebarOpen, setSubagentSidebarOpen] = useState(false);
+  const [subagentDismissToken, setSubagentDismissToken] = useState(0);
   useLayoutEffect(() => {
     if (multiplePanes || !previewSessionKey) setContextSidebarOpen(false);
+    if (!previewSessionKey) setSubagentSidebarOpen(false);
   }, [multiplePanes, previewSessionKey]);
   const [contextSidebarHost, setContextSidebarHost] = useState<HTMLElement | null>(null);
   const setSidebarHost = useCallback((node: HTMLElement | null) => { shellRef.current = node; setContextSidebarHost(node); }, []);
   const [closingPreview, setClosingPreview] = useState<{ key: string; state: FilePreviewState } | null>(null);
   const filePreviewClosing = closingPreview?.key === previewSessionKey;
   const visiblePreview = filePreviewClosing ? closingPreview.state : previewState;
-  const activePreview = contextSidebarOpen ? undefined : visiblePreview.tabs.find((tab) => tab.id === visiblePreview.activeId);
+  const activePreview = (contextSidebarOpen || subagentSidebarOpen) ? undefined : visiblePreview.tabs.find((tab) => tab.id === visiblePreview.activeId);
   const previewOpen = Boolean(activePreview);
-  const sidebarOpen = previewOpen || contextSidebarOpen;
+  const sidebarOpen = previewOpen || contextSidebarOpen || subagentSidebarOpen;
   const [localComposerHost, setLocalComposerHost] = useState<HTMLDivElement | null>(null);
   const [composerMount] = useState(() => document.createElement("div"));
   const inlineComposer = composerPortalTarget === undefined || (!multiplePanes && sidebarOpen && composerActive);
@@ -1030,7 +1034,7 @@ function ThreadShellContent({
     if (!historyKey || !chatId) return;
     return client.onSessionUpdate((updatedChatId, scope) => {
       if (updatedChatId !== chatId) return;
-      if (scope === "metadata") return;
+      if (scope === "metadata" || scope === "subagents") return;
       // A turn-end thread refresh can arrive while the viewport is easing the
       // final layout change. User-driven scrolling already disables following,
       // so keep an active programmatic follow alive across canonical hydration.
@@ -1189,13 +1193,21 @@ function ThreadShellContent({
       || pendingFirstMessage?.chatId !== chatId
       || consumedPendingFirstMessageIdRef.current === pendingFirstMessage.id
     ) return;
-    consumedPendingFirstMessageIdRef.current = pendingFirstMessage.id;
     const submitted = send(
       pendingFirstMessage.content,
       pendingFirstMessage.images,
       withWorkspaceScope(pendingFirstMessage.options),
     );
-    if (submitted && !submitted.sideChannel) {
+    if (!submitted) return;
+    consumedPendingFirstMessageIdRef.current = pendingFirstMessage.id;
+    if (submitted.delivery && pendingFirstMessage.images?.length && "turnId" in submitted) {
+      watchAttachmentDelivery(chatId, submitted.turnId, submitted.delivery, {
+        content: pendingFirstMessage.content,
+        images: pendingFirstMessage.images,
+        options: pendingFirstMessage.options,
+      });
+    }
+    if (!submitted.sideChannel) {
       activeViewportTurnByChatIdRef.current.set(chatId, submitted.turnId);
       setSubmittedViewportTurn({ chatId, turnId: submitted.turnId });
     }
@@ -1205,6 +1217,7 @@ function ThreadShellContent({
     onPendingFirstMessageConsumed,
     pendingFirstMessage,
     send,
+    watchAttachmentDelivery,
     withWorkspaceScope,
   ]);
 
@@ -1340,6 +1353,8 @@ function ThreadShellContent({
 
   const handleOpenFilePreview = useCallback((path: string) => {
     setContextSidebarOpen(false);
+    setSubagentSidebarOpen(false);
+    setSubagentDismissToken((token) => token + 1);
     cancelPreviewClose();
     openFile(path);
   }, [cancelPreviewClose, openFile]);
@@ -1347,8 +1362,18 @@ function ThreadShellContent({
   const handleContextSidebarOpenChange = useCallback((open: boolean) => {
     if (open) {
       cancelPreviewClose(); closePreview();
+      setSubagentSidebarOpen(false);
+      setSubagentDismissToken((token) => token + 1);
     }
     setContextSidebarOpen(open);
+  }, [cancelPreviewClose, closePreview]);
+
+  const handleSubagentSidebarOpenChange = useCallback((open: boolean) => {
+    if (open) {
+      setContextSidebarOpen(false);
+      cancelPreviewClose(); closePreview();
+    }
+    setSubagentSidebarOpen(open);
   }, [cancelPreviewClose, closePreview]);
 
   const handleClosePreviewTab = useCallback((id: string) => {
@@ -1433,6 +1458,94 @@ function ThreadShellContent({
       : undefined,
     [cancelGoal, currentGoalState, hasVisibleGoal, historyKey, narrowGoalViewport, online],
   );
+
+  const renderSubagentComposer = useCallback(({ task, onSend, disabled }: SubagentComposerSlotProps) => {
+    const rawSubagentPreset = task.model_preset?.trim() || null;
+    const subagentModelPreset = (
+      (rawSubagentPreset && (!settings || configuredPresetNames.has(rawSubagentPreset))
+        ? rawSubagentPreset
+        : null)
+      || settings?.agent.model_preset
+      || "default"
+    );
+    const subagentBadge = toModelBadgeInfo(modelName, settings, subagentModelPreset);
+    const subagentBadgeLabel = subagentBadge.needsSetup
+      ? t("thread.composer.configureModel")
+      : subagentBadge.label;
+    const subagentImageBlocked = settings?.image_fallback_configured === false
+      && settings.model_presets.find((preset) => preset.name === subagentModelPreset)?.supports_images === false;
+    const inspectSubagentImagePreset = onInspectImagePreset
+      ? () => onInspectImagePreset(subagentModelPreset)
+      : onOpenModelSettings;
+    return (
+      <ThreadComposer
+        key={task.session_key}
+        draftKey={`subagent:${task.session_key}`}
+        draftStore={activeDraftStore}
+        onSend={onSend}
+        autoFocus={false}
+        imageInputBlocked={subagentImageBlocked}
+        onInspectImagePreset={inspectSubagentImagePreset}
+        disabled={disabled}
+        isStreaming={false}
+        modelLabel={subagentBadgeLabel}
+        modelDetail={subagentBadge.model}
+        modelPreset={subagentModelPreset}
+        modelProvider={subagentBadge.provider}
+        modelProviderLabel={subagentBadge.providerLabel}
+        modelNeedsSetup={subagentBadge.needsSetup}
+        onModelBadgeClick={subagentBadge.needsSetup ? onOpenModelSettings : undefined}
+        variant="thread"
+        narrow
+        slashCommands={availableSlashCommands}
+        onMentionSearch={requestMentionCatalogs}
+        cliApps={cliApps}
+        mcpPresets={mcpPresets}
+        sessions={mentionSessions}
+        skills={skills}
+        userShellEnabled={!channelSession}
+        onInspectAttachment={inspectAttachment}
+        onTranscribeAudio={transcribeAudio}
+        hostOnline={online}
+        connectionOffline={connectionOffline}
+        workspaceScope={session ? pendingWorkspaceScope ?? workspaceScope : workspaceScope}
+        workspaceControlsHidden={temporary}
+        workspaceDefaultScope={workspaceDefaultScope}
+        workspaceControls={workspaceControls}
+        workspaceScopeDisabled
+        workspaceProjectLocked
+        transcriptionProvider={settingsSnapshot?.transcription?.provider}
+        ingressLimits={ingressLimits}
+      />
+    );
+  }, [
+    activeDraftStore,
+    availableSlashCommands,
+    channelSession,
+    cliApps,
+    configuredPresetNames,
+    connectionOffline,
+    ingressLimits,
+    inspectAttachment,
+    mcpPresets,
+    mentionSessions,
+    modelName,
+    onInspectImagePreset,
+    onOpenModelSettings,
+    online,
+    pendingWorkspaceScope,
+    requestMentionCatalogs,
+    session,
+    settings,
+    settingsSnapshot?.transcription?.provider,
+    skills,
+    t,
+    temporary,
+    transcribeAudio,
+    workspaceControls,
+    workspaceDefaultScope,
+    workspaceScope,
+  ]);
 
   const composer = (renderContextUsage: ComposerUsageControl | undefined) => (
     <ShakeBox
@@ -1623,35 +1736,60 @@ function ThreadShellContent({
     () => (inlineComposer ? <div ref={setLocalComposerHost} /> : null),
     [inlineComposer],
   );
-  const subagentTurnIds = useMemo(
-    () => (visibleWindow?.key === historyKey ? visibleWindow.turnIds : []),
-    [historyKey, visibleWindow],
-  );
+  const paneParentProvenance = useMemo(() => {
+    const resolved = resolveParentSession(
+      session,
+      session?.parentSessionKey ? sessions.find((item) => item.key === session.parentSessionKey) : null,
+    );
+    return resolved ? { ...resolved, navigable: resolved.navigable && Boolean(onSelectSession) } : null;
+  }, [onSelectSession, session, sessions]);
 
   return (
-    <SubagentTasksProvider client={client} token={token}
+    <SubagentTasksProvider
+      client={client}
+      token={token}
       sessionKey={session?.key ?? null}
-      liveEvents={webuiCapabilities.includes("webui.subagents.events.v1")}
       historyEnabled={webuiCapabilities.includes("webui.subagents.history.v1")}
-      turnIds={subagentTurnIds}
-      windowReady={messagesReady && visibleWindow?.key === historyKey && (!initialHistoryLoading || visibleWindow.hasMessages)}
+      windowReady={messagesReady && (!initialHistoryLoading || displayMessages.length > 0)}
       active={composerActive}
-      enabled={!temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1")}>
+      sidebarHost={contextSidebarHost}
+      forceDrawer={multiplePanes}
+      dismissToken={subagentDismissToken}
+      onDetailOpenChange={handleSubagentSidebarOpenChange}
+      onOpenPromotedChat={!temporary ? onOpenSubagentChat : undefined}
+      renderComposer={!temporary ? renderSubagentComposer : undefined}
+      enabled={!temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1")}
+    >
     <section ref={setSidebarHost} data-preview-open={sidebarOpen || undefined} data-temporary-readonly={temporaryReadOnly || undefined} className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
-      <div ref={setConversationElement} className={cn(
+      <div ref={setConversationElement} data-active-thread={composerActive ? "" : undefined} className={cn(
         "thread-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden",
         headerPortalTarget === undefined && !hideHeader && "thread-workspace",
       )}>
-        {hideHeaderTitle && multiplePanes && !temporary && session?.handle ? (
+        {hideHeaderTitle && multiplePanes && !temporary && (session?.handle || paneParentProvenance) ? (
           <div
-            aria-label={`Session @${session.handle.name}`}
-            className="flex shrink-0 items-center justify-end px-3 pt-[var(--pane-topbar-inset,0px)] text-[11px]"
+            aria-label={session?.handle ? `Session @${session.handle.name}` : undefined}
+            className="flex shrink-0 items-center justify-end gap-2 px-3 pt-[var(--pane-topbar-inset,0px)] text-[11px]"
           >
-            <span className="flex h-8 items-center">
-              <SessionHandleLabel id={session.handle.id}>
-                @{session.handle.name}
-              </SessionHandleLabel>
-            </span>
+            {paneParentProvenance ? (
+              <button
+                type="button"
+                disabled={!paneParentProvenance.navigable}
+                onClick={paneParentProvenance.navigable ? () => onSelectSession?.(paneParentProvenance.key) : undefined}
+                className={cn(
+                  "inline-flex h-6 items-center rounded-full border border-border/60 bg-foreground/[0.03] px-2 text-[11px] text-muted-foreground",
+                  paneParentProvenance.navigable ? "transition-colors hover:bg-foreground/[0.07] hover:text-foreground" : "cursor-default",
+                )}
+              >
+                {t("thread.subagents.fromParent", { parent: paneParentProvenance.label })}
+              </button>
+            ) : null}
+            {session?.handle ? (
+              <span className="flex h-8 items-center">
+                <SessionHandleLabel id={session.handle.id}>
+                  @{session.handle.name}
+                </SessionHandleLabel>
+              </span>
+            ) : null}
           </div>
         ) : null}
         {headerPortalTarget === undefined ? threadHeader : null}
@@ -1727,7 +1865,6 @@ function ThreadShellContent({
             submittedPromptTurnId={submittedViewportTurnId}
             conversationKey={historyKey}
             conversationReady={messagesReady}
-            onVisibleMessagesChange={reportVisibleMessages}
             showScrollToBottomButton={!!session}
             cliApps={cliApps}
             mcpPresets={mcpPresets}

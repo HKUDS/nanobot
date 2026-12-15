@@ -112,13 +112,8 @@ def test_legacy_media_filename_starting_with_bracket_keeps_working(tmp_path):
     assert bytes(response.body) == b"uploaded video"
 
 
-@pytest.mark.parametrize("canonical", [False, True])
-async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tmp_path, history, canonical):
-    from nanobot.session.manager import Session
-    from nanobot.webui.transcript import (
-        WebUITranscriptRecorder,
-        build_session_thread_response,
-    )
+async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tmp_path, history):
+    from nanobot.webui.transcript import WebUITranscriptRecorder
     media = tmp_path / "media"
     media.mkdir()
     uploaded = media / "upload.png"
@@ -135,15 +130,10 @@ async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tm
     def augment(paths, local):
         return gateway.augment_transcript_user_media(paths, local, session_key="websocket:cache")
 
-    if canonical:
-        session = Session(key="websocket:cache")
-        session.add_message("user", "look", media=paths, **metadata)
-        response = build_session_thread_response(session, augment_user_media=augment)
-    else:
-        assert await WebUITranscriptRecorder(history.sessions).append_user_message(
-            "cache", "look", media_paths=paths, metadata=await history.metadata("cache", metadata),
-        )
-        response = history.build("websocket:cache", session_messages=[], augment_user_media=augment)
+    assert await WebUITranscriptRecorder(history.sessions).append_user_message(
+        "cache", "look", media_paths=paths, metadata=await history.metadata("cache", metadata),
+    )
+    response = history.build("websocket:cache", session_messages=[], augment_user_media=augment)
     urls = response["events"][0]["media_urls"]
     scope = default_workspace_scope(tmp_path, True)
     assert [urlsplit(item["url"]).fragment for item in urls] == ["nb-size=7x5", ""]

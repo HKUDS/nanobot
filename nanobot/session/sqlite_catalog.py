@@ -11,14 +11,20 @@ from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session.model_selection import SESSION_MODEL_KEYS
 from nanobot.session.recovery import RECOVERY_METADATA_KEY
 from nanobot.session.session_handles import SESSION_HANDLE_METADATA_KEY
-from nanobot.session.types import CONVERSATION, PRESET_DRAFT_METADATA_KEY, SESSION_TYPE_KEY
+from nanobot.session.types import (
+    CONVERSATION,
+    PARENT_SESSION_KEY,
+    PRESET_DRAFT_METADATA_KEY,
+    SESSION_TYPE_KEY,
+)
 
 # Expressions and field order are persisted in the indexes. Replace the index
 # when changing its definition; an IF NOT EXISTS alone would leave old data.
-_WEBUI_INDEX = "sessions_catalog_exact"
+_WEBUI_INDEX = "sessions_catalog_exact_v2"
 _HANDLE_INDEX = "sessions_handle_catalog_exact"
 _WEBUI_FIELDS = (
-    SESSION_TYPE_KEY, PRESET_DRAFT_METADATA_KEY, *SESSION_MODEL_KEYS, RECOVERY_METADATA_KEY, WORKSPACE_SCOPE_METADATA_KEY,
+    SESSION_TYPE_KEY, PARENT_SESSION_KEY, PRESET_DRAFT_METADATA_KEY, *SESSION_MODEL_KEYS,
+    RECOVERY_METADATA_KEY, WORKSPACE_SCOPE_METADATA_KEY,
 )
 _PATHS = [f"'$.{field}'" for field in _WEBUI_FIELDS]
 # Multi-path json_extract returns JSON (including true/false, arrays and
@@ -63,6 +69,7 @@ def ensure_indexes(db: sqlite3.Connection) -> None:
         key, updated_at, created_at, generation, title, preview, visible_updated_at, {_WEBUI_METADATA}
     )""")
     db.execute("DROP INDEX IF EXISTS sessions_webui_catalog_exact")
+    db.execute("DROP INDEX IF EXISTS sessions_catalog_exact")
     db.execute(f"""CREATE INDEX IF NOT EXISTS {_HANDLE_INDEX} ON sessions (
         key, {_KIND}, created_at, {_HANDLE}
     )""")

@@ -1875,6 +1875,9 @@
     "subagents": {
       "stopFailed": "לא ניתן היה לעצור את המשימה הזו.",
       "stopTask": "עצירת {{label}}",
+      "openAsChat": "פתח בצ׳אט",
+      "openAsChatFailed": "לא ניתן לפתוח את המשימה הזו בצ׳אט.",
+      "fromParent": "מתוך {{parent}}",
       "states": {
         "queued": "בתור",
         "running": "פעילה",

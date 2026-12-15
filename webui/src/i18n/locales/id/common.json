@@ -1874,6 +1874,9 @@
     "subagents": {
       "stopFailed": "Tidak dapat menghentikan tugas ini.",
       "stopTask": "Hentikan {{label}}",
+      "openAsChat": "Buka di obrolan",
+      "openAsChatFailed": "Tidak dapat membuka tugas ini di obrolan.",
+      "fromParent": "Dari {{parent}}",
       "states": {
         "queued": "Dalam antrean",
         "running": "Berjalan",

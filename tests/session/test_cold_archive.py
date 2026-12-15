@@ -84,7 +84,7 @@ def test_child_requires_finished_task_and_still_archived_parent(tmp_path):
     store.set_archived([parent.key], True)
     assert store.compress_archived(child.key, cutoff)
     assert store.load(child.key).messages == child.messages
-    assert store.list_subagent_session_metadata(parent.key, turn_ids=['turn'])[0]['metadata'] == child.metadata
+    assert store.list_child_session_metadata(parent.key)[0]['metadata'] == child.metadata
 
 
 def test_interrupted_archive_unit_leaves_history_intact_and_retries(tmp_path):

@@ -7,6 +7,7 @@ const ENTER_ANIMATION = {
   "enter-settings": "zen-settings-bloom",
   "exit-settings": "zen-stage-surface",
   "switch-view": "zen-view-in",
+  "promote-subagent": "subagent-handoff-in",
 };
 
 export type ShellTransitionKind = keyof typeof ENTER_ANIMATION;

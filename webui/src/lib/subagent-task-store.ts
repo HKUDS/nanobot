@@ -2,22 +2,31 @@ import { ClientSubagentTasks } from "../../../packages/client-core/client-subage
 import { cancelSubagentTask, fetchSubagentTasks } from "./api";
 import type { NanobotClient } from "./nanobot-client";
 
-export function createSubagentTaskStore(client: Pick<NanobotClient, "attach" | "onStatus" | "requestMutation">) {
+export function createSubagentTaskStore(
+  client: Pick<NanobotClient, "onSessionUpdate" | "onStatus" | "requestMutation">,
+) {
   return new ClientSubagentTasks({
     now: () => performance.now(),
-    read: (token, key, window) => fetchSubagentTasks(token, key, window),
+    read: (token, key) => fetchSubagentTasks(token, key),
     cancel: (key, taskId) => cancelSubagentTask(client, key, taskId),
     watch(key, live, refresh) {
-      // Task frames enter through NanobotClient.dispatch, independently of transcript replay.
-      if (live) client.attach(key.slice("websocket:".length));
+      const chatId = key.startsWith("websocket:") ? key.slice("websocket:".length) : null;
       let subscribing = true;
-      const unsubscribe = live ? client.onStatus(status => {
-        if (!subscribing && status === "open") refresh();
-      }) : undefined;
+      const unsubscribeUpdate = live && chatId
+        ? client.onSessionUpdate((updatedChatId, scope) => {
+          if (updatedChatId === chatId && scope === "subagents") refresh();
+        })
+        : undefined;
+      const unsubscribeStatus = live
+        ? client.onStatus((status) => {
+          if (!subscribing && status === "open") refresh();
+        })
+        : undefined;
       subscribing = false;
       window.addEventListener("focus", refresh);
       return () => {
-        unsubscribe?.();
+        unsubscribeUpdate?.();
+        unsubscribeStatus?.();
         window.removeEventListener("focus", refresh);
       };
     },

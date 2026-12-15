@@ -1426,6 +1426,7 @@ function TrajectorySubagentRow({
       const byId = tasks.find((task) => task.task_id === row.subagentTaskId);
       if (byId) return byId;
     }
+    if (presentation.status === "error") return undefined;
     if (taskPrompt) {
       const byPrompt = tasks.find((task) => task.task_description.trim() === taskPrompt)
         ?? tasks.find((task) => task.task_description.startsWith(taskPrompt) || taskPrompt.startsWith(task.task_description));
@@ -1433,10 +1434,10 @@ function TrajectorySubagentRow({
     }
     if (!rawLabel) return undefined;
     return tasks.find((task) => task.task_id === rawLabel)
-      ?? tasks.find((task) => task.label === rawLabel)
-      ?? tasks.find((task) => task.label.includes(rawLabel) || rawLabel.includes(task.label));
-  }, [subagents?.tasks, row.subagentTaskId, taskPrompt, rawLabel]);
-  const labelText = matchedTask?.label || rawLabel;
+      ?? tasks.find((task) => task.title === rawLabel)
+      ?? tasks.find((task) => task.title.includes(rawLabel) || rawLabel.includes(task.title));
+  }, [subagents?.tasks, row.subagentTaskId, presentation.status, taskPrompt, rawLabel]);
+  const labelText = matchedTask?.title || rawLabel;
 
   const taskRunning = matchedTask ? isActiveSubagentTask(matchedTask) : (active && presentation.status === "running");
   const isError = presentation.status === "error" || matchedTask?.state === "error";
@@ -1550,10 +1551,10 @@ function TrajectorySubagentRow({
         </HoverHint>
       )}
 
-      {matchedTask && taskRunning && subagents?.stop ? (
+      {matchedTask && taskRunning && !matchedTask.promoted && subagents?.stop ? (
         <button
           type="button"
-          disabled={subagents.stoppingId !== null}
+          disabled={subagents.stoppingId === matchedTask.task_id}
           onClick={(event) => {
             event.stopPropagation();
             void subagents.stop(matchedTask);

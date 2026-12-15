@@ -13,9 +13,6 @@ from nanobot import __version__
 
 WEBUI_PROTOCOL = 1
 CORE_CAPABILITY = "webui.core.v1"
-SUBAGENT_CAPABILITY = "webui.subagents.v1"
-SUBAGENT_EVENTS_CAPABILITY = "webui.subagents.events.v1"
-SUBAGENT_HISTORY_CAPABILITY = "webui.subagents.history.v1"
 AUTOMATION_CHAT_CAPABILITY = "webui.automation-chat.v1"
 LINK_PREVIEW_CAPABILITY = "webui.link-preview.v1"
 GATEWAY_STOP_CAPABILITY = "webui.gateway-stop.v1"
@@ -33,6 +30,8 @@ PROMPT_NAVIGATION_CAPABILITY = "webui.prompt-navigation.v1"
 SANDBOX_SETTINGS_CAPABILITY = "webui.sandbox-settings.v1"
 MODEL_PRESET_SAVE_CAPABILITY = "webui.model-preset-save.v1"
 MODEL_OPTIONS_CAPABILITY = "webui.model-options.v1"
+SUBAGENT_CAPABILITY = "webui.subagents.v1"
+SUBAGENT_HISTORY_CAPABILITY = "webui.subagents.history.v1"
 
 
 class Compatibility(TypedDict):
@@ -47,13 +46,13 @@ def webui_contract(*, can_stop_gateway: bool = False) -> dict[str, object]:
         "min_protocol": WEBUI_PROTOCOL,
         "max_protocol": WEBUI_PROTOCOL,
         "capabilities": [
-            CORE_CAPABILITY, SUBAGENT_CAPABILITY, SUBAGENT_EVENTS_CAPABILITY,
-            SUBAGENT_HISTORY_CAPABILITY, AUTOMATION_CHAT_CAPABILITY,
+            CORE_CAPABILITY, AUTOMATION_CHAT_CAPABILITY,
             BINARY_ATTACHMENTS_CAPABILITY, LINK_PREVIEW_CAPABILITY, UPDATE_PLAN_CAPABILITY,
             UPDATE_JOB_CAPABILITY, UPDATE_PREPARATION_CAPABILITY, UPDATE_EXECUTION_CAPABILITY,
             UPDATE_RETRY_CAPABILITY, UPDATE_SETTLE_HANDOFF_CAPABILITY, UPDATE_FLOW_CAPABILITY, UPDATE_CHANNEL_CAPABILITY,
             PROMPT_NAVIGATION_CAPABILITY, CONTEXT_GRAPH_REFERENCES_CAPABILITY,
             SANDBOX_SETTINGS_CAPABILITY, MODEL_PRESET_SAVE_CAPABILITY, MODEL_OPTIONS_CAPABILITY,
+            SUBAGENT_CAPABILITY, SUBAGENT_HISTORY_CAPABILITY,
             *([GATEWAY_STOP_CAPABILITY] if can_stop_gateway else []),
         ],
     }

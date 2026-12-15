@@ -59,6 +59,10 @@ export interface ChatSummary {
   projectLocked?: boolean;
   /** Stable, server-owned @handle for this session. */
   handle?: SessionHandle | null;
+  /** Parent session key if this chat originated as a child subagent session. */
+  parentSessionKey?: string | null;
+  /** Resolved @handle name of the parent session when available. */
+  parentHandle?: string | null;
 }
 
 export function isChannelChatAlias(value: unknown): value is `channel.${string}` {

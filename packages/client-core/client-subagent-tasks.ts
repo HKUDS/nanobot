@@ -3,14 +3,9 @@ import {
   type ObservedSubagentTask, type SubagentTaskSnapshot,
 } from "./subagent-tasks";
 
-export interface SubagentTaskWindow {
-  turnIds: string[];
-  trackedIds: string[];
-}
-
 interface TaskHost {
   now: () => number;
-  read(token: string, key: string, window: SubagentTaskWindow): Promise<{ tasks: SubagentTaskSnapshot[] }>;
+  read(token: string, key: string): Promise<{ tasks: SubagentTaskSnapshot[] }>;
   cancel(key: string, taskId: string): Promise<SubagentTaskSnapshot>;
   watch(key: string, live: boolean, refresh: () => void): () => void;
 }
@@ -22,7 +17,7 @@ const MAX_IDLE_SESSIONS = 16;
 interface View {
   token: string;
   live: boolean;
-  turnIds: readonly string[] | null;
+  ready: boolean;
   listeners: Set<() => void>;
 }
 
@@ -31,7 +26,7 @@ class Session {
   readonly views = new Set<View>();
   live = false;
   private unwatch?: () => void;
-  private covered: Set<string> | null = null;
+  private dirty = true;
   private scheduled = false;
   private request?: { followUp: boolean };
   private generation = 0;
@@ -51,7 +46,7 @@ class Session {
     this.unwatch = undefined;
     // A returning pane must not wait for a stale read. Cancellation belongs to the session.
     this.request = undefined;
-    this.covered = null;
+    this.dirty = true;
   }
 
   private updateWatch() {
@@ -80,8 +75,8 @@ class Session {
   }
 
   async stop(taskId: string) {
-    const task = this.snapshot.tasks.find(task => task.task_id === taskId);
-    if (this.snapshot.stoppingId || (task?.state !== "queued" && task?.state !== "running")) return;
+    const task = this.snapshot.tasks.find(item => item.task_id === taskId);
+    if (this.snapshot.stoppingId || !task || task.promoted || !isActiveSubagentTask(task)) return;
     const generation = this.generation;
     this.publish(this.snapshot.tasks, taskId);
     try {
@@ -96,8 +91,7 @@ class Session {
   }
 
   private refresh = () => {
-    // Invalidate off-screen pages too, but only read them if they become visible again.
-    this.covered = null;
+    this.dirty = true;
     this.schedule();
   };
 
@@ -116,33 +110,29 @@ class Session {
   }
 
   private async read() {
-    const turns = new Set<string>();
     let token: string | undefined;
     for (const view of this.views) {
-      if (!view.turnIds) continue;
+      if (!view.ready || !view.token) continue;
       token = view.token;
-      for (const id of view.turnIds) if (!this.covered?.has(id)) turns.add(id);
     }
-    // Even an empty initial window needs the session's active tasks.
-    if (!token || (this.covered && !turns.size)) return;
-    const window = {
-      turnIds: [...turns],
-      trackedIds: this.snapshot.tasks.filter(isActiveSubagentTask).map(task => task.task_id),
-    };
+    if (!token || !this.dirty) return;
     const request = { followUp: false };
     this.request = request;
-    const covered = this.covered ??= new Set();
+    this.dirty = false;
     try {
-      const payload = await this.host.read(token, this.key, window);
+      const payload = await this.host.read(token, this.key);
       if (this.request !== request) return;
-      for (const id of turns) covered.add(id);
       this.merge(payload.tasks);
     } catch {
-      // Keep the last snapshot. Failed pages remain eligible on the next refresh.
+      // Keep the last snapshot and allow subsequent refreshes to retry.
+      if (this.request === request) this.dirty = true;
     } finally {
       if (this.request === request) {
         this.request = undefined;
-        if (request.followUp) this.schedule();
+        if (request.followUp) {
+          this.dirty = true;
+          this.schedule();
+        }
       }
     }
   }
@@ -156,7 +146,7 @@ export class ClientSubagentTasks {
 
   observe(key: string, task: unknown) {
     const session = this.sessions.get(key);
-    if (session?.live && isSubagentTask(task)) session.merge([task]);
+    if (session && isSubagentTask(task)) session.merge([task]);
   }
 
   invalidate(key: string) {
@@ -165,7 +155,7 @@ export class ClientSubagentTasks {
 
   view(key: string | null, token: string, live: boolean) {
     let session: Session | undefined;
-    const view: View = { token, live, turnIds: null, listeners: new Set() };
+    const view: View = { token, live, ready: false, listeners: new Set() };
     return {
       getSnapshot: () => key ? this.sessions.get(key)?.snapshot ?? EMPTY : EMPTY,
       subscribe: (notify: () => void) => {
@@ -184,12 +174,13 @@ export class ClientSubagentTasks {
           this.trim();
         };
       },
-      setWindow: (turnIds: readonly string[] | null) => {
-        const previous = view.turnIds;
-        if (previous === turnIds || (previous && turnIds && previous.length === turnIds.length
-          && previous.every((id, index) => id === turnIds[index]))) return;
-        view.turnIds = turnIds;
-        session?.schedule();
+      setReady: (ready: boolean) => {
+        if (view.ready === ready) return;
+        view.ready = ready;
+        if (ready) session?.schedule();
+      },
+      observe: (task: SubagentTaskSnapshot) => {
+        session?.merge([task]);
       },
       stop: async (taskId: string) => {
         try { await session?.stop(taskId); }
