@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 import pytest
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.formatted_text import HTML
+from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from nanobot.cli import stream as stream_mod
 from nanobot.cli import terminal
@@ -70,7 +71,6 @@ async def test_interactive_input_and_prompt_session_setup():
 @pytest.mark.asyncio
 async def test_prompt_session_terminal_newline_sequences():
     """Verify raw LF (WSL Enter), Alt+LF, and CSI-u Shift+Enter on a real PromptSession."""
-    from prompt_toolkit.application import create_app_session
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
 
@@ -177,7 +177,7 @@ def test_cli_trace_preserves_literal_text(print_line, prefix, capsys):
 async def test_interactive_progress_preserves_literal_text(streaming, capsys):
     text = "ls [/repos/x] [red]literal[/red]"
     renderer = stream_mod.StreamRenderer(show_spinner=False) if streaming else None
-    with create_app_session():
+    with create_app_session(output=PlainTextOutput(sys.stdout)):
         await terminal._print_interactive_progress_line(text, None, renderer)
     assert capsys.readouterr().out.splitlines()[-1] == f"  ↳ {text}"
 
