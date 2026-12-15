@@ -576,7 +576,11 @@ class GatewayHTTPHandler:
             if not self._allow_local_access(connection, request.headers):
                 return _http_error(403, "Local access required")
             secret = self.config.token_issue_secret.strip() or self.config.token.strip()
-            if not secret or not _issue_route_secret_matches(request.headers, secret):
+            try:
+                authorized = bool(secret) and _issue_route_secret_matches(request.headers, secret)
+            except (MultipleValuesError, TypeError):  # Duplicate or non-ASCII credentials.
+                authorized = False
+            if not authorized:
                 return _http_error(401, "Unauthorized")
             ticket = _case_insensitive_header(request.headers, "X-Nanobot-Document")
             path = await asyncio.to_thread(self.media.resolve_document, ticket, self._media_scope_for_session)

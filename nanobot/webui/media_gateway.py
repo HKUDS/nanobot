@@ -88,15 +88,18 @@ class WebUIMediaGateway:
             return None
         try:
             session_key, raw, device, inode = json.loads(self._documents.decrypt(ticket))
-            scope = scope_for_session(session_key)
-            source = Path(raw)
+        except (InvalidToken, ValueError):
+            return None
+        scope = scope_for_session(session_key)
+        source = Path(raw)
+        try:
             if not scope or not source.is_relative_to(scope.project_path.resolve()):
                 return None
             if source.resolve(strict=True) != source or not source.is_file():
                 return None
             info = source.stat()
             return source if (info.st_dev, info.st_ino) == (device, inode) else None
-        except (InvalidToken, OSError, ValueError, RuntimeError):
+        except (OSError, RuntimeError):  # Missing file or a symlink loop.
             return None
 
     def rewrite_local_markdown_images(
