@@ -40,6 +40,7 @@ type TrajectoryNodeKind =
   | "file-edit"
   | "subagent-fork"
   | "subagent-send"
+  | "subagent-wait"
   | "subagent-merge"
   | "web-search"
   | "tool"
@@ -89,6 +90,8 @@ export interface TrajectoryRow {
   mergeColor?: BranchColorToken;
   /** Subagent label for binding interactive subagent task snapshots to branch rows. */
   subagentLabel?: string;
+  /** Optional subagent task ID for exact lookup when available. */
+  subagentTaskId?: string;
   payload: TrajectoryRowPayload;
 }
 
@@ -126,13 +129,51 @@ interface RawStep {
   followsSessionId?: string;
   /** Whether this exec_session is a terminal observation (exited / error / timeout). */
   closesSession?: boolean;
-  /** For subagent create/send/check/cancel pairing. */
+  /** For subagent create/send/check/cancel pairing and read_session merges. */
   spawnsSubagentKey?: string;
+  waitsForSubagent?: boolean;
+  subagentTaskId?: string;
+  candidateSubagentTaskId?: string;
+  /** True when read_session observed an active (queued/running/stopping) subagent and must not close its branch. */
+  subagentCheckOnly?: boolean;
   sendsSubagentKey?: string;
   closesSubagentKey?: string;
   cancelsSubagentKey?: string;
   branchTag?: string;
   payload: TrajectoryRowPayload;
+}
+
+const ACTIVE_SUBAGENT_TASK_STATES = new Set(["queued", "running", "stopping"]);
+
+function readSessionKeyArg(event: ToolProgressEvent | undefined, line: string): string | undefined {
+  const raw = event ? parseToolEventArgs(event) : parseInlineTraceArgs(line, "mcp");
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const value = (raw as Record<string, unknown>).session_key;
+  return typeof value === "string" ? value.trim() || undefined : undefined;
+}
+
+function extractSpawnedTaskId(result: unknown): string | undefined {
+  if (typeof result !== "string") return undefined;
+  return /\(id:\s*([A-Za-z0-9._-]+)[,)]/.exec(result)?.[1]
+    ?? /session_key:\s*(?:websocket|subagent):([A-Za-z0-9._-]+)/.exec(result)?.[1];
+}
+
+function readSessionTaskState(result: unknown): string | undefined {
+  if (result && typeof result === "object" && !Array.isArray(result)) {
+    const value = (result as Record<string, unknown>).task_state;
+    return typeof value === "string" && value.trim() ? value.trim().toLowerCase() : undefined;
+  }
+  if (typeof result !== "string" || !result.includes("task_state")) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(result);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const value = (parsed as Record<string, unknown>).task_state;
+      return typeof value === "string" && value.trim() ? value.trim().toLowerCase() : undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 function isTerminalSessionEvent(event: ToolProgressEvent): boolean {
@@ -147,6 +188,7 @@ function extractRawSteps(
   fileEditsByMessage: Map<string, FileEditSummary[]>,
   active: boolean,
   cliAppsByName: Map<string, CliAppInfo>,
+  knownSubagentTaskIds?: ReadonlySet<string>,
 ): RawStep[] {
   const steps: RawStep[] = [];
 
@@ -271,6 +313,8 @@ function extractRawSteps(
     let genericBuf: GenericToolRunItem[] = [];
     let genericBufBatchId: string | undefined;
     let genericBufFirstId: string | undefined;
+    let genericBufFirstEvent: ToolProgressEvent | undefined;
+    let genericBufFirstLine = "";
     const flushGeneric = (suffix: string) => {
       if (!genericBuf.length) return;
       const first = genericBuf[0];
@@ -284,10 +328,42 @@ function extractRawSteps(
 
       const action = first.trace.fields.find((f) => f.key === "action")?.value.toLowerCase();
       const labelField = first.trace.fields.find((f) => f.key === "label")?.value;
+      const taskField = first.trace.fields.find((f) => f.key === "task")?.value;
+      const taskPreview = taskField
+        ? (taskField.replace(/\s+/g, " ").trim().length > 36
+          ? `${taskField.replace(/\s+/g, " ").trim().slice(0, 35).trimEnd()}…`
+          : taskField.replace(/\s+/g, " ").trim())
+        : undefined;
+      const rawArgs = (name === "subagent" || name === "read_session")
+        ? (genericBufFirstEvent ? parseToolEventArgs(genericBufFirstEvent) : parseInlineTraceArgs(genericBufFirstLine, "mcp"))
+        : null;
+      const callArgs = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)
+        ? rawArgs as Record<string, unknown> : null;
+      const readSessionKey = name === "read_session" && typeof callArgs?.session_key === "string"
+        ? callArgs.session_key.trim() || undefined : undefined;
+      const readSubagentTaskId = readSessionKey?.startsWith("subagent:")
+        ? readSessionKey.slice("subagent:".length).trim() || undefined : undefined;
+      const candidateSubagentTaskId = readSessionKey?.startsWith("websocket:")
+        ? readSessionKey.slice("websocket:".length).trim() || undefined : undefined;
+      const readTaskState = name === "read_session" ? readSessionTaskState(genericBufFirstEvent?.result) : undefined;
+      const knownWebsocketSubagentId = candidateSubagentTaskId
+        && (knownSubagentTaskIds?.has(candidateSubagentTaskId) || Boolean(readTaskState))
+        ? candidateSubagentTaskId : undefined;
+      const mergedSubagentTaskId = readSubagentTaskId ?? knownWebsocketSubagentId;
+      const subagentCheckOnly = Boolean(
+        (mergedSubagentTaskId || candidateSubagentTaskId)
+        && readTaskState
+        && ACTIVE_SUBAGENT_TASK_STATES.has(readTaskState),
+      );
       const isSubagentFork = name === "spawn" || (name === "subagent" && action === "create");
+      const waitsForSubagent = isSubagentFork && name === "subagent"
+        && (callArgs?.wait === true || callArgs?.wait === "true");
+      const spawnedTaskId = isSubagentFork ? extractSpawnedTaskId(genericBufFirstEvent?.result) : undefined;
       const isSubagentSend = name === "subagent" && action === "send";
-      const isSubagentMerge = name === "subagent" && action === "check";
+      const isSubagentMerge = (name === "subagent" && action === "check") || Boolean(mergedSubagentTaskId);
       const isSubagentCancel = name === "subagent" && action === "cancel";
+      const cancelTaskId = isSubagentCancel && typeof callArgs?.task_id === "string"
+        ? callArgs.task_id.trim() || undefined : undefined;
 
       const isInspectTool = family === "read"
         || family === "list"
@@ -304,7 +380,7 @@ function extractRawSteps(
         : isSubagentSend
           ? "subagent-send"
           : isSubagentMerge
-            ? "subagent-merge"
+            ? (subagentCheckOnly ? "subagent-wait" : "subagent-merge")
             : isInspectTool
               ? "inspect"
               : "tool";
@@ -314,15 +390,35 @@ function extractRawSteps(
         kind,
         status,
         ...(genericBufBatchId ? { batchId: genericBufBatchId } : {}),
-        ...(isSubagentFork ? { spawnsSubagentKey: labelField || `subagent:${suffix}`, branchTag: labelField || "subagent" } : {}),
+        ...(isSubagentFork ? {
+          spawnsSubagentKey: labelField || spawnedTaskId || `subagent:${suffix}`,
+          ...(waitsForSubagent ? { waitsForSubagent: true } : {}),
+          ...(spawnedTaskId ? { subagentTaskId: spawnedTaskId } : {}),
+          branchTag: labelField || taskPreview || "subagent",
+        } : {}),
         ...(isSubagentSend ? { sendsSubagentKey: labelField || "subagent", branchTag: labelField || "subagent" } : {}),
-        ...(isSubagentMerge ? { closesSubagentKey: labelField || "subagent", branchTag: labelField || "subagent" } : {}),
-        ...(isSubagentCancel ? { cancelsSubagentKey: labelField || "subagent", branchTag: labelField || "subagent" } : {}),
+        ...(isSubagentMerge ? {
+          closesSubagentKey: mergedSubagentTaskId || labelField || "subagent",
+          ...(mergedSubagentTaskId ? { subagentTaskId: mergedSubagentTaskId } : {}),
+          ...(subagentCheckOnly ? { subagentCheckOnly: true } : {}),
+          branchTag: labelField || mergedSubagentTaskId || "subagent",
+        } : {}),
+        ...(candidateSubagentTaskId && !mergedSubagentTaskId ? {
+          candidateSubagentTaskId,
+          ...(subagentCheckOnly ? { subagentCheckOnly: true } : {}),
+        } : {}),
+        ...(isSubagentCancel ? {
+          cancelsSubagentKey: cancelTaskId || labelField || "subagent",
+          ...(cancelTaskId ? { subagentTaskId: cancelTaskId } : {}),
+          branchTag: labelField || cancelTaskId || "subagent",
+        } : {}),
         payload: { type: "generic-group", items: genericBuf },
       });
       genericBuf = [];
       genericBufBatchId = undefined;
       genericBufFirstId = undefined;
+      genericBufFirstEvent = undefined;
+      genericBufFirstLine = "";
     };
 
     let idx = 0;
@@ -465,9 +561,15 @@ function extractRawSteps(
           error: state?.error,
         };
         const prev = genericBuf[genericBuf.length - 1];
-        // Never group subagent create/check, cross-batch items, or small parallel batches (2..4 calls)
-        // so simultaneous tool calls visibly fan out onto separate parallel strands.
-        const isSubagentNode = genericTrace.name === "spawn" || genericTrace.name === "subagent";
+        // Never group subagent create/check, subagent read_session merges, cross-batch items,
+        // or small parallel batches (2..4 calls) so simultaneous tool calls visibly fan out onto separate strands.
+        const isSubagentReadNode = (name: string | undefined, ev: typeof event, raw: string | undefined) => {
+          const key = name === "read_session" ? readSessionKeyArg(ev, raw ?? "") : undefined;
+          return Boolean(key && (key.startsWith("subagent:") || key.startsWith("websocket:")));
+        };
+        const isSubagentNode = genericTrace.name === "spawn"
+          || genericTrace.name === "subagent"
+          || isSubagentReadNode(genericTrace.name, event, line);
         const unfoldParallel = Boolean(entryBatchId && (effectiveBatchCounts.get(entryBatchId) ?? 0) <= 4);
         if (
           prev
@@ -475,6 +577,7 @@ function extractRawSteps(
             isSubagentNode
             || prev.trace.name === "spawn"
             || prev.trace.name === "subagent"
+            || isSubagentReadNode(prev.trace.name, genericBufFirstEvent, genericBufFirstLine)
             || genericBufBatchId !== entryBatchId
             || unfoldParallel
             || prev.trace.groupKey !== itemObj.trace.groupKey
@@ -485,6 +588,8 @@ function extractRawSteps(
         if (!genericBuf.length) {
           genericBufBatchId = entryBatchId;
           genericBufFirstId = event?.call_id ?? String(idx);
+          genericBufFirstEvent = event;
+          genericBufFirstLine = line;
         }
         genericBuf.push(itemObj);
         idx += 1;
@@ -565,8 +670,9 @@ export function buildTrajectoryGraph(
   active: boolean,
   outcome: "stopped" | undefined,
   cliAppsByName: Map<string, CliAppInfo>,
+  knownSubagentTaskIds?: ReadonlySet<string>,
 ): TrajectoryGraph {
-  const raw = extractRawSteps(messages, fileEditsByMessage, active, cliAppsByName);
+  const raw = extractRawSteps(messages, fileEditsByMessage, active, cliAppsByName, knownSubagentTaskIds);
 
   // Step 1: Squash immediately adjacent exec -> passive exec_session for the SAME session_id
   // when nothing else happens in between (no needless 1-row branch bump!).
@@ -603,11 +709,18 @@ export function buildTrajectoryGraph(
   // Step 2: Identify real overlapping branches (async exec_session with intervening steps, or subagent forks)
   // Pre-scan which spawned sessions actually have a follow-up later in this cluster.
   const followupIndicesBySession = new Map<string, number[]>();
+  const followupIndicesBySubagent = new Map<string, number[]>();
   squashed.forEach((step, idx) => {
     if (step.followsSessionId) {
       const list = followupIndicesBySession.get(step.followsSessionId) ?? [];
       list.push(idx);
       followupIndicesBySession.set(step.followsSessionId, list);
+    }
+    const subKey = step.subagentTaskId ?? step.candidateSubagentTaskId ?? step.closesSubagentKey;
+    if (subKey && (step.closesSubagentKey || step.candidateSubagentTaskId)) {
+      const list = followupIndicesBySubagent.get(subKey) ?? [];
+      list.push(idx);
+      followupIndicesBySubagent.set(subKey, list);
     }
   });
 
@@ -619,28 +732,62 @@ export function buildTrajectoryGraph(
     fromRow: number;
     command?: string;
     label?: string;
+    taskId?: string;
     kind: "session" | "subagent";
   }
 
   const activeBranches = new Map<string, ActiveBranch>();
+  const mergedSubagentIds = new Set<string>();
   const usedLanes = new Set<number>();
+  const everUsedLanes = new Set<number>();
   let colorCursor = 0;
 
   const allocLane = (): { lane: number; color: BranchColorToken } => {
     let lane = 1;
     while (usedLanes.has(lane)) lane += 1;
     usedLanes.add(lane);
+    everUsedLanes.add(lane);
     const color = BRANCH_COLORS[colorCursor % BRANCH_COLORS.length];
     colorCursor += 1;
     return { lane, color };
   };
 
-  const findSubagentBranch = (key: string): ActiveBranch | undefined => {
+  /**
+   * Allocate a lane for a cross-turn inherited branch (fromRow: -1) that extends from topY
+   * down to the merge row. Never reuse any lane already drawn above this row so incoming
+   * dashed branches never collide with earlier solid branches or stack on top of each other.
+   */
+  const allocInheritedLane = (keepOpen = false): { lane: number; color: BranchColorToken } => {
+    let lane = 1;
+    while (everUsedLanes.has(lane) || usedLanes.has(lane)) lane += 1;
+    everUsedLanes.add(lane);
+    if (keepOpen) usedLanes.add(lane);
+    const color = BRANCH_COLORS[colorCursor % BRANCH_COLORS.length];
+    colorCursor += 1;
+    return { lane, color };
+  };
+
+  const findSubagentBranch = (key: string, taskId?: string): ActiveBranch | undefined => {
     const exact = activeBranches.get(`subagent:${key}`);
     if (exact) return exact;
+    const byTaskId = [...activeBranches.values()].find(
+      (b) => b.kind === "subagent" && Boolean(b.taskId) && (b.taskId === taskId || b.taskId === key),
+    );
+    if (byTaskId) return byTaskId;
     const subagents = [...activeBranches.values()].filter((b) => b.kind === "subagent");
-    return subagents.length === 1 ? subagents[0] : undefined;
+    if (subagents.length === 1) {
+      const only = subagents[0];
+      if (!taskId || !only.taskId || only.taskId === taskId) return only;
+    }
+    return undefined;
   };
+
+  const matchesActiveSubagentCandidate = (step: RawStep): boolean => Boolean(
+    step.candidateSubagentTaskId
+    && [...activeBranches.values()].some(
+      (branch) => branch.kind === "subagent" && branch.taskId === step.candidateSubagentTaskId,
+    ),
+  );
 
   const rows: TrajectoryRow[] = [];
   const branches: TrajectoryBranchEdge[] = [];
@@ -649,6 +796,75 @@ export function buildTrajectoryGraph(
   let statsCommands = 0;
   let statsInspects = 0;
   let statsOther = 0;
+
+  const emitParallelBatch = (batchSteps: RawStep[], subagentWait: boolean) => {
+    const batchStartRow = rows.length;
+    const batchEndRow = batchStartRow + batchSteps.length - 1;
+    const allocatedBatchLanes: number[] = [];
+
+    batchSteps.forEach((bStep, offset) => {
+      const bRowIndex = batchStartRow + offset;
+      if (subagentWait) statsOther += 1;
+      else if (bStep.kind === "command" || bStep.kind === "command-merge" || bStep.kind === "command-wait") statsCommands += 1;
+      else if (bStep.kind === "inspect" || bStep.kind === "web-search") statsInspects += 1;
+      else if (bStep.kind === "tool") statsOther += 1;
+
+      if (!subagentWait && offset === 0) {
+        rows.push({
+          id: bStep.id,
+          index: bRowIndex,
+          kind: bStep.kind,
+          lane: 0,
+          status: bStep.status,
+          payload: bStep.payload,
+        });
+        return;
+      }
+
+      let lane: number;
+      let color: BranchColorToken;
+      if (allocatedBatchLanes.length < 3) {
+        ({ lane, color } = allocLane());
+        allocatedBatchLanes.push(lane);
+        maxLane = Math.max(maxLane, lane);
+      } else {
+        lane = allocatedBatchLanes[allocatedBatchLanes.length - 1];
+        color = BRANCH_COLORS[(subagentWait ? offset : offset - 1) % BRANCH_COLORS.length];
+      }
+
+      const isRunning = active && bStep.status === "running";
+      const isStopped = !active && outcome === "stopped" && bStep.status === "running";
+      const isError = bStep.status === "error";
+      const edgeColor: BranchColorToken = isError ? "error" : isStopped ? "stopped" : color;
+
+      rows.push({
+        id: bStep.id,
+        index: bRowIndex,
+        kind: subagentWait ? "subagent-fork" : bStep.kind,
+        lane,
+        branchColor: edgeColor,
+        status: subagentWait && isStopped ? "stopped" : bStep.status,
+        ...(subagentWait ? {
+          subagentLabel: bStep.branchTag,
+          ...(bStep.subagentTaskId ? { subagentTaskId: bStep.subagentTaskId } : {}),
+        } : {}),
+        payload: bStep.payload,
+      });
+      branches.push({
+        id: subagentWait ? `subagent-wait:${bStep.spawnsSubagentKey}:from-${bRowIndex}` : `parallel:${bStep.batchId}:${bStep.id}`,
+        lane,
+        color: edgeColor,
+        kind: "parallel",
+        fromRow: bRowIndex,
+        forkAtRow: subagentWait ? bRowIndex : batchStartRow,
+        toRow: isRunning || (subagentWait && isStopped) ? null : batchEndRow,
+        joinAfterRow: batchEndRow,
+        outcome: isError ? "error" : isRunning ? "open" : isStopped ? "stopped" : "merged",
+      });
+    });
+
+    for (const lane of allocatedBatchLanes) usedLanes.delete(lane);
+  };
 
   for (let i = 0; i < squashed.length; i += 1) {
     const step = squashed[i];
@@ -670,6 +886,7 @@ export function buildTrajectoryGraph(
       && !step.spawnsSubagentKey
       && !step.followsSessionId
       && !step.closesSubagentKey
+      && !matchesActiveSubagentCandidate(step)
     ) {
       let end = i + 1;
       while (
@@ -679,74 +896,12 @@ export function buildTrajectoryGraph(
         && !squashed[end].spawnsSubagentKey
         && !squashed[end].followsSessionId
         && !squashed[end].closesSubagentKey
+        && !matchesActiveSubagentCandidate(squashed[end])
       ) {
         end += 1;
       }
       if (end - i >= 2) {
-        const batchSteps = squashed.slice(i, end);
-        const batchStartRow = rows.length;
-        const batchEndRow = batchStartRow + batchSteps.length - 1;
-        const allocatedBatchLanes: number[] = [];
-
-        batchSteps.forEach((bStep, offset) => {
-          const bRowIndex = batchStartRow + offset;
-          if (bStep.kind === "command" || bStep.kind === "command-merge" || bStep.kind === "command-wait") statsCommands += 1;
-          else if (bStep.kind === "inspect" || bStep.kind === "web-search") statsInspects += 1;
-          else if (bStep.kind === "tool") statsOther += 1;
-
-          if (offset === 0) {
-            rows.push({
-              id: bStep.id,
-              index: bRowIndex,
-              kind: bStep.kind,
-              lane: 0,
-              status: bStep.status,
-              payload: bStep.payload,
-            });
-            return;
-          }
-
-          let lane: number;
-          let color: BranchColorToken;
-          if (allocatedBatchLanes.length < 3) {
-            const alloc = allocLane();
-            lane = alloc.lane;
-            color = alloc.color;
-            allocatedBatchLanes.push(lane);
-            maxLane = Math.max(maxLane, lane);
-          } else {
-            lane = allocatedBatchLanes[allocatedBatchLanes.length - 1];
-            color = BRANCH_COLORS[(offset - 1) % BRANCH_COLORS.length];
-          }
-
-          const isRunning = active && bStep.status === "running";
-          const isStopped = !active && outcome === "stopped" && bStep.status === "running";
-          const isError = bStep.status === "error";
-          const edgeColor: BranchColorToken = isError ? "error" : isStopped ? "stopped" : color;
-
-          rows.push({
-            id: bStep.id,
-            index: bRowIndex,
-            kind: bStep.kind,
-            lane,
-            branchColor: edgeColor,
-            status: bStep.status,
-            payload: bStep.payload,
-          });
-          branches.push({
-            id: `parallel:${step.batchId}:${bStep.id}`,
-            lane,
-            color: edgeColor,
-            kind: "parallel",
-            fromRow: bRowIndex,
-            forkAtRow: batchStartRow,
-            toRow: isRunning ? null : batchEndRow,
-            joinAfterRow: batchEndRow,
-            outcome: isError ? "error" : isRunning ? "open" : isStopped ? "stopped" : "merged",
-          });
-        });
-
-        for (const lane of allocatedBatchLanes) usedLanes.delete(lane);
+        emitParallelBatch(squashed.slice(i, end), false);
         i = end - 1;
         continue;
       }
@@ -785,6 +940,23 @@ export function buildTrajectoryGraph(
 
     // Case 2: Subagent fork branches out onto a side lane
     if (step.spawnsSubagentKey) {
+      // Blocking subagent(create, wait=true) merges directly back into Lane 0 once settled.
+      if (step.waitsForSubagent) {
+        let end = i + 1;
+        while (
+          step.batchId
+          && end < squashed.length
+          && squashed[end].batchId === step.batchId
+          && squashed[end].spawnsSubagentKey
+          && squashed[end].waitsForSubagent
+        ) {
+          end += 1;
+        }
+        emitParallelBatch(squashed.slice(i, end), true);
+        i = end - 1;
+        continue;
+      }
+
       const { lane, color } = allocLane();
       maxLane = Math.max(maxLane, lane);
       activeBranches.set(`subagent:${step.spawnsSubagentKey}`, {
@@ -793,6 +965,7 @@ export function buildTrajectoryGraph(
         color,
         fromRow: rowIndex,
         label: step.branchTag,
+        taskId: step.subagentTaskId,
         kind: "subagent",
       });
       statsOther += 1;
@@ -804,6 +977,7 @@ export function buildTrajectoryGraph(
         branchColor: color,
         status: step.status,
         subagentLabel: step.branchTag,
+        ...(step.subagentTaskId ? { subagentTaskId: step.subagentTaskId } : {}),
         payload: step.payload,
       });
       continue;
@@ -841,7 +1015,7 @@ export function buildTrajectoryGraph(
 
     // Case 2c: Main agent cancels an active subagent branch -> terminates branch with stopped cap
     if (step.cancelsSubagentKey) {
-      const match = findSubagentBranch(step.cancelsSubagentKey);
+      const match = findSubagentBranch(step.cancelsSubagentKey, step.subagentTaskId);
       if (match) {
         activeBranches.delete(match.key);
         usedLanes.delete(match.lane);
@@ -945,12 +1119,42 @@ export function buildTrajectoryGraph(
       }
     }
 
-    // Case 4: Subagent check / merge back to Lane 0
-    if (step.closesSubagentKey) {
-      const match = findSubagentBranch(step.closesSubagentKey);
+    // Case 4: Subagent check / read_session merge back to Lane 0
+    if (step.closesSubagentKey || step.candidateSubagentTaskId) {
+      const targetTaskId = step.subagentTaskId ?? step.candidateSubagentTaskId;
+      const followupKey = targetTaskId ?? step.closesSubagentKey;
+      const hasLaterFollowup = Boolean(
+        followupKey
+        && (followupIndicesBySubagent.get(followupKey) ?? []).some((pos) => pos > i),
+      );
+      const match = step.closesSubagentKey
+        ? findSubagentBranch(step.closesSubagentKey, step.subagentTaskId)
+        : [...activeBranches.values()].find(
+          (branch) => branch.kind === "subagent" && branch.taskId === step.candidateSubagentTaskId,
+        );
       if (match) {
+        if (step.subagentCheckOnly) {
+          // Intermediate running poll while a later read_session exists: elide like passive exec_session polls.
+          if (hasLaterFollowup) continue;
+          rows.push({
+            id: step.id,
+            index: rowIndex,
+            kind: "subagent-wait",
+            lane: match.lane,
+            branchColor: match.color,
+            status: step.status,
+            subagentLabel: match.label,
+            ...(match.taskId || targetTaskId ? { subagentTaskId: match.taskId ?? targetTaskId } : {}),
+            payload: step.payload,
+          });
+          continue;
+        }
         activeBranches.delete(match.key);
         usedLanes.delete(match.lane);
+        mergedSubagentIds.add(match.key);
+        if (match.taskId) mergedSubagentIds.add(match.taskId);
+        if (targetTaskId) mergedSubagentIds.add(targetTaskId);
+        if (step.closesSubagentKey) mergedSubagentIds.add(step.closesSubagentKey);
         const edgeColor: BranchColorToken = step.status === "error" ? "error" : match.color;
         if (step.status === "error" && match.fromRow >= 0 && rows[match.fromRow]) {
           rows[match.fromRow] = { ...rows[match.fromRow], branchColor: "error" };
@@ -972,35 +1176,86 @@ export function buildTrajectoryGraph(
           status: step.status,
           mergeColor: edgeColor,
           subagentLabel: match.label,
+          ...(match.taskId || targetTaskId ? { subagentTaskId: match.taskId ?? targetTaskId } : {}),
           payload: step.payload,
         });
         continue;
       }
-      // Unmatched subagent check (e.g. from an earlier turn): render inherited incoming branch.
-      const { lane, color } = allocLane();
-      usedLanes.delete(lane);
-      maxLane = Math.max(maxLane, lane);
-      const edgeColor: BranchColorToken = step.status === "error" ? "error" : color;
-      branches.push({
-        id: `subagent-inherited:${step.id}`,
-        lane,
-        color: edgeColor,
-        kind: "async",
-        fromRow: -1,
-        toRow: rowIndex,
-        outcome: step.status === "error" ? "error" : "merged",
-      });
-      rows.push({
-        id: step.id,
-        index: rowIndex,
-        kind: "subagent-merge",
-        lane: 0,
-        status: step.status,
-        mergeColor: edgeColor,
-        subagentLabel: step.closesSubagentKey,
-        payload: step.payload,
-      });
-      continue;
+      if (step.closesSubagentKey) {
+        const alreadyMerged = Boolean(
+          (targetTaskId && mergedSubagentIds.has(targetTaskId))
+          || mergedSubagentIds.has(step.closesSubagentKey)
+          || mergedSubagentIds.has(`subagent:${step.closesSubagentKey}`),
+        );
+        if (alreadyMerged) {
+          // Re-reading a subagent already merged earlier in this turn stays a clean Lane 0 step.
+          rows.push({
+            id: step.id,
+            index: rowIndex,
+            kind: "subagent-wait",
+            lane: 0,
+            status: step.status,
+            subagentLabel: step.closesSubagentKey,
+            ...(targetTaskId ? { subagentTaskId: targetTaskId } : {}),
+            payload: step.payload,
+          });
+          continue;
+        }
+        if (step.subagentCheckOnly) {
+          if (hasLaterFollowup) continue;
+          const { lane, color } = allocInheritedLane(true);
+          maxLane = Math.max(maxLane, lane);
+          const inheritedKey = `subagent:${targetTaskId ?? step.closesSubagentKey}`;
+          activeBranches.set(inheritedKey, {
+            key: inheritedKey,
+            lane,
+            color,
+            fromRow: -1,
+            label: step.closesSubagentKey,
+            taskId: targetTaskId,
+            kind: "subagent",
+          });
+          rows.push({
+            id: step.id,
+            index: rowIndex,
+            kind: "subagent-wait",
+            lane,
+            branchColor: color,
+            status: step.status,
+            subagentLabel: step.closesSubagentKey,
+            ...(targetTaskId ? { subagentTaskId: targetTaskId } : {}),
+            payload: step.payload,
+          });
+          continue;
+        }
+        // Unmatched subagent check / read_session (from an earlier turn): render distinct inherited incoming branch.
+        const { lane, color } = allocInheritedLane(false);
+        maxLane = Math.max(maxLane, lane);
+        if (targetTaskId) mergedSubagentIds.add(targetTaskId);
+        mergedSubagentIds.add(step.closesSubagentKey);
+        const edgeColor: BranchColorToken = step.status === "error" ? "error" : color;
+        branches.push({
+          id: `subagent-inherited:${step.id}`,
+          lane,
+          color: edgeColor,
+          kind: "async",
+          fromRow: -1,
+          toRow: rowIndex,
+          outcome: step.status === "error" ? "error" : "merged",
+        });
+        rows.push({
+          id: step.id,
+          index: rowIndex,
+          kind: "subagent-merge",
+          lane: 0,
+          status: step.status,
+          mergeColor: edgeColor,
+          subagentLabel: step.closesSubagentKey,
+          ...(targetTaskId ? { subagentTaskId: targetTaskId } : {}),
+          payload: step.payload,
+        });
+        continue;
+      }
     }
 
     // Standard commit on Lane 0 (Main Agent Context Trunk)
@@ -1041,7 +1296,7 @@ export function buildTrajectoryGraph(
   const subagentLabels = new Set<string>();
   let unnamedSubagents = 0;
   for (const r of rows) {
-    if (r.kind === "subagent-fork" || r.kind === "subagent-send" || r.kind === "subagent-merge") {
+    if (r.kind === "subagent-fork" || r.kind === "subagent-send" || r.kind === "subagent-wait" || r.kind === "subagent-merge") {
       if (r.subagentLabel) subagentLabels.add(r.subagentLabel);
       else if (r.kind === "subagent-fork") unnamedSubagents += 1;
     }
@@ -1104,7 +1359,7 @@ export function describeLiveTrajectoryActivity(
     return t("message.activityLive.command", { defaultValue: "Running command" });
   }
   if (focus.kind === "web-search") return t("message.activityLive.webSearch", { defaultValue: "Searching web" });
-  if (focus.kind === "subagent-fork" || focus.kind === "subagent-send" || focus.kind === "subagent-merge") {
+  if (focus.kind === "subagent-fork" || focus.kind === "subagent-send" || focus.kind === "subagent-wait" || focus.kind === "subagent-merge") {
     return t("message.activityLive.subagent", { defaultValue: "Running subtask" });
   }
   if (focus.payload.type === "catalog-mcp") {

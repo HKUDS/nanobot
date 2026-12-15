@@ -175,11 +175,18 @@ export function TrajectoryGraphRail({
   const firstY = rowY[0] ?? 14;
   const lastY = rowY[rows.length - 1] ?? rowY[rowY.length - 1] ?? Math.max(14, height - 14);
   const topY = Math.max(2, firstY - 13);
+  const hasSettledTrailingParallel = rows.length > 0 && branches.some(
+    (edge) => edge.kind === "parallel"
+      && (edge.joinAfterRow ?? edge.fromRow) === rows.length - 1
+      && isEdgeSettled(edge, rowY),
+  );
   const bottomY = stopped
     ? Math.min(height - 2, lastY + 9)
-    : hasBodyBelow
-      ? Math.min(height, lastY + 14)
-      : Math.min(height, lastY + 11);
+    : hasSettledTrailingParallel
+      ? Math.min(height - 1, lastY + 18)
+      : hasBodyBelow
+        ? Math.min(height, lastY + 14)
+        : Math.min(height, lastY + 11);
   const lastRowDelay = nextNodeDelays.get(lastRowId) ?? 0;
 
   return (
@@ -295,7 +302,7 @@ export function TrajectoryGraphRail({
           const forkY = forkRow > 0
             ? yBatchFirst - Math.min(15, Math.max(9, (yBatchFirst - prevBeforeBatch) * 0.54))
             : Math.max(2, yBatchFirst - 13);
-          const firstSideNodeY = rowY[forkRow + 1] ?? yNode;
+          const firstSideNodeY = forkRow === edge.fromRow ? yNode : (rowY[forkRow + 1] ?? yNode);
           const forkLandY = Math.min(firstSideNodeY, forkY + 24);
           const forkCurveDy = Math.max(1, forkLandY - forkY);
 

@@ -412,7 +412,7 @@ function TrajectoryRowItem({
 
   if (payload.type === "generic-group") {
     const first = payload.items[0]?.trace;
-    if (first && (row.kind === "subagent-fork" || row.kind === "subagent-send" || row.kind === "subagent-merge" || first.name === "spawn" || first.name === "subagent")) {
+    if (first && (row.kind === "subagent-fork" || row.kind === "subagent-send" || row.kind === "subagent-wait" || row.kind === "subagent-merge" || first.name === "spawn" || first.name === "subagent")) {
       return (
         <TrajectorySubagentRow
           anchorIndex={row.index}
@@ -1417,13 +1417,26 @@ function TrajectorySubagentRow({
   const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   const presentation = describeGenericToolRun(items, t);
-  const labelText = row.subagentLabel || presentation.detail;
+  const rawLabel = row.subagentLabel || presentation.detail;
+  const taskPrompt = items[0]?.trace.fields.find((f) => f.key === "task")?.value.trim();
   const matchedTask = useMemo(() => {
     const tasks = subagents?.tasks ?? [];
-    if (!tasks.length || !labelText) return undefined;
-    return tasks.find((task) => task.label === labelText)
-      ?? tasks.find((task) => task.label.includes(labelText) || labelText.includes(task.label));
-  }, [subagents?.tasks, labelText]);
+    if (!tasks.length) return undefined;
+    if (row.subagentTaskId) {
+      const byId = tasks.find((task) => task.task_id === row.subagentTaskId);
+      if (byId) return byId;
+    }
+    if (taskPrompt) {
+      const byPrompt = tasks.find((task) => task.task_description.trim() === taskPrompt)
+        ?? tasks.find((task) => task.task_description.startsWith(taskPrompt) || taskPrompt.startsWith(task.task_description));
+      if (byPrompt) return byPrompt;
+    }
+    if (!rawLabel) return undefined;
+    return tasks.find((task) => task.task_id === rawLabel)
+      ?? tasks.find((task) => task.label === rawLabel)
+      ?? tasks.find((task) => task.label.includes(rawLabel) || rawLabel.includes(task.label));
+  }, [subagents?.tasks, row.subagentTaskId, taskPrompt, rawLabel]);
+  const labelText = matchedTask?.label || rawLabel;
 
   const taskRunning = matchedTask ? isActiveSubagentTask(matchedTask) : (active && presentation.status === "running");
   const isError = presentation.status === "error" || matchedTask?.state === "error";
@@ -1470,7 +1483,7 @@ function TrajectorySubagentRow({
               taskRunning && "streaming-text-sheen",
               isError
                 ? "text-destructive/85"
-                : row.kind === "subagent-merge"
+                : row.kind === "subagent-merge" || row.kind === "subagent-wait"
                   ? "text-muted-foreground"
                   : "text-foreground/85",
               canOpenSheet && "group-hover/sub:text-foreground",

@@ -64,6 +64,7 @@ function build(
     outcome?: "stopped";
     edits?: Map<string, FileEditSummary[]>;
     cliApps?: Map<string, CliAppInfo>;
+    knownSubagentTaskIds?: ReadonlySet<string>;
   } = {},
 ) {
   return buildTrajectoryGraph(
@@ -72,6 +73,7 @@ function build(
     options.active ?? false,
     options.outcome,
     options.cliApps ?? EMPTY_CLI,
+    options.knownSubagentTaskIds,
   );
 }
 
@@ -438,6 +440,246 @@ describe("trajectory-graph-model", () => {
       traceMessage("t-unnamed", [], ['subagent("create")', 'subagent("send")', 'subagent("check")']),
     ]);
     expect(unnamedLifecycle.stats.subagents).toBe(1);
+  });
+
+  it("merges wait=true subagent branches back into Lane 0 (single and parallel batches) and closes background subagents on read_session", () => {
+    // 1. Parallel wait=true subagent batch fans out onto lanes 1..3 and merges all strands back into Lane 0.
+    const parallelWaitSettled = build([
+      traceMessage("t-wait-batch", [
+        { call_id: "w1", batch_id: "i0:b0", name: "subagent", arguments: { action: "create", label: "Beijing weather", wait: true }, phase: "end", result: "Sunny -3.4C" },
+        { call_id: "w2", batch_id: "i0:b0", name: "subagent", arguments: { action: "create", label: "Nanjing weather", wait: true }, phase: "end", result: "Rain 5.3C" },
+        { call_id: "w3", batch_id: "i0:b0", name: "subagent", arguments: { action: "create", label: "Xian weather", wait: true }, phase: "end", result: "Cloudy 3.4C" },
+      ]),
+    ]);
+
+    expect(parallelWaitSettled.hasBranches).toBe(true);
+    expect(parallelWaitSettled.maxLane).toBe(3);
+    expect(parallelWaitSettled.hasLeadingParallel).toBe(true);
+    expect(parallelWaitSettled.hasTrailingParallel).toBe(true);
+    expect(parallelWaitSettled.stats.subagents).toBe(3);
+    expect(parallelWaitSettled.rows.map((r) => ({ kind: r.kind, lane: r.lane, label: r.subagentLabel }))).toEqual([
+      { kind: "subagent-fork", lane: 1, label: "Beijing weather" },
+      { kind: "subagent-fork", lane: 2, label: "Nanjing weather" },
+      { kind: "subagent-fork", lane: 3, label: "Xian weather" },
+    ]);
+    expect(parallelWaitSettled.branches).toEqual([
+      expect.objectContaining({ kind: "parallel", lane: 1, fromRow: 0, forkAtRow: 0, toRow: 2, joinAfterRow: 2, outcome: "merged" }),
+      expect.objectContaining({ kind: "parallel", lane: 2, fromRow: 1, forkAtRow: 1, toRow: 2, joinAfterRow: 2, outcome: "merged" }),
+      expect.objectContaining({ kind: "parallel", lane: 3, fromRow: 2, forkAtRow: 2, toRow: 2, joinAfterRow: 2, outcome: "merged" }),
+    ]);
+
+    // 2. While running, unfinished wait=true strands stay open; finished strands merge back individually.
+    const parallelWaitLive = build([
+      traceMessage("t-wait-live", [
+        { call_id: "w1", batch_id: "i0:b1", name: "subagent", arguments: { action: "create", label: "Beijing weather", wait: true }, phase: "end", result: "Sunny" },
+        { call_id: "w2", batch_id: "i0:b1", name: "subagent", arguments: { action: "create", label: "Nanjing weather", wait: true }, phase: "start" },
+      ]),
+    ], { active: true });
+    expect(parallelWaitLive.branches).toEqual([
+      expect.objectContaining({ kind: "parallel", lane: 1, fromRow: 0, forkAtRow: 0, toRow: 1, joinAfterRow: 1, outcome: "merged" }),
+      expect.objectContaining({ kind: "parallel", lane: 2, fromRow: 1, forkAtRow: 1, toRow: null, joinAfterRow: 1, outcome: "open" }),
+    ]);
+
+    // 3. Single wait=true subagent merges back immediately and frees Lane 1 for subsequent steps.
+    const singleWaitThenNext = build([
+      traceMessage("t-wait-single", [
+        { call_id: "w1", name: "subagent", arguments: { action: "create", label: "Check A", wait: true }, phase: "end", result: "OK A" },
+        { call_id: "w2", name: "subagent", arguments: { action: "create", label: "Check B", wait: true }, phase: "end", result: "OK B" },
+      ]),
+    ]);
+    expect(singleWaitThenNext.maxLane).toBe(1);
+    expect(singleWaitThenNext.branches).toEqual([
+      expect.objectContaining({ kind: "parallel", lane: 1, fromRow: 0, forkAtRow: 0, toRow: 0, joinAfterRow: 0, outcome: "merged" }),
+      expect.objectContaining({ kind: "parallel", lane: 1, fromRow: 1, forkAtRow: 1, toRow: 1, joinAfterRow: 1, outcome: "merged" }),
+    ]);
+
+    // 4. Background subagent (wait=false) merges cleanly when read via read_session(session_key="subagent:<task_id>").
+    const bgReadMerge = build([
+      traceMessage("t-bg-read", [
+        {
+          call_id: "bg1",
+          name: "subagent",
+          arguments: { action: "create", label: "Audit auth" },
+          phase: "end",
+          result: "Subagent [Audit auth] started (id: task-auth-1, session_key: subagent:task-auth-1). I'll notify you when it completes.",
+        },
+        { call_id: "r1", name: "read_file", arguments: { path: "README.md" }, phase: "end" },
+        { call_id: "rs1", name: "read_session", arguments: { session_key: "subagent:task-auth-1" }, phase: "end" },
+      ]),
+    ]);
+    expect(bgReadMerge.rows.map((r) => ({ kind: r.kind, lane: r.lane, label: r.subagentLabel, taskId: r.subagentTaskId }))).toEqual([
+      { kind: "subagent-fork", lane: 1, label: "Audit auth", taskId: "task-auth-1" },
+      { kind: "inspect", lane: 0, label: undefined, taskId: undefined },
+      { kind: "subagent-merge", lane: 0, label: "Audit auth", taskId: "task-auth-1" },
+    ]);
+    expect(bgReadMerge.branches).toEqual([
+      expect.objectContaining({ kind: "async", lane: 1, fromRow: 0, toRow: 2, outcome: "merged" }),
+    ]);
+
+    // 5. Cross-turn read_session("subagent:<task_id>") renders an incoming inherited merge into Lane 0.
+    const inheritedRead = build([
+      traceMessage("t-bg-inherited", [
+        { call_id: "rs2", name: "read_session", arguments: { session_key: "subagent:task-prior-9" }, phase: "end" },
+      ]),
+    ]);
+    expect(inheritedRead.rows[0]).toMatchObject({ kind: "subagent-merge", lane: 0, subagentLabel: "task-prior-9", subagentTaskId: "task-prior-9" });
+    expect(inheritedRead.branches[0]).toMatchObject({ kind: "async", lane: 1, fromRow: -1, toRow: 0, outcome: "merged" });
+
+    // 6. WebUI-owned background subagents use websocket:<task_id>; reading that session_key merges the matching branch
+    // while reading an unrelated websocket chat stays a plain inspect node on Lane 0.
+    const wsReadMerge = build([
+      traceMessage("t-bg-ws-read", [
+        {
+          call_id: "bg2",
+          name: "subagent",
+          arguments: { action: "create", label: "Check weather" },
+          phase: "end",
+          result: "Subagent [Check weather] started (id: task-ws-1, session_key: websocket:task-ws-1). I'll notify you when it completes.",
+        },
+        { call_id: "rs-other", name: "read_session", arguments: { session_key: "websocket:unrelated-chat" }, phase: "end" },
+        { call_id: "rs-child", name: "read_session", arguments: { session_key: "websocket:task-ws-1" }, phase: "end" },
+      ]),
+    ]);
+    expect(wsReadMerge.rows.map((r) => ({ kind: r.kind, lane: r.lane, label: r.subagentLabel }))).toEqual([
+      { kind: "subagent-fork", lane: 1, label: "Check weather" },
+      { kind: "inspect", lane: 0, label: undefined },
+      { kind: "subagent-merge", lane: 0, label: "Check weather" },
+    ]);
+    expect(wsReadMerge.branches).toEqual([
+      expect.objectContaining({ kind: "async", lane: 1, fromRow: 0, toRow: 2, outcome: "merged" }),
+    ]);
+
+    // 7. Cross-turn WebUI read_session("websocket:<task_id>") merges via knownSubagentTaskIds OR task_state in result,
+    // and never mis-closes a different active subagent in the current turn.
+    const wsCrossTurnKnown = build(
+      [
+        traceMessage("t-ws-cross-known", [
+          {
+            call_id: "bg-new",
+            name: "subagent",
+            arguments: { action: "create", label: "New task" },
+            phase: "end",
+            result: "Subagent [New task] started (id: task-ws-2, session_key: websocket:task-ws-2).",
+          },
+          { call_id: "rs-old", name: "read_session", arguments: { session_key: "websocket:task-ws-1" }, phase: "start" },
+          { call_id: "rs-normal", name: "read_session", arguments: { session_key: "websocket:plain-chat" }, phase: "end" },
+        ]),
+      ],
+      { active: true, knownSubagentTaskIds: new Set(["task-ws-1", "task-ws-2"]) },
+    );
+    expect(wsCrossTurnKnown.rows.map((r) => ({ kind: r.kind, lane: r.lane, label: r.subagentLabel }))).toEqual([
+      { kind: "subagent-fork", lane: 1, label: "New task" },
+      { kind: "subagent-merge", lane: 0, label: "task-ws-1" },
+      { kind: "inspect", lane: 0, label: undefined },
+    ]);
+    expect(wsCrossTurnKnown.branches).toEqual([
+      expect.objectContaining({ kind: "async", lane: 2, fromRow: -1, toRow: 1, outcome: "merged" }),
+      expect.objectContaining({ kind: "async", lane: 1, fromRow: 0, toRow: null, outcome: "open" }),
+    ]);
+
+    const wsCrossTurnByResult = build([
+      traceMessage("t-ws-cross-result", [
+        {
+          call_id: "rs-old-res",
+          name: "read_session",
+          arguments: { session_key: "websocket:task-ws-9" },
+          phase: "end",
+          result: JSON.stringify({ session_key: "websocket:task-ws-9", task_state: "done", messages: [] }),
+        },
+      ]),
+    ]);
+    expect(wsCrossTurnByResult.rows[0]).toMatchObject({ kind: "subagent-merge", lane: 0, subagentLabel: "task-ws-9" });
+    expect(wsCrossTurnByResult.branches[0]).toMatchObject({ kind: "async", lane: 1, fromRow: -1, toRow: 0, outcome: "merged" });
+
+    // 8. Cancelling a background subagent by task_id caps its branch as stopped.
+    const cancelledById = build([
+      traceMessage("t-bg-cancel", [
+        {
+          call_id: "bg-c",
+          name: "subagent",
+          arguments: { action: "create", label: "Slow scan" },
+          phase: "end",
+          result: "Subagent [Slow scan] started (id: task-cancel-1, session_key: websocket:task-cancel-1).",
+        },
+        { call_id: "cancel-c", name: "subagent", arguments: { action: "cancel", task_id: "task-cancel-1" }, phase: "end" },
+      ]),
+    ]);
+    expect(cancelledById.branches).toEqual([
+      expect.objectContaining({ kind: "async", lane: 1, color: "stopped", fromRow: 0, toRow: null, outcome: "stopped" }),
+    ]);
+
+    // 9. Polling read_session while task_state is still running does NOT prematurely close the branch or spawn
+    // overlapping fromRow:-1 phantom dashed lines; intermediate running polls are elided once a terminal read arrives.
+    const polledThree = build([
+      traceMessage("t-poll-3", [
+        { call_id: "s1", batch_id: "b0", name: "subagent", arguments: { action: "create", label: "Beijing" }, phase: "end", result: "Subagent [Beijing] started (id: bj, session_key: websocket:bj)." },
+        { call_id: "s2", batch_id: "b0", name: "subagent", arguments: { action: "create", label: "Nanjing" }, phase: "end", result: "Subagent [Nanjing] started (id: nj, session_key: websocket:nj)." },
+        { call_id: "s3", batch_id: "b0", name: "subagent", arguments: { action: "create", label: "Tokyo" }, phase: "end", result: "Subagent [Tokyo] started (id: tyo, session_key: websocket:tyo)." },
+        // Poll 1: all running
+        { call_id: "p1a", batch_id: "b1", name: "read_session", arguments: { session_key: "websocket:bj" }, phase: "end", result: JSON.stringify({ task_state: "running" }) },
+        { call_id: "p1b", batch_id: "b1", name: "read_session", arguments: { session_key: "websocket:nj" }, phase: "end", result: JSON.stringify({ task_state: "running" }) },
+        { call_id: "p1c", batch_id: "b1", name: "read_session", arguments: { session_key: "websocket:tyo" }, phase: "end", result: JSON.stringify({ task_state: "running" }) },
+        // Poll 2: bj & nj done, tyo still running
+        { call_id: "p2a", batch_id: "b2", name: "read_session", arguments: { session_key: "websocket:bj" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
+        { call_id: "p2b", batch_id: "b2", name: "read_session", arguments: { session_key: "websocket:nj" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
+        { call_id: "p2c", batch_id: "b2", name: "read_session", arguments: { session_key: "websocket:tyo" }, phase: "end", result: JSON.stringify({ task_state: "running" }) },
+        // Poll 3: tyo done + re-reading already-merged bj
+        { call_id: "p3c", name: "read_session", arguments: { session_key: "websocket:tyo" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
+        { call_id: "p3a", name: "read_session", arguments: { session_key: "websocket:bj" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
+      ]),
+    ], { knownSubagentTaskIds: new Set(["bj", "nj", "tyo"]) });
+    expect(polledThree.rows.map((r) => ({ kind: r.kind, lane: r.lane, label: r.subagentLabel }))).toEqual([
+      { kind: "subagent-fork", lane: 1, label: "Beijing" },
+      { kind: "subagent-fork", lane: 2, label: "Nanjing" },
+      { kind: "subagent-fork", lane: 3, label: "Tokyo" },
+      { kind: "subagent-merge", lane: 0, label: "Beijing" },
+      { kind: "subagent-merge", lane: 0, label: "Nanjing" },
+      { kind: "subagent-merge", lane: 0, label: "Tokyo" },
+      { kind: "subagent-wait", lane: 0, label: "bj" },
+    ]);
+    expect(polledThree.branches).toEqual([
+      expect.objectContaining({ kind: "async", lane: 1, fromRow: 0, toRow: 3, outcome: "merged" }),
+      expect.objectContaining({ kind: "async", lane: 2, fromRow: 1, toRow: 4, outcome: "merged" }),
+      expect.objectContaining({ kind: "async", lane: 3, fromRow: 2, toRow: 5, outcome: "merged" }),
+    ]);
+
+    // 10. Multiple genuine cross-turn inherited merges allocate distinct lanes (1, 2, 3) instead of stacking on Lane 1.
+    const multiInherited = build([
+      traceMessage("t-multi-inherited", [
+        { call_id: "i1", name: "read_session", arguments: { session_key: "websocket:old-1" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
+        { call_id: "i2", name: "read_session", arguments: { session_key: "websocket:old-2" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
+        { call_id: "i3", name: "read_session", arguments: { session_key: "websocket:old-3" }, phase: "end", result: JSON.stringify({ task_state: "done" }) },
+      ]),
+    ]);
+    expect(multiInherited.branches.map((b) => ({ lane: b.lane, fromRow: b.fromRow, toRow: b.toRow }))).toEqual([
+      { lane: 1, fromRow: -1, toRow: 0 },
+      { lane: 2, fromRow: -1, toRow: 1 },
+      { lane: 3, fromRow: -1, toRow: 2 },
+    ]);
+
+    // 11. Label-less subagent(action="create", task=...) derives a compact fallback preview and merges by task_id.
+    const labellessMerge = build([
+      traceMessage("t-no-label", [
+        {
+          call_id: "nl1",
+          name: "subagent",
+          arguments: { action: "create", task: "Check Beijing weather", preset: "fast" },
+          phase: "end",
+          result: "Subagent started (id: task-nl-1, session_key: websocket:task-nl-1).",
+        },
+        {
+          call_id: "nl2",
+          name: "read_session",
+          arguments: { session_key: "websocket:task-nl-1" },
+          phase: "end",
+          result: JSON.stringify({ task_state: "done" }),
+        },
+      ]),
+    ]);
+    expect(labellessMerge.rows.map((r) => ({ kind: r.kind, lane: r.lane, label: r.subagentLabel, taskId: r.subagentTaskId }))).toEqual([
+      { kind: "subagent-fork", lane: 1, label: "Check Beijing weather", taskId: "task-nl-1" },
+      { kind: "subagent-merge", lane: 0, label: "Check Beijing weather", taskId: "task-nl-1" },
+    ]);
   });
 
   it("derives accurate live headers without double-counting an inherited single-lane async session as parallel", () => {

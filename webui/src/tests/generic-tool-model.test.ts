@@ -41,6 +41,7 @@ describe("generic tool activity semantics", () => {
       ['spawn({"label":"Research competitors","task":"private task"})', "Subtask", "Research competitors"],
       ['subagent("create")', "Subtask", ""],
       ['subagent({"action":"create","label":"Research competitors","task":"private task"})', "Subtask", "Research competitors"],
+      ['subagent({"action":"create","task":"Check Beijing weather"})', "Subtask", "Check Beijing weather"],
       ['subagent("check")', "Subtask done", ""],
       ['subagent("send")', "Synced to subtask", ""],
       ['subagent("cancel")', "Stopped subtask", ""],

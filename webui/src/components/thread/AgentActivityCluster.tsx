@@ -11,6 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { ActivityStep } from "@/components/thread/activity/ActivityStep";
+import { useSubagentTasks } from "@/components/thread/subagent-tasks-context";
 import { coalesceActivityMessages } from "@/components/thread/activity/activity-message-model";
 import {
   compactActivityPath,
@@ -134,6 +135,11 @@ function FoldedAgentActivity({
     () => [...fileEditsByMessage.values()].flat(),
     [fileEditsByMessage],
   );
+  const subagents = useSubagentTasks();
+  const knownSubagentTaskIds = useMemo(
+    () => (subagents?.tasks.length ? new Set(subagents.tasks.map((task) => task.task_id)) : undefined),
+    [subagents?.tasks],
+  );
   const cliAppsByName = useMemo(
     () => new Map(cliApps.map((app) => [app.name.toLowerCase(), app])),
     [cliApps],
@@ -145,8 +151,9 @@ function FoldedAgentActivity({
       isTurnStreaming,
       outcome,
       cliAppsByName,
+      knownSubagentTaskIds,
     ),
-    [activityMessages, fileEditsByMessage, isTurnStreaming, outcome, cliAppsByName],
+    [activityMessages, fileEditsByMessage, isTurnStreaming, outcome, cliAppsByName, knownSubagentTaskIds],
   );
   const mcpRunCount = useMemo(
     () => trajectoryGraph.rows.filter((row) => row.payload.type === "catalog-mcp").length,
