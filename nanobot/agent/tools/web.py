@@ -1147,6 +1147,7 @@ class WebFetchTool(Tool):
         return result
 
     def _check_target(self, url: str) -> tuple[bool, str]:
+        # NO_PROXY routes still require local resolution in PinnedDNSAsyncTransport.
         ok, error, _ = resolve_url_target(url, trust_remote_dns=bool(self.proxy))
         return ok, error
 
@@ -1154,14 +1155,12 @@ class WebFetchTool(Tool):
     async def _open_page(
         self, url: str, *, timeout: float,
     ) -> AsyncGenerator[tuple[httpx.Response, tuple[str, ...]]]:
-        proxy = self.proxy or None
         async with (
             httpx.AsyncClient(
-                proxy=proxy,
                 timeout=timeout,
                 headers={"User-Agent": self.user_agent},
-                transport=None if proxy else PinnedDNSAsyncTransport(),
-                mounts=None if proxy else httpx_env_proxy_mounts(),
+                transport=PinnedDNSAsyncTransport(),
+                mounts=httpx_env_proxy_mounts(shared_proxy=self.proxy),
             ) as client,
             open_redirected_get(client, url, check_target=self._check_target) as page,
         ):
@@ -1186,7 +1185,11 @@ class WebFetchTool(Tool):
             jina_key = os.environ.get("JINA_API_KEY", "")
             if jina_key:
                 headers["Authorization"] = f"Bearer {jina_key}"
-            async with httpx.AsyncClient(proxy=self.proxy, timeout=20.0) as client:
+            async with httpx.AsyncClient(
+                timeout=20.0,
+                transport=httpx.AsyncHTTPTransport() if self.proxy else None,
+                mounts=httpx_env_proxy_mounts(shared_proxy=self.proxy) if self.proxy else None,
+            ) as client:
                 r = await client.get(f"https://r.jina.ai/{forwarded_url}", headers=headers)
                 if r.status_code == 429:
                     logger.debug("Jina Reader rate limited, falling back to readability")

@@ -206,9 +206,17 @@ def env_proxy_applies_to_url(url: str) -> bool:
     return not proxy_bypass(host)
 
 
-def httpx_env_proxy_mounts() -> dict[str, httpx.AsyncBaseTransport | None]:
-    """Build HTTPX proxy mounts while leaving direct routes to the base transport."""
+def httpx_env_proxy_mounts(
+    *, shared_proxy: str | None = None,
+) -> dict[str, httpx.AsyncBaseTransport | None]:
+    """A shared proxy replaces environment proxies, but not NO_PROXY exclusions."""
     proxies = getproxies()
+    no_proxy = proxies.get("no", "")
+    if no_proxy.strip() == "*":
+        return {}
+    if shared_proxy:
+        proxies = {"all": shared_proxy}
+
     mounts: dict[str, httpx.AsyncBaseTransport | None] = {}
     for scheme in ("http", "https", "all"):
         proxy_url = proxies.get(scheme)
@@ -220,9 +228,6 @@ def httpx_env_proxy_mounts() -> dict[str, httpx.AsyncBaseTransport | None]:
     if not mounts:
         return {}
 
-    no_proxy = proxies.get("no", "")
-    if no_proxy == "*":
-        return {}
     for entry in no_proxy.split(","):
         pattern = _no_proxy_mount_pattern(entry.strip())
         if pattern:

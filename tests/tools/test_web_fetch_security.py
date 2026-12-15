@@ -43,8 +43,7 @@ def _fake_resolve_public(hostname, port, family=0, type_=0):
     return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
 
 
-def _patch_web_fetch_fake_client(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
-    client_kwargs: list[dict] = []
+def _patch_web_fetch_fake_client(monkeypatch: pytest.MonkeyPatch) -> None:
     client_type = httpx.AsyncClient
 
     def reply(request: httpx.Request) -> httpx.Response:
@@ -55,12 +54,10 @@ def _patch_web_fetch_fake_client(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
         return httpx.Response(200, text="# Example\n\nHello")
 
     def client(**kwargs):
-        client_kwargs.append(kwargs)
         return client_type(transport=httpx.MockTransport(reply))
 
     monkeypatch.setattr(web_module.httpx, "AsyncClient", client)
     monkeypatch.setattr(web_module, "PinnedDNSAsyncTransport", lambda: object())
-    return client_kwargs
 
 
 @pytest.mark.asyncio
@@ -159,19 +156,25 @@ async def test_web_fetch_blocks_private_ips_localhost_and_dns_rebind(tmp_path, m
 
 @pytest.mark.asyncio
 async def test_web_fetch_proxy_resolution_and_no_proxy_routing(monkeypatch):
-    # Shared configured proxy resolves public hostname even when local DNS fails
+    # Only requests that actually use the shared proxy may rely on its DNS.
     with monkeypatch.context() as mp:
         tool = WebFetchTool(proxy="http://config-proxy.example:7890")
-        client_kwargs = _patch_web_fetch_fake_client(mp)
         mp.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
         mp.setenv("NO_PROXY", "example.com")
+        seen = []
+
+        async def respond(self, request):
+            seen.append(request.url.host)
+            return httpx.Response(200, json={"data": {"content": "Hello"}})
+
+        mp.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
         with patch("nanobot.security.network.socket.getaddrinfo", side_effect=socket.gaierror):
-            result = await tool.execute(url="https://example.com/page")
-        data = json.loads(result)
-        assert data["extractor"] == "jina"
-        assert all(kwargs["proxy"] == "http://config-proxy.example:7890" for kwargs in client_kwargs)
-        assert all(kwargs.get("mounts") is None for kwargs in client_kwargs)
-        assert all(kwargs.get("transport") is None for kwargs in client_kwargs)
+            result = await tool.execute(url="https://other.example/page")
+            assert json.loads(result)["extractor"] == "jina"
+            excluded = await tool.execute(url="https://example.com/page")
+        assert is_tool_error_result(excluded)
+        assert "Cannot resolve hostname" in json.loads(excluded)["error"]
+        assert seen == ["other.example", "r.jina.ai"]
 
     # Env proxy alone still requires local DNS resolution
     with monkeypatch.context() as mp:
@@ -181,27 +184,43 @@ async def test_web_fetch_proxy_resolution_and_no_proxy_routing(monkeypatch):
         assert is_tool_error_result(result)
         assert "Cannot resolve hostname" in json.loads(result)["error"]
 
-    # NO_PROXY hosts route directly while others route via proxy
-    with monkeypatch.context() as mp:
-        mp.setenv("HTTPS_PROXY", "http://proxy.example:8080")
-        mp.setenv("NO_PROXY", "example.com")
-        routes: list[str] = []
 
-        def reply(route):
-            def handle(request):
-                routes.append(route)
-                return httpx.Response(200, text=route, request=request)
-            return httpx.MockTransport(handle)
+@pytest.mark.parametrize("shared_proxy", [None, "http://shared.example:7890"])
+async def test_web_fetch_rechecks_no_proxy_on_redirects(monkeypatch, shared_proxy):
+    monkeypatch.setenv("HTTPS_PROXY", "http://env.example:8080")
+    monkeypatch.setenv("NO_PROXY", "example.com")
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_resolve_public)
+    routes = []
 
-        mp.setattr(web_module, "PinnedDNSAsyncTransport", lambda: reply("direct"))
-        mp.setattr("nanobot.security.network.httpx.AsyncHTTPTransport", lambda **_kwargs: reply("proxy"))
-        tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False))
-        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_public):
-            direct = json.loads(await tool.execute(url="https://example.com/page"))
-            proxied = json.loads(await tool.execute(url="https://other.example/page"))
-        assert direct["text"].endswith("direct")
-        assert proxied["text"].endswith("proxy")
-        assert routes == ["direct", "direct", "proxy", "proxy"]
+    def transport(*, proxy=None, **kwargs):
+        def handle(request):
+            routes.append((request.url.host, proxy.url.host if proxy else "direct"))
+            if request.url.path == "/start":
+                return httpx.Response(302, headers={"Location": "https://sub.example.com/page"})
+            if request.url.host == "r.jina.ai":
+                return httpx.Response(200, json={"data": {"content": "Hello"}})
+            return httpx.Response(200, text="Hello")
+        return httpx.MockTransport(handle)
+
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport)
+    tool = WebFetchTool(config=WebFetchConfig(use_jina_reader=False), proxy=shared_proxy)
+    result = await tool.execute(url="https://other.example/start")
+    assert json.loads(result)["text"].endswith("Hello")
+    proxy_host = "shared.example" if shared_proxy else "env.example"
+    assert routes == [("other.example", proxy_host), ("sub.example.com", "direct")] * 2
+
+    routes.clear()
+    monkeypatch.setenv("NO_PROXY", "*")
+    await tool.execute(url="https://other.example/page")
+    assert routes == [("other.example", "direct")] * 2
+
+    if shared_proxy:
+        routes.clear()
+        monkeypatch.delenv("HTTPS_PROXY")
+        monkeypatch.setenv("NO_PROXY", "r.jina.ai")
+        result = await WebFetchTool(proxy=shared_proxy).execute(url="https://other.example/page")
+        assert json.loads(result)["extractor"] == "jina"
+        assert routes == [("other.example", "shared.example"), ("r.jina.ai", "direct")]
 
 
 @pytest.mark.asyncio
