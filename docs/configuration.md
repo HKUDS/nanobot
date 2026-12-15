@@ -1821,7 +1821,7 @@ Keep whitelist entries as narrow as possible, such as a single host CIDR (`192.1
 
 DingTalk attachments, QQ outbound attachments fetched from URLs, and Weixin CDN transfers require public addresses. Adding a private media server to `tools.ssrfWhitelist` does not enable it for these transfers. Use a publicly reachable media endpoint instead.
 
-Web access and HTTP/SSE MCP connections can opt into the [shared network proxy](#shared-network-proxy). With **Use proxy** off, their normal environment proxy settings and `NO_PROXY` still apply.
+Web access and HTTP/SSE MCP connections can opt into the [shared network proxy](#shared-network-proxy). With **Use proxy** on, `network.proxy` takes precedence over environment proxies. With it off, requests use `HTTP_PROXY` or `HTTPS_PROXY` for the target scheme, fall back to `ALL_PROXY` if unset, and respect `NO_PROXY`. `web_fetch` also respects `NO_PROXY` with the shared proxy.
 
 Set the address in **Settings → Advanced → Shared proxy**, then enable **Use proxy** under **Settings → Capabilities → Web access → Configure → Advanced options**. This switch applies to web search and page reading; providers and MCP connections have their own switches. Your browser uses its own network settings. Follow any restart prompt. You can configure the proxy before enabling web access.
 
@@ -1835,7 +1835,7 @@ Set the address in **Settings → Advanced → Shared proxy**, then enable **Use
 > ```
 >
 > </details>
-> Web requests still enforce URL safety checks when using a proxy. Use only trusted proxies: the proxy controls final DNS resolution and outbound access. With **Use proxy** enabled and a shared proxy configured, `web_fetch` can read links that only the proxy can resolve. Configure the proxy to block destinations the agent should not reach, including private networks. The shared proxy takes precedence over environment proxy settings, including `NO_PROXY`.
+> `web_fetch` and remote MCP connections can use the selected proxy to resolve names that local DNS cannot resolve. Use only trusted proxies and configure them to block destinations the agent should not reach, including private networks.
 
 ### `tools.web`
 

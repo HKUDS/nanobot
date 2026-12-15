@@ -186,11 +186,17 @@ def validate_url_target(url: str, *, allow_loopback: bool = False, trust_remote_
     return ok, error
 
 
-def env_proxy_applies_to_url(url: str) -> bool:
-    """Return True when process proxy settings would proxy this URL."""
+def proxy_allows_remote_dns(url: str, *, use_shared_proxy: bool = False) -> bool:
+    """Prefer the selected shared proxy, otherwise check the environment for this URL.
+
+    Direct mounts, including web NO_PROXY exclusions, still require pinned local DNS.
+    """
+    if use_shared_proxy:
+        return True
     try:
         parsed = urlparse(url)
-    except Exception:
+        port = parsed.port
+    except ValueError:
         return False
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return False
@@ -201,8 +207,8 @@ def env_proxy_applies_to_url(url: str) -> bool:
         return False
 
     host = parsed.hostname
-    if parsed.port is not None:
-        host = f"[{host}]:{parsed.port}" if ":" in host else f"{host}:{parsed.port}"
+    if port is not None:
+        host = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
     return not proxy_bypass(host)
 
 

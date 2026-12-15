@@ -127,18 +127,18 @@ async def test_probe_http_url_ssrf_and_proxy_handling(monkeypatch: pytest.Monkey
         with patch("nanobot.security.network.socket.getaddrinfo", _public_resolver):
             assert await _probe_http_url("https://mcp.example.com/mcp") is True
 
-    # Only an explicit proxy can probe an unresolved hostname.
-    for proxy in (None, "http://shared-proxy.example:8080"):
-        with monkeypatch.context() as mp:
-            mp.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
-            if proxy:
-                mp.setenv("NO_PROXY", "mcp.example.com")
-            with (
-                patch.object(socket, "getaddrinfo", side_effect=socket.gaierror),
-                patch("nanobot.agent.tools.mcp.asyncio.open_connection") as open_connection,
-            ):
-                assert await _probe_http_url("https://mcp.example.com/mcp", proxy=proxy) is bool(proxy)
-            open_connection.assert_not_called()
+    # An unresolved host needs a matching proxy, not just a proxy in the environment.
+    url = "https://mcp.example.com/mcp"
+    monkeypatch.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
+    with (
+        patch.object(socket, "getaddrinfo", side_effect=socket.gaierror),
+        patch("nanobot.agent.tools.mcp.asyncio.open_connection") as open_connection,
+    ):
+        assert await _probe_http_url(url)
+        monkeypatch.setenv("NO_PROXY", "mcp.example.com")
+        assert not await _probe_http_url(url)
+        assert await _probe_http_url(url, proxy="http://shared-proxy.example:8080")
+    open_connection.assert_not_called()
 
 
 @pytest.mark.asyncio

@@ -139,16 +139,7 @@ def allow_loopback_mcp_urls(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(mcp_module, "PinnedDNSAsyncTransport", TestPinnedDNSAsyncTransport)
     monkeypatch.setattr(security_network, "_allowed_networks", [ip_network("127.0.0.1/32")])
-    monkeypatch.setattr(
-        mcp_module,
-        "env_proxy_applies_to_url",
-        lambda url: False,
-    )
-    monkeypatch.setattr(
-        mcp_module,
-        "httpx_env_proxy_mounts",
-        lambda: {},
-    )
+    monkeypatch.setattr(security_network, "getproxies", lambda: {})
 
 
 @pytest.mark.asyncio
