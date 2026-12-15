@@ -8,9 +8,11 @@ from loguru import logger
 
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.image_generation_config import ImageGenerationToolConfig
+from nanobot.agent.tools.message import attach_reply_media
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.schema import (
     ArraySchema,
+    BooleanSchema,
     IntegerSchema,
     StringSchema,
     tool_parameters_schema,
@@ -57,6 +59,10 @@ if TYPE_CHECKING:
             description="Number of images to generate in this turn.",
             minimum=1,
             maximum=8,
+        ),
+        attach_to_reply=BooleanSchema(
+            description="Attach to the current reply. Set false for drafts or another recipient.",
+            default=True,
         ),
         required=["prompt"],
     )
@@ -168,6 +174,7 @@ class ImageGenerationTool(Tool):
         aspect_ratio: str | None = None,
         image_size: str | None = None,
         count: int | None = None,
+        attach_to_reply: bool = True,
         **kwargs: Any,
     ) -> str:
         client = self._provider_client()
@@ -204,7 +211,8 @@ class ImageGenerationTool(Tool):
                     artifacts.append(artifact)
                     if len(artifacts) >= requested:
                         break
-            return generated_image_tool_result(artifacts)
+            attached = attach_to_reply and attach_reply_media([a["path"] for a in artifacts])
+            return generated_image_tool_result(artifacts, attached=attached)
         except (ArtifactError, ImageGenerationError, OSError) as exc:
             return ToolResult.error(f"Error: {exc}")
 

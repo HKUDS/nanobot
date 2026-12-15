@@ -1,16 +1,23 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
+from agent.session_helpers import make_agent_loop
 
 from nanobot.agent.tools.image_generation import ImageGenerationTool, ImageGenerationToolConfig
+from nanobot.bus.events import InboundMessage
+from nanobot.bus.outbound_events import StreamDeltaEvent
+from nanobot.bus.queue import MessageBus
 from nanobot.config.loader import set_config_path
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import Config, ProviderConfig
+from nanobot.providers.base import LLMResponse, ToolCallRequest
 from nanobot.providers.image_generation import GeneratedImageResponse, image_gen_provider_configs
 
 PNG_BYTES = (
@@ -122,6 +129,69 @@ async def test_generate_image_tool_stores_artifact_and_source_images(
     assert len(fake.calls) == 2
     assert fake.calls[0]["aspect_ratio"] == "16:9"
     assert fake.calls[0]["image_size"] == "2K"
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize(("target", "caption"), [(None, "Cat"), (None, ""), ("123", "Cat"), ("456", "Cat")])
+async def test_generated_image_is_delivered_once(tmp_path, monkeypatch, streaming, target, caption):
+    set_config_path(tmp_path / "config.json")
+    monkeypatch.setattr("nanobot.agent.tools.image_generation.get_image_gen_provider", lambda *_: FakeImageClient)
+    bus = MessageBus()
+    provider = MagicMock()
+    loop = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path, model="test-model")
+    loop.tools.register(ImageGenerationTool(workspace=tmp_path, config=ImageGenerationToolConfig(enabled=True)))
+    calls = []
+    paths = []
+
+    async def reply(*, messages, on_content_delta=None, **kwargs):
+        last = messages[-1]
+        calls.append(last.get("name"))
+        if last["role"] == "user":
+            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                id="img", name="generate_image", arguments={"prompt": "cat"},
+            )])
+        if last.get("name") == "generate_image":
+            result = json.loads(last["content"])
+            assert "accompany your final reply" in result["next_step"]
+            paths.extend(a["path"] for a in result["artifacts"])
+            if target:
+                return LLMResponse(content=None, tool_calls=[ToolCallRequest(
+                    id="send", name="message", arguments={"content": "Cat", "media": paths, "chat_id": target},
+                )])
+        if on_content_delta and caption:
+            await on_content_delta(caption)
+        return LLMResponse(content=caption)
+
+    provider.chat_stream_with_retry = reply
+    msg = InboundMessage("telegram", "user", "123", "Draw a cat", metadata={"_wants_stream": streaming})
+    await loop._dispatch_one(msg, asyncio.Queue())
+    out = [bus.outbound.get_nowait() for _ in range(bus.outbound_size)]
+    assert len(paths) == 1
+    assert [(m.chat_id, m.media) for m in out if m.media] == [(target or "123", paths)]
+    assert [m.content for m in out if m.chat_id == "123" and (
+        m.event is None or isinstance(m.event, StreamDeltaEvent)
+    )] == [caption]
+    if not target:
+        assert calls == [None, "generate_image"]
+        saved = await loop.sessions.state.read(msg.session_key)
+        assert saved.messages[-1]["media"] == paths
+
+
+async def test_draft_and_failed_cross_chat_send_stay_private(tmp_path, monkeypatch):
+    from nanobot.agent.tools.message import MessageTool, ReplyDelivery
+
+    set_config_path(tmp_path / "config.json")
+    monkeypatch.setattr("nanobot.agent.tools.image_generation.get_image_gen_provider", lambda *_: FakeImageClient)
+    tool = ImageGenerationTool(workspace=tmp_path, config=ImageGenerationToolConfig(enabled=True))
+    reply = ReplyDelivery(("telegram", "123"))
+    with reply.capture(()):
+        await tool.execute(prompt="draft", attach_to_reply=False)
+        result = await tool.execute(prompt="final")
+        path = json.loads(result)["artifacts"][0]["path"]
+        assert reply.media == [path]
+        error = await MessageTool(workspace=tmp_path).execute("Cat", "telegram", "456", media=[path])
+        assert error.startswith("Error:")
+        assert not reply.has_output
 
 
 @pytest.mark.asyncio

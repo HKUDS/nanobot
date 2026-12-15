@@ -106,16 +106,18 @@ def store_generated_image_artifact(
     return metadata
 
 
-def generated_image_tool_result(artifacts: list[dict[str, Any]]) -> str:
+def generated_image_tool_result(artifacts: list[dict[str, Any]], *, attached: bool) -> str:
     """Return the compact structured result exposed to the LLM."""
+    delivery = (
+        "Images will accompany your final reply. Answer directly without calling message."
+        if attached else "Images saved only. Use message with media for separate delivery if requested."
+    )
     return json.dumps(
         {
             "artifacts": artifacts,
             "next_step": (
-                "Use these artifact paths as reference_images for follow-up edits. "
-                "Call the message tool with the artifact paths in the media parameter "
-                "to deliver the images to the user. Keep raw paths internal unless the "
-                "user asks for debug details."
+                f"{delivery} Use artifact paths as reference_images for follow-up edits. "
+                "Keep raw paths internal unless the user asks for debug details."
             ),
         },
         ensure_ascii=False,

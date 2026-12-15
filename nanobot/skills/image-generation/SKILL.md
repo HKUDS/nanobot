@@ -15,7 +15,8 @@ If the `generate_image` tool is not available in the current tool list, tell the
 - Image editing: pass the saved artifact path or user image path in `reference_images`.
 - Iterative edits in the same conversation: prefer the most recent generated image artifact if the user says things like "make it brighter", "change the background", or "try another version".
 - Ambiguous edits: ask a short clarifying question if multiple recent images could be the target.
-- After generating images, call the `message` tool with the artifact paths in the `media` parameter to deliver them to the user.
+- Generated images accompany the final chat reply by default. Answer directly without resending them.
+- Set `attach_to_reply=false` for intermediate images or images meant for another recipient. For separate delivery, pass the artifact paths to `message` in `media`.
 
 ## Prompt Rules
 

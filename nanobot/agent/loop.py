@@ -177,6 +177,7 @@ class TurnContext:
     attributes: dict[str, Any] = field(default_factory=dict)
 
     final_content: str | None = None
+    final_media: list[str] = field(default_factory=list)
     all_messages: list[dict[str, Any]] = field(default_factory=list)
     stop_reason: str = ""
     failure_error_kind: str | None = None
@@ -1296,7 +1297,7 @@ class AgentLoop:
         if result.stop_reason == "max_iterations" or result.pending_stream_content is not None:
             # Push final content through stream so streaming channels (e.g. Feishu)
             # update the card instead of leaving it empty.
-            if events.publish is not None and streaming and not result.reply_delivered:
+            if events.publish is not None and streaming and not result.reply_delivered and not result.final_media:
                 stream_content = (
                     result.pending_stream_content
                     if result.pending_stream_content is not None
@@ -2018,6 +2019,7 @@ class AgentLoop:
         final_content: str,
         streamed_content: bool,
         *,
+        media: list[str],
         turn_latency_ms: int | None = None,
     ) -> OutboundMessage | None:
         event = None
@@ -2031,6 +2033,7 @@ class AgentLoop:
             channel=msg.channel,
             chat_id=msg.chat_id,
             content=final_content,
+            media=media,
             event=event,
             metadata=meta,
         )
@@ -2225,6 +2228,7 @@ class AgentLoop:
             commit_session=ctx.commit_session,
         )
         ctx.final_content = result.final_content
+        ctx.final_media = result.final_media
         ctx.all_messages = result.messages
         ctx.summary_checkpoint = result.summary_checkpoint
         ctx.provider_compaction_applied = result.provider_compaction_applied
@@ -2274,6 +2278,11 @@ class AgentLoop:
             input_persisted_early=ctx.input_persisted_early,
             store_images=ctx.commit_session,
         ))
+        if ctx.final_media:
+            if ctx.final_content:
+                session.messages[-1]["media"] = ctx.final_media
+            else:
+                session.add_message("assistant", "", media=ctx.final_media)
         if (
             not ctx.ephemeral
             and ctx.provider_compaction_applied
@@ -2300,7 +2309,7 @@ class AgentLoop:
             failure_error_kind=ctx.failure_error_kind,
             failure_message=ctx.failure_message,
         )
-        if ctx.suppress_response or ctx.delivery.route.channel == "subagent":
+        if (ctx.suppress_response and not ctx.final_media) or ctx.delivery.route.channel == "subagent":
             ctx.outbound = None
             return
         if failure:
@@ -2315,8 +2324,9 @@ class AgentLoop:
         else:
             ctx.outbound = self._assemble_outbound(
                 ctx.delivery.delivery_message,
-                cast(str, ctx.final_content),
+                "" if ctx.suppress_response else ctx.final_content or "",
                 ctx.streamed_content,
+                media=ctx.final_media,
                 turn_latency_ms=ctx.turn_latency_ms,
             )
         if ctx.ephemeral and ctx.outbound is not None:
