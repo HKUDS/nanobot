@@ -23,6 +23,7 @@ import { webuiThreadCache } from "./webui-thread-cache";
 import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
 import { createHostWebSocket } from "./runtime";
 import { isChannelChatAlias } from "./session-identity";
+import { createSubagentTaskStore } from "./subagent-task-store";
 import {
   ClientRunLedger, type CanonicalRunSnapshot, type RunEffect, type RunObservation, type RunState,
 } from "../../../packages/client-core/client-run-ledger";
@@ -305,6 +306,7 @@ export class NanobotClient {
   private temporaryChatIds = new Set<string>();
   private sessionKeysByAlias = new Map<string, string>();
   private readonly runs = new ClientRunLedger();
+  readonly subagentTasks = createSubagentTaskStore(this);
   readonly runStore: Pick<ClientRunLedger, "subscribe" | "getSnapshot" | "subscribeActive" | "getActiveSnapshot"> = this.runs;
   /** Last tracked application frame written, for conservative transport-error attribution. */
   private lastSocketMessageSend: { chatId: string; turnId: string } | null = null;
@@ -1119,7 +1121,10 @@ export class NanobotClient {
     if (parsed.event === "history_invalidated") {
       const chatId = parsed.chat_id;
       const key = this.sessionKeyForChat(chatId);
-      if (key) webuiThreadCache.delete(key);
+      if (key) {
+        webuiThreadCache.delete(key);
+        this.subagentTasks.invalidate(key);
+      }
       this.pendingInboundByChat.delete(chatId);
       this.disconnectedStreamsByChat.delete(chatId);
       this.turnPromptsByChat.delete(chatId);
@@ -1325,6 +1330,10 @@ export class NanobotClient {
   }
 
   private dispatch(chatId: string, ev: InboundEvent): void {
+    if (ev.event === "subagent_task") {
+      const key = this.sessionKeyForChat(chatId);
+      if (key) this.subagentTasks.observe(key, ev.task);
+    }
     const transcript = this.transcriptHandlers.get(chatId);
     if (transcript) {
       transcript.handler(ev);

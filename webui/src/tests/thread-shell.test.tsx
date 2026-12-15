@@ -77,6 +77,7 @@ function makeClient() {
         statusHandlers.delete(handler);
       };
     },
+    subagentTasks: lifecycle.subagentTasks,
     runStore: lifecycle.runStore,
     clearGoalState: lifecycle.clearGoalState.bind(lifecycle),
     onRunStatus: lifecycle.onRunStatus.bind(lifecycle),

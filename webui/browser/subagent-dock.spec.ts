@@ -151,6 +151,8 @@ test("opens sessions without detached past results and keeps subtasks reachable 
 test("renders complete result Markdown without clipping inside the task drawer across viewports", async ({ context }, info) => {
   test.setTimeout(120_000);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  // The popup's first navigation belongs to the browser context, not the opener page.
+  await context.route("https://example.com/weather", route => route.fulfill({ body: "Weather source" }));
   for (const width of [1440, 390]) {
     const page = await context.newPage();
     try {
@@ -203,11 +205,11 @@ test("renders complete result Markdown without clipping inside the task drawer a
       await page.mouse.up();
       expect(await page.evaluate(() => window.getSelection()?.toString())).toBeTruthy();
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      await page.route("https://example.com/weather", route => route.fulfill({ body: "Weather source" }));
       const sourceOpened = page.waitForEvent("popup");
       await tree.getByRole("link", { name: "天气来源", exact: true }).click();
       const source = await sourceOpened;
       await expect(source).toHaveURL("https://example.com/weather");
+      await expect(source.locator("body")).toHaveText("Weather source");
       await source.close();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       const readingPosition = await tree.evaluate(node => node.scrollTop);

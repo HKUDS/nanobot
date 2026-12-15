@@ -11,28 +11,10 @@ import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { setAppLanguage } from "@/i18n";
 import { DEFAULT_LOCAL_PREFS, LOCAL_PREFS_STORAGE_KEY, writeLocalPreferences } from "@/lib/local-preferences";
 import { latestSubagentInputKey } from "@/lib/subagent-tasks";
-import type { ConnectionStatus, InboundEvent, SubagentTaskSnapshot, UIMessage } from "@/lib/types";
+import type { SubagentTaskSnapshot, UIMessage } from "@/lib/types";
+import { taskTestClient } from "./subagent-test-client";
 
-const requestMutation = vi.fn();
-const chatHandlers = new Map<string, Set<(event: InboundEvent) => void>>();
-const statusHandlers = new Set<(status: ConnectionStatus) => void>();
-const client = {
-  requestMutation,
-  onChat: vi.fn((chatId: string, handler: (event: InboundEvent) => void) => {
-    const handlers = chatHandlers.get(chatId) ?? new Set();
-    chatHandlers.set(chatId, handlers);
-    handlers.add(handler);
-    return () => { handlers.delete(handler); };
-  }),
-  onStatus: vi.fn((handler: (status: ConnectionStatus) => void) => {
-    statusHandlers.add(handler);
-    handler("open");
-    return () => { statusHandlers.delete(handler); };
-  }),
-};
-function emitTask(snapshot: SubagentTaskSnapshot, chatId = "a") {
-  act(() => { chatHandlers.get(chatId)?.forEach((handler) => handler({ event: "subagent_task", chat_id: chatId, task: snapshot })); });
-}
+const { client, emitTask, requestMutation, statusHandlers, reset } = taskTestClient();
 const messages: UIMessage[] = [
   { id: "prompt-a", role: "user", content: "Inspect config", turnId: "turn-a", createdAt: 100_000 },
   { id: "answer-a", role: "assistant", content: "Main answer", turnId: "turn-a", createdAt: 101_000 },
@@ -101,11 +83,7 @@ describe("session-owned task UI", () => {
     vi.unstubAllGlobals();
     localStorage.removeItem(LOCAL_PREFS_STORAGE_KEY);
     await setAppLanguage("en");
-    requestMutation.mockReset();
-    client.onChat.mockClear();
-    client.onStatus.mockClear();
-    chatHandlers.clear();
-    statusHandlers.clear();
+    reset();
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => response([task()])));
   }
 
@@ -756,6 +734,28 @@ describe("session-owned task UI", () => {
     expect(requestMutation).not.toHaveBeenCalled();
   });
 
+  it("shares a task window across panes and keeps cancellation when the last pane leaves", async () => {
+    const first = render(layout());
+    const second = render(layout());
+    await waitFor(() => expect(screen.getAllByTestId("subagent-task-dock-trigger")).toHaveLength(2));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(statusHandlers.size).toBe(1);
+    first.unmount();
+    const user = userEvent.setup();
+    const list = await openTaskList(user);
+    let finish!: (value: SubagentTaskSnapshot) => void;
+    requestMutation.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await user.click(within(list).getByRole("button", { name: "Stop Config check" }));
+    second.unmount();
+    expect(statusHandlers.size).toBe(0);
+    await act(async () => finish(task({ revision: 3, state: "cancelled", completed_at: 102 })));
+    await act(async () => { render(layout()); }); // The default HTTP response still says running at revision 1.
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const archive = await openArchive(user);
+    expect(within(archive).getByRole("button", { name: /Config check Cancelled/ })).toBeVisible();
+    expect(requestMutation).toHaveBeenCalledTimes(1);
+  });
+
   it("handles disabled/hidden panes, stop retries, background snapshot failures, malformed reads, and session switch discards", async () => {
     const user = userEvent.setup();
     const visView = render(layout({ enabled: false }));
@@ -770,7 +770,7 @@ describe("session-owned task UI", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent(window, new Event("focus"));
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(chatHandlers.get("a")?.size).toBe(0);
+    expect(client.attach).toHaveBeenCalledTimes(1);
     expect(statusHandlers.size).toBe(0);
 
     await resetSubagentState();
@@ -1000,7 +1000,7 @@ describe("session-owned task UI", () => {
     await act(async () => { fireEvent(window, new Event("focus")); });
     expect(screen.getByTestId("subagent-task-dock-trigger")).toHaveTextContent("Completed: 1");
     expect(within(noLiveList).getByRole("button", { name: /Config check Completed/ })).toBeVisible();
-    expect(client.onChat).not.toHaveBeenCalled();
+    expect(client.attach).not.toHaveBeenCalled();
     noLiveView.rerender(layout({ liveEvents: false, visible: false }));
     const reads = vi.mocked(fetch).mock.calls.length;
     await act(async () => { vi.advanceTimersByTime(6000); });
