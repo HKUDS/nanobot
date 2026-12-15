@@ -17,6 +17,7 @@ from contextvars import copy_context
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypeVar, cast
 from uuid import uuid4
@@ -39,6 +40,7 @@ from nanobot.providers.conversation_state import (
     ProviderConversationStateController,
     allows_conversation_message_merge,
 )
+from nanobot.providers.fallback_provider import FallbackProvider
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_MESSAGE_META,
     detach_runtime_context,
@@ -675,44 +677,16 @@ class ContextGovernor:
             return [*accepted[:-len(merged)], *rows], positions
         return accepted, []
 
-    async def prepare_fallback(
-        self, state: ModelRequestState, pending: list[dict[str, Any]],
-        runtime: LLMRuntime, candidate: list[dict[str, Any]],
-    ) -> CompactedRequest | None:
-        config = replace(
-            state.config, provider=runtime.provider, model=runtime.model,
-            context_window_tokens=runtime.context_window_tokens, max_tokens=runtime.generation.max_tokens,
-        )
-        try:
-            await self.prepare_in_background(
-                self.ensure_request_fits, config, candidate, tool_definitions=state.tool_definitions,
-            )
-        except ContextWindowExceededError as exc:
-            return await self._compact_request_history(
-                state, config, pending, (exc.estimated_tokens, exc.source),
-                tool_definitions=state.tool_definitions, fallback=runtime,
-            )
-        return None
-
     async def _compact_request_history(
         self,
         state: ModelRequestState,
-        config: ContextGovernanceConfig,
         pending: list[dict[str, Any]],
         pressure: tuple[int, str],
         *,
         tool_definitions: list[dict[str, Any]] | None,
-        fallback: LLMRuntime | None = None,
+        owner: ModelRequestState | None = None,
     ) -> CompactedRequest:
         compaction = state.compaction
-
-        async def summarize(
-            rows: list[dict[str, Any]], previous: HistorySummary | None = None,
-        ) -> str | HistorySummary | None:
-            if fallback is not None:
-                return await compaction.consolidate_history(rows, previous, runtime=fallback)
-            return await compaction.consolidate_history(rows, previous or state.measured_prefix())
-
         measured, _source = pressure
         compaction_id = uuid4().hex
         await state.events.emit(
@@ -724,7 +698,7 @@ class ContextGovernor:
             # A previous checkpoint may already cover everything before the
             # recovered batch. Its system prefix alone needs no archive call.
             summary = (compaction.recovered_prefix_summary if compaction.raw_accepted_boundary == 1 else None)
-            summary = summary or await summarize(rows)
+            summary = summary or await compaction.consolidate_history(rows, state.measured_prefix())
             # The retry question comes *after* the recovered call/result pair.
             needs_opener = compaction.recovered_batch is not None and delta_messages and delta_messages[0].get("tool_calls")
             while summary:
@@ -736,11 +710,11 @@ class ContextGovernor:
                 elif needs_opener or not any(m.get("role") == "user" for m in delta_messages):
                     replay.append({"role": "user", "content": SUMMARY_CONTINUATION_TEXT})
                 prepared = await self.prepare_in_background(
-                    self.prepare_messages_for_model, config, [*replay, *delta_messages],
+                    self.prepare_messages_for_model, state.config, [*replay, *delta_messages],
                 )
                 try:
                     prepared, replacements = await self.prepare_in_background(
-                        self._fit_pending_file_reads, config, prepared, delta_messages,
+                        self._fit_pending_file_reads, state.config, prepared, delta_messages,
                         tool_definitions=tool_definitions, token_scale=summary.scale,
                     )
                     break
@@ -748,12 +722,12 @@ class ContextGovernor:
                     if not summary.retained:
                         raise
                     # Only accepted messages belong in the next summary, never the pending input.
-                    summary = await summarize(replay, summary)
+                    summary = await compaction.consolidate_history(replay, summary)
             else:
                 raise ContextWindowExceededError(
-                    session_key=config.session_key,
+                    session_key=state.config.session_key,
                     estimated_tokens=measured,
-                    input_budget=self.input_budget(config),
+                    input_budget=self.input_budget(state.config),
                     source=_source,
                 )
             boundary = compaction.raw_accepted_boundary
@@ -767,15 +741,15 @@ class ContextGovernor:
                 for message in compaction.raw_messages[compaction.raw_accepted_boundary:]:
                     if message.get("role") == "tool" and message.get("tool_call_id") in replacements:
                         message["content"] = replacements[message["tool_call_id"]]
-                state.conversation.replace_transcript(compaction.raw_messages)
-                state.usage = None
-                await state.commit_summary(summary.text, boundary, replacements)
-                compaction.accepted_messages = replay
-                if fallback is not None:
-                    state.messages = prepared
-                    state.request_is_resumed = False
+                live = owner or state
+                live.conversation.replace_transcript(compaction.raw_messages)
+                live.usage = None
+                await live.commit_summary(summary.text, boundary, replacements)
+                live.compaction.accepted_messages = replay
+                live.messages = prepared
+                live.request_is_resumed = False
 
-            if fallback is None:
+            if owner is None:
                 await commit()
         except (Exception, asyncio.CancelledError) as exc:
             await state.events.emit(
@@ -798,7 +772,7 @@ class ContextGovernor:
             )
 
         await shield_and_drain(publish_success())
-        return CompactedRequest(prepared, commit if fallback is not None else None)
+        return CompactedRequest(prepared, commit if owner is not None else None)
 
     async def prepare_request(
         self,
@@ -856,6 +830,7 @@ class ContextGovernor:
                 context_window_tokens=state.config.context_window_tokens,
             )
         )
+        pending = messages[len(state.compaction.accepted_messages):]
         if pressure is not None:
             input_budget = self.input_budget(state.config)
             if (
@@ -873,16 +848,32 @@ class ContextGovernor:
                 )
             else:
                 compacted = await self._compact_request_history(
-                    state, state.config, messages[len(state.compaction.accepted_messages):], pressure,
-                    tool_definitions=tool_definitions,
+                    state, pending, pressure, tool_definitions=tool_definitions,
                 )
                 prepared = compacted.messages
                 provider_context = state.conversation.independent_request_context(
                     context_window_tokens=state.config.context_window_tokens,
                 )
-        if state.events.publish is not None:
+        async def prepare_fallback(runtime: LLMRuntime, candidate: list[dict[str, Any]]) -> CompactedRequest | None:
+            config = replace(
+                state.config, provider=runtime.provider, model=runtime.model,
+                context_window_tokens=runtime.context_window_tokens, max_tokens=runtime.generation.max_tokens,
+            )
+            pressure = await self.prepare_in_background(
+                self.request_pressure, config, candidate, None, usage_matches_messages=False,
+                usage_prefixes_messages=False, tool_definitions=tool_definitions,
+            )
+            if pressure is None:
+                return None
+            compaction = replace(state.compaction, consolidate_history=partial(state.compaction.consolidate_history, runtime=runtime))
+            return await self._compact_request_history(
+                replace(state, config=config, compaction=compaction, usage=None), pending, pressure,
+                tool_definitions=tool_definitions, owner=state,
+            )
+
+        if state.events.publish is not None or isinstance(state.config.provider, FallbackProvider):
             provider_context = replace(
-                provider_context or ProviderCallContext(), events=state.events,
+                provider_context or ProviderCallContext(), events=state.events, prepare_fallback=prepare_fallback,
             )
         state.request_is_resumed = provider_context is not None and provider_context.conversation_state is not None
         # Prior snapshots are already detached from model and hook mutations.

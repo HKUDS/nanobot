@@ -293,7 +293,6 @@ def test_fallback_factory_snapshot_identity_and_delegation() -> None:
 
     assert snapshot.context_window_tokens == 128000
     assert isinstance(snapshot.provider, FallbackProvider)
-    assert snapshot.provider._primary_context_window_tokens == 128000
 
     # Factory injects configured provider identity into primary and fallback leaves.
     identity_cfg = Config.model_validate({
@@ -740,21 +739,20 @@ async def test_smaller_fallback_compacts_only_its_own_attempt(tmp_path, scenario
 
 @pytest.mark.asyncio
 async def test_fallback_compaction_context_windows() -> None:
-    # 1. Primary native compaction uses primary_context_window_tokens and preserves session_id.
+    # 1. A smaller fallback does not change the primary's native threshold.
     primary = _FakeProvider("primary", _make_response("primary ok"))
     primary.compact = True
     fb = FallbackProvider(
         primary=primary,
         fallback_presets=[_fallback("small-chat", context_window_tokens=50_000)],
         provider_factory=MagicMock(),
-        primary_context_window_tokens=200_000,
     )
     await fb.chat_with_context(
         messages=[{"role": "user", "content": "hi"}],
         model="gpt-5.6",
         max_tokens=10_000,
         provider_context=ProviderCallContext(
-            context_window_tokens=50_000,
+            context_window_tokens=200_000,
             session_id="webui:cache-test",
         ),
     )
@@ -773,12 +771,11 @@ async def test_fallback_compaction_context_windows() -> None:
         primary=p2,
         fallback_presets=[_fallback("fallback-a", context_window_tokens=120_000)],
         provider_factory=MagicMock(return_value=f2),
-        primary_context_window_tokens=200_000,
     )
     res2 = await fb2.chat_with_context(
         messages=[{"role": "user", "content": "hi"}],
         model="gpt-5.6",
-        provider_context=ProviderCallContext(context_window_tokens=50_000),
+        provider_context=ProviderCallContext(context_window_tokens=200_000),
     )
     assert res2.content == "fallback ok"
     assert p2.context_calls == [ProviderCallContext(context_window_tokens=200_000)]
@@ -792,7 +789,6 @@ async def test_fallback_compaction_context_windows() -> None:
         primary=p3,
         fallback_presets=[_fallback("fallback-a", context_window_tokens=120_000)],
         provider_factory=MagicMock(return_value=f3),
-        primary_context_window_tokens=200_000,
     )
     messages = [{"role": "user", "content": "hi"}]
     controller = ProviderConversationStateController(

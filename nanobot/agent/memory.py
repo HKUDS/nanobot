@@ -736,9 +736,11 @@ def _archive_instruction(count: int) -> dict[str, str]:
 
 
 def _fitting_prefix(
-    rows: list[dict[str, Any]], runtime: LLMRuntime, tools: list[dict[str, Any]], budget: int, scale: float = 1.0,
-) -> int | None:
-    """Try complete source boundaries in reverse order. Counts need not be monotone."""
+    rows: list[dict[str, Any]], runtime: LLMRuntime, tools: list[dict[str, Any]],
+    remaining: int | None, scale: float = 1.0,
+) -> tuple[list[dict[str, Any]], int] | None:
+    """Return the longest fitting prefix and the number of source rows left to summarize."""
+    budget = runtime.context_window_tokens - max(0, runtime.generation.max_tokens)
     if budget <= 0:
         return None
     ends: list[int] = []
@@ -770,7 +772,8 @@ def _fitting_prefix(
         instruction = _archive_instruction(sum(m["role"] != "system" for m in prefix))
         tokens, _ = estimate_prompt_tokens_chain(runtime.provider, runtime.model, [*prefix, instruction], tools)
         if math.ceil(tokens * scale) <= budget:
-            return end
+            retained = len(rows) - end
+            return (prefix, retained) if remaining is None or retained < remaining else None
     return None
 
 
@@ -899,11 +902,10 @@ class MemoryArchiver:
                     return None if request is candidate else CompactedRequest(request)
                 if previous or (provider_state is not None and current_session is None):
                     raise ArchiveError("Cannot split an archive continuation")
-                end = await asyncio.to_thread(_fitting_prefix, rows, leaf, call_tools, budget)
-                if end is None or len(rows) - end >= remaining:
+                fitted = await asyncio.to_thread(_fitting_prefix, rows, leaf, call_tools, remaining)
+                if fitted is None:
                     raise ArchiveError("No archive prefix fits the fallback")
-                remaining = len(rows) - end
-                prefix = ContextGovernor.merge_adjacent_users(rows[:end])
+                prefix, remaining = fitted
                 checkpoint = await self.archive(
                     [m for m in prefix if m["role"] != "system"], history=prefix,
                     runtime=leaf, session_key=session_key, request_tools=call_tools,
@@ -911,7 +913,7 @@ class MemoryArchiver:
                 )
                 if not checkpoint:
                     raise ArchiveError("Fallback returned no checkpoint")
-                rows = [*build(checkpoint), *with_replay_opener(rows[end:])]
+                rows = [*build(checkpoint), *with_replay_opener(rows[-remaining:])]
                 request = [*rows, _archive_instruction(sum(m["role"] != "system" for m in rows))]
 
         tool_recovery = False
@@ -1252,13 +1254,12 @@ class Consolidator:
         try:
             text = await summarize(history, measured_prefix, current_session=current_session)
         except _ArchiveInputTooLargeError:
-            end = await asyncio.to_thread(_fitting_prefix, rows, runtime, tools, self._input_token_budget(runtime), scale)
-            if end is None:
+            remaining = previous.retained if isinstance(previous, HistorySummary) else None
+            fitted = await asyncio.to_thread(_fitting_prefix, rows, runtime, tools, remaining, scale)
+            if fitted is None:
                 raise
-            retained = len(rows) - end
-            if isinstance(previous, HistorySummary) and retained >= previous.retained:
-                raise
-            text = await summarize(await asyncio.to_thread(ContextGovernor.merge_adjacent_users, rows[:end]))
+            prefix, retained = fitted
+            text = await summarize(prefix)
         return HistorySummary(text, retained, scale) if text else None
 
     async def summarize_transcript(

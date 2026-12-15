@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from contextlib import aclosing
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -155,7 +154,6 @@ class FallbackProvider(LLMProvider):
         fallback_presets: list[Any],
         provider_factory: Callable[[Any], LLMProvider],
         fallback_model_observer: FallbackModelObserver | None = None,
-        primary_context_window_tokens: int | None = None,
         fallback_preset_names: list[str | None] | None = None,
     ):
         primary_generation = primary.generation
@@ -170,7 +168,6 @@ class FallbackProvider(LLMProvider):
             raise ValueError("fallback preset names must match fallback candidates")
         self._provider_factory = provider_factory
         self._fallback_model_observer = fallback_model_observer
-        self._primary_context_window_tokens = primary_context_window_tokens
         self._has_fallbacks = bool(fallback_presets)
         self._primary_failures = 0
         self._primary_tripped_at: float | None = None
@@ -211,20 +208,6 @@ class FallbackProvider(LLMProvider):
     def supports_pre_request_compaction(self, model: str | None = None) -> bool:
         return self._primary.supports_pre_request_compaction(model)
 
-    def _primary_call_context(
-        self,
-        provider_context: ProviderCallContext,
-        model: str | None,
-    ) -> ProviderCallContext:
-        context_window_tokens = (
-            self._primary_context_window_tokens
-            if self._primary_context_window_tokens is not None
-            else provider_context.context_window_tokens
-        )
-        if not self._primary.supports_native_compaction(model):
-            context_window_tokens = None
-        return replace(provider_context, context_window_tokens=context_window_tokens)
-
     def _primary_available(self) -> bool:
         if self._primary_tripped_at is None:
             return True
@@ -241,7 +224,7 @@ class FallbackProvider(LLMProvider):
         provider_context: ProviderCallContext,
         **kwargs: Any,
     ) -> LLMResponse:
-        kwargs["provider_context"] = self._primary_call_context(provider_context, kwargs.get("model"))
+        kwargs["provider_context"] = provider_context
         return await self._try_with_fallback(lambda p, kw: p.chat_with_context(**kw), kwargs)
 
     async def chat_stream(self, **kwargs: Any) -> LLMResponse:
@@ -253,7 +236,7 @@ class FallbackProvider(LLMProvider):
         provider_context: ProviderCallContext,
         **kwargs: Any,
     ) -> LLMResponse:
-        kwargs["provider_context"] = self._primary_call_context(provider_context, kwargs.get("model"))
+        kwargs["provider_context"] = provider_context
         return await self._direct_stream(lambda p, kw: p.chat_stream_with_context(**kw), kwargs)
 
     async def _direct_stream(self, call: _ProviderCall, kwargs: dict[str, Any]) -> LLMResponse:
@@ -277,13 +260,6 @@ class FallbackProvider(LLMProvider):
         on_stream_recover: Callable[[], Awaitable[None]] | None = None,
     ) -> LLMResponse:
         call_kwargs = dict(kw)
-        provider_context = call_kwargs.get("provider_context")
-        if isinstance(provider_context, ProviderCallContext):
-            call_kwargs["provider_context"] = self._primary_call_context(
-                provider_context,
-                call_kwargs.get("model"),
-            )
-
         async def call(provider: LLMProvider, provider_kwargs: dict[str, Any]) -> LLMResponse:
             method = provider.chat_stream_with_retry if stream else provider.chat_with_retry
             return await method(**provider_kwargs)
@@ -477,9 +453,10 @@ class FallbackProvider(LLMProvider):
             primary_error = image_error.content or primary_error
         elif self._primary_available():
             primary_was_attempted = True
-            response, primary_exception = await self._call_provider(
-                call, self._primary, {**kwargs, "messages": primary_messages}
-            )
+            primary_kwargs = {**kwargs, "messages": primary_messages}
+            if isinstance(provider_context, ProviderCallContext) and not self.supports_native_compaction(primary_model):
+                primary_kwargs["provider_context"] = replace(provider_context, context_window_tokens=None)
+            response, primary_exception = await self._call_provider(call, self._primary, primary_kwargs)
             if primary_exception is not None:
                 logger.warning(
                     "Primary model '{}' raised {} before responding",
@@ -571,6 +548,7 @@ class FallbackProvider(LLMProvider):
                 break
             try:
                 fallback_provider = self._provider_factory(fallback)
+                fallback_provider.set_llm_call_observer(self._llm_call_observer)
             except Exception as exc:
                 logger.warning(
                     "Failed to create provider for fallback '{}': {}", fallback_model, exc
@@ -584,58 +562,66 @@ class FallbackProvider(LLMProvider):
                 "max_tokens": fallback.max_tokens,
                 "temperature": fallback.temperature,
             }
+            compacted = None
+            if isinstance(provider_context, ProviderCallContext):
+                state = provider_context.current_conversation_state
+                if state is not None and not fallback_provider.can_resume_conversation_state(
+                    state,
+                    fallback_model,
+                ):
+                    state = None
+                budget = provider_context.compaction_input_budget
+                if budget is not None:
+                    if state is None or not fallback_provider.supports_pre_request_compaction(fallback_model):
+                        logger.warning("Skipping '{}': required pre-request compaction cannot resume", fallback_model)
+                        await fallback_provider.aclose()
+                        continue
+                    budget = fallback.context_window_tokens - fallback.max_tokens - CONTEXT_SAFETY_BUFFER
+                elif provider_context.prepare_fallback is not None:
+                    runtime = LLMRuntime(
+                        fallback_provider, fallback_model, fallback.to_generation_settings(),
+                        fallback.context_window_tokens, self._fallback_preset_names[idx],
+                    )
+                    try:
+                        compacted = await provider_context.prepare_fallback(runtime, fallback_kwargs["messages"])
+                    except (Exception, asyncio.CancelledError) as exc:
+                        await fallback_provider.aclose()
+                        if isinstance(exc, asyncio.CancelledError):
+                            raise
+                        logger.warning("Skipping '{}': prompt preparation failed ({})", fallback_model, type(exc).__name__)
+                        continue
+                    if compacted is not None:
+                        state = None
+                        fallback_kwargs["messages"] = compacted.messages
+                context_window_tokens = (
+                    fallback.context_window_tokens
+                    if fallback_provider.supports_native_compaction(fallback_model)
+                    else None
+                )
+                fallback_kwargs["provider_context"] = replace(
+                    provider_context,
+                    conversation_state=state,
+                    on_native_compaction=provider_context.on_native_compaction if state is not None else None,
+                    context_window_tokens=context_window_tokens,
+                    compaction_input_budget=budget,
+                    prepare_fallback=None,
+                    response_preset=(
+                        self._fallback_preset_names[idx] or ""
+                        if provider_context.response_preset is not None else None
+                    ),
+                    response_is_fallback=provider_context.response_preset is not None,
+                    model_options=ModelOptions(),
+                )
             if fallback.reasoning_effort is None:
                 fallback_kwargs.pop("reasoning_effort", None)
             else:
                 fallback_kwargs["reasoning_effort"] = fallback.reasoning_effort
-            compacted = None
-            async with aclosing(fallback_provider):
-                fallback_provider.set_llm_call_observer(self._llm_call_observer)
-                if isinstance(provider_context, ProviderCallContext):
-                    state = provider_context.current_conversation_state
-                    if state is not None and not fallback_provider.can_resume_conversation_state(state, fallback_model):
-                        state = None
-                    budget = provider_context.compaction_input_budget
-                    if budget is not None:
-                        if state is None or not fallback_provider.supports_pre_request_compaction(fallback_model):
-                            logger.warning("Skipping '{}': required pre-request compaction cannot resume", fallback_model)
-                            continue
-                        budget = fallback.context_window_tokens - fallback.max_tokens - CONTEXT_SAFETY_BUFFER
-                    elif provider_context.prepare_fallback is not None:
-                        runtime = LLMRuntime(
-                            fallback_provider, fallback_model, fallback.to_generation_settings(),
-                            fallback.context_window_tokens, self._fallback_preset_names[idx],
-                        )
-                        try:
-                            compacted = await provider_context.prepare_fallback(runtime, fallback_kwargs["messages"])
-                        except Exception as exc:
-                            logger.warning(
-                                "Skipping '{}': prompt preparation failed ({})", fallback_model, type(exc).__name__,
-                            )
-                            continue
-                        if compacted is not None:
-                            state = None
-                            fallback_kwargs["messages"] = compacted.messages
-                    fallback_kwargs["provider_context"] = replace(
-                        provider_context,
-                        conversation_state=state,
-                        on_native_compaction=provider_context.on_native_compaction if state is not None else None,
-                        context_window_tokens=(
-                            fallback.context_window_tokens
-                            if fallback_provider.supports_native_compaction(fallback_model) else None
-                        ),
-                        compaction_input_budget=budget,
-                        prepare_fallback=None,
-                        response_preset=(
-                            self._fallback_preset_names[idx] or ""
-                            if provider_context.response_preset is not None else None
-                        ),
-                        response_is_fallback=provider_context.response_preset is not None,
-                        model_options=ModelOptions(),
-                    )
+            try:
                 fallback_response, fallback_exception = await self._call_provider(
                     call, fallback_provider, fallback_kwargs
                 )
+            finally:
+                await fallback_provider.aclose()
             fallback_response.is_fallback = True
             if fallback_exception is not None:
                 logger.warning(
