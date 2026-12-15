@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 try:
-    import telegram  # noqa: F401
+    import telegram
 except ImportError:
     pytest.skip("Telegram dependencies not installed (python-telegram-bot)", allow_module_level=True)
 
@@ -1800,17 +1800,57 @@ async def test_extract_reply_context_variants() -> None:
     assert result.endswith("...]")
     assert len(result) == len("[Reply to: ]") + TELEGRAM_REPLY_CONTEXT_MAX_LEN + len("...")
 
-    # The bus receives the incoming message's ID, not the quoted message's ID.
+
+@pytest.mark.asyncio
+async def test_telegram_reply_context_in_topic() -> None:
+    channel = _make_channel(react_emoji="")
     channel._start_typing = lambda _chat_id: None
-    reply = SimpleNamespace(text="Hello", message_id=2, from_user=SimpleNamespace(id=1))
-    await channel._on_message(
-        _make_telegram_update(text="translate this", reply_to_message=reply), None
-    )
-    assert channel.bus.inbound_size == 1
-    inbound = await channel.bus.consume_inbound()
-    assert inbound.metadata["message_id"] == "1"
-    assert inbound.content.startswith("[Reply to: Hello]")
-    assert "translate this" in inbound.content
+    chat = {"id": 123, "type": "private"}
+    reply = {
+        "message_id": 2, "date": 1, "chat": chat,
+        "from": {"id": 999, "is_bot": True, "first_name": "Bot"},
+    }
+    weather = {"blocks": [
+        {"type": "paragraph", "text": ["Weather in ", {"type": "bold", "text": "Beijing"}]},
+        {"type": "list", "items": [
+            {"label": "•", "blocks": [{"type": "paragraph", "text": "Sunny, 29°C"}]},
+        ]},
+    ]}
+    weather_reply = {**reply, "rich_message": weather}
+    plain_reply = {**reply, "text": "Hello world"}
+    quote = {"text": "world", "position": 6, "is_manual": True}
+    rich = {"text": "", "position": 0, "rich_texts": [["Hello ", {"type": "bold", "text": "world"}]]}
+    external = {
+        "origin": {"type": "hidden_user", "date": 1, "sender_user_name": "Alice"},
+        "chat": {"id": -100456, "type": "supergroup", "title": "Design"}, "message_id": 7,
+    }
+    for fields, expected, source_id in [
+        ({"reply_to_message": plain_reply}, "[Reply to bot: Hello world]", 2),
+        ({"reply_to_message": plain_reply, "quote": quote}, "[Reply to bot: world]", 2),
+        ({"reply_to_message": weather_reply}, "[Reply to bot: Weather in Beijing\nSunny, 29°C]", 2),
+        ({"quote": quote}, "[Reply to: world]", None),
+        ({"quote": rich}, "[Reply to: Hello world]", None),
+        ({"quote": {"text": "", "position": 0}}, "[Quoted message]", None),
+        ({"external_reply": external}, "[Reply to external message from Design]", 7),
+        ({"external_reply": external, "quote": quote},
+         "[Reply to external message from Design: world]", 7),
+        ({"external_reply": {"origin": external["origin"]}},
+         "[Reply to external message from Alice]", None),
+    ]:
+        message = {
+            "message_id": 10, "message_thread_id": 42, "date": 2, "chat": chat,
+            "from": {"id": 123, "is_bot": False, "first_name": "Bob"},
+            "text": "translate this", **fields,
+        }
+        update = telegram.Update.de_json({"update_id": 1, "message": message}, None)
+        await channel._on_message(update, None)
+        assert channel.bus.inbound_size == 1
+        inbound = await channel.bus.consume_inbound()
+        assert inbound.content == f"{expected}\ntranslate this"
+        assert inbound.session_key == "telegram:123:topic:42"
+        assert inbound.metadata["reply_to_message_id"] == source_id
+        assert inbound.metadata["message_id"] == "10"
+        assert inbound.metadata["message_thread_id"] == 42
 
 
 @pytest.mark.asyncio

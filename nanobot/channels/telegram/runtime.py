@@ -16,6 +16,7 @@ from pydantic import Field, field_validator, model_validator
 from telegram import (
     Bot,
     BotCommand,
+    ExternalReplyInfo,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
@@ -98,6 +99,29 @@ class _LivenessTrackedRequest(BaseRequest):
         result = await self.inner.do_request(*args, **kwargs)
         self._on_round_trip()
         return result
+
+
+def _rich_quote_text(value: str | list[Any] | dict[str, Any]) -> str:
+    match value:
+        case str():
+            return value
+        case list():
+            return "".join(map(_rich_quote_text, value))
+        case {"blocks": children} | {"items": children}:
+            return "\n".join(filter(None, map(_rich_quote_text, children)))
+        case {"text": text} | {"alternative_text": text} | {"expression": text} | {"caption": text}:
+            return _rich_quote_text(text)
+        case _:
+            return ""
+
+
+def _external_reply_source(reply: ExternalReplyInfo) -> str | None:
+    origin = reply.origin
+    chat = reply.chat or getattr(origin, "chat", None) or getattr(origin, "sender_chat", None)
+    if chat:
+        return chat.effective_name
+    user = getattr(origin, "sender_user", None)
+    return user.full_name if user else getattr(origin, "sender_user_name", None)
 
 
 _FENCE_OPEN_RE = re.compile(r'^[ \t]*(`{3,}|~{3,})(.*)$')
@@ -1719,7 +1743,9 @@ class TelegramChannel(BaseChannel):
     @staticmethod
     def _build_message_metadata(message: Message, user: User) -> dict[str, Any]:
         """Build common Telegram inbound metadata payload."""
-        reply_to = getattr(message, "reply_to_message", None)
+        reply_to = getattr(message, "reply_to_message", None) or getattr(
+            message, "external_reply", None
+        )
         return {
             "message_id": message.message_id,
             "user_id": user.id,
@@ -1729,20 +1755,41 @@ class TelegramChannel(BaseChannel):
             "is_group": message.chat.type != "private",
             "message_thread_id": getattr(message, "message_thread_id", None),
             "is_forum": bool(getattr(message.chat, "is_forum", False)),
-            "reply_to_message_id": getattr(reply_to, "message_id", None) if reply_to else None,
+            "reply_to_message_id": getattr(reply_to, "message_id", None),
         }
 
     async def _extract_reply_context(self, message: Message) -> str | None:
+        quote = getattr(message, "quote", None)
         reply = getattr(message, "reply_to_message", None)
-        if not reply:
+        external = getattr(message, "external_reply", None)
+        if quote:
+            self.logger.debug("Telegram reply context: quote")
+            # PTB 22.x keeps both rich quote selections and rich messages in api_kwargs.
+            text = quote.text or "\n".join(
+                map(_rich_quote_text, quote.api_kwargs.get("rich_texts", []))
+            )
+        elif reply:
+            self.logger.debug("Telegram reply context: reply_to_message")
+            text = getattr(reply, "text", None) or getattr(reply, "caption", None) or ""
+            if not text and isinstance(reply, Message):
+                text = _rich_quote_text(reply.api_kwargs.get("rich_message", {}))
+        elif external:
+            self.logger.debug("Telegram reply context: external_reply")
+            text = ""
+        else:
             return None
-        text = getattr(reply, "text", None) or getattr(reply, "caption", None) or ""
         if len(text) > TELEGRAM_REPLY_CONTEXT_MAX_LEN:
             text = text[:TELEGRAM_REPLY_CONTEXT_MAX_LEN] + "..."
 
+        if external and not reply:
+            source = _external_reply_source(external)
+            label = f"external message from {source}" if source else "external message"
+            return f"[Reply to {label}: {text}]" if text else f"[Reply to {label}]"
         if not text:
-            return None
+            return "[Quoted message]" if quote else None
 
+        if not reply:
+            return f"[Reply to: {text}]"
         bot_id, _ = await self._ensure_bot_identity()
         reply_user = getattr(reply, "from_user", None)
 
@@ -2024,19 +2071,20 @@ class TelegramChannel(BaseChannel):
         if current_media_paths:
             self.logger.debug("Downloaded message media to {}", current_media_paths[0])
 
+        reply_ctx = await self._extract_reply_context(message)
         reply = getattr(message, "reply_to_message", None)
         if reply is not None:
-            reply_ctx = await self._extract_reply_context(message)
             reply_media, reply_media_parts = await self._download_message_media(reply)
             if reply_media:
                 media_paths = reply_media + media_paths
                 self.logger.debug("Attached replied-to media: {}", reply_media[0])
-            tag = reply_ctx or (f"[Reply to: {reply_media_parts[0]}]" if reply_media_parts else None)
-            if tag:
-                content_parts.insert(0, tag)
+            if not reply_ctx and reply_media_parts:
+                reply_ctx = f"[Reply to: {reply_media_parts[0]}]"
+        if reply_ctx:
+            content_parts.insert(0, reply_ctx)
         content = "\n".join(content_parts) if content_parts else "[empty message]"
 
-        self.logger.debug("message from {}: {}...", sender_id, content[:50])
+        self.logger.debug("message from {}", sender_id)
 
         str_chat_id = str(chat_id)
         metadata = self._build_message_metadata(message, user)
