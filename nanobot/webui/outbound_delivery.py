@@ -617,7 +617,10 @@ class WebUIOutboundDelivery:
             payload["media"] = msg.media
             urls: list[dict[str, str]] = []
             for entry in msg.media:
-                signed = await asyncio.to_thread(self._media.sign_or_stage_media_path, Path(entry))
+                signed = await asyncio.to_thread(
+                    self._media.sign_or_stage_media_path, Path(entry),
+                    session_key=webui_display_session_key(msg.chat_id),
+                )
                 if signed is not None:
                     urls.append(signed)
             if urls:

@@ -134,6 +134,7 @@ def sign_or_stage_media_path(
     secret: bytes,
     media_dir: MediaDirProvider = _default_media_dir,
     logger: Any | None = None,
+    document_ticket: Callable[[Path, os.stat_result], str] | None = None,
 ) -> dict[str, str] | None:
     """Sign an existing media-root path, or stage an arbitrary file before signing."""
     signed = sign_media_path(path, secret=secret, media_dir=media_dir)
@@ -170,7 +171,10 @@ def sign_or_stage_media_path(
     signed = sign_media_path(staged, secret=secret, media_dir=media_dir)
     if signed is None:
         return None
-    return {"url": signed, "name": path.name}
+    item = {"url": signed, "name": path.name}
+    if document_ticket and resolved.name == path.name and media_attachment_kind(path.name) == "file":
+        item["document"] = document_ticket(resolved, source_stat)
+    return item
 
 
 def media_attachment_kind(name: str) -> str:
@@ -198,7 +202,10 @@ def signed_media_attachments(
             att = None
         name = (att.get("name") if att else None) or path.name
         url = (att.get("url") if att else None) or ""
-        out.append({"kind": media_attachment_kind(name), "url": url, "name": name})
+        item = {"kind": media_attachment_kind(name), "url": url, "name": name}
+        if att and "document" in att:
+            item["document"] = att["document"]
+        out.append(item)
     return out
 
 
