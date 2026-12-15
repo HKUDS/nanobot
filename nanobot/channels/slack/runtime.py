@@ -24,7 +24,7 @@ from nanobot.events import ContextCompactionEvent
 from nanobot.pairing import is_approved
 from nanobot.security.network import (
     PinnedDNSAsyncTransport,
-    httpx_env_proxy_mounts,
+    ProxyRoutes,
     validate_url_target,
 )
 from nanobot.utils.helpers import safe_filename, split_message
@@ -586,15 +586,10 @@ class SlackChannel(BaseChannel):
             async with httpx.AsyncClient(
                 timeout=SLACK_DOWNLOAD_TIMEOUT,
                 follow_redirects=True,
-                transport=PinnedDNSAsyncTransport(),
-                mounts=(
-                    {
-                        "all://": httpx.AsyncHTTPTransport(
-                            proxy=httpx.Proxy(self._proxy)
-                        )
-                    }
+                transport=(
+                    httpx.AsyncHTTPTransport(proxy=httpx.Proxy(self._proxy))
                     if self._proxy
-                    else httpx_env_proxy_mounts()
+                    else ProxyRoutes().transport(PinnedDNSAsyncTransport())
                 ),
                 event_hooks={"request": [_validate_slack_download_request]},
             ) as client:

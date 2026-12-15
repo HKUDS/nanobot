@@ -150,7 +150,7 @@ def _patch_download_transport(
         "nanobot.channels.slack.runtime.PinnedDNSAsyncTransport",
         lambda: httpx.MockTransport(handler),
     )
-    monkeypatch.setattr("nanobot.channels.slack.runtime.httpx_env_proxy_mounts", lambda: {})
+    monkeypatch.setattr("nanobot.security.network.getproxies", lambda: {})
 
 
 def _patch_download_validation(

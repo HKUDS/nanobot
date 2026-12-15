@@ -15,6 +15,13 @@ from nanobot.config.loader import resolve_config_env_vars
 from nanobot.config.schema import Config, WebSearchConfig
 
 
+@pytest.fixture(autouse=True)
+def _clear_search_proxy_env(monkeypatch):
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "DDGS_PROXY"):
+        monkeypatch.delenv(key, raising=False)
+        monkeypatch.delenv(key.lower(), raising=False)
+
+
 def _tool(
     provider: str = "brave",
     api_key: str = "",
@@ -880,6 +887,29 @@ async def test_searxng_search_fallback_and_validation(monkeypatch):
     assert "Error" in await _tool(provider="searxng", base_url="not-a-url").execute(query="test")
 
 
+@pytest.mark.parametrize("provider,host", [("searxng", "search.example"), ("tavily", "api.tavily.com")])
+async def test_search_no_proxy_overrides_shared_and_environment(monkeypatch, provider, host):
+    routes = []
+
+    def transport(*, proxy=None, **kwargs):
+        def respond(request):
+            routes.append((request.url.host, proxy.url.host if proxy else "direct"))
+            return httpx.Response(200, json={"results": [{"title": "Found", "url": "https://example.org"}]})
+        return httpx.MockTransport(respond)
+
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport)
+    monkeypatch.setenv("https_proxy", "http://env.example:8080")
+    for shared in (None, "http://shared.example:7890"):
+        tool = WebSearchTool(
+            config=WebSearchConfig(provider=provider, base_url="https://search.example", api_key="key"),
+            proxy=shared,
+        )
+        for rule, expected in ((f"{host}:443", "direct"), ("other.example", "shared.example" if shared else "env.example")):
+            monkeypatch.setenv("no_proxy", rule)
+            assert "Found" in await tool.execute(query="hello")
+            assert routes.pop() == (host, expected)
+
+
 @pytest.mark.asyncio
 async def test_duckduckgo_search_proxy_and_timeout(monkeypatch):
     # Basic DuckDuckGo search
@@ -907,15 +937,21 @@ async def test_duckduckgo_search_proxy_and_timeout(monkeypatch):
             def __init__(self, **kw):
                 captured.update(kw)
 
-            def text(self, query, max_results=5):
+            def text(self, query, max_results=5, backend="auto"):
+                captured["backend"] = backend
                 return [{"title": "Result", "href": "https://example.com", "body": "OK"}]
 
         mp.setattr("ddgs.DDGS", ProxyCaptorDDGS)
+        mp.setenv("no_proxy", "other.example")
         tool = WebSearchTool(config=WebSearchConfig(provider="duckduckgo", timeout=17), proxy=proxy_url)
         result = await tool.execute(query="test")
         assert captured["proxy"] == proxy_url
         assert captured["timeout"] == 17
         assert "Result" in result
+        mp.setenv("no_proxy", "duckduckgo.com")
+        assert "Result" in await tool.execute(query="direct")
+        assert captured["proxy"] is None
+        assert captured["backend"] == "duckduckgo"
 
     # Hanging DDGS hits tool timeout cleanly
     with monkeypatch.context() as mp:
@@ -1221,7 +1257,8 @@ async def test_search_task_cancellation_closes_client_without_replay(monkeypatch
 
                 @asynccontextmanager
                 async def client(_handle=handle, _closed=closed, **kwargs):
-                    instance = real_client(transport=httpx.MockTransport(_handle), **kwargs)
+                    kwargs["transport"] = httpx.MockTransport(_handle)
+                    instance = real_client(**kwargs)
                     try:
                         async with instance:
                             yield instance

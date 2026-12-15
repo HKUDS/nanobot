@@ -1819,7 +1819,7 @@ Keep whitelist entries as narrow as possible, such as a single host CIDR (`192.1
 
 DingTalk attachments, QQ outbound attachments fetched from URLs, and Weixin CDN transfers require public addresses. Adding a private media server to `tools.ssrfWhitelist` does not enable it for these transfers. Use a publicly reachable media endpoint instead.
 
-Web access and HTTP/SSE MCP connections can opt into the [shared network proxy](#shared-network-proxy). With **Use proxy** on, `network.proxy` takes precedence over environment proxies. With it off, requests use `HTTP_PROXY` or `HTTPS_PROXY` for the target scheme, fall back to `ALL_PROXY` if unset, and respect `NO_PROXY`. `web_fetch` also respects `NO_PROXY` with the shared proxy.
+Web access and HTTP/SSE MCP connections can opt into the [shared network proxy](#shared-network-proxy). With **Use proxy** on, `network.proxy` takes precedence over environment proxies. With it off, requests use `HTTP_PROXY` or `HTTPS_PROXY` for the target scheme and fall back to `ALL_PROXY` if unset. In either mode, web search, page reading and remote MCP connect directly to destinations listed in `NO_PROXY`. For example, `example.com` and `.example.com` cover the domain and its subdomains, `example.com:443` limits the exclusion to port 443, and `*` bypasses all proxies.
 
 Set the address in **Settings → Advanced → Shared proxy**, then enable **Use proxy** under **Settings → Capabilities → Web access → Configure → Advanced options**. This switch applies to web search and page reading; providers and MCP connections have their own switches. Your browser uses its own network settings. Follow any restart prompt. You can configure the proxy before enabling web access.
 

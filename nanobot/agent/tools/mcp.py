@@ -30,8 +30,7 @@ from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.network import NetworkConfig
 from nanobot.security.network import (
     PinnedDNSAsyncTransport,
-    httpx_env_proxy_mounts,
-    proxy_allows_remote_dns,
+    ProxyRoutes,
     resolve_url_target,
     validate_url_target,
 )
@@ -301,7 +300,7 @@ def _is_session_terminated(exc: BaseException) -> bool:
     )
 
 
-async def _probe_http_url(url: str, timeout: float = 3.0, *, proxy: str | None = None) -> bool:
+async def _probe_http_url(url: str, timeout: float = 3.0, *, routes: ProxyRoutes | None = None) -> bool:
     """Quick TCP probe to check if an HTTP MCP server is reachable.
 
     Avoids entering ``streamable_http_client`` / ``sse_client`` when the port is
@@ -314,7 +313,7 @@ async def _probe_http_url(url: str, timeout: float = 3.0, *, proxy: str | None =
     port = parsed.port
     if not port:
         port = 443 if parsed.scheme == "https" else 80
-    proxied = proxy_allows_remote_dns(url, use_shared_proxy=bool(proxy))
+    proxied = (routes or ProxyRoutes()).proxy_for(url) is not None
     ok, _, resolved_ips = await asyncio.to_thread(resolve_url_target, url, trust_remote_dns=proxied)
     if not ok:
         return False
@@ -354,23 +353,12 @@ def _redact_url(url: str) -> str:
         return "<redacted-url>"
 
 
-def _pinned_transport_kwargs(proxy: str | None = None) -> dict[str, Any]:
-    if proxy:
-        return {"transport": httpx.AsyncHTTPTransport(proxy=proxy), "trust_env": False}
-    kwargs: dict[str, Any] = {"transport": PinnedDNSAsyncTransport()}
-    mounts = httpx_env_proxy_mounts()
-    if mounts:
-        kwargs["mounts"] = mounts
-    return kwargs
+def _validate_mcp_url(url: str, routes: ProxyRoutes) -> tuple[bool, str]:
+    return validate_url_target(url, trust_remote_dns=routes.proxy_for(url) is not None)
 
 
-def _validate_mcp_url(url: str, use_shared_proxy: bool) -> tuple[bool, str]:
-    proxied = proxy_allows_remote_dns(url, use_shared_proxy=use_shared_proxy)
-    return validate_url_target(url, trust_remote_dns=proxied)
-
-
-async def _validate_mcp_request_url(request: httpx.Request, *, use_shared_proxy: bool = False) -> None:
-    ok, error = await asyncio.to_thread(_validate_mcp_url, str(request.url), use_shared_proxy)
+async def _validate_mcp_request_url(request: httpx.Request, *, routes: ProxyRoutes) -> None:
+    ok, error = await asyncio.to_thread(_validate_mcp_url, str(request.url), routes)
     if not ok:
         raise httpx.RequestError(
             f"Blocked unsafe MCP URL {_redact_url(str(request.url))} ({error})",
@@ -1080,9 +1068,10 @@ async def connect_mcp_servers(
                 raise ValueError("The shared proxy is available for HTTP and SSE MCP connections")
             proxy = (network or NetworkConfig()).resolve_proxy(cfg.use_proxy)
             selected_proxies[name] = proxy
-            check_request = partial(_validate_mcp_request_url, use_shared_proxy=bool(proxy))
+            routes = ProxyRoutes(proxy)
+            check_request = partial(_validate_mcp_request_url, routes=routes)
             if transport_type in {"sse", "streamableHttp"}:
-                ok, error = await asyncio.to_thread(_validate_mcp_url, cfg.url, bool(proxy))
+                ok, error = await asyncio.to_thread(_validate_mcp_url, cfg.url, routes)
                 if not ok:
                     logger.warning(
                         "MCP server '{}': blocked unsafe URL {} ({})",
@@ -1130,7 +1119,7 @@ async def connect_mcp_servers(
                 )
                 read, write = await server_stack.enter_async_context(stdio_client(params))
             elif transport_type == "sse":
-                if not await _probe_http_url(cfg.url, proxy=proxy):
+                if not await _probe_http_url(cfg.url, routes=routes):
                     logger.warning("MCP server '{}': {} unreachable, skipping", name, _redact_url(cfg.url))
                     return None
 
@@ -1150,7 +1139,7 @@ async def connect_mcp_servers(
                         follow_redirects=True,
                         timeout=timeout,
                         auth=auth,
-                        **_pinned_transport_kwargs(proxy),
+                        transport=routes.transport(PinnedDNSAsyncTransport()),
                     )
 
                 sse_kwargs: dict[str, Any] = {
@@ -1162,7 +1151,7 @@ async def connect_mcp_servers(
                     sse_client(cfg.url, **sse_kwargs)
                 )
             elif transport_type == "streamableHttp":
-                if not await _probe_http_url(cfg.url, proxy=proxy):
+                if not await _probe_http_url(cfg.url, routes=routes):
                     logger.warning("MCP server '{}': {} unreachable, skipping", name, _redact_url(cfg.url))
                     return None
 
@@ -1177,7 +1166,7 @@ async def connect_mcp_servers(
                         connect=10.0,
                         read=max(_HTTP_READ_TIMEOUT, cfg.tool_timeout),
                     ),
-                    **_pinned_transport_kwargs(proxy),
+                    "transport": routes.transport(PinnedDNSAsyncTransport()),
                 }
                 if oauth_auth is not None:
                     http_client_kwargs["auth"] = oauth_auth

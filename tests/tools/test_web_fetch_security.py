@@ -202,6 +202,18 @@ async def test_web_fetch_rechecks_no_proxy_on_redirects(monkeypatch, shared_prox
     proxy_host = "shared.example" if shared_proxy else "env.example"
     assert routes == [("other.example", proxy_host), ("sub.example.com", "direct")] * 2
 
+    for rule, url, expected in (
+        (".example.com", "https://example.com/page", "direct"),
+        (".example.com", "https://notexample.com/page", proxy_host),
+        ("example.com:443", "https://example.com/page", "direct"),
+        ("example.com:443", "https://example.com:443/page", "direct"),
+        ("example.com:443", "https://example.com:8443/page", proxy_host),
+    ):
+        routes.clear()
+        monkeypatch.setenv("NO_PROXY", rule)
+        await tool.execute(url=url)
+        assert routes == [(httpx.URL(url).host, expected)] * 2, (rule, url)
+
     routes.clear()
     monkeypatch.setenv("NO_PROXY", "*")
     await tool.execute(url="https://other.example/page")

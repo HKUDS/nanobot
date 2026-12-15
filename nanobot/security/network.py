@@ -4,10 +4,10 @@ import asyncio
 import ipaddress
 import re
 import socket
-from contextlib import contextmanager, suppress
+from contextlib import AsyncExitStack, contextmanager, suppress
 from typing import Any, cast
-from urllib.parse import urlparse
-from urllib.request import getproxies, proxy_bypass
+from urllib.parse import urlparse, urlsplit
+from urllib.request import getproxies
 
 import httpx
 
@@ -186,75 +186,90 @@ def validate_url_target(url: str, *, allow_loopback: bool = False, trust_remote_
     return ok, error
 
 
-def proxy_allows_remote_dns(url: str, *, use_shared_proxy: bool = False) -> bool:
-    """Prefer the selected shared proxy, otherwise check the environment for this URL.
-
-    Direct mounts, including web NO_PROXY exclusions, still require pinned local DNS.
-    """
-    if use_shared_proxy:
+def _matches_no_proxy(url: httpx.URL, entry: str) -> bool:
+    # HTTPX strips default ports, including explicit :80 and :443.
+    port = url.port if url.port is not None else (443 if url.scheme == "https" else 80)
+    host = url.host.rstrip(".")
+    if entry == "*" or entry == host:
         return True
     try:
-        parsed = urlparse(url)
-        port = parsed.port
+        rule = urlsplit(entry if "://" in entry else f"//{entry}")
+        if rule.scheme not in ("", "all", url.scheme) or rule.port not in (None, port):
+            return False
     except ValueError:
         return False
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+    if not rule.hostname or rule.path not in ("", "/"):
         return False
-
-    proxies = getproxies()
-    proxy_url = proxies.get(parsed.scheme) or proxies.get("all")
-    if not proxy_url:
+    domain = rule.hostname.strip(".")
+    if domain.startswith("*."):
+        return host.endswith(domain[1:])
+    if host == domain:
+        return True
+    if rule.scheme or not host.endswith(f".{domain}"):
         return False
-
-    host = parsed.hostname
-    if port is not None:
-        host = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
-    return not proxy_bypass(host)
-
-
-def httpx_env_proxy_mounts(
-    *, shared_proxy: str | None = None,
-) -> dict[str, httpx.AsyncBaseTransport | None]:
-    """A shared proxy replaces environment proxies, but not NO_PROXY exclusions."""
-    proxies = getproxies()
-    no_proxy = proxies.get("no", "")
-    if no_proxy.strip() == "*":
-        return {}
-    if shared_proxy:
-        proxies = {"all": shared_proxy}
-
-    mounts: dict[str, httpx.AsyncBaseTransport | None] = {}
-    for scheme in ("http", "https", "all"):
-        proxy_url = proxies.get(scheme)
-        if proxy_url:
-            if "://" not in proxy_url:
-                proxy_url = f"http://{proxy_url}"
-            mounts[f"{scheme}://"] = httpx.AsyncHTTPTransport(proxy=httpx.Proxy(proxy_url))
-
-    if not mounts:
-        return {}
-
-    for entry in no_proxy.split(","):
-        pattern = _no_proxy_mount_pattern(entry.strip())
-        if pattern:
-            mounts[pattern] = None
-    return mounts
-
-
-def _no_proxy_mount_pattern(hostname: str) -> str | None:
-    if not hostname:
-        return None
-    if "://" in hostname:
-        return hostname
-
-    unbracketed = hostname.strip("[]")
+    # Domain suffixes must not match part of an IP literal.
     with suppress(ValueError):
-        addr = ipaddress.ip_address(unbracketed)
-        return f"all://[{addr}]" if addr.version == 6 else f"all://{addr}"
+        ipaddress.ip_address(host)
+        return False
+    return True
 
-    if hostname.lower() == "localhost":
-        return "all://localhost"
-    return f"all://*{hostname}"
+
+class ProxyRoutes:
+    """One snapshot for URL validation, connection probes and each HTTP request."""
+
+    def __init__(self, shared_proxy: str | None = None) -> None:
+        env = getproxies()
+        self.exclusions = tuple(item.strip().lower() for item in env.get("no", "").split(",") if item.strip())
+        self._proxies: dict[str, str] = {}
+        if "*" in self.exclusions:
+            return
+        for scheme in ("http", "https"):
+            proxy = shared_proxy or env.get(scheme) or env.get("all")
+            if proxy:
+                self._proxies[scheme] = proxy if "://" in proxy else f"http://{proxy}"
+
+    def proxy_for(self, url: str | httpx.URL) -> str | None:
+        try:
+            target = httpx.URL(url) if isinstance(url, str) else url
+        except httpx.InvalidURL:
+            return None
+        proxy = self._proxies.get(target.scheme)
+        if not proxy or not target.host or any(_matches_no_proxy(target, rule) for rule in self.exclusions):
+            return None
+        return proxy
+
+    def transport(self, direct: httpx.AsyncBaseTransport | None = None, **options: Any) -> httpx.AsyncBaseTransport:
+        if direct is None:
+            direct = httpx.AsyncHTTPTransport(**options)
+        if not self._proxies:
+            return direct
+        proxies = {
+            url: httpx.AsyncHTTPTransport(proxy=httpx.Proxy(url), **options)
+            for url in set(self._proxies.values())
+        }
+        return _RoutedTransport(self, direct, proxies)
+
+
+class _RoutedTransport(httpx.AsyncBaseTransport):
+    """Route each hop without letting HTTPX re-interpret NO_PROXY or retry directly."""
+
+    def __init__(
+        self, routes: ProxyRoutes, direct: httpx.AsyncBaseTransport, proxies: dict[str, httpx.AsyncHTTPTransport],
+    ) -> None:
+        self._routes = routes
+        self._direct = direct
+        self._proxies = proxies
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        proxy = self._routes.proxy_for(request.url)
+        transport = self._proxies[proxy] if proxy else self._direct
+        return await transport.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        async with AsyncExitStack() as stack:
+            stack.push_async_callback(self._direct.aclose)
+            for transport in self._proxies.values():
+                stack.push_async_callback(transport.aclose)
 
 
 @contextmanager
