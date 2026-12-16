@@ -108,6 +108,7 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
     # New or cross-domain paths require every job.
     for path in (
         "new-domain/source.txt",
+        "desktop/installer/setup.nsi",
         ".github/workflows/publish-index.yml",
         "uv.lock",
         "tests/webui/fixtures/new-contract.json",
@@ -120,8 +121,11 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
     assert selected(union) == {"python", "docker", "tui", "native"}
     assert len(union["paths"]) == 3
 
-    # Fixture requirements combine with other changed paths.
+    # Synthetic paths combine with other changed paths.
     fixture_cases = [
+        (["desktop/README.md", "desktop/docs/setup.md"], set()),
+        (["desktop/src/host.py"], {"python", "webui"}),
+        (["desktop/tests/host.py", "tui/src/composer/textarea.ts"], {"python", "webui", "tui"}),
         (["tests/webui/fixtures/runtime-config-keys.json", "tests/session/fixtures/sqlite_v1.sql"],
          {"python", "webui"}),
         (["tests/webui/fixtures/runtime-config-keys.json", "nanobot/webui/settings_runtime.py",
