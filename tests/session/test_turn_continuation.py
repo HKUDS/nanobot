@@ -107,6 +107,19 @@ def test_save_skip_unchanged_for_standalone_current_message():
     ) == 2
 
 
+async def test_failure_without_an_active_goal_does_not_rewrite_the_session(tmp_path):
+    sessions = SessionManager(tmp_path)
+    try:
+        session = await sessions.state.get("cli:test")
+        request = RequestContext(
+            channel="cli", chat_id="test", session_key=session.key, session_generation=session.generation,
+        )
+        await GoalExecutionPolicy(sessions.state).finish(request, "error")
+        assert (await sessions.state.read_header(session.key)).revision == session.revision
+    finally:
+        await sessions.state.aclose()
+
+
 @pytest.mark.parametrize("operation", ["reset", "delete"])
 async def test_failure_settlement_cannot_block_a_replaced_generation(tmp_path, operation):
     sessions = SessionManager(tmp_path)

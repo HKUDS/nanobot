@@ -6,6 +6,7 @@ import pytest
 from agent.session_helpers import make_agent_loop
 
 from nanobot.agent.context import TranscriptInput
+from nanobot.agent.execution_policy import ExecutionPolicy
 from nanobot.agent.hook import SDKCaptureHook
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.message import MessageTool
@@ -88,8 +89,11 @@ class TestMessageToolSuppressLogic:
         assert result is not None and result.content == "Sales fell 20%."
 
     @pytest.mark.parametrize("streaming", [False, True])
-    @pytest.mark.parametrize("answer", ["Report", "Repo", "Report ready. Sales fell 20%.", "Sales fell 20%."])
-    async def test_only_exact_echo_is_suppressed(self, tmp_path, streaming, answer):
+    @pytest.mark.parametrize(("answer", "finish"), [
+        ("Report", "stop"), ("Repo", "stop"), ("Report ready. Sales fell 20%.", "stop"),
+        ("Sales fell 20%.", "stop"), ("Report", "content_filter"),
+    ])
+    async def test_only_exact_echo_is_suppressed(self, tmp_path, streaming, answer, finish):
         loop = _make_loop(tmp_path)
         call = ToolCallRequest(id="send", name="message", arguments={"content": "Report"})
 
@@ -99,7 +103,7 @@ class TestMessageToolSuppressLogic:
             if on_content_delta:
                 for chunk in (answer[:3], answer[3:6], answer[6:]):
                     await on_content_delta(chunk)
-            return LLMResponse(content=answer)
+            return LLMResponse(content=answer, finish_reason=finish)
 
         loop.provider.chat_stream_with_retry = reply
         msg = InboundMessage("telegram", "user", "123", "Analyze", metadata={"_wants_stream": streaming})
@@ -180,7 +184,7 @@ class TestMessageToolSuppressLogic:
 
     async def test_goal_milestone_does_not_suppress_the_continued_goal_report(self, tmp_path):
         loop = _make_loop(tmp_path)
-        loop.execution_policy = MagicMock()
+        loop.execution_policy = MagicMock(spec=ExecutionPolicy)
         scope = loop.execution_policy.scope.return_value.__enter__.return_value
         scope.continuation_prompt = AsyncMock(side_effect=["Continue the goal", None])
         send = AsyncMock()

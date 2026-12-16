@@ -103,6 +103,26 @@ async def test_exception_blocks_but_cancellation_keeps_goal_active(goal_loop, er
         assert goal["status"] == "active"
 
 
+async def test_stop_during_provider_cleanup_does_not_block_goal(goal_loop):
+    loop, provider, key = goal_loop
+    started = asyncio.Event()
+
+    async def respond(**kwargs):
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            raise OSError("stream closed during cancellation")
+
+    provider.chat_stream_with_retry = respond
+    turn = asyncio.create_task(loop.process_direct("Continue", session_key=key))
+    await asyncio.wait_for(started.wait(), 5)
+    turn.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await turn
+    assert (await loop.sessions.state.read_header(key)).metadata[GOAL_STATE_KEY]["status"] == "active"
+
+
 async def test_successful_recovery_keeps_goal_active_until_model_closes_it(goal_loop):
     loop, provider, key = goal_loop
     changes = []
@@ -147,9 +167,14 @@ async def test_failure_cannot_overwrite_a_goal_closed_during_execution(goal_loop
     assert goal["recap"] == "Closed by another control action."
 
 
-async def test_prompt_build_failure_blocks_goal_before_the_first_model_call(goal_loop, monkeypatch):
+@pytest.mark.parametrize("stage", ["workspace", "build"])
+async def test_prompt_build_failure_blocks_goal_before_the_first_model_call(goal_loop, monkeypatch, stage):
     loop, provider, key = goal_loop
-    monkeypatch.setattr(loop, "_build_turn", AsyncMock(side_effect=RuntimeError("synthetic prompt failure")))
+    failure = AsyncMock(side_effect=RuntimeError("synthetic prompt failure"))
+    if stage == "workspace":
+        monkeypatch.setattr(loop.runner, "prepare_prompt", failure)
+    else:
+        monkeypatch.setattr(loop, "_build_turn", failure)
     with pytest.raises(RuntimeError, match="synthetic prompt failure"):
         await loop.process_direct("Continue", session_key=key)
     goal = (await loop.sessions.state.read_header(key)).metadata[GOAL_STATE_KEY]

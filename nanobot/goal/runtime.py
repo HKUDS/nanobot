@@ -27,7 +27,6 @@ _FAILURE_RECAPS = {
     "empty_final_response": "The model returned no answer after recovery attempts were exhausted.",
     "refusal": "The model refused the request.",
     "content_filter": "The model request was stopped by a content filter.",
-    "tool_error": "Execution stopped after a terminal tool error.",
     "exception": "Execution stopped because of an unexpected runtime error.",
 }
 
@@ -83,17 +82,16 @@ class GoalExecutionPolicy:
         ):
             return
 
-        def block(metadata: dict[str, Any]) -> bool:
+        def block(metadata: dict[str, Any]) -> None:
             goal = read_goal_state(metadata)
             if goal is None or goal.get("status") != "active":
-                return False
+                raise SessionConflictError("no active goal to block")
             metadata[GOAL_STATE_KEY] = {
                 **goal, "status": "blocked", "ended_at": datetime.now().isoformat(),
                 "blocked_reason": stop_reason, "recap": recap,
             }
             if error_kind is not None:
                 metadata[GOAL_STATE_KEY]["failure_error_kind"] = error_kind
-            return True
 
         context = RuntimeEventContext(
             channel=request.channel, chat_id=request.chat_id,
@@ -102,14 +100,14 @@ class GoalExecutionPolicy:
         )
 
         async def commit_and_publish() -> None:
-            changed, metadata = await self._state.mutate_metadata(
-                context.session_key, block, expected_generation=context.session_generation,
-            )
-            if changed and self._bus is not None:
+            try:
+                _, metadata = await self._state.mutate_metadata(
+                    context.session_key, block, expected_generation=context.session_generation,
+                )
+            except SessionConflictError:
+                # Leave the revision untouched unless this generation still has active work.
+                return
+            if self._bus is not None:
                 await self._bus.publish(GoalStateChanged(context=context, session_metadata=metadata))
 
-        try:
-            await shield_and_drain(commit_and_publish())
-        except SessionConflictError:
-            # Reset/delete retired this execution; its failure belongs to the old generation.
-            return
+        await shield_and_drain(commit_and_publish())

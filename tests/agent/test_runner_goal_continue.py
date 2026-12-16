@@ -87,6 +87,10 @@ async def test_continuation_extends_budget_without_reset(run_spec):
     ("stop", "All goal work is complete.", "completed", None),
     (None, None, "max_iterations", None),
     ("error", "Provider unavailable.", "error", "server"),
+    ("refusal", "Request declined.", "refusal", None),
+    ("content_filter", "Request filtered.", "content_filter", None),
+    ("refusal", None, "refusal", "empty_final_response"),
+    ("length", "Partial report", "length", None),
     ("length", None, "empty_final_response", "empty_final_response_length"),
     ("stop", None, "empty_final_response", "empty_final_response"),
 ])
@@ -139,7 +143,7 @@ async def test_goal_closing_after_tool_overrun_gets_bounded_finalization(run_spe
     assert result.tools_used == ["work"] * tool_rounds
     assert result.stop_reason == expected_stop
     assert result.failure_error_kind == failure_kind
-    if expected_stop == "empty_final_response":
+    if failure_kind in {"empty_final_response", "empty_final_response_length"}:
         assert result.error == expected_stop
         assert result.final_content is None
         assert result.messages[-1]["role"] == "tool"
@@ -150,7 +154,9 @@ async def test_goal_closing_after_tool_overrun_gets_bounded_finalization(run_spe
     else:
         assert result.final_content == (content if finalize else "limit reached")
         assert result.messages[-1]["content"] == result.final_content
-    assert result.pending_stream_content == (content if expected_stop == "completed" else None)
+    assert result.pending_stream_content == (content if failure_kind is None else None)
+    if expected_stop in {"refusal", "content_filter", "length"}:
+        assert result.error == expected_stop
     assert run_spec.runtime.provider.chat_stream_with_retry.await_count == tool_rounds + int(finalize)
     assert run_spec.continuation_callback.await_count == tool_rounds
     assert result.usage.request_count == tool_rounds + int(finalize)

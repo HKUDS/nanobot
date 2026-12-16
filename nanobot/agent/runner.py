@@ -66,6 +66,8 @@ from nanobot.utils.runtime import (
     repeated_command_notice,
 )
 
+_TERMINAL_FINISH_REASONS = frozenset({"length", "refusal", "content_filter"})
+
 
 def _internal_continuation(content: str) -> dict[str, Any]:
     return {"role": "user", "content": content, HIDDEN_HISTORY_META: {"kind": "internal_continuation"}}
@@ -993,14 +995,12 @@ class AgentRunner:
                     continue
                 failure_error_kind = kind
                 break
-            if response.finish_reason in {"length", "refusal", "content_filter"}:
-                stop_reason = response.finish_reason
-                error = stop_reason
+            if response.finish_reason in _TERMINAL_FINISH_REASONS:
+                stop_reason = error = response.finish_reason
             if is_blank_text(clean) and not has_answer:
                 final_content = None
                 if error is None:
-                    stop_reason = "empty_final_response"
-                    error = stop_reason
+                    stop_reason = error = "empty_final_response"
                 context.final_content = None
                 context.error = error
                 context.stop_reason = stop_reason
@@ -1042,16 +1042,19 @@ class AgentRunner:
                         round_usages=round_usages,
                     )
                     if goal_overrun:
-                        failure_error_kind = finalization_failure
+                        pending_stream_content = terminal_content
                         if finalization_failure is None:
                             stop_reason = "completed"
-                            pending_stream_content = terminal_content
+                        elif finalization_failure in _TERMINAL_FINISH_REASONS:
+                            stop_reason = error = finalization_failure
+                            if terminal_content is None:
+                                failure_error_kind = "empty_final_response"
                         elif finalization_failure in {"empty_final_response", "empty_final_response_length"}:
-                            stop_reason = "empty_final_response"
-                            error = stop_reason
+                            stop_reason = error = "empty_final_response"
+                            failure_error_kind = finalization_failure
                         else:
                             stop_reason = "error"
-                            error = finalization_failure
+                            error = failure_error_kind = finalization_failure
                             self._append_model_error_placeholder(messages)
                 # A child with no handoff keeps its existing partial findings.
                 if not handoff and stop_reason == "max_iterations" and terminal_content is None:
@@ -1080,8 +1083,9 @@ class AgentRunner:
             failure_error_kind=failure_error_kind,
             tool_events=tool_events,
             had_injections=had_injections,
-            reply_delivered=stop_reason == "completed" and bool(sent_texts) and (
-                is_blank_text(final_content) or (final_content or "").strip() in sent_texts
+            reply_delivered=bool(sent_texts) and (
+                (stop_reason == "completed" and is_blank_text(final_content))
+                or (final_content or "").strip() in sent_texts
             ),
             pending_stream_content=pending_stream_content,
             provider_state=conversation_state.finish(messages),
@@ -1562,7 +1566,10 @@ class AgentRunner:
             )
             clean = hook.finalize_content(context, response.content)
             if not is_blank_text(clean):
-                return clean, usage, None
+                reason = response.finish_reason if response.finish_reason in _TERMINAL_FINISH_REASONS else None
+                return clean, usage, reason
+            if response.finish_reason in {"refusal", "content_filter"}:
+                return None, usage, response.finish_reason
             if (
                 attempt == 0
                 and spec.finalize_on_max_iterations != "handoff"

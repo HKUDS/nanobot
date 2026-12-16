@@ -701,6 +701,7 @@ async def test_real_gateway_goal_single_run_and_stop(tmp_path: Path, ending: str
                 else:
                     assert number == 21
                     assert "What is the status?" in str(payload["messages"])
+                    assert "Blocked: The model reached its output limit" in str(payload["messages"])
                     text, reason = "The goal is blocked.", "stop"
             elif stop_during_checkpoint:
                 assert number == 17
