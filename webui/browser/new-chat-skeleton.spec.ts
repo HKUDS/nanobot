@@ -54,13 +54,15 @@ test("aligns the startup body with the real welcome mark and composer across vie
           })).toHaveClass("sr-only");
           await expect(page.getByTestId("thread-welcome-mark").locator(".thread-welcome-mark__focus")).toHaveCSS("mask-image", /nanobot_mark_outline\.svg/);
           await expect(page.getByTestId("thread-welcome-mark").locator(".thread-welcome-mark__fill")).toHaveCSS("background-image", /nanobot_mark\.svg/);
-          await expect(page.getByTestId("thread-welcome-mark").locator(".thread-welcome-mark__fill")).toHaveCSS("filter", "grayscale(1)");
+          await expect(page.getByTestId("thread-welcome-mark").locator(".thread-welcome-mark__fill")).toHaveCSS("filter", /grayscale\(1\).*drop-shadow/);
           expect(Math.abs(loaded.mark.x + loaded.mark.width / 2 - loaded.composer.x - loaded.composer.width / 2)).toBeLessThanOrEqual(1);
-          expect(loaded.mark.y).toBeLessThan(loaded.composer.y);
+          expect(loaded.mark.width).toBeLessThanOrEqual(136);
+          // The nose ends 80% down the mark. Only the chin should sit behind the composer.
+          expect(loaded.mark.y + loaded.mark.height * 0.8).toBeLessThan(loaded.composer.y);
           expect(loaded.mark.y + loaded.mark.height).toBeGreaterThan(loaded.composer.y);
           await expect(page.getByTestId("thread-welcome-mark")).toHaveCSS("pointer-events", "none");
           await page.goto(`${url}&loading`);
-          sameBox(await box(page.locator(".startup-welcome-mark")), loaded.mark);
+          sameBox(await box(page.locator(".startup-chat-empty .thread-welcome-mark")), loaded.mark);
           sameBox(await box(page.locator(".startup-attach")), loaded.attach);
           sameBox(await box(page.locator(".startup-send")), loaded.send);
           const access = await box(page.locator(".startup-access:visible"));
