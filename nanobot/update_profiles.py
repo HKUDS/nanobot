@@ -91,6 +91,9 @@ class ProfileReceipt(BaseModel):
             raise ValueError("Profile paths must be bounded absolute paths")
         return value
 
+    def matches_file(self, path: Path) -> bool:
+        return path.stem == self.id == _profile_id(self.state_path)
+
     @property
     def health_identity(self) -> GatewayHealthIdentity:
         return GatewayHealthIdentity(self.id, self.run_id, self.version)
@@ -223,8 +226,7 @@ def inspect_profiles(environment: str) -> list[ObservedProfile]:
             if len(profiles) >= 1024 or path.is_symlink() or path.stat().st_size > 32 * 1024:
                 raise ValueError("Invalid installation profile inventory")
             receipt = ProfileReceipt.model_validate_json(read_atomic_bytes(path))
-            if (receipt.environment != str(Path(environment).resolve()) or
-                receipt.id != path.stem or receipt.id != _profile_id(receipt.state_path)):
+            if receipt.environment != str(Path(environment).resolve()) or not receipt.matches_file(path):
                 raise ValueError("Profile receipt belongs to a different installation or instance")
             profiles.append(ObservedProfile(receipt=receipt, state=_observe(receipt)))
     return profiles

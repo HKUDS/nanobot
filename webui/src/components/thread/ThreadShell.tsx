@@ -1,4 +1,5 @@
 import { useToastAttempt } from "@/hooks/useToastAttempt";
+import { useWorkspaceBrowser } from "@/hooks/useWorkspaceBrowser";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -65,8 +66,6 @@ import {
   fetchFileReferenceMetadata,
   fetchInstalledCliApps,
   fetchSettings,
-  fetchWorkspaces,
-  fetchWorkspaceDirectories,
   listSlashCommands,
   type SearchMessageTarget,
 } from "@/lib/api";
@@ -482,12 +481,7 @@ function ThreadShellContent({
     (path: string) => client.requestMutation<ProjectDirectory>("workspace.resolve_project", { path }),
     [client],
   );
-  const loadWorkspaceProjects = useCallback(() => fetchWorkspaces(getToken(), { locations: true }), [getToken]);
-  const browseWorkspaceDirectories = useCallback(
-    (path: string, query: string, showHidden: boolean, allowPartial = false) =>
-      fetchWorkspaceDirectories(getToken(), path, query, showHidden, allowPartial),
-    [getToken],
-  );
+  const { loadWorkspaceProjects, browseWorkspaceDirectories } = useWorkspaceBrowser(getToken);
   const [openingMessage, setOpeningMessage] = useState<OpeningMessage | null>(null);
   const openingAttemptRef = useRef(0);
   const booting = openingMessage !== null;

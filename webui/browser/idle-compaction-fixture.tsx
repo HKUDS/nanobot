@@ -28,6 +28,25 @@ initial.runtime_config![path] = Number(localStorage.getItem(storageKey) ?? 720);
 let persisted = initial;
 
 client.requestMutation = async <T,>(action: string, payload?: Record<string, unknown>): Promise<T> => {
+  if (action === "profile_import.preview") {
+    const base = {
+      workspace: "", latest: "2026-12-01T09:00:00", chats: 14, existing: 0, models: true,
+      skills: 0, memory: true, other: false,
+    };
+    const work = { ...base, id: "work", name: "work", path: "/profiles/work", chats: 138, skills: 3 };
+    const personal = { ...base, id: "personal", name: "personal", path: "/profiles/personal" };
+    const profiles = payload?.path ? [{ ...base, id: "custom", name: "archive", path: String(payload.path) }]
+      : document.body.dataset.sourceRemoved ? [personal] : [
+        work, personal,
+        { ...base, id: "lab", name: "research", path: "/Users/demo/Library/Application Support/nanobot (beta)/data",
+          workspace: "/Users/demo/projects/research", other: true, existing: 6 },
+      ];
+    return { profiles } as T;
+  }
+  if (action === "profile_import.apply") {
+    document.body.dataset.imported = JSON.stringify(payload);
+    return { chats: 14, models: true } as T;
+  }
   if (native && action === "settings.network_safety.update") {
     persisted = { ...persisted, advanced: { ...persisted.advanced,
       webui_allow_local_service_access: Boolean(payload?.webui_allow_local_service_access),
@@ -50,7 +69,13 @@ export function installIdleCompactionApi() {
   window.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
     if (url.origin !== location.origin || !url.pathname.startsWith("/api/")) return fetch(input, init);
+    if (url.pathname === "/api/settings" && document.body.dataset.imported) document.body.dataset.refreshed = "yes";
     const bodies: Record<string, unknown> = {
+      "/api/workspaces": { controls: {}, recent_projects: [], locations: { home: "/profiles", desktop: "/profiles/Desktop" } },
+      "/api/workspaces/directories": {
+        path: url.searchParams.get("path"), parent: "/profiles",
+        entries: [{ name: "archive", path: "/profiles/work/archive" }],
+      },
       "/api/settings": persisted,
       "/api/settings/nanobot-features": { features: [], enabled_count: 0, requires_restart: false },
     };
@@ -60,7 +85,8 @@ export function installIdleCompactionApi() {
 
 export function IdleCompactionFixture() {
   const [snapshot, setSnapshot] = useState(initial);
-  return <ClientProvider client={client} token="fixture">
+  const capabilities = new URLSearchParams(location.search).has("noImport") ? [] : ["webui.profile-import.v1"];
+  return <ClientProvider client={client} token="fixture" webuiCapabilities={capabilities}>
     <div className="flex min-h-screen flex-col">
       <div className="flex gap-3 p-2 text-xs">
         <button onClick={() => { failNext = true; }}>Fail next save</button>

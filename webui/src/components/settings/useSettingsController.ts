@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { imageGenerationFormFromPayload } from "@/components/settings/capabilities/ImageGenerationSettings";
@@ -222,6 +222,7 @@ export function useSettingsController({
     setError(null);
   }, [applyPayload]);
 
+  const [refreshKey, reloadSettings] = useReducer((value: number) => value + 1, 0);
   useEffect(() => {
     let cancelled = false;
     const showLoading = settings === null;
@@ -246,7 +247,7 @@ export function useSettingsController({
     return () => {
       cancelled = true;
     };
-  }, [applyRefreshedSettings, client, getToken]);
+  }, [applyRefreshedSettings, client, getToken, refreshKey]);
 
   const { refreshAutomations } = useSystemSettingsEffects({
     state: systemState,
@@ -378,6 +379,7 @@ export function useSettingsController({
       featureCatalog.some((feature) => feature.name === "olostep" && feature.installed)));
 
   return {
+    reloadSettings,
     modelState,
     modelActions,
     capabilityState,

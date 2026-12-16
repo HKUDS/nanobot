@@ -1062,6 +1062,40 @@ class SessionState:
             write=False, barrier=False,
         )
 
+    async def import_conversations(self, source: SqliteSessionStore, keys: Mapping[str, str]) -> int:
+        """Copy a staged snapshot into fresh generations, never replacing a live session."""
+        def copy() -> int:
+            archived = set(source.archived_keys())
+            added = 0
+            for old, new in keys.items():
+                if self._store.read_version(new) is not None or self.peek_identity(new) is not None:
+                    continue
+                session = source.load(old)
+                if session is None:
+                    raise ValueError("Missing source conversation")
+                current = self._store.read_version(old)
+                if current and current[0] == session.generation:
+                    continue
+                # Do not inherit permissions, provider state, handles, or in-flight work.
+                title = session.metadata.get("title")
+                target = Session(
+                    key=new, messages=session.messages, created_at=session.created_at, updated_at=session.updated_at,
+                    metadata={"title": title} if isinstance(title, str) else {},
+                    last_consolidated=session.last_consolidated,
+                )
+                self._store.save(target)
+                facts = source.project_history(old, HistoryReader.all_facts)
+                if facts:
+                    self._store.append_history(new, facts, expected_generation=target.generation)
+                if old in archived:
+                    self._store.set_archived([new], True)
+                added += 1
+            return added
+
+        return await self._execute(
+            None, lambda: source.run_read(lambda: self._store.run_write(copy)), operation_name="import_conversations",
+        )
+
     async def import_archives(self, keys: Sequence[str]) -> list[str]:
         values = list(keys)
         imported = await self._execute(

@@ -265,6 +265,30 @@ class SqliteSessionStore:
             if owned:
                 connection.close()
 
+    def inspect_import(self, snapshot: SqliteSessionStore | None = None) -> list[sqlite3.Row]:
+        """Inspect a foreign database without initializing it. Stage the same WAL snapshot on request."""
+        sidecars = [Path(str(self.path) + suffix) for suffix in ("-wal", "-shm", "-journal")]
+        if any(path.is_symlink() for path in [self.path, *sidecars]) or not self.path.is_file():
+            raise ValueError("Invalid session database")
+        # A clean, closed WAL database must not acquire new sidecars during discovery.
+        options = "mode=ro" if any(path.exists() for path in sidecars) else "mode=ro&immutable=1"
+        with closing(sqlite3.connect(f"{self.path.as_uri()}?{options}", uri=True, timeout=1)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN")
+            if not _schema_version(db):
+                raise ValueError("Unknown session database")
+            rows = db.execute("""
+                SELECT key, generation, revision, updated_at,
+                       json_extract(metadata, '$.session_type') AS kind,
+                       json_extract(metadata, '$._webui_preset_draft') AS draft
+                FROM sessions ORDER BY key
+            """).fetchall()
+            if snapshot is not None:
+                with closing(sqlite3.connect(snapshot.path)) as target:
+                    db.backup(target)
+                snapshot.initialize()
+            return rows
+
     def initialize(self) -> None:
         """Initialize or upgrade the SQLite schema."""
         # WAL is persistent and must be enabled outside a transaction.
