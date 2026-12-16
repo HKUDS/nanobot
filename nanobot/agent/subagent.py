@@ -10,10 +10,11 @@ from typing import Any, Literal, TypedDict, cast
 from loguru import logger
 
 from nanobot.agent.tools.context import BACKGROUND_CHECK_META
+from nanobot.bus.delivery import DELIVERY_RUN_META
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
-from nanobot.channels.notification_routes import TurnRoute
+from nanobot.channels.notification_routes import TurnRoute, notification_metadata
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.schema import AgentDefaults
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY, WorkspaceScope
@@ -301,9 +302,13 @@ class SubagentService:
         )
 
     async def run_background_check(
-        self, task: str, *, parent_key: str, route: TurnRoute,
+        self, task: str, *, parent_key: str, origin: tuple[str, str, Mapping[str, Any]], run_id: str,
     ) -> BackgroundCheckResult:
         """Wait for the check and its optional enqueue, never for the parent's reply."""
+        channel, chat_id, source = origin
+        metadata = notification_metadata(channel, source)
+        metadata[DELIVERY_RUN_META] = run_id
+        route = TurnRoute(channel, chat_id, metadata)
         entry = await self._start(task, parent_key=parent_key, check_route=route)
         return BackgroundCheckResult(entry.session_key, await self._wait(entry))
 

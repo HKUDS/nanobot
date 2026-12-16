@@ -7,6 +7,7 @@ from agent.session_helpers import make_agent_loop
 
 from nanobot.agent.tools.context import RequestContext, current_request_context, request_context
 from nanobot.agent.tools.cron import CronTool
+from nanobot.bus.delivery import DELIVERY_RUN_META
 from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import Config
 from nanobot.cron.binding import CronBinding, binding_revision
@@ -266,6 +267,7 @@ async def test_background_cron_only_reports_actionable_owned_results(tmp_path, c
                 await agent.subagents.promote(child["task_id"], parent)
             notice = await bus.consume_inbound()
             assert notice.metadata["injected_event"] == "subagent_result"
+            assert notice.metadata[DELIVERY_RUN_META] == result.run_id
             assert notice.metadata["subagent_session_key"] == child["session_key"]
             await agent._dispatch_inbound(notice)
             async with asyncio.timeout(5):

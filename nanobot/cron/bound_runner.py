@@ -10,7 +10,6 @@ from nanobot.agent.automation_turns import AutomationTurnError
 from nanobot.agent.subagent import SubagentControlError, SubagentService
 from nanobot.bus.delivery import DELIVERY_RUN_META
 from nanobot.bus.events import InboundMessage, OutboundMessage
-from nanobot.channels.notification_routes import TurnRoute, notification_metadata
 from nanobot.cron.session_delivery import origin_delivery_context
 from nanobot.cron.session_turns import CRON_DEFER_UNTIL_IDLE_META, CRON_TRIGGER_META
 from nanobot.cron.types import CronJob, CronRunResult
@@ -102,11 +101,8 @@ async def run_bound_cron_job(
 
     try:
         if job.payload.background:
-            channel, chat_id, origin = origin_delivery_context(job)
-            metadata = notification_metadata(channel, origin)
-            metadata[DELIVERY_RUN_META] = run_id
             check = await agent.subagents.run_background_check(
-                prompt, parent_key=session_key, route=TurnRoute(channel, chat_id, metadata),
+                prompt, parent_key=session_key, origin=origin_delivery_context(job), run_id=run_id,
             )
             run_record_base["check_session_key"] = check.session_key
             response = check.content
