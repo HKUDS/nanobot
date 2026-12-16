@@ -42,6 +42,20 @@ def _active_instructions(content: str) -> str | None:
     return None
 
 
+async def try_import_heartbeat_task(
+    config: Config, config_path: Path, cron: CronService, sessions: SessionManager,
+) -> None:
+    """A failed optional import must not prevent other gateway services from starting."""
+    try:
+        await import_heartbeat_task(config, config_path, cron, sessions)
+    except Exception as exc:
+        # Keep the old opt-out and run history for retry without running the legacy job.
+        cron.suspend_system_job("heartbeat")
+        logger.warning(
+            "Heartbeat import failed ({}). Continuing startup; retrying on next gateway start.", exc,
+        )
+
+
 async def import_heartbeat_task(
     config: Config, config_path: Path, cron: CronService, sessions: SessionManager,
 ) -> None:

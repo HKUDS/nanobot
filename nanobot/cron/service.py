@@ -214,6 +214,7 @@ class CronService:
         self._running = False
         self._active_executions = 0
         self._store_dirty = False
+        self._suspended_system_jobs: set[str] = set()
         self.max_sleep_ms = max_sleep_ms
 
     def _should_persist_store(self) -> bool:
@@ -405,6 +406,15 @@ class CronService:
             self._timer_task.cancel()
             self._timer_task = None
 
+    def suspend_system_job(self, job_id: str) -> None:
+        """Keep a retired system job on disk but inert for this gateway instance."""
+        self._suspended_system_jobs.add(job_id)
+
+    def _can_run(self, job: CronJob, *, force: bool = False) -> bool:
+        if job.payload.kind == "system_event" and job.id in self._suspended_system_jobs:
+            return False
+        return job.enabled or force
+
     def _recompute_next_runs(self) -> None:
         if not self._store:
             return
@@ -412,7 +422,7 @@ class CronService:
         for job in self._store.jobs:
             if self._enforce_agent_binding(job):
                 continue
-            if job.enabled:
+            if self._can_run(job):
                 job.state.next_run_at_ms = _resume_next_run(
                     job.schedule, job.state.next_run_at_ms, now
                 )
@@ -421,7 +431,7 @@ class CronService:
         if not self._store:
             return None
         times = [j.state.next_run_at_ms for j in self._store.jobs
-                 if j.enabled and j.state.next_run_at_ms]
+                 if self._can_run(j) and j.state.next_run_at_ms]
         return min(times) if times else None
 
     def _arm_timer(self) -> None:
@@ -474,7 +484,7 @@ class CronService:
             now = _now_ms()
             due_jobs = [
                 j for j in store.jobs
-                if j.enabled and j.state.next_run_at_ms and now >= j.state.next_run_at_ms
+                if self._can_run(j) and j.state.next_run_at_ms and now >= j.state.next_run_at_ms
             ]
 
             for candidate in due_jobs:
@@ -482,7 +492,7 @@ class CronService:
                 job = self.get_job(candidate.id)
                 if (
                     job is None
-                    or not job.enabled
+                    or not self._can_run(job)
                     or not job.state.next_run_at_ms
                     or job.state.next_run_at_ms > _now_ms()
                 ):
@@ -905,7 +915,7 @@ class CronService:
                         self._enforce_agent_binding(job)
                         self._save_store()
                         return False
-                    if not force and not job.enabled:
+                    if not self._can_run(job, force=force):
                         return False
                     await self._execute_job(job)
                     self._save_store()

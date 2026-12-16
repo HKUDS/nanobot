@@ -418,7 +418,7 @@ def _run_claimed_gateway(
     from nanobot.agent.turn_delivery import TurnDeliveryFactory
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.manager import ChannelManager
-    from nanobot.cli.legacy_heartbeat import import_heartbeat_task
+    from nanobot.cli.legacy_heartbeat import try_import_heartbeat_task
     from nanobot.config.watcher import watch_config_file
     from nanobot.cron.bound_runner import run_bound_cron_job
     from nanobot.cron.service import CronJobSkippedError, CronService
@@ -851,7 +851,7 @@ def _run_claimed_gateway(
                 # Recovery may reconstruct queued work, but no consumer or
                 # external listener has started. Keep that work parked too.
                 startup_gate.enter_context(bus.admission.pause_before_start())
-            await import_heartbeat_task(config, Path(config_path), cron, session_manager)
+            await try_import_heartbeat_task(config, Path(config_path), cron, session_manager)
             cron_job_count = cast(int, cron.status()["jobs"])
             if cron_job_count > 0:
                 console.print(f"[green]✓[/green] Cron: {cron_job_count} scheduled jobs")

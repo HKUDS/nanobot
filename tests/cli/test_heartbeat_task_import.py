@@ -212,3 +212,45 @@ async def test_ambiguous_sources_stop_import_without_losing_either(workspace):
     await import_heartbeat_task(config, path, cron, sessions)
     job, = cron.list_jobs()
     assert job.payload.message == "- First task"
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_failed_heartbeat_import_does_not_block_cron_and_retries_on_restart(workspace, enabled):
+    from nanobot.cli.legacy_heartbeat import try_import_heartbeat_task
+
+    config, path, sessions = workspace
+    source = config.workspace_path / "HEARTBEAT.md"
+    source.write_bytes(b"## Active Tasks\n- \xff")
+    cron = service(config)
+    old = cron.register_system_job(legacy_job(enabled=enabled))
+    old.state.run_history.append(CronRunRecord(run_at_ms=100, status="ok"))
+    cron._save_store()
+    other = cron.add_job(
+        "heartbeat", CronSchedule(kind="every", every_ms=60_000), "Ordinary task",
+        session_key="telegram:existing", origin_channel="telegram", origin_chat_id="existing",
+    )
+    calls = []
+
+    async def run(job):
+        calls.append(job.id)
+
+    cron.on_job = run
+    await try_import_heartbeat_task(config, path, cron, sessions)
+    await cron.start()
+    try:
+        assert source.read_bytes() == b"## Active Tasks\n- \xff"
+        assert cron.status()["next_wake_at_ms"] == cron.get_job(other.id).state.next_run_at_ms
+        assert not await cron.run_job("heartbeat", force=True)
+        assert await cron.run_job(other.id)
+        assert calls == [other.id]
+    finally:
+        cron.stop()
+
+    source.write_text("- Retry me", encoding="utf-8")
+    restarted = service(config)
+    await try_import_heartbeat_task(config, path, restarted, sessions)
+    assert restarted.get_job("heartbeat") is None
+    imported, = [j for j in restarted.list_jobs(include_disabled=True) if j.id != other.id]
+    assert imported.payload.message == "- Retry me" and imported.enabled == enabled
+    assert imported.state.run_history[0].run_at_ms == 100
+    assert restarted.get_job(other.id).state.last_status == "ok"
