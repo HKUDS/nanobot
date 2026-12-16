@@ -53,6 +53,24 @@ The sections below explain what each chat platform requires and provide manual c
 >
 > Replace `<channel>` with names such as `telegram`, `slack`, `feishu`, `dingtalk`, `matrix`, `qq`, `napcat`, `weixin`, `wecom`, `msteams`, or `whatsapp_agent`. To turn a channel off later, run `nanobot plugins disable <channel>`. nanobot keeps the saved settings, but stops loading that channel after the next restart.
 
+## Follow-up messages
+
+By default, a new message can guide an active reply (`steer`). Set `busyPolicy` to `queue` to process each request in order as a separate turn. Set `debounceMs` to combine consecutive text fragments from the same sender in the same conversation after a brief pause (0–10000 ms, default `0`, off).
+
+For example, queue requests by default and wait 800 ms for Telegram text fragments. Each channel can override either setting. Merge these fields into `config.json` and restart the gateway.
+
+```json
+{
+  "channels": {
+    "busyPolicy": "queue",
+    "telegram": { "debounceMs": 800 },
+    "websocket": { "busyPolicy": "steer" }
+  }
+}
+```
+
+Leave `debounceMs` at `0` to keep rapid requests separate. Commands, attachments and WebUI turns are not batched. `/stop` cancels the active turn and pending requests in that session.
+
 ## Manual Setup Pattern
 
 <details>

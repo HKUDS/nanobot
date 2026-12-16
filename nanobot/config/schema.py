@@ -39,7 +39,12 @@ from nanobot.providers.generation import GenerationSettings
 from nanobot.providers.model_api import ModelAPICapabilities, RequestAPI
 
 
-class ChannelsConfig(Base):
+class ChatInputPolicy(Base):
+    busy_policy: Literal["steer", "queue"] = "steer"
+    debounce_ms: int = Field(default=0, ge=0, le=10_000, strict=True)
+
+
+class ChannelsConfig(ChatInputPolicy):
     """Configuration for chat channels.
 
     Built-in and plugin channel configs are stored as extra fields (dicts).

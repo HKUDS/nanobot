@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from agent.session_helpers import make_agent_loop, visible_message
 
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent
@@ -19,6 +20,7 @@ from nanobot.channels.plugin import ChannelPlugin
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.loader import save_config
 from nanobot.config.schema import Config
+from nanobot.providers.base import LLMResponse
 from nanobot.webui.settings_apply import SettingsApplyState
 
 
@@ -102,6 +104,77 @@ def _stub_registry(monkeypatch, *plugins: ChannelPlugin) -> None:
             if enabled_names is None or name in enabled_names
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_input_policy_groups_only_adjacent_fragments_and_stop_cancels_pending(monkeypatch, tmp_path):
+    _stub_registry(monkeypatch, _plugin(_HotChannel))
+    config = Config.model_validate({"channels": {
+        "busyPolicy": "queue", "debounceMs": 0,
+        "hot": {"enabled": True, "allowFrom": ["*"], "debounceMs": 30},
+    }})
+    bus = MessageBus()
+    manager = ChannelManager(config, bus, config_path=tmp_path / "config.json")
+    channel = manager.channels["hot"]
+    try:
+        await channel._handle_message("a", "room", "review")
+        await channel._handle_message("a", "room", "these changes")
+        assert bus.inbound.empty()
+        await channel._handle_message("b", "room", "separate task")
+        first = bus.inbound.get_nowait()
+        assert first.content == "review\nthese changes"
+        assert first.sender_id == "a"
+        assert (await asyncio.wait_for(bus.consume_inbound(), 1)).content == "separate task"
+
+        await channel._handle_message("a", "room", "one", metadata={"thread_id": 1})
+        await channel._handle_message("a", "room", "two", metadata={"thread_id": 2})
+        await channel._handle_message("a", "room", "photo", media=["image.png"])
+        assert [bus.inbound.get_nowait().content for _ in range(3)] == ["one", "two", "photo"]
+
+        await channel._handle_message("a", "room", "discard")
+        await channel._handle_message("a", "room", "/stop")
+        assert bus.inbound.get_nowait().content == "/stop"
+        await channel._handle_message("a", "room", "next")
+        assert (await asyncio.wait_for(bus.consume_inbound(), 1)).content == "next"
+        assert bus.inbound.empty()
+    finally:
+        await manager.stop_all()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("override, expected", [({}, ["a", "b", "c"]), ({"busyPolicy": "steer"}, ["b\n\nc"])])
+async def test_channel_busy_policy_preserves_or_steers_running_turn(monkeypatch, tmp_path, override, expected):
+    _stub_registry(monkeypatch, _plugin(_HotChannel))
+    config = Config.model_validate({"channels": {
+        "busyPolicy": "queue", "debounceMs": 500,
+        "hot": {"enabled": True, "allowFrom": ["*"], "debounceMs": 0, **override},
+    }})
+    bus = MessageBus()
+    manager = ChannelManager(config, bus, config_path=tmp_path / "config.json")
+    channel = manager.channels["hot"]
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def reply(*, messages, **kwargs):
+        started.set()
+        await release.wait()
+        return LLMResponse(content=visible_message(messages[-1])["content"], tool_calls=[])
+
+    provider = MagicMock(aclose=AsyncMock(), chat_stream_with_retry=reply)
+    provider.get_default_model.return_value = "test-model"
+    loop = make_agent_loop(workspace=tmp_path, provider=provider, bus=bus)
+    try:
+        async with asyncio.timeout(5):
+            for text in ("a", "b", "c"):
+                await channel._handle_message("u", "room", text)
+                await loop._dispatch_inbound(bus.inbound.get_nowait())
+                await started.wait()
+            release.set()
+            await asyncio.gather(*loop._active_tasks["hot:room"])
+            replies = [bus.outbound.get_nowait().content for _ in range(bus.outbound.qsize())]
+            assert [item for item in replies if item] == expected
+    finally:
+        await loop.aclose()
+        await manager.stop_all()
 
 
 def test_descriptor_rejects_runtime_class_owned_by_another_name():

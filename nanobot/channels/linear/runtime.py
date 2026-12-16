@@ -448,7 +448,7 @@ class LinearChannel(BaseChannel):
         if signal == "stop":
             if not self.is_allowed(authorization_id):
                 return
-            await self.bus.publish_inbound(
+            await self._publish_inbound(
                 InboundMessage(
                     channel=self.name,
                     sender_id=sender_id,

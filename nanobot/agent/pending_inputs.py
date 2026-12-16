@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from nanobot.agent.execution_policy import ExecutionControlError
-from nanobot.bus.events import InboundMessage
+from nanobot.bus.events import INBOUND_META_SEPARATE_TURN, InboundMessage
 
 
 @dataclass
@@ -28,6 +28,9 @@ class PendingInputs:
         try:
             converted: list[dict[str, Any]] = []
             for message in pending:
+                # Leave independent turns on the ordinary FIFO, including during terminal drain.
+                if message.metadata.get(INBOUND_META_SEPARATE_TURN):
+                    break
                 row = await self.prepare(message)
                 if row is None:
                     break

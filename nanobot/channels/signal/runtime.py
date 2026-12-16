@@ -421,7 +421,7 @@ class SignalChannel(BaseChannel):
         meta = metadata or {}
         if self.supports_streaming:
             meta = {**meta, "_wants_stream": True}
-        await self.bus.publish_inbound(
+        await self._publish_inbound(
             InboundMessage(
                 channel=self.name,
                 sender_id=str(sender_id),

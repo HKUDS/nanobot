@@ -38,12 +38,13 @@ from nanobot.channels.contracts import (
     channel_runtime_name,
     resolve_channel_action_target,
 )
+from nanobot.channels.input_buffer import InputBuffer
 from nanobot.channels.outbox import RETRY_SECONDS, DeliveryOutbox
 from nanobot.channels.reply_images import is_reply
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import command_result
 from nanobot.config.live_settings import SettingsStore
-from nanobot.config.schema import Config
+from nanobot.config.schema import ChatInputPolicy, Config
 from nanobot.security.workspace_access import WorkspaceScopeResolver
 from nanobot.security.workspace_policy import resolve_allowed_path
 from nanobot.utils.restart import (
@@ -189,9 +190,10 @@ class ChannelManager:
         self._scheduled_deliveries: set[str] = set()
         self.bus.prepare_outbound = self._prepare_outbound
 
+        self._input_buffer = InputBuffer(self.bus)
         self._init_channels()
         self._remove_delivery_check: Callable[[], None] | None = (
-            self.bus.admission.register_pending_work(lambda: self.has_pending_delivery)
+            self.bus.admission.register_pending_work(lambda: self.has_pending_delivery or self._input_buffer.pending)
         )
 
     def _apply_channel_settings(self, config: Config, paths: frozenset[str]) -> frozenset[str]:
@@ -223,6 +225,10 @@ class ChannelManager:
         runtime_name: str | None = None,
     ) -> BaseChannel:
         kwargs: dict[str, Any] = {}
+        overrides = ChatInputPolicy.model_validate(section, from_attributes=True).model_dump(exclude_unset=True)
+        input_policy = ChatInputPolicy(
+            busy_policy=self.config.channels.busy_policy, debounce_ms=self.config.channels.debounce_ms,
+        ).model_copy(update=overrides)
         if cls.uses_shared_proxy:
             kwargs["network"] = self.config.network
         if cls.name == "websocket":
@@ -275,6 +281,8 @@ class ChannelManager:
             kwargs["gateway"] = gateway
         channel = cls(section, self.bus, **kwargs)
         channel.bind_settings(self._settings_store)
+        channel.input_buffer = self._input_buffer
+        channel.input_policy = input_policy
         if runtime_name and runtime_name != channel.name:
             channel.name = runtime_name
         progress_default, tool_hints_default = channel.progress_transport_defaults() or (
@@ -458,6 +466,7 @@ class ChannelManager:
             await self._cancel_outbound(name)
             return await self._stop_channel_runtime(name)
         finally:
+            self._input_buffer.discard_channel(name)
             self._stopping_channels.discard(name)
 
     async def _stop_channel_runtime(self, name: str) -> bool:

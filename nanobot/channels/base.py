@@ -10,14 +10,21 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.bus.events import INBOUND_META_INPUT_ID, InboundMessage, OutboundMessage
+from nanobot.bus.events import (
+    INBOUND_META_INPUT_ID,
+    INBOUND_META_SEPARATE_TURN,
+    InboundMessage,
+    OutboundMessage,
+)
 from nanobot.bus.outbound_events import ProgressEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.input_buffer import InputBuffer
 from nanobot.channels.reply_images import ReplyImageStream, prepare_reply_images
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import as_text_message
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
+from nanobot.config.schema import ChatInputPolicy
 from nanobot.pairing import (
     PAIRING_CODE_META_KEY,
     format_pairing_reply,
@@ -61,6 +68,8 @@ class BaseChannel(ABC):
         self.network = network if network is not None else NetworkConfig()
         self.logger = logger.bind(channel=self.name)
         self.bus = bus
+        self.input_policy = ChatInputPolicy()
+        self.input_buffer: InputBuffer | None = None
         self._settings_store: SettingsStore | None = None
         self._reply_images: defaultdict[tuple[str, str | None], ReplyImageStream] = defaultdict(ReplyImageStream)
         self._running = False
@@ -390,9 +399,9 @@ class BaseChannel(ABC):
     ) -> bool:
         """Handle a message after checking its authorization subject.
 
-        Return True only after the inbound bus accepts the message. Return False
-        for a denied message, including when a pairing reply was sent. Delivery
-        errors propagate; callers must not acknowledge on an exception.
+        Return True once the gateway accepts the message, including buffered text.
+        Return False for a denied message, including when a pairing reply was sent.
+        Delivery errors propagate; callers must not acknowledge on an exception.
 
         ``sender_id`` is the identity recorded on the inbound message.  Channels
         where access is scoped to another entity (for example, a group or room)
@@ -429,8 +438,16 @@ class BaseChannel(ABC):
             require_existing_session=require_existing_session,
         )
 
-        await self.bus.publish_inbound(msg)
+        await self._publish_inbound(msg)
         return True
+
+    async def _publish_inbound(self, msg: InboundMessage) -> None:
+        """Apply input policy only after the channel has authorized this message."""
+        if self.input_policy.busy_policy == "queue":
+            msg.metadata = {**msg.metadata, INBOUND_META_SEPARATE_TURN: True}
+        if self.input_buffer is not None and self.input_buffer.hold(msg, self.input_policy.debounce_ms):
+            return
+        await self.bus.publish_inbound(msg)
 
     @classmethod
     def default_config(cls) -> dict[str, Any]:
