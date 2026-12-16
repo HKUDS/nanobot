@@ -28,7 +28,9 @@ type Profile = {
   memory: boolean;
   skills: number;
 };
-type Part = "chats" | "models" | "memory" | "skills";
+const PARTS = ["chats", "models", "memory", "skills"] as const;
+type Part = typeof PARTS[number];
+type Preview = { main: Profile[]; others: Profile[]; directory?: string };
 
 function location({ path, workspace }: Profile) {
   return workspace ? `${path}\n${workspace}` : path;
@@ -39,56 +41,44 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
   const { loadWorkspaceProjects, browseWorkspaceDirectories } = useWorkspaceBrowser(getToken);
   const { t, i18n } = useTranslation();
   const toast = useToast();
-  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<Preview>();
   const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
-  const [{ profiles, directory }, setPreview] = useState<{ profiles: Profile[]; directory?: string }>({ profiles: [] });
   const [source, setSource] = useState<Profile>();
   const [parts, setParts] = useState<Part[]>([]);
+  const { main = [], others = [], directory } = preview ?? {};
 
   function select(profile?: Profile) {
     setSource(profile);
     setParts(profile?.chats ? ["chats"] : []);
   }
 
-  function failed() {
-    toast?.({ tone: "error", message: t("profileImport.failed"), dedupeKey: "profile-import" });
-  }
-
-  async function preview(path?: string, mode: "open" | "refresh" | "back" = "open") {
-    setBusy("preview");
+  async function run(action: "open" | "refresh" | "back" | "apply", path?: string) {
+    setBusy(action === "apply" ? "apply" : "preview");
     try {
+      if (action === "apply") {
+        if (!source || !parts.length) return;
+        const result = await client.requestMutation<{ chats: number; models: boolean }>(
+          "profile_import.apply", { id: source.id, parts }, 300_000,
+        );
+        if (result.models) onModelsImported();
+        setPreview(undefined);
+        toast?.({ tone: "success", message: parts.includes("chats")
+          ? t("profileImport.done", { total: result.chats }) : t("profileImport.saved") });
+        return;
+      }
+
       const { profiles } = await client.requestMutation<{ profiles: Profile[] }>(
         "profile_import.preview", { path }, 30_000,
       );
-      setPreview({ profiles, directory: path });
-      const main = path ? profiles : profiles.filter(p => !p.other);
-      const next = mode === "refresh" ? profiles.find(p => p.id === source?.id)
-        : mode === "open" && main.length === 1 ? main[0] : undefined;
-      select(next);
+      const regular = profiles.filter(p => !p.other);
+      setPreview({ main: regular, others: profiles.filter(p => p.other), directory: path });
+      const candidates = path ? profiles : regular;
+      select(action === "refresh" ? profiles.find(p => p.id === source?.id)
+        : action === "open" && candidates.length === 1 ? candidates[0] : undefined);
     } catch {
-      setPreview({ profiles: [], directory: path });
       select();
-      failed();
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function apply() {
-    if (!source || !parts.length) return;
-    setBusy("apply");
-    try {
-      const result = await client.requestMutation<{ chats: number; models: boolean }>(
-        "profile_import.apply", { id: source.id, parts }, 300_000,
-      );
-      if (result.models) onModelsImported();
-      setOpen(false);
-      toast?.({ tone: "success", message: parts.includes("chats")
-        ? t("profileImport.done", { total: result.chats }) : t("profileImport.saved") });
-    } catch {
-      failed();
-      select();
-      setPreview({ profiles: [], directory });
+      setPreview({ main: [], others: [], directory: path });
+      toast?.({ tone: "error", message: t("profileImport.failed"), dedupeKey: "profile-import" });
     } finally {
       setBusy(null);
     }
@@ -98,8 +88,6 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
   const summaryId = useId();
   const browse = t("profileImport.browse");
   const refresh = t("common.refresh");
-  const main = profiles.filter(p => !p.other);
-  const others = profiles.filter(p => p.other);
   const choose = t("profileImport.chooseSource");
   const sourceLabel = t("profileImport.source");
 
@@ -130,14 +118,11 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
         {title}
         <span id={summaryId} className="mt-1 block text-caption text-muted-foreground">{t("profileImport.summary")}</span>
       </>}>
-        <Dialog open={open} onOpenChange={next => {
+        <Dialog open={!!preview} onOpenChange={next => {
           if (busy) return;
-          setOpen(next);
-          if (next) {
-            setPreview({ profiles: [] });
-            select();
-            void preview();
-          }
+          select();
+          setPreview(next ? { main: [], others: [] } : undefined);
+          if (next) void run("open");
         }}>
           <DialogTrigger asChild>
             <Button variant="secondary" size="sm" aria-describedby={summaryId}>{choose}</Button>
@@ -150,7 +135,7 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
             <div className="flex min-w-0 items-center gap-1" aria-busy={busy === "preview"}>
               {source || directory ? (
                 <Button variant="ghost" size="sm" aria-label={choose} disabled={!!busy}
-                  className="min-w-0 gap-1 px-1" onClick={() => directory ? void preview(undefined, "back") : select()}>
+                  className="min-w-0 gap-1 px-1" onClick={() => directory ? void run("back") : select()}>
                   <ChevronLeft className="size-4 shrink-0 rtl:rotate-180" />
                   <bdi className="truncate">{source?.name ?? choose}</bdi>
                 </Button>
@@ -169,7 +154,7 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
               </Popover>}
               <div className="ms-auto" />
               <HoverHint content={refresh}>
-                <Button variant="ghost" size="icon" aria-label={refresh} disabled={!!busy} onClick={() => void preview(directory, "refresh")}>
+                <Button variant="ghost" size="icon" aria-label={refresh} disabled={!!busy} onClick={() => void run("refresh", directory)}>
                   {busy === "preview" ? <LoadingRing className="size-4" /> : <RefreshCw className="size-4" />}
                 </Button>
               </HoverHint>
@@ -179,7 +164,7 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
                 {t("profileImport.skipped", { total: source.existing })}
               </p>}
               <SettingsGroup>
-                {(["chats", "models", "memory", "skills"] as const).map(part => {
+                {PARTS.map(part => {
                   if (!source[part]) return null;
                   const label = t(`profileImport.${part}`, { total: source[part] });
                   return <SettingsRow key={part} title={label}>
@@ -198,13 +183,13 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
                   </>}>
                   {others.map(row)}
                 </Disclosure>}
-                {!busy && !profiles.length && <p className="py-2 text-sm text-muted-foreground">{t("profileImport.empty")}</p>}
+                {!busy && !main.length && !others.length && <p className="py-2 text-sm text-muted-foreground">{t("profileImport.empty")}</p>}
               </div>
             )}
             <DialogFooter className={source ? undefined : "flex-row flex-wrap items-center justify-between sm:justify-between"}>
               {!source && <DirectoryPicker initialPath={directory ?? main[0]?.path ?? "~"} hint={browse} disabled={!!busy}
                 onBrowseDirectories={browseWorkspaceDirectories} onLoadProjects={loadWorkspaceProjects}
-                onChoose={path => void preview(path)}>
+                onChoose={path => void run("open", path)}>
                 <Button variant="ghost" className="me-auto gap-2" disabled={!!busy}>
                   <FolderOpen className="size-4" />{browse}
                 </Button>
@@ -212,7 +197,7 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
               <DialogClose asChild>
                 <Button variant="ghost" disabled={!!busy}>{t("common.cancel")}</Button>
               </DialogClose>
-              {source && <Button disabled={!!busy || !parts.length} onClick={() => void apply()}>
+              {source && <Button disabled={!!busy || !parts.length} onClick={() => void run("apply", directory)}>
                 {busy === "apply" && <LoadingRing className="me-2 size-4" />}
                 {t("profileImport.action")}
               </Button>}

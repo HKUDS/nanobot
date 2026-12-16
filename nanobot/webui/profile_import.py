@@ -16,21 +16,25 @@ from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import cache
-from importlib.resources import files
 from itertools import islice
 from pathlib import Path
 from typing import Any, cast
 from uuid import NAMESPACE_URL, uuid5
 
-from nanobot.config.schema import Config, ProvidersConfig
-from nanobot.installation_lock import installation_id
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
+
+from nanobot.config.schema import AgentDefaults, Config, ProvidersConfig
+from nanobot.installation_lock import installation_state_dir
 from nanobot.session.manager import SessionManager
 from nanobot.session.sqlite_store import SqliteSessionStore
 from nanobot.update_profiles import ProfileReceipt
 from nanobot.utils.atomic_file import atomic_write_text, read_atomic_bytes
-from nanobot.webui.session_identity import channel_session_title, webui_session_key
+from nanobot.utils.helpers import load_bundled_template
+from nanobot.webui import session_identity
 from nanobot.webui.settings_services import WebUISettingsConfig
 from nanobot.webui.transcript import session_display_facts
+
+_PARTS = ("chats", "models", "memory", "skills")
 
 
 def _local(path: Path) -> bool:
@@ -76,20 +80,14 @@ def _secondary(path: Path) -> bool:
     return any(path.is_relative_to(parent) for parent in temporary)
 
 
-def _locations(path: str) -> Iterator[tuple[Path, Path]]:
-    if path:
-        root = Path(path)
-        yield root, root / "config.json"
-        return
-    registry = Path.home() / ".nanobot/updates"
+def _registered() -> Iterator[tuple[Path, Path]]:
+    registry = installation_state_dir().parent
     if _local(registry):
         for entry in islice(registry.glob("*/profiles/*.json"), 1024):
             with suppress(OSError, RuntimeError, ValueError):
                 receipt = ProfileReceipt.model_validate_json(_read(entry, 32768))
-                if receipt.matches_file(entry) and entry.parents[1].name == installation_id(receipt.environment):
+                if receipt.matches_file(entry) and entry.parents[1] == installation_state_dir(receipt.environment):
                     yield Path(receipt.data_dir), Path(receipt.config)
-    for root in _roots():
-        yield root, root / "config.json"
 
 
 @dataclass
@@ -118,33 +116,39 @@ def _profiles(root: Path, config: Path) -> Iterator[Profile]:
         yield Profile(root, config, None, root / "workspace")
 
 
+class _FileConfig(Config):
+    """Validate with the normal schema, but never fill in values from the desktop process."""
+
+    @classmethod
+    def settings_customise_sources(
+        cls, settings_cls: type[BaseSettings], init_settings: PydanticBaseSettingsSource,
+        *args: PydanticBaseSettingsSource, **kwargs: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return (init_settings,)
+
+
 def _models(config: Path) -> Config | None:
-    if not config.exists():
-        return None
-    raw = json.loads(_read(config, 4 << 20))
-    if not isinstance(raw, dict):
-        return None
-    data = cast(dict[str, Any], raw)
-    settings = data.get("agents", {}).get("defaults", {})
-    if not isinstance(settings, dict):
-        return None
-    defaults = cast(dict[str, Any], settings)
-    providers = ProvidersConfig.model_validate(data.get("providers", {}))
-    presets = data.get("modelPresets", data.get("model_presets", {}))
-    if not presets and providers == ProvidersConfig():
-        return None
-    # Never evaluate environment references or copy gateway, channel or tool settings.
-    fields = ("model", "provider", "modelPreset", "model_preset")
-    values = {key: defaults[key] for key in fields if key in defaults}
-    if "${" in json.dumps([values, presets, data.get("providers")]):
-        return None
-    return Config.model_validate({"agents": {"defaults": values}, "providers": providers, "modelPresets": presets})
+    # Only validate the selected fields. Loading a foreign config would resolve its environment references.
+    with suppress(OSError, ValueError, TypeError, AttributeError):
+        raw: dict[str, Any] = json.loads(_read(config, 4 << 20))
+        defaults: dict[str, Any] = raw.get("agents", {}).get("defaults", {})
+        fields = ("model", "provider", "modelPreset", "model_preset")
+        data = {
+            "agents": {"defaults": {k: v for k, v in defaults.items() if k in fields}},
+            "providers": raw.get("providers", {}),
+            "modelPresets": raw.get("modelPresets", raw.get("model_presets", {})),
+        }
+        if "${" not in json.dumps(data):
+            source = _FileConfig.model_validate(data)
+            if source.model_presets or source.providers != ProvidersConfig():
+                return source
+    return None
 
 
 def _empty(config: Config) -> bool:
     defaults = config.agents.defaults
     return (not config.model_presets and config.providers == ProvidersConfig() and not defaults.model_preset
-            and defaults.provider == "auto" and defaults.model == type(defaults).model_fields["model"].default)
+            and defaults.provider == "auto" and defaults.model == AgentDefaults().model)
 
 
 def _install_models(target: Config, source: Config) -> None:
@@ -158,8 +162,15 @@ def _install_models(target: Config, source: Config) -> None:
     defaults.model_preset = source.agents.defaults.model_preset
 
 
-def _memory_available(current: Path, template: bytes) -> bool:
-    return _local(current) and (not current.exists() or _read(current, 1 << 20).strip() in (b"", template))
+_MEMORY = Path("memory/MEMORY.md")
+
+
+def _memory(path: Path) -> bytes:
+    if not _local(path):
+        raise ValueError("Invalid memory path")
+    content = _read(path, 1 << 20) if path.exists() else b""
+    template = load_bundled_template(_MEMORY.as_posix())
+    return b"" if content.decode().strip() in ("", (template or "").strip()) else content
 
 
 def _extras(profile: Profile, target: Path) -> dict[Path, bytes]:
@@ -168,15 +179,9 @@ def _extras(profile: Profile, target: Path) -> dict[Path, bytes]:
     if workspace == target or not workspace.is_relative_to(profile.root) or not _local(workspace):
         return {}
     docs: dict[Path, bytes] = {}
-    memory = Path("memory/MEMORY.md")
-    if _local(workspace / memory) and (workspace / memory).is_file():
-        with suppress(ValueError, OSError):
-            template = files("nanobot.templates.memory").joinpath("MEMORY.md").read_bytes().strip()
-            current = target / memory
-            content = _read(workspace / memory, 1 << 20)
-            content.decode()
-            if content.strip() not in (b"", template) and _memory_available(current, template):
-                docs[memory] = content
+    with suppress(ValueError, OSError):
+        if (memory := _memory(workspace / _MEMORY)) and not _memory(target / _MEMORY):
+            docs[_MEMORY] = memory
     skills = workspace / "skills"
     if _local(skills) and skills.is_dir() and _local(target / "skills"):
         for folder in sorted(skills.iterdir()):
@@ -214,8 +219,7 @@ def _copy_extras(target: Path, docs: dict[Path, bytes], parts: list[object]) -> 
                     raise FileExistsError("Existing skill")
                 Path(tmp).rename(dest.parent)
         else:
-            template = files("nanobot.templates.memory").joinpath("MEMORY.md").read_bytes().strip()
-            if not _memory_available(dest, template):
+            if _memory(dest):
                 raise ValueError("Existing memory")
             atomic_write_text(dest, data.decode())
 
@@ -223,10 +227,10 @@ def _copy_extras(target: Path, docs: dict[Path, bytes], parts: list[object]) -> 
 def _import_key(row: sqlite3.Row) -> str:
     # Reuse a copy's identity when it travels through another installation.
     key: str = row["key"]
-    if re.fullmatch(r"websocket:import_[0-9a-f]{32}", key):
+    if re.fullmatch(r"import_[0-9a-f]{32}", session_identity.webui_chat_id(key) or ""):
         return key
     identity = uuid5(NAMESPACE_URL, f"nanobot:{key}:{row['generation']}")
-    return webui_session_key(f"import_{identity.hex}")
+    return session_identity.webui_session_key(f"import_{identity.hex}")
 
 
 @dataclass
@@ -255,23 +259,19 @@ class LocalProfiles:
             return await self.apply(payload)
 
     def _model_reader(self) -> Callable[[Path], Config | None]:
-        # Many workspaces share one config. Never cache credentials across scans.
-        if not _empty(self.settings.load()):
-            return lambda _: None
-        return cache(_models)
+        # Share reads across workspaces, never credentials across scans.
+        return cache(_models) if _empty(self.settings.load()) else lambda _: None
 
     def _inspect(
         self, profile: Profile, snapshot: SqliteSessionStore | None = None, *,
-        known: set[str] | None = None, read_models: Callable[[Path], Config | None] | None = None,
+        known: frozenset[str] = frozenset(), read_models: Callable[[Path], Config | None] | None = None,
     ) -> ImportPlan:
         # Check filesystem identity too: the same installation can have multiple path spellings.
         if profile.root.samefile(self.manager.sessions_dir.parents[1]) or (
             self.settings.path.is_file() and profile.config.is_file() and profile.config.samefile(self.settings.path)
         ):
             raise ValueError("Cannot import the current profile")
-        models = None
-        with suppress(ValueError, OSError, TypeError, AttributeError):
-            models = (read_models or self._model_reader())(profile.config)
+        models = (read_models or self._model_reader())(profile.config)
         keys: dict[str, str] = {}
         existing = 0
         latest = ""
@@ -283,11 +283,12 @@ class LocalProfiles:
                 old = row["key"]
                 if row["draft"] or not row["conversation"]:
                     continue
-                if not (old.startswith(("websocket:", "cli:")) or channel_session_title(old)):
+                if not (session_identity.is_webui_session_key(old) or old.startswith("cli:")
+                        or session_identity.channel_session_title(old)):
                     continue
                 digest.update(repr(tuple(row)).encode())
                 new = _import_key(row)
-                if known is not None and new in known:
+                if new in known:
                     existing += 1
                 else:
                     keys[old] = new
@@ -297,7 +298,7 @@ class LocalProfiles:
             digest.update(name.as_posix().encode())
             digest.update(hashlib.sha256(content).digest())
         preview = {
-            "memory": Path("memory/MEMORY.md") in docs,
+            "memory": _MEMORY in docs,
             "skills": sum(path.parts[0] == "skills" for path in docs),
             "id": digest.hexdigest(), "path": str(profile.root),
             "workspace": "" if profile.workspace == profile.root / "workspace" else str(profile.workspace),
@@ -305,33 +306,38 @@ class LocalProfiles:
         }
         return ImportPlan(preview, keys, models, docs)
 
+    def _candidates(self, path: str, names: dict[Path, str]) -> Iterator[Profile]:
+        locations = [(root, root / "config.json") for root in ([Path(path)] if path else names)]
+        if not path:
+            locations = [*_registered(), *locations]
+        for root, config in dict.fromkeys(locations):
+            if root != self.manager.sessions_dir.parents[1] and config != self.settings.path:
+                with suppress(OSError, RuntimeError, ValueError):
+                    yield from _profiles(root, config)
+
     def preview(self, path: str) -> list[dict[str, Any]]:
         choices: dict[str, tuple[Profile, dict[str, str]]] = {}
         target = SqliteSessionStore(self.manager.sessions_dir)
-        known: set[str] = {_import_key(row) for row in target.inspect_import()} if target.path.is_file() else set()
+        known = frozenset(map(_import_key, target.inspect_import())) if target.path.is_file() else frozenset[str]()
         names = _roots()
         read_models = self._model_reader()
-        results: list[dict[str, Any]] = []
-        seen: set[tuple[Path, Path | None]] = set()
-        for root, config in dict.fromkeys(_locations(path)):
-            if root == self.manager.sessions_dir.parents[1] or config == self.settings.path:
+        results: dict[Path, dict[str, Any]] = {}
+        for profile in self._candidates(path, names):
+            location = profile.sessions or profile.root
+            if location in results:
                 continue
-            with suppress(OSError, RuntimeError, ValueError):
-                for profile in _profiles(root, config):
-                    key = (root, profile.sessions)
-                    if key in seen:
-                        continue
-                    with suppress(OSError, RuntimeError, ValueError, sqlite3.Error):
-                        plan = self._inspect(profile, known=known, read_models=read_models)
-                        item = plan.preview
-                        if any(item[part] for part in ("chats", "models", "memory", "skills")):
-                            item["name"] = profile.workspace.name if item["workspace"] else names.get(root, root.name)
-                            item["other"] = _secondary(root) or _secondary(profile.workspace)
-                            seen.add(key)
-                            results.append(item)
-                            choices[item["id"]] = profile, plan.keys
+            try:
+                plan = self._inspect(profile, known=known, read_models=read_models)
+            except (OSError, RuntimeError, ValueError, sqlite3.Error):
+                continue
+            item = plan.preview
+            if any(item[part] for part in _PARTS):
+                item["name"] = profile.workspace.name if item["workspace"] else names.get(profile.root, profile.root.name)
+                item["other"] = _secondary(profile.root) or _secondary(profile.workspace)
+                results[location] = item
+                choices[item["id"]] = profile, plan.keys
         self._choices = choices
-        return sorted(results, key=lambda item: (item["chats"] > 0, item["latest"]), reverse=True)
+        return sorted(results.values(), key=lambda item: (item["chats"] > 0, item["latest"]), reverse=True)
 
     async def apply(self, payload: dict[str, Any]) -> dict[str, Any]:
         requested = payload.get("parts")
@@ -347,7 +353,7 @@ class LocalProfiles:
         with tempfile.TemporaryDirectory() as tmp:
             snapshot = SqliteSessionStore(Path(tmp)) if "chats" in parts else None
             plan = await asyncio.to_thread(self._inspect, profile, snapshot)
-            available = {part for part in ("chats", "models", "memory", "skills") if plan.preview[part]}
+            available = {part for part in _PARTS if plan.preview[part]}
             if plan.preview["id"] != token or not available.issuperset(parts):
                 raise ValueError("Preview changed")
             # Only copy identities offered in this preview, even if a target was deleted since.
