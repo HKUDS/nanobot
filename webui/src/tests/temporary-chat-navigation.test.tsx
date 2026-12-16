@@ -512,7 +512,7 @@ describe("temporary chat navigation", () => {
       { type: "update_active_dialogue", key: "websocket:regular", viewed: true, unread: false },
     ]);
     expect(within(screen.getByTestId("thread-message-region")).getByText("Count from one to three")).toBeInTheDocument();
-    expect(screen.queryByTestId("thread-welcome-mark")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("thread-empty-region")).not.toBeInTheDocument();
     resetScenario();
 
     groupedTopics = true;
@@ -661,7 +661,7 @@ describe("temporary chat navigation", () => {
     expect(window.location.hash).toBe(`#/temporary/${secondChatId}`);
     await selectTopic("Close temporary chat: List three colors");
     expect(deleteCache).toHaveBeenCalledWith(secondChatId);
-    expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "New topic" })).toBeInTheDocument();
     for (const cache of deleteCache.mock.contexts) {
       if (!(cache instanceof ThreadMessageCache)) throw new Error("Expected thread message cache");
       expect(cache.get(firstChatId)).toBeUndefined();

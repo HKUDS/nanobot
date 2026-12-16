@@ -833,7 +833,7 @@ describe("App layout", () => {
       const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === "/api/settings");
       expect(reads()).toHaveLength(1);
       fireEvent.click(within(getTopBar()).getByTestId("topbar-back-to-chat"));
-      await screen.findByTestId("thread-welcome-mark");
+      await screen.findByRole("heading", { level: 1, name: "New topic" });
       expect(reads()).toHaveLength(1);
     }
 
@@ -1714,7 +1714,7 @@ describe("App layout", () => {
       });
       fireEvent.click(within(getTopBar()).getByTestId("topbar-back-to-chat"));
       await waitFor(() => expect(window.location.hash).toBe("#/new"));
-      expect(await screen.findByTestId("thread-welcome-mark", {}, { timeout: 10_000 })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "New topic" }, { timeout: 10_000 })).toBeInTheDocument();
     }
   }, 30_000);
 
@@ -1833,7 +1833,7 @@ describe("App layout", () => {
       expect(document.title).toBe("Apps");
 
       fireEvent.click(within(topBar).getByTestId("topbar-back-to-chat"));
-      expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "New topic" })).toBeInTheDocument();
 
       await clickTopBarMenuItem(/^Skills/, topBar);
       expect(await screen.findByRole("button", { name: "Skills" })).toHaveAttribute("aria-pressed", "true");
@@ -5000,7 +5000,7 @@ describe("App layout", () => {
 
       fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
       expect(createChatSpy).not.toHaveBeenCalled();
-      expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "New topic" })).toBeInTheDocument();
       expect(within(topBar).getByTestId("topbar-global-menu")).toBeInTheDocument();
 
       const drawer = await openOverview();

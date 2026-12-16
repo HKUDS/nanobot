@@ -18,7 +18,7 @@ function startupSkeleton(): Plugin {
         if (!html.includes("<!--startup-shell-->")) return html;
         const rawCss = [
           "content-column.css", "settings/shared/catalog-layout.css", "startup-skeleton.css",
-          "conversation-placeholders.css", "thread/thread-welcome-mark.css", "startup-conversation.css", "startup-management.css",
+          "conversation-placeholders.css", "startup-conversation.css", "startup-management.css",
         ].map(file => readFileSync(path.resolve(__dirname, "src/components", file), "utf8")).join("\n");
         const css = (await transformWithEsbuild(rawCss, "startup-skeleton.css", {
           loader: "css",

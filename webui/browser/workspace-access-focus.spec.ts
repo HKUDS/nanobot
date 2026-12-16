@@ -70,7 +70,7 @@ test("pointer selection after keyboard entry does not restore keyboard focus", a
 test("pointer dismissal outside a keyboard-opened menu does not refocus the trigger", async ({ page }) => {
   const trigger = page.locator(".thread-composer-access");
   await openWithKeyboard(page, trigger);
-  const mark = (await page.getByTestId("thread-welcome-mark").boundingBox())!;
-  await page.mouse.click(mark.x + 8, mark.y + 8);
+  const empty = (await page.getByTestId("thread-empty-region").boundingBox())!;
+  await page.mouse.click(empty.x + empty.width / 2, empty.y + empty.height / 2);
   await expectPointerDismissal(page, trigger);
 });

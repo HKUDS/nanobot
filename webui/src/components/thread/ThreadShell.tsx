@@ -35,7 +35,6 @@ import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ShakeBox } from "@/components/ui/motion-primitives";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
 import { ChatCreationCancelledError } from "@/lib/nanobot-client";
-import { ThreadWelcomeMark } from "@/components/thread/ThreadWelcomeMark";
 import {
   ComposerUsagePopover,
   type ComposerContextUsage,
@@ -1660,7 +1659,7 @@ function ThreadShellContent({
           <p>{t("temporaryChat.retention")} {t("temporaryChat.expiration")}</p>
           <p>{t("temporaryChat.externalEffects")}</p>
         </div>
-      ) : <ThreadWelcomeMark />}
+      ) : null}
     </>
   );
   const sessionInfoAction = session && historyKey && !channelSession ? (
