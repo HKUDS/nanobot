@@ -186,7 +186,6 @@ export function configEditorTheme(palette: Palette): ConfigEditorTheme {
     text: palette.text,
     muted: palette.muted,
     faint: palette.faint,
-    border: palette.border,
     accent: palette.accent,
     success: palette.success,
     warning: palette.warning,
@@ -204,7 +203,6 @@ export function diffViewerTheme(palette: Palette, backgroundKnown: boolean): Dif
   return {
     text: palette.text,
     muted: palette.muted,
-    border: palette.border,
     accent: palette.accent,
     success: palette.success,
     error: palette.error,

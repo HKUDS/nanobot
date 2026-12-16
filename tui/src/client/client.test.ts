@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 
 import {
   NanobotClient,
-  GatewayConnectionError,
   applySidebarState,
   connectionEndpoint,
   fetchAvailableSkills,
@@ -13,13 +12,13 @@ import {
   fetchRuntimeControls,
   fetchSessionCatalog,
   fetchSessionContext,
-  fetchSessions,
   fetchSlashCommands,
-  sanitizeConnectionFailure,
   type ConnectionStatus,
   type ConnectionStatusInfo,
   type InboundEvent,
 } from "."
+import { fetchSessions } from "./api"
+import { GatewayConnectionError, sanitizeConnectionFailure } from "./connection"
 
 class FakeSocket {
   static readonly OPEN = 1

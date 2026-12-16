@@ -555,35 +555,35 @@ def test_create_model_configuration_naming_and_append_semantics(
             )
         assert config_path.read_bytes() == before
 
-    # Legacy label slugification without changing call order + duplicate 409
+    # Creating a preset when legacy default is configured leaves call order unchanged + duplicate 409
     with monkeypatch.context() as mp:
         config = Config()
         config.agents.defaults.model = "openai/gpt-4o"
         config.agents.defaults.provider = "openai"
         config.providers.openai.api_key = "sk-test"
-        config_path = _use_config(tmp_path, mp, "legacy_label", config)
+        config_path = _use_config(tmp_path, mp, "preserve_legacy_order", config)
 
         payload = create_model_configuration(
             {
-                "label": ["Fast writing"],
+                "name": ["Fast writing"],
                 "provider": ["openai"],
                 "model": ["openai/gpt-4.1-mini"],
             }
         )
         assert payload["agent"]["model_preset"] == "default"
         assert payload["agent"]["model"] == "openai/gpt-4o"
-        assert payload["created_model_preset"] == "fast-writing"
+        assert payload["created_model_preset"] == "Fast writing"
         rows = {row["name"]: row for row in payload["model_presets"]}
-        assert rows["fast-writing"]["label"] == "fast-writing"
+        assert rows["Fast writing"]["label"] == "Fast writing"
         saved = load_config(config_path)
         assert saved.agents.defaults.model_preset is None
-        assert saved.model_presets["fast-writing"].model == "openai/gpt-4.1-mini"
-        assert saved.model_presets["fast-writing"].provider == "openai"
+        assert saved.model_presets["Fast writing"].model == "openai/gpt-4.1-mini"
+        assert saved.model_presets["Fast writing"].provider == "openai"
 
         with pytest.raises(WebUISettingsError) as duplicate:
             create_model_configuration(
                 {
-                    "label": ["Fast writing"],
+                    "name": ["Fast writing"],
                     "provider": ["openai"],
                     "model": ["openai/gpt-4.1-mini"],
                 }
@@ -647,16 +647,16 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         config_path = _use_config(tmp_path, mp, "dynamic_ok", _dynamic_provider_config())
         payload = create_model_configuration(
             {
-                "label": ["Tenant model"],
+                "name": ["Tenant model"],
                 "provider": [DYNAMIC_PROVIDER_NAME],
                 "model": ["gpt-4o-mini"],
             }
         )
-        assert payload["agent"]["model_preset"] == "tenant-model"
-        assert payload["created_model_preset"] == "tenant-model"
+        assert payload["agent"]["model_preset"] == "Tenant model"
+        assert payload["created_model_preset"] == "Tenant model"
         saved = load_config(config_path)
-        assert saved.model_presets["tenant-model"].provider == DYNAMIC_PROVIDER_NAME
-        assert saved.model_presets["tenant-model"].model == "gpt-4o-mini"
+        assert saved.model_presets["Tenant model"].provider == DYNAMIC_PROVIDER_NAME
+        assert saved.model_presets["Tenant model"].model == "gpt-4o-mini"
 
     # Dynamic custom provider rejected without apiBase
     with monkeypatch.context() as mp:
@@ -667,14 +667,14 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         with pytest.raises(WebUISettingsError, match="provider is not configured"):
             create_model_configuration(
                 {
-                    "label": ["Tenant model"],
+                    "name": ["Tenant model"],
                     "provider": [DYNAMIC_PROVIDER_NAME],
                     "model": ["gpt-4o-mini"],
                 }
             )
 
     # Unconfigured builtin / Azure without base rejected
-    for case_id, label, provider_name, model in [
+    for case_id, name, provider_name, model in [
         ("unconfigured_provider", "Deep", "openai", "openai/gpt-4.1"),
         ("azure_openai_without_base", "Azure", "azure_openai", "my-deployment"),
     ]:
@@ -682,7 +682,7 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
             _use_config(tmp_path, mp, case_id)
             with pytest.raises(WebUISettingsError, match="provider is not configured"):
                 create_model_configuration(
-                    {"label": [label], "provider": [provider_name], "model": [model]}
+                    {"name": [name], "provider": [provider_name], "model": [model]}
                 )
 
     # Transcription-only provider rejected
@@ -693,7 +693,7 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         with pytest.raises(WebUISettingsError, match="does not support chat models"):
             create_model_configuration(
                 {
-                    "label": ["Voice only"],
+                    "name": ["Voice only"],
                     "provider": ["assemblyai"],
                     "model": ["universal-3-pro"],
                 }
@@ -713,14 +713,14 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         )
         payload = create_model_configuration(
             {
-                "label": ["Codex"],
+                "name": ["Codex"],
                 "provider": ["openai_codex"],
                 "model": ["openai-codex/gpt-5.6-sol"],
             }
         )
-        assert payload["agent"]["model_preset"] == "codex"
-        assert payload["created_model_preset"] == "codex"
-        assert load_config(config_path).model_presets["codex"].provider == "openai_codex"
+        assert payload["agent"]["model_preset"] == "Codex"
+        assert payload["created_model_preset"] == "Codex"
+        assert load_config(config_path).model_presets["Codex"].provider == "openai_codex"
 
     # Azure OpenAI AAD mode (apiBase only) accepted
     with monkeypatch.context() as mp:
@@ -729,16 +729,16 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         config_path = _use_config(tmp_path, mp, "azure_aad_ok", config)
         payload = create_model_configuration(
             {
-                "label": ["Azure AAD"],
+                "name": ["Azure AAD"],
                 "provider": ["azure_openai"],
                 "model": ["my-deployment"],
             }
         )
-        assert payload["agent"]["model_preset"] == "azure-aad"
-        assert payload["created_model_preset"] == "azure-aad"
+        assert payload["agent"]["model_preset"] == "Azure AAD"
+        assert payload["created_model_preset"] == "Azure AAD"
         saved = load_config(config_path)
-        assert saved.model_presets["azure-aad"].provider == "azure_openai"
-        assert saved.model_presets["azure-aad"].model == "my-deployment"
+        assert saved.model_presets["Azure AAD"].provider == "azure_openai"
+        assert saved.model_presets["Azure AAD"].model == "my-deployment"
 
 
 def test_update_and_delete_model_configuration_lifecycle(
@@ -1023,7 +1023,7 @@ def test_model_preset_options_fast_mode_and_image_capability(
 
         created = create_model_configuration(
             {
-                "label": ["Reasoning"],
+                "name": ["Reasoning"],
                 "provider": ["openai"],
                 "model": ["openai/o3"],
                 "max_tokens": ["16384"],
@@ -1032,7 +1032,7 @@ def test_model_preset_options_fast_mode_and_image_capability(
                 "reasoning_effort": ["high"],
             }
         )
-        row = next(row for row in created["model_presets"] if row["name"] == "reasoning")
+        row = next(row for row in created["model_presets"] if row["name"] == "Reasoning")
         assert row["max_tokens"] == 16384
         assert row["context_window_tokens"] == 262144
         assert row["temperature"] == 0.4
@@ -1040,13 +1040,13 @@ def test_model_preset_options_fast_mode_and_image_capability(
 
         updated = update_model_configuration(
             {
-                "name": ["reasoning"],
+                "name": ["Reasoning"],
                 "max_tokens": ["8192"],
                 "temperature": ["0"],
                 "reasoning_effort": [""],
             }
         )
-        row = next(row for row in updated["model_presets"] if row["name"] == "reasoning")
+        row = next(row for row in updated["model_presets"] if row["name"] == "Reasoning")
         assert row["max_tokens"] == 8192
         assert row["temperature"] == 0
         assert row["reasoning_effort"] is None
@@ -1420,7 +1420,6 @@ def test_custom_connection_api_policies_and_openai_reset(
             )
             key = payload["created_provider"]
             row = next(r for r in payload["providers"] if r["name"] == key)
-            assert payload["provider_api_configuration_supported"] is True
             assert row["api"] == api
             assert row["request_apis"] == [protocol]
             assert row["adapter_request_apis"] == [

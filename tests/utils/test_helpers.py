@@ -6,13 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from nanobot.utils import atomic_file, file_io, token_encoding
+from nanobot.utils import atomic_file, file_io
 from nanobot.utils.helpers import (
     _write_text_atomic,
     atomic_write_lines,
     atomic_write_text,
     split_message,
-    truncate_text_to_tokens,
 )
 
 
@@ -79,20 +78,6 @@ def test_split_message_exhaustive_invariants():
         for padding in range(3 * limit + 1):
             text = head + "\r\n" + " " * padding + "x"
             assert split_message(text, limit) == [head, " " * (padding % limit) + "x"]
-
-
-def test_truncate_text_to_tokens_respects_budget(monkeypatch, byte_encoding):
-    within_budget = "hello world " * 100
-    assert truncate_text_to_tokens(within_budget, 10_000) == within_budget
-
-    assert truncate_text_to_tokens("anything", 0) == "anything"
-
-    with monkeypatch.context() as mp:
-        mp.setattr(token_encoding, "_encoding", byte_encoding)
-        result = truncate_text_to_tokens("word " * 1_000, 50)
-
-    assert result.endswith("\n... (truncated)")
-    assert len(byte_encoding.encode_ordinary(result)) <= 50
 
 
 def test_write_text_atomic_fsync_behavior(

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 
-export const SUBAGENT_COMPLETION_FEEDBACK_MS = 4000;
+const SUBAGENT_COMPLETION_FEEDBACK_MS = 4000;
 
 interface ActivityView {
   observed: readonly ObservedSubagentTask[];

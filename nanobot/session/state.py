@@ -1075,12 +1075,6 @@ class SessionState:
         if values:
             await self._execute(values, lambda: self._store.set_archived(values, archived), operation_name="set_archived")
 
-    async def typed_session_headers(self, session_type: str) -> list[tuple[str, dict[str, Any]]]:
-        return await self._execute(
-            None, lambda: self._store.typed_session_headers(session_type),
-            operation_name="typed_session_headers", write=False,
-        )
-
     async def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
         return await self._execute(
             None, self._store.active_subagent_headers,

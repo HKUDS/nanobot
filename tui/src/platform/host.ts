@@ -65,8 +65,8 @@ class HerdrPaneTitle {
   }
 }
 
-function normalize(value: string, limit = 80): string {
-  return value.replace(/[\u0000-\u001f\u007f]+/gu, " ").replace(/\s+/gu, " ").trim().slice(0, limit)
+function normalize(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f]+/gu, " ").replace(/\s+/gu, " ").trim().slice(0, 80)
 }
 
 async function runCommand(command: readonly string[]): Promise<void> {

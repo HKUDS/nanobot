@@ -37,7 +37,6 @@ def _make_loop(workspace, *, hooks=None):
     bus = MessageBus()
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
-    provider.supports_tools = True
     provider.generation = MagicMock(max_tokens=4096)
     provider.estimate_prompt_tokens.return_value = (100, "test")
     provider.chat_stream_with_retry = AsyncMock(
@@ -413,7 +412,6 @@ class TestEphemeralDirect:
         prompt, _ = dream_prompt
         provider = MagicMock()
         provider.get_default_model.return_value = "test-model"
-        provider.supports_tools = True
         provider.generation = GenerationSettings()
         provider.estimate_prompt_tokens.return_value = (100, "test")
         provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))

@@ -3,7 +3,7 @@ import { useCallback, useRef } from "react";
 export const floatingSurfaceElevationClassName =
   "liquid-glass-panel text-popover-foreground";
 
-export const floatingSurfaceVisualClassName =
+const floatingSurfaceVisualClassName =
   `rounded-floating p-1.5 ${floatingSurfaceElevationClassName}`;
 
 // A content-owned exit can keep the overlay mounted after its fade finishes.

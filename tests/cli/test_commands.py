@@ -2981,13 +2981,6 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
         class _FakeContext:
             memory = _FakeMemory()
 
-        class _FakeSessionManager(_EmptyGatewaySessionManager):
-            def flush_all(self) -> int:
-                return 0
-
-            def list_sessions(self) -> list[dict[str, object]]:
-                return []
-
         class _FakeCronService:
             def __init__(self) -> None:
                 self.on_job = None
@@ -3060,7 +3053,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
                 mp,
                 config,
                 message_bus=lambda: bus,
-                session_manager=lambda _workspace: _FakeSessionManager(),
+                session_manager=lambda _workspace: _EmptyGatewaySessionManager(),
                 cron_service=lambda _store_path, **_kwargs: _FakeCronService(),
             )
             _patch_fake_agent_loop(mp, "nanobot.cli.gateway_runtime.AgentLoop", _FakeAgentLoop)
@@ -3129,10 +3122,6 @@ def test_gateway_health_endpoint_binds_and_serves_expected_responses(
         config.gateway.port = 18791
         captured: dict[str, object] = {}
 
-        class _FakeSessionManager(_EmptyGatewaySessionManager):
-            def flush_all(self) -> int:
-                return 0
-
         class _FakeAgentLoop(_GatewayAgentContractStub):
             @classmethod
             def from_config(cls, config, bus=None, **extra):
@@ -3141,7 +3130,7 @@ def test_gateway_health_endpoint_binds_and_serves_expected_responses(
             def __init__(self, **_kwargs) -> None:
                 self.model = "test-model"
                 self.provider = object()
-                self.sessions = _FakeSessionManager()
+                self.sessions = _EmptyGatewaySessionManager()
                 self.runtime_resolver = MagicMock()
 
             def llm_runtime(self) -> None:
@@ -3330,10 +3319,6 @@ def test_gateway_failure_exits_nonzero_after_cleanup(monkeypatch, tmp_path: Path
         config.gateway.port = 18791
         seen: dict[str, object] = {}
 
-        class _FakeSessionManager(_EmptyGatewaySessionManager):
-            def flush_all(self) -> int:
-                return 0
-
         class _FakeAgentLoop(_GatewayAgentContractStub):
             @classmethod
             def from_config(cls, config, bus=None, **extra):
@@ -3343,7 +3328,7 @@ def test_gateway_failure_exits_nonzero_after_cleanup(monkeypatch, tmp_path: Path
                 seen["hooks"] = _kwargs.get("hooks")
                 self.model = "test-model"
                 self.provider = object()
-                self.sessions = _FakeSessionManager()
+                self.sessions = _EmptyGatewaySessionManager()
                 self.runtime_resolver = MagicMock()
 
             def llm_runtime(self) -> None:

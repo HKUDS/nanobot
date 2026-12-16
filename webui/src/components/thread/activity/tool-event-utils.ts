@@ -23,7 +23,7 @@ export function branchCssColor(token: BranchColorToken): string {
 }
 
 export const CLI_RUN_TOOL_NAMES = new Set(["run_cli_app", "cli_anything_run"]);
-export const MCP_TOOL_NAME_RE = /^mcp_([a-z0-9_-]+?)_(.+)$/i;
+const MCP_TOOL_NAME_RE = /^mcp_([a-z0-9_-]+?)_(.+)$/i;
 export const SHELL_TOOL_NAMES = new Set([
   "exec",
   "exec_command",

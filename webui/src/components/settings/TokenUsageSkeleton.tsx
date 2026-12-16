@@ -34,7 +34,7 @@ function heatmapCellClass(col: number, row: number): string {
   return "bg-foreground/[0.045]";
 }
 
-export function TokenUsageHeatmapSkeletonContent() {
+function TokenUsageHeatmapSkeletonContent() {
   return (
     <div className="select-none">
       <div className="token-heatmap-viewport overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -72,7 +72,7 @@ export function TokenUsageHeatmapSkeletonContent() {
   );
 }
 
-export function TokenUsageModelsBodySkeletonContent() {
+function TokenUsageModelsBodySkeletonContent() {
   return (
     <div className="space-y-6">
       <div className="mt-2 select-none">
