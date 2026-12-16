@@ -663,14 +663,14 @@ function PresetPill({
         "transition-[color,background-color,border-color,transform] duration-150 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring/45",
         compactMeta
           ? cn(
-              "border border-transparent bg-transparent text-[12px] hover:bg-foreground/[0.04]",
-              iconOnly && !needsSetup ? "justify-center px-1.5" : needsSetup ? "px-2.5" : "gap-1.5 px-[0.5625rem]",
+              "border border-transparent bg-transparent bg-clip-padding text-[12px] hover:bg-foreground/[0.04]",
+              iconOnly && !needsSetup ? "justify-center px-1.5" : needsSetup ? "px-2.5" : "gap-1.5 ps-[5px] pe-[9px]",
             )
           : cn(
               "glass-control border bg-clip-padding",
               isHero
-                ? cn("gap-1.5 text-[12px]", needsSetup ? "px-3.5" : "px-2.5")
-                : cn("gap-1.5 text-[12.5px]", needsSetup ? "px-4" : "px-3"),
+                ? cn("gap-1.5 text-[12px]", needsSetup ? "px-3.5" : "ps-[7px] pe-[11px]")
+                : cn("gap-1.5 text-[12.5px]", needsSetup ? "px-4" : "ps-[9px] pe-[13px]"),
             ),
         needsSetup && "composer-model-pill-setup",
         offset !== undefined && "composer-model-pill-dock",

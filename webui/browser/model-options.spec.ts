@@ -57,7 +57,7 @@ async function openPicker(page: Page, query = "") {
 
 async function expectCenteredModelPill(button: Locator) {
   const pill = button.locator(".composer-model-pill");
-  const { start, end, logoY, labelY, logoBg, logoSurface, alignedWithPrimary } = await pill.evaluate((element) => {
+  const { start, top, end, logoY, labelY, logoBg, logoSurface, alignedWithPrimary } = await pill.evaluate((element) => {
     const box = element.getBoundingClientRect();
     const logoNode = element.querySelector<HTMLElement>('[data-testid^="composer-model-logo"]')!;
     const logo = logoNode.getBoundingClientRect();
@@ -66,11 +66,11 @@ async function expectCenteredModelPill(button: Locator) {
     const footerActions = element.closest(".thread-composer-footer-actions");
     const primaryAction = footerActions?.querySelector<HTMLElement>(".composer-primary-action");
     const pillStyle = getComputedStyle(element);
+    const pillInset = pillStyle.backgroundClip === "padding-box" ? parseFloat(pillStyle.borderTopWidth) || 0 : 0;
     let primaryDiff: { bgClip: string; topDiff: number; bottomDiff: number } | null = null;
     if (primaryAction) {
       const actionBox = primaryAction.getBoundingClientRect();
       const actionStyle = getComputedStyle(primaryAction);
-      const pillInset = pillStyle.backgroundClip === "padding-box" ? parseFloat(pillStyle.borderTopWidth) || 0 : 0;
       const actionInset = actionStyle.backgroundClip === "padding-box" ? parseFloat(actionStyle.borderTopWidth) || 0 : 0;
       primaryDiff = {
         bgClip: pillStyle.backgroundClip,
@@ -79,8 +79,9 @@ async function expectCenteredModelPill(button: Locator) {
       };
     }
     return {
-      start: logo.left - box.left,
-      end: box.right - label.right,
+      start: logo.left - (box.left + pillInset),
+      top: logo.top - (box.top + pillInset),
+      end: (box.right - pillInset) - label.right,
       logoY: logo.y + logo.height / 2 - centerY,
       labelY: label.y + label.height / 2 - centerY,
       logoBg: getComputedStyle(logoNode).backgroundColor,
@@ -88,7 +89,10 @@ async function expectCenteredModelPill(button: Locator) {
       alignedWithPrimary: primaryDiff,
     };
   });
-  expect(start).toBeCloseTo(end, 0);
+  // Keep the leading logo concentric with the pill's left semicircle and give
+  // the shorter text cap slightly more breathing room on the trailing end.
+  expect(Math.abs(start - top)).toBeLessThan(0.5);
+  expect(end - start).toBeCloseTo(4, 0);
   expect(Math.abs(logoY)).toBeLessThan(0.5);
   expect(Math.abs(labelY)).toBeLessThan(1);
   if (logoSurface === "monochrome" || logoSurface === "mark") {
