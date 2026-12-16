@@ -18,6 +18,7 @@ from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, outbound_message_for_event
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import RuntimeEventContext, TurnCompleted
+from nanobot.channels.input_buffer import InputBuffer
 from nanobot.channels.manager import ChannelManager
 from nanobot.channels.telegram.manifest import SETUP_SPEC
 from nanobot.channels.telegram.runtime import (
@@ -228,6 +229,39 @@ def _make_telegram_update(
         message_id=1,
     )
     return SimpleNamespace(message=message, effective_user=user)
+
+
+@pytest.mark.asyncio
+async def test_debounce_clears_reactions_for_merged_and_stopped_messages() -> None:
+    channel = _make_channel()
+    channel.input_buffer = InputBuffer(channel.bus)
+    channel.input_policy.debounce_ms = 40
+    channel._add_reaction = AsyncMock()
+    channel._remove_reaction = AsyncMock()
+    try:
+        for number, text in enumerate(("translate", "to English"), 1):
+            update = _make_telegram_update(chat_type="private", text=text)
+            update.message.message_id = number
+            await channel._on_message(update, None)
+        msg = await asyncio.wait_for(channel.bus.consume_inbound(), 1)
+        assert msg.content == "translate\nto English"
+        await channel.send(OutboundMessage(channel="telegram", chat_id=msg.chat_id, content="done", metadata=msg.metadata))
+        assert [c.args[1] for c in channel._remove_reaction.await_args_list] == [1, 2]
+
+        update.message.message_id = 3
+        await channel._on_message(update, None)
+        await channel._forward_command(_make_telegram_update(chat_type="private", text="/stop"), None)
+        assert channel.bus.inbound.get_nowait().content == "/stop"
+        channel._remove_reaction.assert_awaited_with(msg.chat_id, 3)
+
+        # A failed download leaves a text marker, not a plain text fragment.
+        voice = _make_telegram_update(chat_type="private")
+        voice.message.voice = SimpleNamespace(file_id="failed")
+        channel._app.bot.get_file = AsyncMock(side_effect=OSError("offline"))
+        await channel._on_message(voice, None)
+        assert channel.bus.inbound.get_nowait().content == "[voice: download failed]"
+    finally:
+        await channel.stop()
 
 
 def _assert_code_blocks_render_balanced(chunks: list[str]) -> None:

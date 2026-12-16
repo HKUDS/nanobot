@@ -31,7 +31,7 @@ from telegram.ext import Application, CallbackQueryHandler, ContextTypes, Messag
 from telegram.request import BaseRequest, HTTPXRequest
 
 from nanobot.bus.delivery import ChannelNotReadyError, DeliveryRejectedError
-from nanobot.bus.events import OutboundMessage
+from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
@@ -2260,6 +2260,8 @@ class TelegramChannel(BaseChannel):
 
         str_chat_id = str(chat_id)
         metadata = self._build_message_metadata(message, user)
+        if current_media_parts and not current_media_paths:
+            metadata["has_attachments"] = True  # Download failure left only a text marker.
         session_key = self._derive_topic_session_key(message)
 
         if self.config.auto_topic_title and message.chat.type == "private" and message.message_thread_id:
@@ -2335,6 +2337,10 @@ class TelegramChannel(BaseChannel):
             )
         except Exception as e:
             self.logger.debug("reaction failed: {}", e)
+
+    async def _discard_buffered_input(self, msg: InboundMessage) -> None:
+        if self.config.react_emoji and (message_id := msg.metadata.get("message_id")):
+            await self._remove_reaction(msg.chat_id, int(message_id))
 
     async def _remove_reaction(self, chat_id: str, message_id: int) -> None:
         if not self._app:

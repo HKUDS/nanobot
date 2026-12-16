@@ -10,6 +10,7 @@ from pydantic import (
     Field,
     PrivateAttr,
     StrictBool,
+    TypeAdapter,
     field_validator,
     model_validator,
 )
@@ -44,6 +45,9 @@ class ChatInputPolicy(Base):
     debounce_ms: int = Field(default=0, ge=0, le=10_000, strict=True)
 
 
+_CHANNEL_INPUT_OVERRIDES = TypeAdapter(dict[str, ChatInputPolicy])
+
+
 class ChannelsConfig(ChatInputPolicy):
     """Configuration for chat channels.
 
@@ -61,6 +65,14 @@ class ChannelsConfig(ChatInputPolicy):
     send_max_retries: int = Field(default=3, ge=0, le=10)  # Max delivery attempts (initial send included)
     transcription_provider: str = "groq"  # Deprecated: use top-level transcription.provider
     transcription_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")  # Deprecated: use top-level transcription.language
+
+    @model_validator(mode="after")
+    def _validate_input_overrides(self) -> "ChannelsConfig":
+        # Report channels.<name>.<field> at load time, without replacing plugin settings.
+        _CHANNEL_INPUT_OVERRIDES.validate_python({
+            name: section for name, section in (self.model_extra or {}).items() if isinstance(section, dict)
+        })
+        return self
 
 
 class TranscriptionConfig(Base):

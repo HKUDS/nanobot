@@ -121,11 +121,13 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
         )
     active_tasks = loop._active_tasks.get(ctx.key, [])  # pyright: ignore[reportPrivateUsage]
     task_count = sum(1 for t in active_tasks if not t.done()) + loop.subagents.get_running_count_by_parent(ctx.key)
+    inbox = loop._pending_queues.get(ctx.key)  # pyright: ignore[reportPrivateUsage]
     return command_reply(ctx.msg, "/status", *status_lines(
         version=__version__, model=runtime.model, start_time=loop._start_time,  # pyright: ignore[reportPrivateUsage]
         last_usage=last_usage, context_window_tokens=window,
         session_msg_count=len(session.get_text_history()), context_tokens=context_tokens,
         recorded_context=recorded, search_usage=usage, active_task_count=task_count,
+        queued_turn_count=inbox.queued_turn_count if inbox else 0,
     ))
 
 

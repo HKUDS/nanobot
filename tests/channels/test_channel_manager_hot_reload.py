@@ -131,6 +131,15 @@ async def test_input_policy_groups_only_adjacent_fragments_and_stop_cancels_pend
         await channel._handle_message("a", "room", "photo", media=["image.png"])
         assert [bus.inbound.get_nowait().content for _ in range(3)] == ["one", "two", "photo"]
 
+        for key in ("reply_to", "reply_to_message_id"):
+            await channel._handle_message("a", "room", "keep", metadata={key: 101})
+            await channel._handle_message("a", "room", "delete", metadata={key: 102})
+            await channel._handle_message("a", "room", "/status")
+            keep, delete, status = (bus.inbound.get_nowait() for _ in range(3))
+            assert (keep.content, keep.metadata[key]) == ("keep", 101)
+            assert (delete.content, delete.metadata[key]) == ("delete", 102)
+            assert status.content == "/status"
+
         await channel._handle_message("a", "room", "discard")
         await channel._handle_message("a", "room", "/stop")
         assert bus.inbound.get_nowait().content == "/stop"
@@ -168,6 +177,12 @@ async def test_channel_busy_policy_preserves_or_steers_running_turn(monkeypatch,
                 await channel._handle_message("u", "room", text)
                 await loop._dispatch_inbound(bus.inbound.get_nowait())
                 await started.wait()
+            monkeypatch.setattr("nanobot.utils.searchusage.fetch_search_usage", AsyncMock(return_value=None))
+            await channel._handle_message("u", "room", "/status")
+            await loop._dispatch_inbound(bus.inbound.get_nowait())
+            status = bus.outbound.get_nowait().event
+            counts = [p["values"]["count"] for p in status.parts if p.get("key") == "status.queued"]
+            assert counts == ([] if override else [2])
             release.set()
             await asyncio.gather(*loop._active_tasks["hot:room"])
             replies = [bus.outbound.get_nowait().content for _ in range(bus.outbound.qsize())]

@@ -445,9 +445,13 @@ class BaseChannel(ABC):
         """Apply input policy only after the channel has authorized this message."""
         if self.input_policy.busy_policy == "queue":
             msg.metadata = {**msg.metadata, INBOUND_META_SEPARATE_TURN: True}
-        if self.input_buffer is not None and self.input_buffer.hold(msg, self.input_policy.debounce_ms):
-            return
-        await self.bus.publish_inbound(msg)
+        if self.input_buffer is None:
+            await self.bus.publish_inbound(msg)
+        else:
+            await self.input_buffer.publish(msg, self.input_policy.debounce_ms, self._discard_buffered_input)
+
+    async def _discard_buffered_input(self, msg: InboundMessage) -> None:
+        """Clear transport feedback for a fragment that was merged or cancelled."""
 
     @classmethod
     def default_config(cls) -> dict[str, Any]:

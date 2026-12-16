@@ -51,6 +51,15 @@ def test_load_config_defaults_env_resolution_and_legacy_cleanup(
         assert saved["providers"]["custom"]["apiBase"] == "http://model:8000/v1"
 
 
+@pytest.mark.parametrize("field,value", [("busyPolicy", "followup"), ("debounceMs", "800"), ("debounceMs", 10001)])
+def test_invalid_channel_input_policy_names_the_override(tmp_path, field, value):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"channels": {"telegram": {field: value}}}), encoding="utf-8")
+    with pytest.raises(ConfigLoadError) as exc:
+        load_config(path)
+    assert f"channels.telegram.{field}" in str(exc.value)
+
+
 def test_load_config_fails_fast_on_invalid_json_root_and_schema(tmp_path) -> None:
     # Invalid JSON fails fast with line/column info.
     bad_json = tmp_path / "bad_json.json"

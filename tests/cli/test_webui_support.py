@@ -267,6 +267,7 @@ def test_webui_bundle_build_mode_and_local_channel_config(monkeypatch) -> None:
                     "host": host,
                     "port": 8765,
                     "tokenIssueSecret": "existing-secret",
+                    "busyPolicy": "steer",
                 }
             }
         )
@@ -276,15 +277,19 @@ def test_webui_bundle_build_mode_and_local_channel_config(monkeypatch) -> None:
         assert websocket["host"] == host, host
         assert websocket["port"] == 9001, host
         assert websocket["tokenIssueSecret"] == "existing-secret", host
+        assert websocket["busyPolicy"] == "steer"
+        assert "debounceMs" not in websocket
 
     # 3) Fresh config defaults to loopback with generated tokenIssueSecret.
-    fresh = Config()
+    fresh = Config(channels={"busyPolicy": "queue", "websocket": {"busyPolicy": "steer", "debounceMs": 0}})
     assert webui_support._ensure_local_webui_channel(fresh, port=9002, yes=True) is True
     websocket = fresh.channels.websocket
     assert websocket["enabled"] is True
     assert websocket["host"] == "127.0.0.1"
     assert websocket["port"] == 9002
     assert websocket["tokenIssueSecret"]
+    assert websocket["busyPolicy"] == "steer"
+    assert websocket["debounceMs"] == 0
 
 
 def test_gateway_health_and_background_attach_lifecycle(monkeypatch, tmp_path: Path) -> None:

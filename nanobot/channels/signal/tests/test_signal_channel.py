@@ -10,6 +10,7 @@ import pytest
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.input_buffer import InputBuffer
 from nanobot.channels.signal.runtime import (
     SignalChannel,
     SignalConfig,
@@ -644,6 +645,20 @@ async def test_group_receive_policies_context_metadata_and_commands() -> None:
     ch_cmd_deny, h_cmd_deny = _make_channel_with_capture(dm_enabled=False)
     await ch_cmd_deny._handle_receive_notification(_dm_envelope(source_number="+19995550001", message="/reset"))
     assert h_cmd_deny == []
+
+
+@pytest.mark.asyncio
+async def test_group_stop_cancels_buffered_text_without_sender_prefix() -> None:
+    channel = _make_channel(group_enabled=True, require_mention=False)
+    channel._start_typing = AsyncMock()
+    channel.input_buffer = InputBuffer(channel.bus)
+    channel.input_policy.debounce_ms = 1000
+    await channel._handle_receive_notification(_group_envelope(message="draft a report"))
+    assert channel.input_buffer.pending
+    await channel._handle_receive_notification(_group_envelope(message="/stop"))
+    assert not channel.input_buffer.pending
+    assert channel.bus.inbound.get_nowait().content == "/stop"
+    assert channel.bus.inbound.empty()
 
 
 @pytest.mark.asyncio

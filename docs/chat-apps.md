@@ -55,7 +55,9 @@ The sections below explain what each chat platform requires and provide manual c
 
 ## Follow-up messages
 
-By default, a new message can guide an active reply (`steer`). Set `busyPolicy` to `queue` to process each request in order as a separate turn. Set `debounceMs` to combine consecutive text fragments from the same sender in the same conversation after a brief pause (0–10000 ms, default `0`, off).
+- To correct or guide a running task, keep `busyPolicy` at `steer` (default). With `queue`, even a correction waits for the current task to finish.
+- To get a separate turn for each request in arrival order, use `queue` with `debounceMs` set to `0` (default).
+- To combine text fragments, set `debounceMs` to 1–10000 ms. Each fragment restarts the timer. Only adjacent texts from the same sender in the same conversation with the same reply target can merge. The busy policy applies after merging.
 
 For example, queue requests by default and wait 800 ms for Telegram text fragments. Each channel can override either setting. Merge these fields into `config.json` and restart the gateway.
 
@@ -69,7 +71,9 @@ For example, queue requests by default and wait 800 ms for Telegram text fragmen
 }
 ```
 
-Leave `debounceMs` at `0` to keep rapid requests separate. Commands, attachments and WebUI turns are not batched. `/stop` cancels the active turn and pending requests in that session.
+Use `/status` to see how many requests are queued. `/stop` cancels the active turn and clears queued and buffered requests for the whole session, including other senders in a shared chat.
+
+The gateway does not batch commands, attachments or WebUI turns. WebUI can still combine text in its local **Waiting to send** draft. **Send now** submits the draft immediately, but with `queue` it still waits its turn.
 
 ## Manual Setup Pattern
 

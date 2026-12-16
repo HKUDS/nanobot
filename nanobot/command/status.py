@@ -39,7 +39,7 @@ def status_lines(
     *, version: str, model: str, start_time: float, last_usage: LLMUsage | None,
     context_window_tokens: int, session_msg_count: int, context_tokens: int | None,
     search_usage: SearchUsageInfo | None = None, active_task_count: int = 0,
-    recorded_context: bool = False,
+    recorded_context: bool = False, queued_turn_count: int = 0,
 ) -> list[CommandLine]:
     seconds = max(int(time.time() - start_time), 0)
     hours, rem = divmod(seconds, 3600)
@@ -69,6 +69,8 @@ def status_lines(
         line("status.uptime", uptime=f"{hours}:{minutes:02}:{secs:02}"),
         line("status.tasks", count=active_task_count),
     ))
+    if queued_turn_count:
+        rows.append(line("status.queued", count=queued_turn_count))
     if search_usage:
         rows.extend(search_lines(search_usage))
     return rows

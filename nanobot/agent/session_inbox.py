@@ -8,13 +8,20 @@ from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager
 
-from nanobot.bus.events import InboundMessage
+from nanobot.bus.events import INBOUND_META_SEPARATE_TURN, InboundMessage
 from nanobot.runtime_admission import RuntimeAdmission
 from nanobot.utils.cancellation import shield_and_drain
 
 
 class SessionInbox(asyncio.Queue[InboundMessage]):
     """Runner injection sees only the input FIFO; the worker also drains idle-only turns."""
+
+    _queue: deque[InboundMessage]
+
+    @property
+    def queued_turn_count(self) -> int:
+        """Count independent requests, not steering inputs or idle-only work."""
+        return sum(1 for msg in self._queue if msg.metadata.get(INBOUND_META_SEPARATE_TURN))
 
     def __init__(self, maxsize: int = 0) -> None:
         super().__init__(maxsize)

@@ -844,6 +844,11 @@ class SignalChannel(BaseChannel):
         content_parts: list[str] = []
         media_paths: list[str] = []
 
+        # Keep an authorized stop recognizable without exposing other group
+        # text as executable commands when stripping the sender prefix.
+        if is_group_message and message_text.strip().lower() == "/stop":
+            return "/stop", []
+
         if is_group_message:
             buffer_context = self._get_group_buffer_context(chat_id)
             if buffer_context:

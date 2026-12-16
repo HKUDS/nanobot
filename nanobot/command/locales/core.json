@@ -531,6 +531,20 @@
     "he": "⚡ משימות פעילות: {count}",
     "ru": "⚡ Активные задачи: {count}"
   },
+  "status.queued": {
+    "en": "Queued requests: {count}",
+    "zh-CN": "排队中的请求: {count}",
+    "zh-TW": "排隊中的請求: {count}",
+    "fr": "Demandes en attente : {count}",
+    "ja": "待機中のリクエスト: {count}",
+    "ko": "대기 중인 요청: {count}",
+    "es": "Solicitudes en cola: {count}",
+    "pt-BR": "Solicitações na fila: {count}",
+    "vi": "Yêu cầu đang chờ: {count}",
+    "id": "Permintaan dalam antrean: {count}",
+    "he": "בקשות בתור: {count}",
+    "ru": "Запросов в очереди: {count}"
+  },
   "search.provider": {
     "en": "🔍 Web Search: {provider}",
     "zh-CN": "🔍 网页搜索: {provider}",
