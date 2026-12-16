@@ -191,8 +191,10 @@ export function ImageLightbox({
                   go(1);
                 }}
               />
-              <div className="pointer-events-none absolute left-4 top-5 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-[color:var(--media-paper)] tabular-nums">
-                <RollingNumber value={`${current.index + 1} / ${current.total}`} numericValue={current.index + 1} />
+              <div className="pointer-events-none absolute left-4 top-5 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-[color:var(--media-paper)] backdrop-blur-sm tabular-nums">
+                <span className="media-overlay-vibrant">
+                  <RollingNumber value={`${current.index + 1} / ${current.total}`} numericValue={current.index + 1} />
+                </span>
               </div>
             </>
           ) : null}
@@ -201,12 +203,12 @@ export function ImageLightbox({
             aria-label={t("lightbox.close")}
             className={cn(
               "touch-target absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full",
-              "bg-black/55 text-[color:var(--media-paper)] hover:bg-black/70",
+              "bg-black/55 text-[color:var(--media-paper)] backdrop-blur-sm hover:bg-black/70",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
               "transition-colors motion-reduce:transition-none",
             )}
           >
-            <X className="h-4 w-4" aria-hidden />
+            <X className="media-overlay-vibrant h-4 w-4" aria-hidden />
           </DialogPrimitive.Close>
 
           <div aria-hidden className="hidden">
@@ -235,13 +237,13 @@ function NavButton({ side, label, onClick }: NavButtonProps) {
       aria-label={label}
       className={cn(
         "absolute top-1/2 -translate-y-1/2 grid h-11 w-11 place-items-center rounded-full",
-        "bg-black/55 text-[color:var(--media-paper)] hover:bg-black/70",
+        "bg-black/55 text-[color:var(--media-paper)] backdrop-blur-sm hover:bg-black/70",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
         "transition-[background-color,transform] duration-150 motion-safe:active:scale-95 motion-reduce:transition-none",
         side === "left" ? "left-4" : "right-4",
       )}
     >
-      <Icon className="h-5 w-5" aria-hidden />
+      <Icon className="media-overlay-vibrant h-5 w-5" aria-hidden />
     </button>
   );
 }

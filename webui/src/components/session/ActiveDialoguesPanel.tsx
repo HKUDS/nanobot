@@ -78,7 +78,7 @@ type ViewControls = {
   panelRef?: RefObject<HTMLElement | null>;
   triggerRef?: RefObject<HTMLButtonElement | null>;
 };
-const control = "host-no-drag inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const control = "liquid-glass-vibrant host-no-drag inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const hiddenScroll = "overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 const submenuSurface = "liquid-glass-panel host-no-drag relative z-50 w-[16.5rem] max-w-[calc(100vw-1rem)] overflow-visible rounded-floating p-1.5 text-popover-foreground before:absolute before:inset-y-0 before:w-[14px] data-[side=right]:before:right-full data-[side=left]:before:left-full";
 
@@ -471,7 +471,7 @@ function GroupCascadingRow({
               <span className={cn("block truncate text-[13px] leading-[1.35]", isActive ? "font-medium text-foreground" : "font-normal")}>
                 {entry.title}
               </span>
-              <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65">
+              <span className="liquid-glass-vibrant-subtle flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65">
                 <Columns2 className="h-3 w-3 shrink-0" aria-hidden />
                 <span>{paneCountLabel}</span>
               </span>
@@ -486,7 +486,7 @@ function GroupCascadingRow({
             aria-expanded={open}
             aria-label={t("workbench.panesInTab", { title: entry.title })}
             onClick={() => setOpen((current) => !current)}
-            className="host-no-drag mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-muted-foreground/75 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="liquid-glass-vibrant host-no-drag mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-muted-foreground/75 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none", open && "rotate-90")} aria-hidden />
           </button>
@@ -537,7 +537,7 @@ function GroupCascadingRow({
               >
                 {entry.title}
               </span>
-              <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65">
+              <span className="liquid-glass-vibrant-subtle flex min-w-0 items-center gap-1.5 text-[11.5px] leading-[1.3] text-muted-foreground/65">
                 <Columns2 className={cn("h-3 w-3 shrink-0", metaEmphasis)} aria-hidden />
                 <span className={cn("shrink-0", metaEmphasis)}>{paneCountLabel}</span>
                 {anchor.handle ? (

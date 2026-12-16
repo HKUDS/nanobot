@@ -55,7 +55,7 @@ function KpiCard({
   useLiquidGlass(ref, { rim: "diagonal" });
   return (
     <div ref={ref} className="token-glass-surface flex min-w-0 select-none flex-col justify-between gap-2.5 p-4 sm:p-5">
-      <span className="text-[11.5px] font-medium text-muted-foreground">{label}</span>
+      <span className="liquid-glass-vibrant text-[11.5px] font-medium text-muted-foreground">{label}</span>
       <div className="space-y-1.5">
         <p className="text-[22px] font-semibold leading-none tracking-tight tabular-nums text-foreground" title={title}>
           <RollingNumber value={value} numericValue={numericValue} />
@@ -68,7 +68,7 @@ function KpiCard({
             />
           </div>
         )}
-        {meta && <p className="text-[11.5px] leading-4 tabular-nums text-muted-foreground">{meta}</p>}
+        {meta && <p className="liquid-glass-vibrant text-[11.5px] leading-4 tabular-nums text-muted-foreground">{meta}</p>}
       </div>
     </div>
   );
@@ -113,7 +113,7 @@ function ModelLeaderboardSection({
             {t("settings.usage.modelsArenaTitle", { defaultValue: "Models & trends" })}
           </h4>
           {estimated30d > 0 && total30d > 0 && (
-            <span className="text-[11px] text-muted-foreground">
+            <span className="liquid-glass-vibrant text-[11px] text-muted-foreground">
               {t("settings.usage.estimatedShare", {
                 defaultValue: "{{percent}} of tokens are estimated",
                 percent: percent(estimated30d / total30d),
@@ -284,7 +284,7 @@ function SourcesSection({ days, locale }: { days: DailySlot[]; locale: string })
             </dt>
             <dd className="flex shrink-0 items-baseline gap-3 tabular-nums" title={`${exact(item.tokens)} tokens`}>
               <span className="font-medium text-foreground">{display(item.tokens)}</span>
-              <span className="w-12 text-right text-[11.5px] text-muted-foreground">
+              <span className="liquid-glass-vibrant w-12 text-right text-[11.5px] text-muted-foreground">
                 {formatSharePercent(item.share, percent)}
               </span>
             </dd>

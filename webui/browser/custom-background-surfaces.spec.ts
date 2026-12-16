@@ -103,6 +103,21 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   expect(await activePanel.evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgba\(/);
   expect(await activePanel.evaluate((element) => getComputedStyle(element).backdropFilter)).toContain("blur(");
 
+  // Dark Liquid Glass secondary labels and controls use additive plus-lighter blending only in dark mode
+  // and fall back to normal blending under light mode or increased-contrast preferences.
+  const panelVibrant = activePanel.locator(".liquid-glass-vibrant").first();
+  const topbarVibrant = page.getByTestId("topbar-global-menu");
+  await expect(panelVibrant).toHaveCSS("mix-blend-mode", "normal");
+  await expect(topbarVibrant).toHaveCSS("mix-blend-mode", "normal");
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await expect(panelVibrant).toHaveCSS("mix-blend-mode", "plus-lighter");
+  await expect(topbarVibrant).toHaveCSS("mix-blend-mode", "plus-lighter");
+  await page.emulateMedia({ contrast: "more" });
+  await expect(panelVibrant).toHaveCSS("mix-blend-mode", "normal");
+  await expect(topbarVibrant).toHaveCSS("mix-blend-mode", "normal");
+  await page.emulateMedia({ contrast: "no-preference" });
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+
   // Settings view also keeps the top bar transparent and masks the scrollport edge.
   const more = page.getByTestId("topbar-global-menu");
   const capsule = page.getByTestId("topbar-right-capsule");

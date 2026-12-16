@@ -30,6 +30,10 @@
   --liquid-glass-panel-shadow: 0 14px 36px -8px rgb(15 23 42 / 0.18), 0 2px 8px -1px rgb(15 23 42 / 0.08);
   --liquid-glass-surface-shadow: 0 10px 30px -8px rgb(15 23 42 / 0.16), 0 2px 6px -1px rgb(15 23 42 / 0.07);
   --liquid-glass-dock-shadow: 0 -10px 28px -10px rgb(15 23 42 / 0.13);
+
+  /* Theme-independent additive ink for dark media scrims (bg-black/40~55 over photos/artwork). */
+  --media-overlay-vibrant-ink: rgb(255 255 255 / 0.72);
+  --media-overlay-vibrant-ink-strong: rgb(255 255 255 / 0.96);
 }
 
 .dark {
@@ -61,6 +65,13 @@
   --liquid-glass-panel-shadow: 0 12px 30px -8px rgb(0 0 0 / 0.38), 0 2px 6px -1px rgb(0 0 0 / 0.2);
   --liquid-glass-surface-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.34), 0 1px 3px rgb(0 0 0 / 0.18);
   --liquid-glass-dock-shadow: 0 -8px 24px -10px rgb(0 0 0 / 0.28);
+
+  /* Dark Liquid Glass optical vibrancy (additive plus-lighter ink calibrated to match
+   * --muted-foreground luminance on neutral #303030 glass while preserving backdrop chroma). */
+  --liquid-glass-vibrant-ink: rgb(255 255 255 / 0.50);
+  --liquid-glass-vibrant-ink-strong: rgb(255 255 255 / 0.80);
+  --liquid-glass-vibrant-ink-subtle: rgb(255 255 255 / 0.36);
+  --liquid-glass-vibrant-divider: rgb(255 255 255 / 0.14);
 }
 
 /* Over custom wallpaper, slightly dial back tint so the artwork refracts vividly through the glass. */
@@ -78,6 +89,11 @@ html[data-custom-background].dark {
   --liquid-glass-surface-bg: rgb(54 54 54 / 0.58);
   --liquid-glass-dock-bg: rgb(50 50 50 / 0.54);
   --liquid-glass-modal-bg: rgb(48 48 48 / 0.74);
+
+  --liquid-glass-vibrant-ink: rgb(255 255 255 / 0.52);
+  --liquid-glass-vibrant-ink-strong: rgb(255 255 255 / 0.84);
+  --liquid-glass-vibrant-ink-subtle: rgb(255 255 255 / 0.40);
+  --liquid-glass-vibrant-divider: rgb(255 255 255 / 0.16);
 }
 
 @layer components {
@@ -201,6 +217,52 @@ html[data-custom-background].dark {
   }
 }
 
+@layer utilities {
+  /* Strictly scoped to dark glass and dark media scrims — never active on light surfaces. */
+  .dark .liquid-glass-vibrant {
+    color: var(--liquid-glass-vibrant-ink);
+    mix-blend-mode: plus-lighter;
+  }
+
+  .dark .liquid-glass-vibrant:is(:hover, :focus-visible, [data-state="open"], [aria-expanded="true"], [data-active="true"]) {
+    color: var(--liquid-glass-vibrant-ink-strong);
+  }
+
+  .dark .liquid-glass-vibrant-subtle {
+    color: var(--liquid-glass-vibrant-ink-subtle);
+    mix-blend-mode: plus-lighter;
+  }
+
+  .dark .liquid-glass-vibrant-subtle:is(:hover, :focus-visible, [data-state="open"], [aria-expanded="true"], [data-active="true"]) {
+    color: var(--liquid-glass-vibrant-ink-strong);
+  }
+
+  .dark .liquid-glass-vibrant-rule {
+    background-color: var(--liquid-glass-vibrant-divider);
+    mix-blend-mode: plus-lighter;
+  }
+
+  .media-overlay-vibrant {
+    color: var(--media-overlay-vibrant-ink);
+    mix-blend-mode: plus-lighter;
+  }
+
+  :is(button, a):is(:hover, :focus-visible) > .media-overlay-vibrant,
+  :is(button, a):is(:hover, :focus-visible) > span > .media-overlay-vibrant,
+  .media-overlay-vibrant:is(:hover, :focus-visible) {
+    color: var(--media-overlay-vibrant-ink-strong);
+  }
+
+  .media-overlay-vibrant-controls > button {
+    color: var(--media-overlay-vibrant-ink);
+    mix-blend-mode: plus-lighter;
+  }
+
+  .media-overlay-vibrant-controls > button:enabled:is(:hover, :focus-visible) {
+    color: var(--media-overlay-vibrant-ink-strong);
+  }
+}
+
 /* Accessibility: honor reduced-transparency and high-contrast preferences cleanly. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .liquid-glass-capsule,
@@ -232,6 +294,26 @@ html[data-custom-background].dark {
   .subagent-task-dock-surface {
     background-color: hsl(var(--card));
   }
+
+  .dark {
+    --liquid-glass-vibrant-ink: hsl(var(--muted-foreground));
+    --liquid-glass-vibrant-ink-strong: hsl(var(--foreground));
+    --liquid-glass-vibrant-ink-subtle: hsl(var(--muted-foreground) / 0.85);
+    --liquid-glass-vibrant-divider: hsl(var(--border));
+  }
+
+  :root {
+    --media-overlay-vibrant-ink: var(--media-paper);
+    --media-overlay-vibrant-ink-strong: #ffffff;
+  }
+
+  .dark .liquid-glass-vibrant,
+  .dark .liquid-glass-vibrant-subtle,
+  .dark .liquid-glass-vibrant-rule,
+  .media-overlay-vibrant,
+  .media-overlay-vibrant-controls > button {
+    mix-blend-mode: normal;
+  }
 }
 
 @media (prefers-contrast: more) {
@@ -253,5 +335,13 @@ html[data-custom-background].dark {
   .subagent-task-dock-surface,
   .toast-card {
     outline: 1px solid CanvasText;
+  }
+
+  .dark .liquid-glass-vibrant,
+  .dark .liquid-glass-vibrant-subtle,
+  .dark .liquid-glass-vibrant-rule,
+  .media-overlay-vibrant,
+  .media-overlay-vibrant-controls > button {
+    mix-blend-mode: normal;
   }
 }

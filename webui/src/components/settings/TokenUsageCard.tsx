@@ -435,8 +435,15 @@ export function TokenUsageCard({
             <h3 className="flex flex-wrap items-baseline gap-2 text-sm font-medium leading-5 text-foreground">
               {t("settings.usage.shortTitle", { defaultValue: "Token usage" })}
               {usage && (
-                <BlurMorph contentKey={captionKey} inline>
-                  <span className="inline-flex items-baseline gap-2 text-[11px] font-normal leading-none tabular-nums text-muted-foreground">
+                <BlurMorph
+                  contentKey={captionKey}
+                  inline
+                  className={cn(!isStudio && "liquid-glass-vibrant text-muted-foreground")}
+                >
+                  <span className={cn(
+                    "inline-flex items-baseline gap-2 text-[11px] font-normal leading-none tabular-nums",
+                    isStudio && "text-muted-foreground",
+                  )}>
                     <span>{captionText}</span>
                     {isStudio && studioInlineValue && (
                       <span className="font-medium text-foreground/85">{studioInlineValue}</span>
@@ -476,7 +483,7 @@ export function TokenUsageCard({
                 <button
                   type="button"
                   onClick={onOpenUsagePage}
-                  className="group/details settings-hover flex shrink-0 items-center gap-0.5 rounded-full py-1 pe-2 ps-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="liquid-glass-vibrant group/details settings-hover flex shrink-0 items-center gap-0.5 rounded-full py-1 pe-2 ps-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   {t("settings.usage.viewDetails", { defaultValue: "View details" })}
                   <ChevronRight className="size-3.5 transition-transform duration-150 group-hover/details:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
@@ -495,7 +502,7 @@ export function TokenUsageCard({
         </div>
 
         {!usage || !hasAnyActivity ? (
-          <p className="pb-2 text-sm text-muted-foreground" role="status">
+          <p className="liquid-glass-vibrant pb-2 text-sm text-muted-foreground" role="status">
             {!usage
               ? t("settings.usage.unavailable", { defaultValue: "Usage data is unavailable." })
               : t("settings.usage.noActivity", { defaultValue: "No token usage in the last 30 days." })}
@@ -525,17 +532,17 @@ export function TokenUsageCard({
               <div className="space-y-3 border-t token-glass-divider pt-3.5">
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
                   <div className="flex items-baseline gap-1.5" title={exact(Math.round(metrics.dailyAverage30d))}>
-                    <span className="text-muted-foreground">{t("settings.usage.dailyAverageLabel", { defaultValue: "Daily avg" })}</span>
+                    <span className="liquid-glass-vibrant text-muted-foreground">{t("settings.usage.dailyAverageLabel", { defaultValue: "Daily avg" })}</span>
                     <span className="font-medium tabular-nums text-foreground">{compact(metrics.dailyAverage30d)}</span>
                   </div>
                   <div className="flex items-baseline gap-1.5">
-                    <span className="text-muted-foreground">{t("settings.usage.cacheHitRate", { defaultValue: "Cache hit rate" })}</span>
+                    <span className="liquid-glass-vibrant text-muted-foreground">{t("settings.usage.cacheHitRate", { defaultValue: "Cache hit rate" })}</span>
                     <span className="font-medium tabular-nums text-foreground">
                       {metrics.cacheHitRate !== null ? percent(metrics.cacheHitRate) : "-"}
                     </span>
                   </div>
                   <div className="flex items-baseline gap-1.5" title={exact(peakDayTokens)}>
-                    <span className="text-muted-foreground">{t("settings.usage.peakDayLabel", { defaultValue: "Peak day" })}</span>
+                    <span className="liquid-glass-vibrant text-muted-foreground">{t("settings.usage.peakDayLabel", { defaultValue: "Peak day" })}</span>
                     <span className="font-medium tabular-nums text-foreground">{compact(peakDayTokens)}</span>
                   </div>
                 </div>
@@ -555,7 +562,7 @@ export function TokenUsageCard({
                       {sources.map((item) => (
                         <div key={item.source} className="flex min-w-0 items-center gap-1.5">
                           <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", USAGE_SOURCE_COLORS[item.source])} />
-                          <dt className="min-w-0 break-words text-muted-foreground">
+                          <dt className="liquid-glass-vibrant min-w-0 break-words text-muted-foreground">
                             <UsageSourceLabel source={item.source} />
                           </dt>
                           <dd className="shrink-0 tabular-nums text-foreground/85" title={`${exact(item.tokens)} tokens`}>

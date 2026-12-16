@@ -43,7 +43,7 @@ export const floatingPanelHeaderClassName =
   "mb-1 flex min-h-7 shrink-0 items-center justify-between gap-1 border-b border-foreground/[0.08] pb-1";
 
 export const floatingPanelTitleClassName =
-  "min-w-0 flex-1 select-none truncate text-[11.5px] font-medium text-muted-foreground";
+  "liquid-glass-vibrant min-w-0 flex-1 select-none truncate text-[11.5px] font-medium text-muted-foreground";
 
 export const floatingPanelListClassName =
   "min-h-0 space-y-0.5 overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
@@ -70,7 +70,7 @@ export const floatingPanelRowClassName =
   "glass-item host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] text-foreground/80 transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground";
 
 export const floatingPanelEmptyClassName =
-  "px-2.5 py-3 text-[13px] text-muted-foreground";
+  "liquid-glass-vibrant px-2.5 py-3 text-[13px] text-muted-foreground";
 
 export const floatingPanelFooterClassName =
   "mt-1 shrink-0 border-t border-foreground/[0.08] pt-1";

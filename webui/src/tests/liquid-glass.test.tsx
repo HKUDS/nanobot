@@ -1,7 +1,9 @@
+import type { Rule } from "postcss";
 import { render } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { attachLiquidGlass, supportsBackdropRefraction, useLiquidGlass } from "@/lib/liquid-glass";
+import { compiledGlobalCss } from "./compiled-global-css";
 
 function stubCanvas2d(onPaint: (image: ImageData) => void) {
   const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
@@ -576,5 +578,47 @@ describe("liquid-glass bit-for-bit pixel parity", () => {
       getContextSpy.mockRestore();
       toDataUrlSpy.mockRestore();
     }
+  });
+});
+
+describe("liquid-glass dark vibrancy CSS", () => {
+  it("scopes glass plus-lighter rules to .dark and resets blend modes for reduced-transparency, high-contrast, and forced-colors", async () => {
+    const css = await compiledGlobalCss(
+      'class="liquid-glass-vibrant liquid-glass-vibrant-subtle liquid-glass-vibrant-rule media-overlay-vibrant media-overlay-vibrant-controls"',
+    );
+    const glassAdditiveRules: Rule[] = [];
+    const mediaAdditiveRules: Rule[] = [];
+    const resetMediaParams = new Set<string>();
+
+    css.walkRules((rule) => {
+      const hasPlusLighter = rule.nodes.some(
+        (node) => node.type === "decl" && node.prop === "mix-blend-mode" && node.value === "plus-lighter",
+      );
+      const hasNormalReset = rule.nodes.some(
+        (node) => node.type === "decl" && node.prop === "mix-blend-mode" && node.value === "normal",
+      );
+      if (hasPlusLighter && rule.selector.includes("liquid-glass-vibrant")) {
+        glassAdditiveRules.push(rule);
+      }
+      if (hasPlusLighter && rule.selector.includes("media-overlay-vibrant")) {
+        mediaAdditiveRules.push(rule);
+      }
+      if (hasNormalReset && rule.selector.includes("liquid-glass-vibrant") && rule.selector.includes("media-overlay-vibrant")) {
+        if (rule.parent?.type === "atrule" && "name" in rule.parent && rule.parent.name === "media") {
+          resetMediaParams.add(rule.parent.params);
+        }
+      }
+    });
+
+    expect(glassAdditiveRules.length).toBeGreaterThanOrEqual(3);
+    for (const rule of glassAdditiveRules) {
+      expect(rule.selector, "glass vibrancy must never activate in light mode").toMatch(/^\.dark\b/);
+    }
+    expect(mediaAdditiveRules.length).toBeGreaterThanOrEqual(2);
+
+    const allResetParams = Array.from(resetMediaParams).join(" ");
+    expect(allResetParams).toContain("prefers-reduced-transparency: reduce");
+    expect(allResetParams).toContain("prefers-contrast: more");
+    expect(allResetParams).toContain("forced-colors: active");
   });
 });

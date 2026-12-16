@@ -505,7 +505,7 @@ export function WorkspaceTopBar({
     </DropdownMenuContent>
   );
 
-  const breadcrumbArrowClass = "host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none";
+  const breadcrumbArrowClass = "liquid-glass-vibrant-subtle host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none";
   const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
   const hideSessionDetailAtRest = showHoverSessionDetail && activeDialoguesPinned;
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
@@ -609,7 +609,7 @@ export function WorkspaceTopBar({
         {/* Compact mobile session title when in chat (< md) */}
         {mobile && inChat && (activeSession || activeTemporaryTitle) ? (
           <div className="flex min-w-0 flex-1 items-center gap-1 text-[13px] md:hidden">
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/45" />
+            <ChevronRight className="liquid-glass-vibrant-subtle h-3.5 w-3.5 shrink-0 text-muted-foreground/45" />
             {mobile && editor ? editor : <button
               type="button"
               onClick={() => onOpenOverview(activeScope)}
@@ -674,7 +674,7 @@ export function WorkspaceTopBar({
                 data-testid="topbar-mobile-close-temporary"
                 aria-label={t("temporaryChat.closeAction", { title: activeTemporaryTitle ?? t("temporaryChat.title") })}
                 onClick={() => onCloseTemporaryChat(activeTemporaryKey)}
-                className="host-no-drag inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+                className="liquid-glass-vibrant host-no-drag inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
               >
                 <X className="h-3.5 w-3.5" aria-hidden />
               </button>
@@ -715,7 +715,7 @@ export function WorkspaceTopBar({
                 <button
                   type="button"
                   onClick={() => onOpenOverview(activeScope)}
-                  className="host-no-drag inline-flex h-7 max-w-[8rem] shrink-0 items-center truncate px-0.5 text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none xl:max-w-[11rem]"
+                  className="liquid-glass-vibrant host-no-drag inline-flex h-7 max-w-[8rem] shrink-0 items-center truncate px-0.5 text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none xl:max-w-[11rem]"
                 >
                   <span className="truncate">{activeSession.project.name}</span>
                 </button>
@@ -835,14 +835,14 @@ export function WorkspaceTopBar({
                 data-testid="topbar-done-button"
                 aria-label={archiveLabel}
                 onClick={archiveActive}
-                className="host-no-drag hidden h-7 w-7 rounded-full p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex"
+                className="liquid-glass-vibrant host-no-drag hidden h-7 w-7 rounded-full p-0 text-muted-foreground/80 transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex"
               >
                 <ArchiveActionIcon className="h-4 w-4" aria-hidden />
               </Button>
             </HoverHint>
           ) : null}
 
-          <span aria-hidden className="mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 sm:inline-block" />
+          <span aria-hidden className="liquid-glass-vibrant-rule mx-1 hidden h-3.5 w-px shrink-0 bg-border/80 sm:inline-block" />
         </div>
 
         {/* Quiet utility controls — high-frequency actions + unified global menu */}
@@ -872,7 +872,7 @@ export function WorkspaceTopBar({
               aria-keyshortcuts={sidebarShortcutAria("newChat")}
               onClick={onNewChat}
               className={cn(
-                "host-no-drag h-8 w-8 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:h-7 md:w-7",
+                "liquid-glass-vibrant host-no-drag h-8 w-8 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:h-7 md:w-7",
                 inChat && "hidden md:inline-flex",
               )}
             >
@@ -899,7 +899,7 @@ export function WorkspaceTopBar({
               aria-label={t("sidebar.searchAria")}
               aria-keyshortcuts={sidebarShortcutAria("search")}
               onClick={onOpenSearch}
-              className="host-no-drag hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex"
+              className="liquid-glass-vibrant host-no-drag hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex"
             >
               <SearchIcon className="h-4 w-4" />
             </Button>
@@ -935,7 +935,7 @@ export function WorkspaceTopBar({
                   onFocus={onSettingsIntent}
                   className={cn(
                     "icon-action host-no-drag relative inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 md:h-7 md:w-7",
-                    hasSurfaceBreadcrumb ? "text-foreground" : "text-muted-foreground",
+                    hasSurfaceBreadcrumb ? "text-foreground" : "liquid-glass-vibrant text-muted-foreground",
                   )}
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
