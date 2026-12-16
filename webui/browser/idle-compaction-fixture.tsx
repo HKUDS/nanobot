@@ -30,12 +30,11 @@ let persisted = initial;
 client.requestMutation = async <T,>(action: string, payload?: Record<string, unknown>): Promise<T> => {
   if (action === "profile_import.preview") {
     const base = {
-      workspace: "", latest: "2026-12-01T09:00:00", chats: 14, existing: 0, models: true,
-      skills: 0, memory: true, other: false,
+      workspace: "", latest: "2026-12-01T09:00:00", chats: 14, existing: 0, models: true, other: false,
     };
-    const work = { ...base, id: "work", name: "work", path: "/profiles/work", chats: 138, skills: 3 };
+    const work = { ...base, id: "work", name: "work", path: "/profiles/work", chats: 138 };
     const personal = { ...base, id: "personal", name: "personal", path: "/profiles/personal" };
-    const profiles = payload?.path ? [{ ...base, id: "custom", name: "archive", path: String(payload.path) }]
+    const profiles = payload?.path ? [{ ...base, id: "custom", chats: 0, name: "archive", path: String(payload.path) }]
       : document.body.dataset.sourceRemoved ? [personal] : [
         work, personal,
         { ...base, id: "lab", name: "research", path: "/Users/demo/Library/Application Support/nanobot (beta)/data",

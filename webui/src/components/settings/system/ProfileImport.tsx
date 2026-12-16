@@ -25,10 +25,8 @@ type Profile = {
   latest: string;
   chats: number;
   models: boolean;
-  memory: boolean;
-  skills: number;
 };
-const PARTS = ["chats", "models", "memory", "skills"] as const;
+const PARTS = ["chats", "models"] as const;
 type Part = typeof PARTS[number];
 type Preview = { main: Profile[]; others: Profile[]; directory?: string };
 
@@ -92,9 +90,7 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
   const sourceLabel = t("profileImport.source");
 
   function row(profile: Profile) {
-    const info = profile.chats ? t("profileImport.chats", { total: profile.chats })
-      : profile.models ? t("profileImport.models")
-      : profile.skills ? t("profileImport.skills", { total: profile.skills }) : t("profileImport.memory");
+    const info = profile.chats ? t("profileImport.chats", { total: profile.chats }) : t("profileImport.models");
     return (
       <Button key={profile.id} variant="ghost" disabled={!!busy} title={location(profile)}
         className="h-auto w-full gap-3 px-3 py-3 text-start disabled:opacity-100" onClick={() => select(profile)}>

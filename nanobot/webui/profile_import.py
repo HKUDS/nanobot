@@ -12,10 +12,9 @@ import secrets
 import sqlite3
 import sys
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
-from functools import cache
 from itertools import islice
 from pathlib import Path
 from typing import Any, cast
@@ -28,13 +27,10 @@ from nanobot.installation_lock import installation_state_dir
 from nanobot.session.manager import SessionManager
 from nanobot.session.sqlite_store import SqliteSessionStore
 from nanobot.update_profiles import ProfileReceipt
-from nanobot.utils.atomic_file import atomic_write_text, read_atomic_bytes
-from nanobot.utils.helpers import load_bundled_template
+from nanobot.utils.atomic_file import read_atomic_bytes
 from nanobot.webui import session_identity
 from nanobot.webui.settings_services import WebUISettingsConfig
 from nanobot.webui.transcript import session_display_facts
-
-_PARTS = ("chats", "models", "memory", "skills")
 
 
 def _local(path: Path) -> bool:
@@ -90,32 +86,6 @@ def _registered() -> Iterator[tuple[Path, Path]]:
                     yield Path(receipt.data_dir), Path(receipt.config)
 
 
-@dataclass
-class Profile:
-    root: Path
-    config: Path
-    sessions: Path | None
-    workspace: Path
-
-
-def _profiles(root: Path, config: Path) -> Iterator[Profile]:
-    if not _local(root) or not root.is_dir() or not _local(config):
-        return
-    found = False
-    sessions = root / "sessions"
-    if _local(sessions) and sessions.is_dir():
-        for folder in sessions.iterdir():
-            if not re.fullmatch("[0-9a-f]{32}", folder.name) or not _local(folder):
-                continue
-            with suppress(OSError, ValueError):
-                workspace = Path(_read(folder / ".workspace", 8192).decode().strip())
-                if (folder / "sessions.sqlite3").is_file():
-                    yield Profile(root, config, folder, workspace)
-                    found = True
-    if not found and config.is_file():
-        yield Profile(root, config, None, root / "workspace")
-
-
 class _FileConfig(Config):
     """Validate with the normal schema, but never fill in values from the desktop process."""
 
@@ -162,68 +132,6 @@ def _install_models(target: Config, source: Config) -> None:
     defaults.model_preset = source.agents.defaults.model_preset
 
 
-_MEMORY = Path("memory/MEMORY.md")
-
-
-def _memory(path: Path) -> bytes:
-    if not _local(path):
-        raise ValueError("Invalid memory path")
-    content = _read(path, 1 << 20) if path.exists() else b""
-    template = load_bundled_template(_MEMORY.as_posix())
-    return b"" if content.decode().strip() in ("", (template or "").strip()) else content
-
-
-def _extras(profile: Profile, target: Path) -> dict[Path, bytes]:
-    """Only standalone documents in this profile. Never follow an external workspace marker."""
-    workspace = profile.workspace
-    if workspace == target or not workspace.is_relative_to(profile.root) or not _local(workspace):
-        return {}
-    docs: dict[Path, bytes] = {}
-    with suppress(ValueError, OSError):
-        if (memory := _memory(workspace / _MEMORY)) and not _memory(target / _MEMORY):
-            docs[_MEMORY] = memory
-    skills = workspace / "skills"
-    if _local(skills) and skills.is_dir() and _local(target / "skills"):
-        for folder in sorted(skills.iterdir()):
-            # Skip packages with code, references, or resources; a partial skill would be broken.
-            if not re.fullmatch(r"[\w.-]{1,128}", folder.name) or folder.name.startswith("."):
-                continue
-            doc = Path("skills") / folder.name / "SKILL.md"
-            if not _local(folder) or os.path.lexists(target / doc.parent) or not folder.is_dir():
-                continue
-            with suppress(ValueError, OSError):
-                if list(folder.iterdir()) == [workspace / doc]:
-                    skill = _read(workspace / doc, 256 << 10)
-                    if skill.decode().strip():
-                        docs[doc] = skill
-            if len(docs) >= 128:
-                break
-    return docs
-
-
-def _copy_extras(target: Path, docs: dict[Path, bytes], parts: list[object]) -> None:
-    for path, data in docs.items():
-        if path.parts[0] not in parts:
-            continue
-        dest = target / path
-        if not _local(dest):
-            raise ValueError("Invalid workspace path")
-        if path.parts[0] == "skills":
-            # Publish the whole skill at once. A failed write must not reserve its name.
-            skills = target / "skills"
-            skills.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=skills, prefix=".import-") as tmp:
-                with (Path(tmp) / dest.name).open("xb") as stream:
-                    stream.write(data)
-                if os.path.lexists(dest.parent):
-                    raise FileExistsError("Existing skill")
-                Path(tmp).rename(dest.parent)
-        else:
-            if _memory(dest):
-                raise ValueError("Existing memory")
-            atomic_write_text(dest, data.decode())
-
-
 def _import_key(row: sqlite3.Row) -> str:
     # Reuse a copy's identity when it travels through another installation.
     key: str = row["key"]
@@ -233,12 +141,58 @@ def _import_key(row: sqlite3.Row) -> str:
     return session_identity.webui_session_key(f"import_{identity.hex}")
 
 
+def _workspaces(
+    root: Path, known: set[str],
+) -> Iterator[tuple[Path | None, Path, list[sqlite3.Row], dict[str, str]]]:
+    sessions = root / "sessions"
+    found = False
+    try:
+        folders = list(sessions.iterdir()) if _local(sessions) else []
+    except (OSError, RuntimeError):
+        folders = []
+    for folder in folders:
+        if not re.fullmatch("[0-9a-f]{32}", folder.name) or not _local(folder):
+            continue
+        with suppress(OSError, RuntimeError, ValueError, sqlite3.Error):
+            workspace = Path(_read(folder / ".workspace", 8192).decode().strip())
+            rows = _chats(folder)
+            keys = {r["key"]: key for r in rows if (key := _import_key(r)) not in known}
+            if keys:
+                found = True
+                yield folder, workspace, rows, keys
+    if not found:  # Offer installation-wide model settings once, not once per empty workspace.
+        yield None, root / "workspace", [], {}
+
+
+def _chats(folder: Path, snapshot: SqliteSessionStore | None = None) -> list[sqlite3.Row]:
+    return [
+        row for row in SqliteSessionStore(folder).inspect_import(snapshot)
+        if row["conversation"] and not row["draft"] and (
+            session_identity.is_webui_session_key(row["key"]) or row["key"].startswith("cli:")
+            or session_identity.channel_session_title(row["key"])
+        )
+    ]
+
+
+def _revision(rows: list[sqlite3.Row]) -> bytes:
+    digest = hashlib.sha256()
+    for row in rows:
+        digest.update(repr(tuple(row)).encode())
+    return digest.digest()
+
+
+def _model_revision(config: Config | None) -> bytes | None:
+    return hashlib.sha256(config.model_dump_json().encode()).digest() if config else None
+
+
 @dataclass
-class ImportPlan:
-    preview: dict[str, Any]
+class Choice:
+    root: Path
+    config: Path
+    folder: Path | None
     keys: dict[str, str]
-    models: Config | None
-    docs: dict[Path, bytes]
+    chats: bytes
+    models: bytes | None
 
 
 class LocalProfiles:
@@ -246,122 +200,90 @@ class LocalProfiles:
         self.manager = manager
         self.settings = settings
         self._secret = secrets.token_bytes()
-        self._choices: dict[str, tuple[Profile, dict[str, str]]] = {}
+        self._choices: dict[str, Choice] = {}
         self._lock = asyncio.Lock()
 
     async def request(self, operation: str, payload: dict[str, Any]) -> dict[str, Any]:
         async with self._lock:
             if operation == "preview":
-                path = payload.get("path", "")
-                if not isinstance(path, str) or "\0" in path:
-                    raise ValueError("Invalid profile directory")
-                return {"profiles": await asyncio.to_thread(self.preview, path)}
+                return {"profiles": await asyncio.to_thread(self.preview, payload.get("path", ""))}
             return await self.apply(payload)
 
-    def _model_reader(self) -> Callable[[Path], Config | None]:
-        # Share reads across workspaces, never credentials across scans.
-        return cache(_models) if _empty(self.settings.load()) else lambda _: None
-
-    def _inspect(
-        self, profile: Profile, snapshot: SqliteSessionStore | None = None, *,
-        known: frozenset[str] = frozenset(), read_models: Callable[[Path], Config | None] | None = None,
-    ) -> ImportPlan:
-        # Check filesystem identity too: the same installation can have multiple path spellings.
-        if profile.root.samefile(self.manager.sessions_dir.parents[1]) or (
-            self.settings.path.is_file() and profile.config.is_file() and profile.config.samefile(self.settings.path)
-        ):
+    def _check_source(self, root: Path, config: Path) -> None:
+        # Compare filesystem identities as well as names (e.g. on case-insensitive volumes).
+        if not _local(root) or not _local(config) or root.samefile(self.manager.sessions_dir.parents[1]):
+            raise ValueError("Invalid source")
+        if self.settings.path.is_file() and config.is_file() and config.samefile(self.settings.path):
             raise ValueError("Cannot import the current profile")
-        models = (read_models or self._model_reader())(profile.config)
-        keys: dict[str, str] = {}
-        existing = 0
-        latest = ""
-        digest = hmac.new(self._secret, repr(profile).encode(), hashlib.sha256)
-        if models:
-            digest.update(models.model_dump_json().encode())
-        if profile.sessions:
-            for row in SqliteSessionStore(profile.sessions).inspect_import(snapshot):
-                old = row["key"]
-                if row["draft"] or not row["conversation"]:
-                    continue
-                if not (session_identity.is_webui_session_key(old) or old.startswith("cli:")
-                        or session_identity.channel_session_title(old)):
-                    continue
-                digest.update(repr(tuple(row)).encode())
-                new = _import_key(row)
-                if new in known:
-                    existing += 1
-                else:
-                    keys[old] = new
-                latest = max(latest, row["updated_at"])
-        docs = _extras(profile, self.manager.workspace)
-        for name, content in docs.items():
-            digest.update(name.as_posix().encode())
-            digest.update(hashlib.sha256(content).digest())
-        preview = {
-            "memory": _MEMORY in docs,
-            "skills": sum(path.parts[0] == "skills" for path in docs),
-            "id": digest.hexdigest(), "path": str(profile.root),
-            "workspace": "" if profile.workspace == profile.root / "workspace" else str(profile.workspace),
-            "chats": len(keys), "existing": existing, "latest": latest, "models": models is not None,
-        }
-        return ImportPlan(preview, keys, models, docs)
 
-    def _candidates(self, path: str, names: dict[Path, str]) -> Iterator[Profile]:
-        locations = [(root, root / "config.json") for root in ([Path(path)] if path else names)]
+    def preview(self, path: object) -> list[dict[str, Any]]:
+        if not isinstance(path, str) or "\0" in path:
+            raise ValueError("Invalid profile directory")
+        names = _roots()
+        roots = [Path(path)] if path else names
+        locations = [(root, root / "config.json") for root in roots]
         if not path:
             locations = [*_registered(), *locations]
-        for root, config in dict.fromkeys(locations):
-            if root != self.manager.sessions_dir.parents[1] and config != self.settings.path:
-                with suppress(OSError, RuntimeError, ValueError):
-                    yield from _profiles(root, config)
-
-    def preview(self, path: str) -> list[dict[str, Any]]:
-        choices: dict[str, tuple[Profile, dict[str, str]]] = {}
         target = SqliteSessionStore(self.manager.sessions_dir)
-        known = frozenset(map(_import_key, target.inspect_import())) if target.path.is_file() else frozenset[str]()
-        names = _roots()
-        read_models = self._model_reader()
-        results: dict[Path, dict[str, Any]] = {}
-        for profile in self._candidates(path, names):
-            location = profile.sessions or profile.root
-            if location in results:
+        known = set(map(_import_key, target.inspect_import())) if target.path.is_file() else set[str]()
+        allow_models = _empty(self.settings.load())
+        choices: dict[str, Choice] = {}
+        results: list[dict[str, Any]] = []
+        seen: set[Path] = set()
+        for root, config in dict.fromkeys(locations):
+            if root in seen:
                 continue
             try:
-                plan = self._inspect(profile, known=known, read_models=read_models)
-            except (OSError, RuntimeError, ValueError, sqlite3.Error):
+                self._check_source(root, config)
+                models = _model_revision(_models(config)) if allow_models else None
+            except (OSError, RuntimeError, ValueError):
                 continue
-            item = plan.preview
-            if any(item[part] for part in _PARTS):
-                item["name"] = profile.workspace.name if item["workspace"] else names.get(profile.root, profile.root.name)
-                item["other"] = _secondary(profile.root) or _secondary(profile.workspace)
-                results[location] = item
-                choices[item["id"]] = profile, plan.keys
+            for folder, workspace, rows, keys in _workspaces(root, known):
+                if not keys and not models:
+                    continue
+                seen.add(root)
+                revision = _revision(rows)
+                identity = repr((root, config, folder, workspace)).encode()
+                token = hmac.digest(self._secret, identity + revision + (models or b""), "sha256").hex()
+                choices[token] = Choice(root, config, folder, keys, revision, models)
+                default = workspace == root / "workspace"
+                results.append({
+                    "id": token, "path": str(root), "workspace": "" if default else str(workspace),
+                    "name": names.get(root, root.name) if default else workspace.name,
+                    "other": _secondary(root) or _secondary(workspace),
+                    "chats": len(keys), "existing": len(rows) - len(keys), "models": models is not None,
+                    "latest": max((row["updated_at"] for row in rows), default=""),
+                })
         self._choices = choices
-        return sorted(results.values(), key=lambda item: (item["chats"] > 0, item["latest"]), reverse=True)
+        return sorted(results, key=lambda item: (item["chats"] > 0, item["latest"]), reverse=True)
 
     async def apply(self, payload: dict[str, Any]) -> dict[str, Any]:
-        requested = payload.get("parts")
-        token = payload.get("id")
-        if not isinstance(token, str) or token not in self._choices or not isinstance(requested, list) or not requested:
+        token, parts = payload.get("id"), payload.get("parts")
+        if not isinstance(token, str) or token not in self._choices or not isinstance(parts, list) or not parts:
             raise ValueError("Preview required")
-        parts = cast(list[object], requested)
-        profile, keys = self._choices[token]
-        if "chats" in parts and not keys:
-            raise ValueError("No new conversations")
-        if not _local(profile.root) or (profile.sessions and not _local(profile.sessions)):
-            raise ValueError("Source moved")
+        choice = self._choices[token]
+        available = {"chats": choice.keys, "models": choice.models}
+        if any(not isinstance(part, str) or not available.get(part) for part in cast(list[object], parts)):
+            raise ValueError("Invalid selection")
         with tempfile.TemporaryDirectory() as tmp:
             snapshot = SqliteSessionStore(Path(tmp)) if "chats" in parts else None
-            plan = await asyncio.to_thread(self._inspect, profile, snapshot)
-            available = {part for part in _PARTS if plan.preview[part]}
-            if plan.preview["id"] != token or not available.issuperset(parts):
-                raise ValueError("Preview changed")
-            # Only copy identities offered in this preview, even if a target was deleted since.
+            models = await asyncio.to_thread(self._stage, choice, snapshot, "models" in parts)
             count = await self.manager.state.import_conversations(
-                snapshot, keys, history_projection=session_display_facts,
+                snapshot, choice.keys, history_projection=session_display_facts,
             ) if snapshot else 0
-            if "models" in parts and (models := plan.models):
+            if models:
                 await asyncio.to_thread(self.settings.update, lambda config: _install_models(config, models))
-            if "memory" in parts or "skills" in parts:
-                await asyncio.to_thread(_copy_extras, self.manager.workspace, plan.docs, parts)
-            return {"chats": count, "models": "models" in parts}
+            return {"chats": count, "models": models is not None}
+
+    def _stage(self, choice: Choice, snapshot: SqliteSessionStore | None, with_models: bool) -> Config | None:
+        self._check_source(choice.root, choice.config)
+        if snapshot and (
+            not choice.folder or not _local(choice.folder) or _revision(_chats(choice.folder, snapshot)) != choice.chats
+        ):
+            raise ValueError("Preview changed")
+        if not with_models:
+            return None
+        models = _models(choice.config)
+        if not models or _model_revision(models) != choice.models or not _empty(self.settings.load()):
+            raise ValueError("Preview changed")
+        return models

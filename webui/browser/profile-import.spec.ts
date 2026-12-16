@@ -60,7 +60,7 @@ test.describe("desktop import", () => {
       await dialog.getByRole("button", { name: /work.*138/ }).click();
       const models = dialog.getByRole("switch", { name: /API keys/ });
       await expect(models).not.toBeChecked();
-      await expect(dialog.getByRole("switch", { name: "Long-term memory" })).not.toBeChecked();
+      await expect(dialog.getByRole("switch")).toHaveCount(2);
       await models.click();
       const back = dialog.getByRole("button", { name: "Choose source", exact: true });
       await checkLocation(page, "/profiles/work");
@@ -129,6 +129,7 @@ test.describe("desktop import", () => {
     await picker.getByRole("option", { name: "archive" }).click();
     await picker.getByRole("button", { name: "Confirm" }).click();
     await checkLocation(page, "/profiles/work/archive");
+    await expect(panel.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
     const models = panel.getByRole("switch", { name: /API keys/ });
     await models.click();
     await panel.getByRole("button", { name: "Refresh" }).click();

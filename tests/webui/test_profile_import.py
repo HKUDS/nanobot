@@ -166,7 +166,7 @@ async def test_skip_same_generation_in_preview_and_at_commit(src, dst, profiles)
     assert len(await dst.state.list_metadata()) == 3
 
 
-def test_discovery_separates_temporary_workspaces_from_regular_profiles(tmp_path, monkeypatch):
+async def test_discovery_separates_temporary_workspaces_from_regular_profiles(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setattr(Path, "home", lambda: home)
     monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
@@ -175,13 +175,18 @@ def test_discovery_separates_temporary_workspaces_from_regular_profiles(tmp_path
     profiles = LocalProfiles(dst, WebUISettingsConfig(home / "desktop/config.json"))
     for i, workspace in enumerate((root / "workspace", home / ".codex/test", tmp_path / "ephemeral")):
         SessionManager(workspace, sessions_root=root / "sessions").save(Session(f"websocket:{i}"))
+    (root / "config.json").write_text('{"providers":{"openai":{"apiKey":"example"}}}')
     read = MagicMock(wraps=profiles.settings.load)
     monkeypatch.setattr(profiles.settings, "load", read)
     items = profiles.preview("")
     read.assert_called_once_with()
     assert [p["name"] for p in items if not p["other"]] == ["nanobot"]
     assert {p["name"] for p in items if p["other"]} == {"test", "ephemeral"}
-    assert len(profiles.preview(str(root))) == 3
+    for item in profiles.preview(str(root)):
+        await profiles.apply({"id": item["id"], "parts": ["chats"]})
+    [remaining] = profiles.preview("")
+    assert remaining["models"] and remaining["name"] == "nanobot" and not remaining["chats"]
+    await dst.state.aclose()
 
 
 def test_auto_and_manual_import_never_offer_current_desktop_data(tmp_path):
@@ -283,7 +288,6 @@ async def test_import_does_not_persist_desktop_environment_defaults(src, profile
 async def test_discovery_uses_registered_data_locations_once_without_running_any_install(tmp_path, dst, profiles):
     from nanobot.installation_lock import installation_state_dir
     from nanobot.update_profiles import ProfileReceipt
-    from nanobot.utils.helpers import sync_workspace_templates
 
     src = manager(tmp_path / "custom")
     src.save(Session("cli:one", messages=[{"role": "user", "content": "hello"}]))
@@ -301,30 +305,9 @@ async def test_discovery_uses_registered_data_locations_once_without_running_any
         receipt_path = directory / f"{receipt.id}.json"
         receipt_path.write_text(receipt.model_dump_json())
         (directory / "broken.json").write_text("{")
-    sync_workspace_templates(dst.workspace, silent=True)
-    memory = Path("memory/MEMORY.md")
-    (src.workspace / memory.parent).mkdir()
-    (src.workspace / memory).write_text("Remember my preferred style")
-    for name in ("simple", "scripted", "existing"):
-        directory = src.workspace / "skills" / name
-        directory.mkdir(parents=True)
-        (directory / "SKILL.md").write_text(name)
-    (src.workspace / "skills/scripted/script.py").write_text("raise AssertionError")
-    existing = dst.workspace / "skills/existing/SKILL.md"
-    existing.parent.mkdir(parents=True)
-    existing.write_text("do not overwrite")
     [item] = profiles.preview("")
-    assert item["chats"] == item["skills"] == 1 and item["memory"]
-    assert profiles.preview(str(dst.workspace.parent)) == []
-    [item] = profiles.preview(str(src.workspace.parent))
-    assert (await profiles.apply({"id": item["id"], "parts": ["memory", "skills"]}))["chats"] == 0
-    assert (dst.workspace / memory).read_text() == "Remember my preferred style"
-    assert existing.read_text() == "do not overwrite"
-    assert (dst.workspace / "skills/simple/SKILL.md").read_text() == "simple"
-    assert not (dst.workspace / "skills/scripted").exists()
-    [again] = profiles.preview("")
-    assert not again["memory"] and not again["skills"]
-    assert (await profiles.apply({"id": again["id"], "parts": ["chats"]}))["chats"] == 1
+    assert item["chats"] == 1
+    assert (await profiles.apply({"id": item["id"], "parts": ["chats"]}))["chats"] == 1
     assert profiles.preview("") == []
 
     # A stale registration must not hide the default profile at the same data root.
@@ -336,28 +319,28 @@ async def test_discovery_uses_registered_data_locations_once_without_running_any
     assert fallback["models"] and fallback["path"] == str(config.parent)
 
 
-async def test_failed_skill_write_stays_available_for_retry(tmp_path, monkeypatch, dst, profiles):
-    src = tmp_path / "source"
-    skill = Path("skills/example/SKILL.md")
-    (src / "workspace" / skill.parent).mkdir(parents=True)
-    (src / "workspace" / skill).write_text("Example")
-    (src / "config.json").write_text("{}")
-    [item] = profiles.preview(str(src))
-    request = {"id": item["id"], "parts": ["skills"]}
-    original = Path.open
-
-    def fail_write(path, mode="r", *args, **kwargs):
-        if "x" in mode and path.is_relative_to(dst.workspace):
-            raise OSError("out of space")
-        return original(path, mode, *args, **kwargs)
-
-    with monkeypatch.context() as mp:
-        mp.setattr(Path, "open", fail_write)
-        with pytest.raises(OSError, match="out of space"):
-            await profiles.apply(request)
-    assert not (dst.workspace / skill.parent).exists()
-    await profiles.apply(request)
-    assert (dst.workspace / skill).read_text() == "Example"
+async def test_chat_import_ignores_unselected_data(src, dst, profiles):
+    src.save(Session("cli:one"))
+    config = src.workspace.parent / "config.json"
+    config.write_text('{"providers":{"openai":{"apiKey":"one"}}}')
+    [item] = profiles.preview("")
+    with pytest.raises(ValueError, match="Invalid selection"):
+        await profiles.apply({"id": item["id"], "parts": ["chats", "skills"]})
+    for name in ("memory/MEMORY.md", "skills/example/SKILL.md"):
+        path = src.workspace / name
+        path.parent.mkdir(parents=True)
+        path.write_text("Unrelated")
+    request = {"id": item["id"], "parts": ["chats"]}
+    config.write_text('{"providers":{"openai":{"apiKey":"two"}}}')
+    assert (await profiles.apply(request))["chats"] == 1
+    assert not profiles.settings.path.exists()
+    assert not (dst.workspace / "skills").exists()
+    assert not (dst.workspace / "memory").exists()
+    [remaining] = profiles.preview("")
+    assert remaining["models"] and not remaining["chats"]
+    src.save(Session("cli:two"))
+    assert (await profiles.apply({"id": remaining["id"], "parts": ["models"]}))["models"]
+    assert len(await dst.state.list_metadata()) == 1
 
 
 async def test_mid_batch_failure_rolls_back_and_leaves_closed_source_unchanged(tmp_path, monkeypatch, dst, profiles):
