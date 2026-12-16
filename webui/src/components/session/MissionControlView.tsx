@@ -889,8 +889,8 @@ export function MissionControlView({
                 }
               }}
               className={cn(
-                "icon-action inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:h-8 sm:w-auto sm:px-3",
-                allSelectableSelected && "max-sm:bg-foreground/[0.06] max-sm:text-foreground",
+                "icon-action inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors media-hover:hover:bg-foreground/[0.06] media-hover:hover:text-foreground sm:h-8 sm:w-auto sm:px-3",
+                allSelectableSelected && "max-sm:text-foreground",
               )}
             >
               <ListChecks className="size-4 sm:hidden" aria-hidden />

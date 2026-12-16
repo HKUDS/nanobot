@@ -19,7 +19,10 @@ test.describe("touch topic actions", () => {
       await expect(bar.getByRole("button", { name, exact: true }).locator("svg")).toBeInViewport({ ratio: 1 });
     }
     await bar.getByRole("button", { name: "Select all" }).tap();
-    await expect(bar.getByRole("button", { name: "Clear", exact: true })).toBeVisible();
+    const clear = bar.getByRole("button", { name: "Clear", exact: true });
+    await expect(clear).toBeVisible();
+    await expect.poll(() => clear.evaluate(button => button.getAnimations().length)).toBe(0);
+    await expect(clear).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await bar.getByRole("button", { name: "Clear selection" }).tap();
     await expect(bar).toBeHidden();
   });
