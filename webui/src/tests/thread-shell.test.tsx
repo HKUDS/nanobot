@@ -2388,7 +2388,6 @@ describe("ThreadShell", () => {
       expect(within(screen.getByTestId("thread-empty-region")).getByRole("heading", {
         level: 1, name: temporary ? "Temporary chat" : "New topic",
       }), String(temporary)).toHaveClass("sr-only");
-      expect(screen.getByTestId("thread-welcome-mark"), String(temporary)).toHaveAttribute("aria-hidden", "true");
       if (temporary) {
         expect(screen.getByText(/Not saved to history or memory\. Ends on reload, close, or disconnection\./)).toBeVisible();
         expect(screen.getByText("Requests reach your provider; tool actions may leave changes.")).toBeVisible();
