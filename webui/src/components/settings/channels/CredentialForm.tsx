@@ -10,6 +10,7 @@ import {
   BlurMorph,
   SegmentedHighlight,
 } from "@/components/ui/motion-primitives";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
 import { ToggleButton } from "@/components/ui/toggle-button";
@@ -155,6 +156,29 @@ export function CredentialForm({
                   label={field.label}
                   onChange={(checked) => onChange(field.key, String(checked))}
                 />
+              </div>
+            </div>
+          );
+        }
+        if (field.control === "select" && field.options?.length) {
+          // Radix reserves "" for clearing. Prefix every value so an empty option is selectable.
+          return (
+            <div key={field.key} className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-center gap-x-4">
+              <label htmlFor={inputId}>{header}</label>
+              <div className="min-w-0">
+                <Select value={`:${selectedOption}`} disabled={disabled}
+                  onValueChange={(value) => onChange(field.key, value.slice(1))}>
+                  <SelectTrigger id={inputId} aria-label={field.label} aria-invalid={Boolean(error)}
+                    aria-describedby={describedBy} className="w-full rounded-full">
+                    <SelectValue>{field.options.find((item) => item.value === selectedOption)?.label ?? selectedOption}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {field.options.map(({ value, label }) => (
+                      <SelectItem key={value} value={`:${value}`}>{label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errorMessage}
               </div>
             </div>
           );

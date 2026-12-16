@@ -11,6 +11,7 @@ from nanobot.channels.manager import ChannelManager
 from nanobot.channels.registry import load_channel_plugin
 from nanobot.config.loader import load_config, save_config
 from nanobot.config.schema import Config
+from nanobot.webui.settings_contracts import WebUISettingsError
 from nanobot.webui.settings_system import (
     coerce_channel_value,
     pairing_payload,
@@ -81,6 +82,23 @@ def test_system_domain_validates_channel_field_values() -> None:
         "123": "open"
     }
     assert coerce_channel_value("token", None, "secret") == ""
+
+
+def test_telegram_language_can_be_set_and_cleared_but_not_saved_unsupported() -> None:
+    config = Config()
+
+    def save(language: str) -> None:
+        save_channel_config_values(
+            config, "telegram", {"channels.telegram.language": language},
+            load_channel_plugin=load_channel_plugin,
+        )
+
+    save("zh-TW")
+    with pytest.raises(WebUISettingsError, match="language"):
+        save("de")
+    assert config.channels.telegram["language"] == "zh-TW"
+    save("")
+    assert "language" not in config.channels.telegram
 
 
 def test_channel_secret_is_cleared_only_by_explicit_null() -> None:

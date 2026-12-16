@@ -14,6 +14,10 @@
         "label": "Разрешённые пользователи",
         "placeholder": "* или ID пользователей Telegram"
       },
+      "language": {
+        "label": "Язык команд",
+        "placeholder": "Как в Telegram"
+      },
       "groupPolicy": {
         "label": "Правила групп",
         "choices": {

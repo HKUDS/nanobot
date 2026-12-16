@@ -14,6 +14,10 @@
         "label": "משתמשים מורשים",
         "placeholder": "* או מזהי משתמשים ב־Telegram"
       },
+      "language": {
+        "label": "שפת הפקודות",
+        "placeholder": "לפי טלגרם"
+      },
       "groupPolicy": {
         "label": "כללים לקבוצות",
         "choices": {

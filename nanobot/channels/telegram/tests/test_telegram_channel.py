@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from pydantic import ValidationError
 
 try:
     import telegram
@@ -34,6 +35,7 @@ from nanobot.channels.telegram.runtime import (
     _strip_md_block,
     _telegram_command_text,
 )
+from nanobot.command.results import command_reply, line, message_text
 from nanobot.command_copy import command_text
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
@@ -456,6 +458,23 @@ async def test_start_registers_native_menus_without_blocking_polling(monkeypatch
     for menu in menus.values():
         assert menu.keys() == menus[None].keys()
         assert all(1 <= len(description) <= 256 for description in menu.values())
+
+
+@pytest.mark.asyncio
+async def test_configured_language_replaces_and_restores_every_menu() -> None:
+    bot = _FakeBot()
+    default = _make_channel(ready=False)
+    await default._register_command_menus(bot)
+    original = bot.menus.copy()
+
+    fixed = _make_channel(ready=False, language="zh-CN")
+    await fixed._register_command_menus(bot)
+    assert bot.menus[None]["start"] == "启动机器人"
+    for slot in original:
+        assert bot.menus[slot] == bot.menus[None]
+
+    await default._register_command_menus(bot)
+    assert bot.menus == original
 
 
 @pytest.mark.asyncio
@@ -1539,6 +1558,16 @@ def test_topic_session_key_extension_and_config_defaults() -> None:
     assert policy.choices == {"mention", "open"}
 
 
+def test_telegram_language_config_normalizes_and_validates() -> None:
+    assert TelegramConfig().language == ""
+    assert TelegramConfig(language="zh-Hant").language == "zh-TW"
+    assert TelegramConfig(language="pt").language == "pt-BR"
+    assert TelegramConfig(language="en-US").language == "en"
+    for invalid in ("de", "zh-Hnat"):
+        with pytest.raises(ValidationError):
+            TelegramConfig(language=invalid)
+
+
 def test_is_allowed_legacy_sender_formats() -> None:
     channel = TelegramChannel(
         TelegramConfig(allow_from=["12345", "alice", "67890|bob"]), MessageBus()
@@ -2308,6 +2337,33 @@ async def test_on_start_and_on_help_localization() -> None:
 
 
 @pytest.mark.asyncio
+async def test_configured_language_overrides_start_help_and_command_replies() -> None:
+    bus = MessageBus()
+    channel = _make_channel(ready=False, bus=bus, language="zh-CN")
+    update = _make_telegram_update(text="/start", chat_type="private")
+    update.effective_user.language_code = "fr-CA"
+    update.message.reply_text = AsyncMock()
+    await channel._on_start(update, None)
+    update.message.reply_text.assert_awaited_once_with(
+        command_text("native.welcome", "zh-CN", name="Alice")
+    )
+
+    update = _make_telegram_update(text="/help", chat_type="private")
+    update.effective_user.language_code = "fr-CA"
+    update.message.reply_text = AsyncMock()
+    await channel._on_help(update, None)
+    help_text = update.message.reply_text.await_args.args[0]
+    assert help_text.startswith("🐈 nanobot 命令：")
+
+    update = _make_telegram_update(text="/goal", chat_type="private")
+    update.effective_user.language_code = "fr-CA"
+    await channel._forward_command(update, None)
+    inbound = await asyncio.wait_for(bus.consume_inbound(), timeout=1)
+    reply = command_reply(inbound, "/goal", line("goal.usage"))
+    assert message_text(reply) == "用法：/goal <长期任务描述>"
+
+
+@pytest.mark.asyncio
 async def test_telegram_command_handlers_and_command_text_adaptation(monkeypatch) -> None:
     # Registered handlers map both underscore and hyphenated spellings to canonical core names.
     with monkeypatch.context() as mp:
@@ -2652,12 +2708,12 @@ async def test_callback_query_authorization_and_inaccessible_message() -> None:
     channel._handle_message.assert_not_awaited()
 
     # InaccessibleMessage still answers callback and routes chat_id to _handle_message.
-    channel = _make_channel(ready=False, inline_keyboards=True)
+    channel = _make_channel(ready=False, inline_keyboards=True, language="ja")
     channel._handle_message = AsyncMock()
     channel._start_typing = lambda _chat_id: None
     inaccessible_query = SimpleNamespace(
         id="cb_inaccessible",
-        data="Yes",
+        data="/goal",
         answer=AsyncMock(),
         message=InaccessibleMessage(chat=Chat(id=123, type="private"), message_id=456),
     )
@@ -2669,6 +2725,7 @@ async def test_callback_query_authorization_and_inaccessible_message() -> None:
     inaccessible_query.answer.assert_awaited_once()
     channel._handle_message.assert_awaited_once()
     assert channel._handle_message.await_args.kwargs["chat_id"] == "123"
+    assert channel._handle_message.await_args.kwargs["metadata"]["locale"] == "ja"
 
 
 @pytest.mark.asyncio

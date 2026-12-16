@@ -14,6 +14,10 @@
         "label": "Utilisateurs autorisés",
         "placeholder": "* ou ID utilisateur Telegram"
       },
+      "language": {
+        "label": "Langue des commandes",
+        "placeholder": "Selon Telegram"
+      },
       "groupPolicy": {
         "label": "Règles des groupes",
         "choices": {
