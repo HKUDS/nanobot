@@ -102,6 +102,20 @@ for (const theme of ["light", "dark"] as const) {
           }, collapsedMetrics.sheet2Bottom);
         }).toBe(true);
 
+        // Equal CSS fills can still paint differently if the tab covers the upper sheet's shadow.
+        const sheet = await stack.locator(".user-message-stack-sheet-second").screenshot({ scale: "css" });
+        const [paper, tab] = await page.evaluate(async (png) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${png}`;
+          await image.decode();
+          const ctx = document.createElement("canvas").getContext("2d")!;
+          ctx.canvas.width = image.width;
+          ctx.drawImage(image, 0, 0);
+          const pixel = (x: number) => Array.from(ctx.getImageData(x, image.height - 3, 1, 1).data);
+          return [pixel(image.width / 4), pixel(image.width / 2)];
+        }, sheet.toString("base64"));
+        expect(tab).toEqual(paper);
+
         const nextRowTop = await longBubble.evaluate((el) => {
           const nextRow = el.closest<HTMLElement>("[data-thread-display-unit]")?.nextElementSibling as HTMLElement | null;
           return nextRow?.getBoundingClientRect().top ?? 0;

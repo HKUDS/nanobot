@@ -76,20 +76,22 @@
   inset: -0.5rem 0 -0.5rem;
 }
 
+/* Clip above the fold without isolating the upper sheet's shadow from the tab. */
+.user-message-toggle[aria-expanded="false"] {
+  clip-path: inset(0 -16px -40px);
+}
+
 .user-message-stack {
   position: relative;
   height: 12px;
   overflow: visible;
   opacity: 1;
-  /* Clip tucked upper tails so sheets never bleed through the translucent bubble above. */
-  clip-path: inset(0 -16px -40px -16px);
 }
 
 .user-message-stack[data-state="hidden"] {
   height: 0;
   overflow: hidden;
   opacity: 0;
-  clip-path: none;
 }
 
 .user-message-stack-sheet {
@@ -153,7 +155,7 @@
 
 .user-message-pull-tab {
   position: relative;
-  z-index: 2;
+  z-index: 1;
   height: 1.25rem;
   margin-top: -1px;
   padding-inline: 0.75rem;
