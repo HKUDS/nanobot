@@ -525,7 +525,7 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
   return rows
 }
 
-export function runtimeFieldRow(
+function runtimeFieldRow(
   ctx: ConfigPageController,
   field: RuntimeFieldSpec,
   runtimeConfig: Record<string, unknown>,

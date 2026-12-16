@@ -18,7 +18,6 @@ import { hideScrollbars } from "../rendering/scrollbox"
 export interface DiffViewerTheme {
   text: ColorInput
   muted: ColorInput
-  border: ColorInput
   accent: ColorInput
   success: ColorInput
   error: ColorInput

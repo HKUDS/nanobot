@@ -1,6 +1,7 @@
 import { decodeNotification, isRecoveryState } from "../../../packages/client-events/notifications"
 
 import type {
+  FileDiff,
   FileEditEvent,
   InboundEvent,
   MediaAttachment,
@@ -10,13 +11,6 @@ import type {
   UserEditInput,
   WorkspaceScopePayload,
 } from "./types"
-
-interface FileDiff {
-  format: "unified" | string
-  context?: number
-  truncated?: boolean
-  text?: string
-}
 
 const CHAT_EVENTS = new Set([
   "attached",
@@ -119,7 +113,7 @@ export function isWorkspaceScope(value: unknown): value is WorkspaceScopePayload
     && optional(value.restrict_to_workspace, "boolean")
 }
 
-export function isSidebarState(value: unknown): value is SidebarStatePayload {
+function isSidebarState(value: unknown): value is SidebarStatePayload {
   if (!isRecord(value)) return false
   if (!optional(value.schema_version, "number")) return false
   if (

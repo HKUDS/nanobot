@@ -57,7 +57,7 @@ export interface FileEditEvent {
   diff?: FileDiff
 }
 
-interface FileDiff {
+export interface FileDiff {
   format: "unified" | string
   context?: number
   truncated?: boolean

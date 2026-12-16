@@ -135,7 +135,7 @@ export class Transcript {
   readonly root: ScrollBoxRenderable
   readonly diagrams: TranscriptDiagrams
   private readonly diagramStates = new WeakMap<MarkdownRenderable, { settled: boolean }>()
-  private live: { row: BoxRenderable; markdown: MarkdownRenderable; content: string } | null = null
+  private live: { markdown: MarkdownRenderable; content: string } | null = null
   private activity: ActivityBuilder | null = null
   private readonly styledText: Array<{
     renderable: TextRenderable
@@ -430,8 +430,8 @@ export class Transcript {
     if (!this.live) {
       this.finishActivity()
       const markdown = this.createMarkdown("", true, "assistant-stream")
-      const row = this.writeAssistant(markdown)
-      this.live = { row, markdown, content: "" }
+      this.writeAssistant(markdown)
+      this.live = { markdown, content: "" }
     }
     if (!this.live.content && !this.pendingStream) {
       this.live.content = delta
@@ -763,7 +763,7 @@ export class Transcript {
     return new StyledText(chunks)
   }
 
-  private decorateCodeBlock(code: CodeRenderable): CodeRenderable {
+  private decorateCodeBlock(code: CodeRenderable): void {
     code.marginLeft = CODE_RAIL_INDENT
     const render = code.render.bind(code)
     code.render = (buffer, deltaTime) => {
@@ -777,7 +777,6 @@ export class Transcript {
         )
       }
     }
-    return code
   }
 
   private createMarkdown(content: string, streaming: boolean, id = "markdown"): MarkdownRenderable {
@@ -829,7 +828,7 @@ export class Transcript {
     this.writeAssistant(text, index)
   }
 
-  private writeAssistant(content: MarkdownRenderable | TextRenderable, index?: number): BoxRenderable {
+  private writeAssistant(content: MarkdownRenderable | TextRenderable, index?: number): void {
     const row = this.createRow("assistant", "row")
     const prefix = this.createText("•", "muted", false, "role-marker")
     prefix.width = 2
@@ -838,7 +837,6 @@ export class Transcript {
     row.add(content)
     this.root.add(row, index)
     this.wrote = true
-    return row
   }
 }
 
