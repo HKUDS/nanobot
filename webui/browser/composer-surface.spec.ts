@@ -16,6 +16,7 @@ for (const theme of ["light", "dark"]) {
 
     test("composer focus keeps the surface and actions stable", async ({ page }) => {
       await page.goto(`/browser/fixture.html?case=new-chat-skeleton${theme === "dark" ? "&dark" : ""}`);
+      await page.getByRole("main").waitFor();
       const surface = page.locator(".thread-composer-surface");
       await expect(surface).toBeVisible();
       const input = page.getByRole("textbox", { name: "Message input" });
