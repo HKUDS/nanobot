@@ -873,8 +873,11 @@ export function MissionControlView({
             <RollingNumber
               value={t("chat.selectedCount", { count: selectedKeys.size })}
               numericValue={selectedKeys.size}
-              className="shrink-0 font-medium text-foreground"
+              className="sr-only shrink-0 font-medium text-foreground sm:not-sr-only"
             />
+            <span aria-hidden className="min-w-5 text-center text-sm font-medium tabular-nums sm:hidden">
+              {selectedKeys.size}
+            </span>
 
             <button
               type="button"
@@ -885,11 +888,15 @@ export function MissionControlView({
                   setSelection(new Map(selectableSessions.map((item) => [item.session.key, "manual"])));
                 }
               }}
-              className="h-8 shrink-0 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+              className={cn(
+                "icon-action inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors media-hover:hover:bg-foreground/[0.06] media-hover:hover:text-foreground sm:h-8 sm:w-auto sm:px-3",
+                allSelectableSelected && "max-sm:text-foreground",
+              )}
             >
-              {allSelectableSelected
-                ? t("common.clear")
-                : t("common.selectAll")}
+              <ListChecks className="size-4 sm:hidden" aria-hidden />
+              <span className="sr-only sm:not-sr-only">
+                {allSelectableSelected ? t("common.clear") : t("common.selectAll")}
+              </span>
             </button>
 
             {staleKeys.size > 0 ? (
@@ -948,28 +955,28 @@ export function MissionControlView({
               type="button"
               disabled={selectedArchivableKeys.length === 0}
               onClick={() => void applyBatch("archive")}
-              className="icon-action inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35"
+              className="icon-action inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-medium text-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35 sm:h-8 sm:w-auto sm:ps-2.5 sm:pe-3.5"
             >
-              <Archive className="h-3.5 w-3.5" aria-hidden />
-              <span>{t("chat.archive")}</span>
+              <Archive className="size-4 sm:size-3.5" aria-hidden />
+              <span className="sr-only sm:not-sr-only">{t("chat.archive")}</span>
             </button>
 
             {!includesChannel && <button
               type="button"
               onClick={() => void applyBatch("delete")}
-              className="icon-action inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-destructive transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
+              className="icon-action inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-medium text-destructive transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35 sm:h-8 sm:w-auto sm:ps-2.5 sm:pe-3.5"
             >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden />
-              <span>{t("chat.delete")}</span>
+              <Trash2 className="size-4 sm:size-3.5" aria-hidden />
+              <span className="sr-only sm:not-sr-only">{t("chat.delete")}</span>
             </button>}
 
             <button
               type="button"
               aria-label={t("common.clearSelection")}
               onClick={() => setSelection(new Map())}
-              className="icon-action inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
+              className="icon-action inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground sm:size-8"
             >
-              <X className="h-3.5 w-3.5" aria-hidden />
+              <X className="size-4 sm:size-3.5" aria-hidden />
             </button>
           </motion.div>
         </div>
