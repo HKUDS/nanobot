@@ -31,6 +31,18 @@ def manager(root: Path) -> SessionManager:
     return SessionManager(root / "workspace", sessions_root=root / "sessions")
 
 
+def session_api(dst):
+    service = gateway(dst)
+    headers = Headers({"Authorization": f"Bearer {service.tokens.issue_api_token(60)}"})
+    peer = SimpleNamespace(remote_address=("127.0.0.1", 8080))
+
+    def get(key=None):
+        path = f"/api/sessions/{quote(key, safe='')}/webui-thread" if key else "/api/sessions"
+        return service.http.dispatch(peer, Request(path, headers))
+
+    return get
+
+
 @pytest.mark.asyncio
 async def test_import_preserves_replay_and_display_but_not_live_permissions(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
@@ -42,6 +54,7 @@ async def test_import_preserves_replay_and_display_but_not_live_permissions(tmp_
     src.save(original)
     src.save(Session("websocket:draft", metadata={"_webui_preset_draft": True}))
     src.save(Session("websocket:hidden", metadata={"session_type": "private"}))
+    src.save(Session("websocket:unknown", metadata={"session_type": None}))
     dst.save(Session(original.key, messages=[{"role": "user", "content": "new"}]))
     try:
         await src.state.append_history(original.key, [HistoryFact(HistoryKind.INPUT, {"text": "shown"})],
@@ -57,10 +70,7 @@ async def test_import_preserves_replay_and_display_but_not_live_permissions(tmp_
         imported = await dst.state.read(key)
         assert imported.messages == original.messages
         assert imported.get_history()[0]["content"] == "model context"
-        service = gateway(dst)
-        headers = Headers({"Authorization": f"Bearer {service.tokens.issue_api_token(60)}"})
-        peer = SimpleNamespace(remote_address=("127.0.0.1", 8080))
-        result = await service.http.dispatch(peer, Request(f"/api/sessions/{quote(key, safe='')}/webui-thread", headers))
+        result = await session_api(dst)(key)
         assert result.status_code == 200 and b"shown" in result.body
         assert imported.metadata == {"title": "Old title"}
         assert (await dst.state.project_history(key, lambda reader: reader.all_facts()))[0].content["text"] == "shown"
@@ -68,9 +78,66 @@ async def test_import_preserves_replay_and_display_but_not_live_permissions(tmp_
         assert (await profiles.apply(request))["chats"] == 0
         assert profiles.preview("") == []  # nothing left to import
         assert len(await dst.state.list_metadata()) == 2
-        assert len(await src.state.list_metadata()) == 3
+        assert len(await src.state.list_metadata()) == 4
     finally:
         await src.state.aclose()
+        await dst.state.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cli_chat_opens_in_desktop_after_restart_and_keeps_its_summary(tmp_path):
+    src = manager(tmp_path / "source")
+    dst = manager(tmp_path / "desktop")
+    chat = Session("cli:one")
+    chat.add_message("user", "Earlier question")
+    chat.add_message("assistant", "Earlier answer")
+    chat.commit_summary_checkpoint("Earlier context")
+    chat.add_message("user", "Follow up")
+    src.save(chat)
+    profiles = LocalProfiles(dst, WebUISettingsConfig(tmp_path / "desktop/config.json"))
+    [item] = profiles.preview(str(src.workspace.parent))
+    try:
+        await profiles.apply({"id": item["id"], "parts": ["chats"]})
+    finally:
+        await dst.state.aclose()
+    reopened = manager(tmp_path / "desktop")
+    get = session_api(reopened)
+    try:
+        [row] = await reopened.state.list_metadata()
+        key = row["key"]
+        catalog = await get()
+        assert catalog.status_code == 200 and key.encode() in catalog.body
+        thread = await get(key)
+        assert thread.status_code == 200 and b"Earlier answer" in thread.body and b"Follow up" in thread.body
+        imported = await reopened.state.read(key)
+        assert imported.metadata["_last_summary"] == chat.metadata["_last_summary"]
+        assert imported.get_history() == chat.get_history()
+        # A copy must not come back as a new chat in its original profile.
+        reverse = LocalProfiles(src, WebUISettingsConfig(tmp_path / "source/config.json"))
+        assert reverse.preview(str(reopened.workspace.parent)) == []
+    finally:
+        await reopened.state.aclose()
+
+
+@pytest.mark.asyncio
+async def test_display_only_chat_requires_a_fresh_preview(tmp_path):
+    src = manager(tmp_path / "source")
+    dst = manager(tmp_path / "desktop")
+    profiles = LocalProfiles(dst, WebUISettingsConfig(tmp_path / "desktop/config.json"))
+    src.append_history("websocket:one", [HistoryFact(HistoryKind.INPUT, {"text": "Question"})])
+    [item] = profiles.preview(str(src.workspace.parent))
+    src.append_history("websocket:one", [HistoryFact(HistoryKind.ANSWER, {"text": "Answer"})])
+    try:
+        with pytest.raises(ValueError, match="Preview changed"):
+            await profiles.apply({"id": item["id"], "parts": ["chats"]})
+        assert not await dst.state.list_metadata()
+        [updated] = profiles.preview(str(src.workspace.parent))
+        await profiles.apply({"id": updated["id"], "parts": ["chats"]})
+        [row] = await dst.state.list_metadata()
+        assert not (await dst.state.read(row["key"])).messages
+        thread = await session_api(dst)(row["key"])
+        assert b"Question" in thread.body and b"Answer" in thread.body
+    finally:
         await dst.state.aclose()
 
 
@@ -105,6 +172,7 @@ async def test_skip_same_generation_in_preview_and_at_commit(tmp_path, monkeypat
 def test_discovery_separates_temporary_workspaces_from_regular_profiles(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
     root = home / ".nanobot"
     dst = manager(home / "desktop")
     profiles = LocalProfiles(dst, WebUISettingsConfig(home / "desktop/config.json"))
@@ -259,6 +327,33 @@ async def test_discovery_uses_registered_data_locations_once_without_running_any
     assert not again["memory"] and not again["skills"]
     assert (await profiles.apply({"id": again["id"], "parts": ["chats"]}))["chats"] == 1
     assert profiles.preview("") == []
+
+
+@pytest.mark.asyncio
+async def test_failed_skill_write_stays_available_for_retry(tmp_path, monkeypatch):
+    src = tmp_path / "source"
+    skill = Path("skills/example/SKILL.md")
+    (src / "workspace" / skill.parent).mkdir(parents=True)
+    (src / "workspace" / skill).write_text("Example")
+    (src / "config.json").write_text("{}")
+    dst = manager(tmp_path / "desktop")
+    profiles = LocalProfiles(dst, WebUISettingsConfig(tmp_path / "desktop/config.json"))
+    [item] = profiles.preview(str(src))
+    request = {"id": item["id"], "parts": ["skills"]}
+    original = Path.open
+
+    def fail_write(path, mode="r", *args, **kwargs):
+        if "x" in mode and path.is_relative_to(dst.workspace):
+            raise OSError("out of space")
+        return original(path, mode, *args, **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "open", fail_write)
+        with pytest.raises(OSError, match="out of space"):
+            await profiles.apply(request)
+    assert not (dst.workspace / skill.parent).exists()
+    await profiles.apply(request)
+    assert (dst.workspace / skill).read_text() == "Example"
 
 
 @pytest.mark.asyncio

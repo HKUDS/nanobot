@@ -30,7 +30,12 @@ from nanobot.session.manager import (
 from nanobot.session.model_selection import SESSION_MODEL_KEYS, SessionModelPreset
 from nanobot.session.sqlite_archive import decode_object as _object
 from nanobot.session.summary import is_summary_checkpoint
-from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
+from nanobot.session.types import (
+    CONVERSATION,
+    PARENT_SESSION_KEY,
+    PRESET_DRAFT_METADATA_KEY,
+    SESSION_TYPE_KEY,
+)
 
 _CHECKPOINT = "runtime_checkpoint"
 _INPUTS = ("pending_user_followups",)
@@ -277,12 +282,17 @@ class SqliteSessionStore:
             db.execute("BEGIN")
             if not _schema_version(db):
                 raise ValueError("Unknown session database")
-            rows = db.execute("""
-                SELECT key, generation, revision, updated_at,
-                       json_extract(metadata, '$.session_type') AS kind,
-                       json_extract(metadata, '$._webui_preset_draft') AS draft
-                FROM sessions ORDER BY key
-            """).fetchall()
+            rows = db.execute(f"""
+                SELECT sessions.key, generation, sessions.revision, updated_at,
+                       history_heads.revision AS display_revision, session_archives.archived_at,
+                       (json_type(metadata, '$.{SESSION_TYPE_KEY}') IS NULL OR
+                        json_extract(metadata, '$.{SESSION_TYPE_KEY}') = ?) AS conversation,
+                       json_extract(metadata, '$.{PRESET_DRAFT_METADATA_KEY}') AS draft
+                FROM sessions
+                LEFT JOIN history_heads ON history_heads.session_key = sessions.key
+                LEFT JOIN session_archives ON session_archives.key = sessions.key
+                ORDER BY sessions.key
+            """, (CONVERSATION.name,)).fetchall()
             if snapshot is not None:
                 with closing(sqlite3.connect(snapshot.path)) as target:
                     db.backup(target)

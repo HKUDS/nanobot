@@ -27,9 +27,10 @@ from nanobot.installation_lock import installation_id
 from nanobot.session.manager import SessionManager
 from nanobot.session.sqlite_store import SqliteSessionStore
 from nanobot.update_profiles import ProfileReceipt
-from nanobot.utils.atomic_file import atomic_write_text
+from nanobot.utils.atomic_file import atomic_write_text, read_atomic_bytes
 from nanobot.webui.session_identity import channel_session_title, webui_session_key
 from nanobot.webui.settings_services import WebUISettingsConfig
+from nanobot.webui.transcript import session_display_facts
 
 
 def _local(path: Path) -> bool:
@@ -40,8 +41,7 @@ def _local(path: Path) -> bool:
 def _read(path: Path, limit: int) -> bytes:
     if not _local(path) or not path.is_file() or path.stat().st_size > limit:
         raise ValueError("Not a local profile file")
-    with path.open("rb") as stream:
-        raw = stream.read(limit + 1)
+    raw = read_atomic_bytes(path, max_bytes=limit + 1)
     if len(raw) > limit:
         raise ValueError("Profile file too large")
     return raw
@@ -204,15 +204,29 @@ def _copy_extras(target: Path, docs: dict[Path, bytes], parts: list[object]) -> 
         if not _local(dest):
             raise ValueError("Invalid workspace path")
         if path.parts[0] == "skills":
-            dest.parent.mkdir(parents=True, exist_ok=False)
-            with dest.open("xb") as stream:
-                stream.write(data)
+            # Publish the whole skill at once. A failed write must not reserve its name.
+            skills = target / "skills"
+            skills.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=skills, prefix=".import-") as tmp:
+                with (Path(tmp) / dest.name).open("xb") as stream:
+                    stream.write(data)
+                if os.path.lexists(dest.parent):
+                    raise FileExistsError("Existing skill")
+                Path(tmp).rename(dest.parent)
         else:
             template = files("nanobot.templates.memory").joinpath("MEMORY.md").read_bytes().strip()
             if not _memory_available(dest, template):
                 raise ValueError("Existing memory")
-            dest.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_text(dest, data.decode())
+
+
+def _import_key(row: sqlite3.Row) -> str:
+    # Reuse a copy's identity when it travels through another installation.
+    key: str = row["key"]
+    if re.fullmatch(r"websocket:import_[0-9a-f]{32}", key):
+        return key
+    identity = uuid5(NAMESPACE_URL, f"nanobot:{key}:{row['generation']}")
+    return webui_session_key(f"import_{identity.hex}")
 
 
 @dataclass
@@ -248,7 +262,7 @@ class LocalProfiles:
 
     def _inspect(
         self, profile: Profile, snapshot: SqliteSessionStore | None = None, *,
-        known: dict[str, str] | None = None, read_models: Callable[[Path], Config | None] | None = None,
+        known: set[str] | None = None, read_models: Callable[[Path], Config | None] | None = None,
     ) -> ImportPlan:
         # Check filesystem identity too: the same installation can have multiple path spellings.
         if profile.root.samefile(self.manager.sessions_dir.parents[1]) or (
@@ -267,14 +281,13 @@ class LocalProfiles:
         if profile.sessions:
             for row in SqliteSessionStore(profile.sessions).inspect_import(snapshot):
                 old = row["key"]
-                if row["draft"] or row["kind"] not in (None, "conversation"):
+                if row["draft"] or not row["conversation"]:
                     continue
                 if not (old.startswith(("websocket:", "cli:")) or channel_session_title(old)):
                     continue
                 digest.update(repr(tuple(row)).encode())
-                identity = uuid5(NAMESPACE_URL, f"nanobot:{old}:{row['generation']}")
-                new = webui_session_key(f"import_{identity.hex}")
-                if known is not None and (known.get(old) == row["generation"] or new in known):
+                new = _import_key(row)
+                if known is not None and new in known:
                     existing += 1
                 else:
                     keys[old] = new
@@ -295,7 +308,7 @@ class LocalProfiles:
     def preview(self, path: str) -> list[dict[str, Any]]:
         choices: dict[str, tuple[Profile, dict[str, str]]] = {}
         target = SqliteSessionStore(self.manager.sessions_dir)
-        known = {row["key"]: row["generation"] for row in target.inspect_import()} if target.path.is_file() else {}
+        known: set[str] = {_import_key(row) for row in target.inspect_import()} if target.path.is_file() else set()
         names = _roots()
         read_models = self._model_reader()
         results: list[dict[str, Any]] = []
@@ -338,7 +351,9 @@ class LocalProfiles:
             if plan.preview["id"] != token or not available.issuperset(parts):
                 raise ValueError("Preview changed")
             # Only copy identities offered in this preview, even if a target was deleted since.
-            count = await self.manager.state.import_conversations(snapshot, keys) if snapshot else 0
+            count = await self.manager.state.import_conversations(
+                snapshot, keys, history_projection=session_display_facts,
+            ) if snapshot else 0
             if "models" in parts and (models := plan.models):
                 await asyncio.to_thread(self.settings.update, lambda config: _install_models(config, models))
             if "memory" in parts or "skills" in parts:
