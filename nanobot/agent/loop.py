@@ -1210,7 +1210,6 @@ class AgentLoop:
                     request=request_ctx, runtime=runtime, session=session, tools=effective_tools,
                 ),
                 consume=execution_scope.consume_inputs if execution_scope is not None else None,
-                session_key=session.key if session is not None else None,
             ) if pending_queue is not None else None
             hook = build_agent_turn_hook(AgentTurnHookSpec(
                 events=events,

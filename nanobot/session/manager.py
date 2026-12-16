@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -573,12 +573,6 @@ class SessionManager:
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
         """Read persisted child headers without transcripts, checkpoints, or pending inputs."""
         return self._store.list_child_session_metadata(parent_key)
-
-    def read_child_session_metadata(
-        self, parent_key: str, child_keys: Sequence[str],
-    ) -> list[SessionMetadataPayload]:
-        """Read named persisted child headers without transcripts or pending inputs."""
-        return self._store.read_child_session_metadata(parent_key, child_keys)
 
     def is_private(self, key: str) -> bool:
         """Return whether *key* is a persisted/cached non-public (background) session."""

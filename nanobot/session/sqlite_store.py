@@ -939,14 +939,6 @@ class SqliteSessionStore:
                 (parent_key,),
             )]
 
-    def typed_session_headers(self, session_type: str) -> list[tuple[str, dict[str, Any]]]:
-        """Read just this owner's metadata, without rehydrating messages, checkpoints or inputs."""
-        with self.transaction(write=False) as db:
-            return [(key, _object(metadata)) for key, metadata in db.execute(
-                f"""SELECT key, metadata FROM sessions WHERE json_extract(metadata, '$.{SESSION_TYPE_KEY}')=?
-                    ORDER BY updated_at DESC, rowid""", (session_type,),
-            )]
-
     def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
         """Read all sessions (background or promoted) whose subagent_task is still queued or running."""
         with self.transaction(write=False) as db:
@@ -964,18 +956,6 @@ class SqliteSessionStore:
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
         """Read child headers from one snapshot, excluding checkpoints and pending inputs."""
         return self._read_headers(f"{_METADATA_SELECT} WHERE {_CHILD_OF} ORDER BY updated_at DESC", (parent_key,))
-
-    def read_child_session_metadata(
-        self, parent_key: str, child_keys: Sequence[str],
-    ) -> list[SessionMetadataPayload]:
-        """Read named child headers in one query, excluding checkpoints and pending inputs."""
-        keys = [key for key in child_keys if key]
-        if not keys:
-            return []
-        return self._read_headers(
-            f"{_METADATA_SELECT} WHERE key IN (SELECT value FROM json_each(?)) AND {_CHILD_OF}",
-            (_encode(keys), parent_key),
-        )
 
     def list_metadata(self, *, archived: bool | None = None, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         with self.transaction(write=False) as db:

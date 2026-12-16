@@ -18,16 +18,11 @@ class PendingInputs:
     queue: asyncio.Queue[InboundMessage]
     prepare: Callable[[InboundMessage], Awaitable[dict[str, Any] | None]]
     consume: Callable[[Iterable[InboundMessage]], None] | None = None
-    session_key: str | None = None
 
-    async def drain(
-        self, *, first_msg: InboundMessage | None = None,
-    ) -> list[dict[str, Any]]:
+    async def drain(self) -> list[dict[str, Any]]:
         # Fix the boundary before preparation can await; later arrivals belong
         # to the next model step even if they arrive during context resolution.
-        pending = [first_msg] if first_msg is not None else []
-        for _ in range(self.queue.qsize()):
-            pending.append(self.queue.get_nowait())
+        pending = [self.queue.get_nowait() for _ in range(self.queue.qsize())]
 
         consumed = 0
         try:
