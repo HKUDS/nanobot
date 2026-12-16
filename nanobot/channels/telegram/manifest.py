@@ -9,6 +9,7 @@ SETUP_SPEC = ChannelSetupSpec(
         "token": field("secret"),
         "useProxy": field("bool", default=False),
         "allowFrom": field("list"),
+        "language": field(),
         "groupPolicy": field("enum", choices=DIRECT_GROUP_POLICIES, default="mention"),
         "mode": field("enum", choices={"polling", "webhook"}, default="polling"),
         "replyToMessage": field("bool", default=False),

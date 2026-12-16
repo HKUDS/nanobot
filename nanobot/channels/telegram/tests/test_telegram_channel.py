@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from pydantic import ValidationError
 
 try:
     import telegram
@@ -456,6 +457,28 @@ async def test_start_registers_native_menus_without_blocking_polling(monkeypatch
     for menu in menus.values():
         assert menu.keys() == menus[None].keys()
         assert all(1 <= len(description) <= 256 for description in menu.values())
+
+
+@pytest.mark.asyncio
+async def test_configured_language_registers_every_menu_slot(monkeypatch) -> None:
+    _FakeHTTPXRequest.clear()
+    channel = TelegramChannel(TelegramConfig(token="123:abc", language="zh-CN"), MessageBus())
+    app = _FakeApp(lambda: None)
+    monkeypatch.setattr("nanobot.channels.telegram.runtime.HTTPXRequest", _FakeHTTPXRequest)
+    monkeypatch.setattr(
+        "nanobot.channels.telegram.runtime.Application.builder", lambda: _FakeBuilder(app)
+    )
+    try:
+        await asyncio.wait_for(channel._start_app(), timeout=1)
+        await asyncio.wait_for(channel._menu_task, timeout=1)
+    finally:
+        await channel._teardown_app()
+
+    menus = app.bot.menus
+    assert set(menus) == {None, "zh", "fr", "ja", "ko", "es", "pt", "vi", "id", "he", "ru"}
+    for menu in menus.values():
+        assert menu["start"] == command_text("native.startDescription", "zh-CN")
+        assert menu["dream_log"] == command_text("palette.dream-log.description", "zh-CN")
 
 
 @pytest.mark.asyncio
@@ -1539,6 +1562,15 @@ def test_topic_session_key_extension_and_config_defaults() -> None:
     assert policy.choices == {"mention", "open"}
 
 
+def test_telegram_language_config_normalizes_and_validates() -> None:
+    assert TelegramConfig().language == ""
+    assert TelegramConfig(language="zh-Hant").language == "zh-TW"
+    assert TelegramConfig(language="pt").language == "pt-BR"
+    assert TelegramConfig(language="en-US").language == "en"
+    with pytest.raises(ValidationError):
+        TelegramConfig(language="de")
+
+
 def test_is_allowed_legacy_sender_formats() -> None:
     channel = TelegramChannel(
         TelegramConfig(allow_from=["12345", "alice", "67890|bob"]), MessageBus()
@@ -2305,6 +2337,28 @@ async def test_on_start_and_on_help_localization() -> None:
         assert help_text.startswith(title), f"language={language!r}"
         for cmd in expected_commands:
             assert cmd in help_text, f"missing {cmd} for {language!r}"
+
+
+@pytest.mark.asyncio
+async def test_configured_language_overrides_start_help_and_metadata() -> None:
+    channel = _make_channel(ready=False, language="zh-CN")
+    update = _make_telegram_update(text="/start", chat_type="private")
+    update.effective_user.language_code = "fr-CA"
+    update.message.reply_text = AsyncMock()
+    await channel._on_start(update, None)
+    update.message.reply_text.assert_awaited_once_with(
+        command_text("native.welcome", "zh-CN", name="Alice")
+    )
+
+    update = _make_telegram_update(text="/help", chat_type="private")
+    update.effective_user.language_code = "fr-CA"
+    update.message.reply_text = AsyncMock()
+    await channel._on_help(update, None)
+    help_text = update.message.reply_text.await_args.args[0]
+    assert help_text.startswith("🐈 nanobot 命令：")
+
+    metadata = channel._build_message_metadata(update.message, update.effective_user)
+    assert metadata["locale"] == "zh-CN"
 
 
 @pytest.mark.asyncio

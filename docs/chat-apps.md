@@ -178,6 +178,8 @@ HTTP, HTTPS, SOCKS5, and SOCKS5H proxy URLs are accepted. Treat a proxy URL cont
 > You can find your **User ID** in Telegram settings. It is shown as `@yourUserId`. Copy this value **without the `@` symbol** and paste it into the config file.
 >
 > `richMessages` defaults to `false`. Set it to `true` only if your Telegram client supports Bot API 10.1 rich messages and you want richer markdown rendering; keep it disabled for Telegram Web, which may show unsupported-message errors for rich messages.
+>
+> `language` sets the language of the bot's own text (command menu, `/help`, `/start`, and command replies) for every user, for example `"zh-CN"` or `"ja"`. Leave it empty to follow each user's Telegram language.
 
 
 **3. Run**

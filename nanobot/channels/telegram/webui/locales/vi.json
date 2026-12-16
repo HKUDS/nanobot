@@ -14,6 +14,10 @@
         "label": "Người dùng được phép",
         "placeholder": "* hoặc ID người dùng Telegram"
       },
+      "language": {
+        "label": "Ngôn ngữ của bot",
+        "placeholder": "zh-CN, en, ja (để trống theo Telegram)"
+      },
       "groupPolicy": {
         "label": "Quy tắc nhóm",
         "choices": {

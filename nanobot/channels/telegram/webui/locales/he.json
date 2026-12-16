@@ -14,6 +14,10 @@
         "label": "משתמשים מורשים",
         "placeholder": "* או מזהי משתמשים ב־Telegram"
       },
+      "language": {
+        "label": "שפת הבוט",
+        "placeholder": "zh-CN, en, ja (ריק לפי טלגרם)"
+      },
       "groupPolicy": {
         "label": "כללים לקבוצות",
         "choices": {

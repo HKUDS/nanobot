@@ -38,7 +38,7 @@ from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.channels.base import BaseChannel
 from nanobot.channels.telegram.topic_titles import generate_topic_title
 from nanobot.command.application import build_help_text
-from nanobot.command_copy import catalog, command_text
+from nanobot.command_copy import catalog, command_text, locale_code
 from nanobot.config.network import NetworkConfig
 from nanobot.config.paths import get_media_dir
 from nanobot.config_base import Base
@@ -486,6 +486,8 @@ class TelegramConfig(Base):
 
     enabled: bool = False
     token: str = ""
+    # Bot UI language (menus, /help, command replies). Empty follows each user's Telegram language.
+    language: str = ""
     mode: Literal["polling", "webhook"] = "polling"
     allow_from: list[str] = Field(default_factory=list)
     use_proxy: bool = False
@@ -508,6 +510,18 @@ class TelegramConfig(Base):
     webhook_path: str = "/telegram"
     webhook_secret_token: str = ""
     webhook_max_connections: int = Field(default=4, ge=1, le=100)
+
+    @field_validator("language")
+    @classmethod
+    def normalize_language(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return ""
+        code = locale_code(value)
+        supported = catalog()["native.startDescription"]
+        if code not in supported:
+            raise ValueError(f"language must be one of: {', '.join(sorted(supported))}")
+        return code
 
     @field_validator("webhook_path")
     @classmethod
@@ -865,11 +879,15 @@ class TelegramChannel(BaseChannel):
         languages: dict[str, list[str]] = {}
         for locale in catalog()["native.startDescription"]:
             languages.setdefault(locale.split("-")[0], []).append(locale)
+        configured = self.config.language
         for language, locales in languages.items():
+            # A configured language replaces every menu slot so Telegram clients in
+            # any language show the same descriptions.
+            menu_locales = [configured] if configured else locales
             commands: list[BotCommand] = []
             for name in self._MENU_COMMANDS:
                 key = "native.startDescription" if name == "start" else f"palette.{name}.description"
-                description = " / ".join(dict.fromkeys(command_text(key, locale) for locale in locales))
+                description = " / ".join(dict.fromkeys(command_text(key, locale) for locale in menu_locales))
                 commands.append(BotCommand(name.replace("-", "_"), description))
             try:
                 # English is the default menu for users with no matching language.
@@ -1802,7 +1820,7 @@ class TelegramChannel(BaseChannel):
             await self._send_pairing_code_if_private(sender_id, update.message, user)
             return
         await update.message.reply_text(
-            command_text("native.welcome", getattr(user, "language_code", None), name=user.first_name)
+            command_text("native.welcome", self._ui_locale(user), name=user.first_name)
         )
 
     async def _on_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1813,8 +1831,14 @@ class TelegramChannel(BaseChannel):
         if not self.is_allowed(sender_id):
             await self._send_pairing_code_if_private(sender_id, update.message, user)
             return
-        help_text = build_help_text(locale=getattr(user, "language_code", None))
+        help_text = build_help_text(locale=self._ui_locale(user))
         await update.message.reply_text(_telegram_command_text(help_text))
+
+    def _ui_locale(self, user: User) -> str | None:
+        """Return the configured bot language, or the user's Telegram language."""
+        if self.config.language:
+            return self.config.language
+        return getattr(user, "language_code", None)
 
     @staticmethod
     def _sender_id(user: User) -> str:
@@ -1843,17 +1867,17 @@ class TelegramChannel(BaseChannel):
             return None
         return f"telegram:{message.chat_id}:topic:{message_thread_id}"
 
-    @staticmethod
-    def _build_message_metadata(message: Message, user: User) -> dict[str, Any]:
+    def _build_message_metadata(self, message: Message, user: User) -> dict[str, Any]:
         """Build common Telegram inbound metadata payload."""
         reply_to = getattr(message, "reply_to_message", None) or getattr(
             message, "external_reply", None
         )
+        locale = self._ui_locale(user)
         return {
             "message_id": message.message_id,
             "user_id": user.id,
             "username": user.username,
-            **({"locale": locale} if isinstance(locale := getattr(user, "language_code", None), str) else {}),
+            **({"locale": locale} if isinstance(locale, str) else {}),
             "first_name": user.first_name,
             "is_group": message.chat.type != "private",
             "message_thread_id": getattr(message, "message_thread_id", None),
