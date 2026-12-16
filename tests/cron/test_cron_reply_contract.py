@@ -16,6 +16,7 @@ from nanobot.cron.session_turns import CRON_TRIGGER_META
 from nanobot.cron.types import CronSchedule
 from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
 from nanobot.session.manager import SessionManager
+from nanobot.webui.automation_results import cron_run_response
 
 
 @pytest.mark.asyncio
@@ -245,46 +246,105 @@ async def test_background_cron_only_reports_actionable_owned_results(tmp_path, c
     provider.chat_stream_with_retry = reply
     agent = make_agent_loop(bus=bus, provider=provider, workspace=workspace, model="test-model",
                             session_manager=sessions, tools_config=Config().tools, cron_service=cron)
-    lock = agent._get_session_lock(parent)
-    if case == "queued":
-        await lock.acquire()
     before = (await sessions.state.read_replay(parent)).messages
     run = asyncio.create_task(run_bound_cron_job(job, agent=agent, cron=cron))
     try:
         await asyncio.wait_for(started.wait(), 5)
         child, = await agent.subagents.alist_for_parent(parent)
         assert "NO_NOTIFY" in str(calls[0]["messages"][-1])
-        if case == "queued":
-            proceed.set()
-            async with asyncio.timeout(5):
-                while not agent.pending_automations_for_session(parent):
-                    await asyncio.sleep(0.01)
-        if case in {"promoted", "queued"}:
+        if case == "promoted":
             await agent.subagents.promote(child["task_id"], parent)
-        if case == "queued":
-            lock.release()
         proceed.set()
         result = await asyncio.wait_for(run, 5)
         assert bool(result.error) == (case == "error")
-        history = (await sessions.state.read_replay(parent)).messages
-        if case == "report":
+        assert len(calls) == 1
+        assert (await sessions.state.read_replay(parent)).messages == before
+        if case in {"report", "queued"}:
+            assert result.response == "Issue 42 mentions NO_NOTIFY"
+            assert bus.inbound_size == 1
+            if case == "queued":
+                await agent.subagents.promote(child["task_id"], parent)
+            notice = await bus.consume_inbound()
+            assert notice.metadata["injected_event"] == "subagent_result"
+            assert notice.metadata["subagent_session_key"] == child["session_key"]
+            await agent._dispatch_inbound(notice)
+            async with asyncio.timeout(5):
+                while parent in agent._pending_queues:
+                    await asyncio.sleep(0.01)
             assert len(calls) == 2
-            assert "Issue 42 mentions NO_NOTIFY" in str(calls[1]["messages"][-1])
-            assert result.response == "See issue 42"
-            assert history[-1]["content"] == result.response
+            assert result.response in str(calls[1]["messages"][-1])
+            assert (await sessions.state.read_replay(parent)).messages[-1]["content"] == "See issue 42"
         else:
-            assert len(calls) == 1
             assert not result.response
-            assert history == before
+            assert bus.inbound_size == 0
         with request_context(RequestContext("websocket", "checks", session_key=parent)):
             await CronTool(cron).execute(action="update", job_id=job.id, background=False)
         assert not CronService(cron.store_path).get_job(job.id).payload.background
     finally:
         proceed.set()
-        if case == "queued" and lock.locked():
-            lock.release()
         if not run.done():
             run.cancel()
             await asyncio.gather(run, return_exceptions=True)
+        cron.stop()
+        await agent.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("same_topic", [True, False])
+async def test_prequeued_checks_share_a_parent_reply_only_for_the_same_destination(tmp_path, same_topic):
+    workspace = tmp_path / "workspace"
+    sessions = SessionManager(workspace)
+    bus = MessageBus()
+    parent = "unified:default"
+    await sessions.state.get_header(parent)
+    await sessions.state.update_metadata(parent, {"title": "Alerts"})
+    provider = MagicMock(aclose=AsyncMock())
+    provider.generation = GenerationSettings(max_tokens=100)
+    provider.can_resume_conversation_state.return_value = False
+    provider.estimate_prompt_tokens.return_value = (100, "test")
+    parent_calls = []
+
+    async def reply(**kwargs):
+        messages = str(kwargs["messages"])
+        for name in ("alpha", "beta"):
+            if f"Check {name}" in messages:
+                return LLMResponse(content=f"Finding {name}")
+        parent_calls.append(messages)
+        return LLMResponse(content="Parent reply")
+
+    async def on_job(job):
+        return await run_bound_cron_job(job, agent=agent, cron=cron)
+
+    provider.chat_stream_with_retry = reply
+    cron = CronService(tmp_path / "cron/jobs.json", on_job=on_job)
+    agent = make_agent_loop(bus=bus, provider=provider, workspace=workspace, model="test-model",
+                            session_manager=sessions, tools_config=Config().tools, cron_service=cron)
+    await cron.start()
+    try:
+        for name, topic in [("alpha", 42), ("beta", 42 if same_topic else 43)]:
+            cron.add_job(name, CronSchedule(kind="every", every_ms=3600000), f"Check {name}",
+                         session_key=parent, origin_channel="telegram", origin_chat_id="-100",
+                         origin_metadata={"message_thread_id": topic}, background=True)
+        async with asyncio.timeout(5):
+            async with agent._get_session_lock(parent):
+                assert all(await asyncio.gather(*(cron.run_job(job.id) for job in cron.list_jobs())))
+                assert bus.inbound_size == 2
+                for job in CronService(cron.store_path).list_jobs():
+                    run, = job.state.run_history
+                    assert cron_run_response(cron.store_path.parent / "runs", job, run) == f"Finding {job.name}"
+                    await agent._dispatch_inbound(await bus.consume_inbound())
+            while parent in agent._pending_queues:
+                await asyncio.sleep(0.01)
+        assert len(parent_calls) == (1 if same_topic else 2)
+        if same_topic:
+            assert "Finding alpha" in parent_calls[0] and "Finding beta" in parent_calls[0]
+        topics = []
+        while bus.outbound_size:
+            message = await bus.consume_outbound()
+            if message.content == "Parent reply":
+                assert (message.channel, message.chat_id) == ("telegram", "-100")
+                topics.append(message.metadata["message_thread_id"])
+        assert sorted(topics) == ([42] if same_topic else [42, 43])
+    finally:
         cron.stop()
         await agent.aclose()

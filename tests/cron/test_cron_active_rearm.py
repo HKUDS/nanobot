@@ -5,6 +5,7 @@ import pytest
 
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronSchedule
+from nanobot.runtime_admission import RuntimeBusyError
 
 
 async def _wait_for_job_entry(timer: asyncio.Task[None], entered: asyncio.Event) -> None:
@@ -170,3 +171,88 @@ async def test_due_job_edited_while_waiting_is_skipped(tmp_path: Path, action: s
         service.stop()
         if timer is not None:
             await asyncio.gather(timer, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("staggered", [False, True])
+async def test_background_checks_overlap_without_reentering_or_losing_results(tmp_path, staggered):
+    entered = {name: asyncio.Event() for name in ("a", "b")}
+    release = asyncio.Event()
+    calls = []
+
+    async def on_job(job):
+        calls.append(job.name)
+        entered[job.name].set()
+        if job.name == "a":
+            await release.wait()
+
+    service = CronService(tmp_path / "cron/jobs.json", on_job=on_job)
+    await service.start()
+    try:
+        for name in entered:
+            service.add_job(name, CronSchedule(kind="every", every_ms=3600000), name,
+                            session_key="websocket:room", origin_channel="websocket", origin_chat_id="room",
+                            background=True)
+        first, second = sorted(service.list_jobs(), key=lambda j: j.name)
+        first.state.next_run_at_ms = 1
+        if not staggered:
+            second.state.next_run_at_ms = 1
+        service._save_store()
+        service._arm_timer()
+        await asyncio.wait_for(entered["a"].wait(), 3)
+        if staggered:
+            service.get_job(second.id).state.next_run_at_ms = 1
+            service._save_store()
+            service._arm_timer()
+        await asyncio.wait_for(entered["b"].wait(), 3)
+        assert not await service.run_job(first.id, force=True)
+        disk = CronService(service.store_path)
+        async with asyncio.timeout(3):
+            while not disk.get_job(second.id).state.run_history:
+                await asyncio.sleep(.01)
+            assert not disk.get_job(first.id).state.run_history
+            release.set()
+            while not disk.get_job(first.id).state.run_history:
+                await asyncio.sleep(.01)
+        assert sorted(calls) == ["a", "b"]
+        for job in disk.list_jobs():
+            record, = job.state.run_history
+            assert record.status == "ok"
+            assert job.state.next_run_at_ms > record.run_at_ms
+    finally:
+        release.set()
+        service.stop()
+
+
+@pytest.mark.asyncio
+async def test_detached_check_blocks_maintenance_until_stopped(tmp_path):
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def on_job(job):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    service = CronService(tmp_path / "cron/jobs.json", on_job=on_job)
+    await service.start()
+    try:
+        job = service.add_job("check", CronSchedule(kind="every", every_ms=3600000), "Check",
+                              session_key="websocket:room", origin_channel="websocket", origin_chat_id="room",
+                              background=True)
+        job.state.next_run_at_ms = 1
+        service._save_store()
+        await service._on_timer()
+        with pytest.raises(RuntimeBusyError), service.admission.pause_if_idle(lambda: False):
+            pytest.fail("accepted check was not counted as pending")
+        await asyncio.wait_for(started.wait(), 3)
+        task = service._checks[job.id]
+    finally:
+        service.stop()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 3)
+    assert stopped.is_set()
+    with service.admission.pause_if_idle(lambda: False):
+        assert service._active_executions == 0

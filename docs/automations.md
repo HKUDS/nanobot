@@ -39,6 +39,8 @@ Every 30 minutes, check the weather in Vancouver, BC. Only notify me here if a s
 
 With `cron`, set `background=true` on `add` or `update` only for conditional checks. Each check runs from the task instructions alone, without chat history, and reports to the original chat only when the condition is met. Reminders and existing scheduled tasks keep their usual behavior by default.
 
+Different checks can run at the same time. Checks for the same chat may share a reply, but each run keeps its own result. Taking over a check before it submits its result prevents a notification. Taking it over later does not retract a queued result.
+
 ### Change the chat for a scheduled task
 
 To move a scheduled task to a different chat:

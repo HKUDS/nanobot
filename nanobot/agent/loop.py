@@ -52,6 +52,7 @@ from nanobot.agent.turn_delivery import (
     TurnDeliveryFactory,
 )
 from nanobot.agent.turn_hooks import AgentTurnHookSpec, build_agent_turn_hook
+from nanobot.bus.delivery import DELIVERY_RUN_META
 from nanobot.bus.events import (
     INBOUND_META_MODEL_OPTIONS,
     INBOUND_META_RUNTIME_CONTROL,
@@ -66,6 +67,7 @@ from nanobot.bus.outbound_events import (
     StreamEndEvent,
 )
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.notification_routes import notification_metadata
 from nanobot.command import CommandContext, CommandRouter
 from nanobot.command.builtin import register_core_commands
 from nanobot.command.results import as_text_message, message_text
@@ -73,7 +75,6 @@ from nanobot.command.router import CommandExpansion, command_text
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults, ModelPresetConfig
-from nanobot.cron.session_turns import CRON_CHECK_SESSION_META
 from nanobot.events import NO_EVENTS, AgentEvent, EventSink
 from nanobot.execution.files import exclude_file_paths
 from nanobot.llm_usage.context import source_from_request
@@ -989,13 +990,20 @@ class AgentLoop:
         if HIDDEN_HISTORY_META in message.metadata:
             row[HIDDEN_HISTORY_META] = message.metadata[HIDDEN_HISTORY_META]
         metadata = message.metadata
-        if message.is_user_input:
+        if message.is_user_input or DELIVERY_RUN_META in metadata:
             active_session_key = session.key if session is not None else request.session_key
             route = self.turn_delivery_factory.input_route(message, active_session_key or message.session_key)
-            # Replies only go to the entry that started the turn; leave inputs from
-            # another channel or destination for the FIFO worker as a separate turn.
+            # Merged replies use the first input's destination. Keep a scheduled
+            # finding for another chat or thread queued for independent dispatch.
             if (route.channel, route.chat_id) != (request.channel, request.chat_id):
                 return None
+            if DELIVERY_RUN_META in metadata or DELIVERY_RUN_META in request.metadata:
+                if notification_metadata(route.channel, route.metadata) != notification_metadata(
+                    request.channel, request.metadata,
+                ):
+                    return None
+            if not message.is_user_input:
+                return row
             scope = await self.runner.prepare_prompt(
                 self.workspace_scopes.for_turn,
                 channel=route.channel,
@@ -1604,12 +1612,6 @@ class AgentLoop:
                         self.subagents.complete_turn(
                             msg, error="required session generation was replaced",
                         )
-                        return
-                    # A user may have taken over the child while this report waited for idle.
-                    check_key = msg.metadata.get(CRON_CHECK_SESSION_META)
-                    if isinstance(check_key, str) and not await self.sessions.state.is_private(check_key):
-                        skip_idle = True
-                        self._automation_turns.complete(msg)
                         return
                     processing = True
                     delivery = self.turn_delivery_factory.create(

@@ -11,7 +11,6 @@ from nanobot.session.automation_spec import (
 CRON_TRIGGER_META = "_cron_trigger"
 CRON_DEFER_UNTIL_IDLE_META = "_cron_defer_until_session_idle"
 CRON_HISTORY_META = "_cron_turn"
-CRON_CHECK_SESSION_META = "_cron_check_session"
 
 
 def _cron_history_text(trigger: Mapping[str, Any]) -> str | None:

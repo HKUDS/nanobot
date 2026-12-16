@@ -212,10 +212,15 @@ class CronService:
         self._store: CronStore | None = None
         self._timer_task: asyncio.Task[None] | None = None
         self._running = False
-        self._active_executions = 0
+        self._serial_executions = 0
+        self._checks: dict[str, asyncio.Task[None]] = {}
         self._store_dirty = False
         self._suspended_system_jobs: set[str] = set()
         self.max_sleep_ms = max_sleep_ms
+
+    @property
+    def _active_executions(self) -> int:
+        return self._serial_executions + len(self._checks)
 
     def _should_persist_store(self) -> bool:
         return self._running or self._active_executions > 0
@@ -405,12 +410,16 @@ class CronService:
         if self._timer_task:
             self._timer_task.cancel()
             self._timer_task = None
+        for task in self._checks.values():
+            task.cancel()
 
     def suspend_system_job(self, job_id: str) -> None:
         """Keep a retired system job on disk but inert for this gateway instance."""
         self._suspended_system_jobs.add(job_id)
 
     def _can_run(self, job: CronJob, *, force: bool = False) -> bool:
+        if job.id in self._checks:
+            return False
         if job.payload.kind == "system_event" and job.id in self._suspended_system_jobs:
             return False
         return job.enabled or force
@@ -435,10 +444,9 @@ class CronService:
         return min(times) if times else None
 
     def _arm_timer(self) -> None:
-        # The timer task also owns the agent callback. Store edits during a
-        # callback must not cancel it or start another tick for the same due
-        # job. The final execution rearms after persisting its result.
-        if self._active_executions:
+        # Checks own their callbacks independently of the timer. An ordinary
+        # turn still belongs to the tick and must not be cancelled by edits.
+        if self._serial_executions:
             return
         if self._timer_task:
             self._timer_task.cancel()
@@ -467,9 +475,27 @@ class CronService:
         with self.admission.activity():
             await self._run_timer()
 
+    def _start_check(self, job: CronJob) -> asyncio.Task[None]:
+        async def run() -> None:
+            await self._execute_job(job)
+            self._save_store()
+
+        def finished(task: asyncio.Task[None]) -> None:
+            unregister()
+            del self._checks[job.id]
+            if not task.cancelled() and (error := task.exception()) is not None:
+                logger.opt(exception=error).error("Cron: failed to finish check {}", job.id)
+            self._arm_timer()
+
+        task = asyncio.create_task(run(), name=f"cron-check:{job.id}")
+        self._checks[job.id] = task
+        unregister = self.admission.register_pending_work(lambda: job.id in self._checks)
+        task.add_done_callback(finished)
+        return task
+
     async def _run_timer(self) -> None:
         reload_store = self._active_executions == 0
-        self._active_executions += 1
+        self._serial_executions += 1
         try:
             # A prior tick may have completed external side effects but failed
             # to persist their advanced schedule.  Persist that exact snapshot
@@ -482,10 +508,14 @@ class CronService:
             store = self._load_store(reload_during_execution=reload_store)
 
             now = _now_ms()
-            due_jobs = [
-                j for j in store.jobs
-                if self._can_run(j) and j.state.next_run_at_ms and now >= j.state.next_run_at_ms
-            ]
+            due_jobs: list[CronJob] = []
+            for job in store.jobs:
+                if not self._can_run(job) or not job.state.next_run_at_ms or job.state.next_run_at_ms > now:
+                    continue
+                if job.payload.background:
+                    self._start_check(job)
+                else:
+                    due_jobs.append(job)
 
             for candidate in due_jobs:
                 # Earlier callbacks may delete, disable, or reschedule later jobs.
@@ -507,7 +537,7 @@ class CronService:
                 self.store_path,
             )
         finally:
-            self._active_executions -= 1
+            self._serial_executions -= 1
             # Always re-arm the timer, even on unexpected failures, so a
             # single bad tick cannot silently stop all future jobs.
             self._arm_timer()
@@ -901,7 +931,7 @@ class CronService:
 
     async def _run_job(self, job_id: str, force: bool) -> bool:
         reload_store = self._active_executions == 0
-        self._active_executions += 1
+        self._serial_executions += 1
         try:
             # A manual run is another side-effecting entrypoint.  Do not start
             # it while the result of a previous timer execution is still only
@@ -909,22 +939,26 @@ class CronService:
             if self._store_dirty:
                 self._save_store()
             store = self._load_store(reload_during_execution=reload_store)
-            for job in store.jobs:
-                if job.id == job_id:
-                    if self._is_unbound_agent_job(job):
-                        self._enforce_agent_binding(job)
-                        self._save_store()
-                        return False
-                    if not self._can_run(job, force=force):
-                        return False
-                    await self._execute_job(job)
-                    self._save_store()
-                    return True
-            return False
+            job = next((j for j in store.jobs if j.id == job_id), None)
+            if job is None:
+                return False
+            if self._is_unbound_agent_job(job):
+                self._enforce_agent_binding(job)
+                self._save_store()
+                return False
+            if not self._can_run(job, force=force):
+                return False
+            if not job.payload.background:
+                await self._execute_job(job)
+                self._save_store()
+                return True
+            check = self._start_check(job)
         finally:
-            self._active_executions -= 1
-            if self._running and self._active_executions == 0:
+            self._serial_executions -= 1
+            if self._running:
                 self._arm_timer()
+        await check
+        return True
 
     def get_job(self, job_id: str) -> CronJob | None:
         """Get a job by ID."""

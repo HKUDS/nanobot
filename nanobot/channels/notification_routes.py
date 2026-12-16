@@ -44,6 +44,8 @@ def input_route(channel: str, chat_id: str, metadata: Mapping[str, Any], session
     if channel == "subagent":
         return TurnRoute(channel, chat_id, {}, publish_lifecycle=False, persist_notification_route=False)
     reply_metadata = system_reply_metadata(channel, session_key)
+    if metadata.get("injected_event") == "subagent_result":
+        reply_metadata.update(notification_metadata(channel, metadata))
     if origin_message_id := metadata.get("origin_message_id"):
         reply_metadata["origin_message_id"] = origin_message_id
     return TurnRoute(channel, chat_id, reply_metadata)
