@@ -14,13 +14,13 @@
   scrollbar-color: transparent transparent;
 }
 
-.sidebar-scrollbar:is(:hover, :has(:focus-visible), [data-scrolling="true"]) {
+.sidebar-scrollbar:is(:hover, :has(:focus-visible)) {
   scrollbar-color: hsl(var(--sidebar-foreground) / 0.2) transparent;
 }
 
 @supports selector(::-webkit-scrollbar) {
   .sidebar-scrollbar,
-  .sidebar-scrollbar:is(:hover, :has(:focus-visible), [data-scrolling="true"]) {
+  .sidebar-scrollbar:is(:hover, :has(:focus-visible)) {
     scrollbar-width: auto;
     scrollbar-color: auto;
   }
@@ -49,7 +49,7 @@
     transition: background-color 180ms ease-out;
   }
 
-  .sidebar-scrollbar:is(:hover, :has(:focus-visible), [data-scrolling="true"])::-webkit-scrollbar-thumb {
+  .sidebar-scrollbar:is(:hover, :has(:focus-visible))::-webkit-scrollbar-thumb {
     background-color: hsl(var(--sidebar-foreground) / 0.2);
   }
 

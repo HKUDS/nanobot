@@ -429,10 +429,6 @@ function extractBrowserSpecRoutes(helperTexts, fixtureRouter, fileSet) {
     matchedAnyRoute = true;
     if (fileSet.has("webui/browser/overlay-focus-fixture.tsx")) deps.add("webui/browser/overlay-focus-fixture.tsx");
   }
-  if (combined.includes("brand-mark.html")) {
-    matchedAnyRoute = true;
-    if (fileSet.has("webui/browser/brand-mark.html")) deps.add("webui/browser/brand-mark.html");
-  }
 
   // 4. /gallery.html#component=<encoded> vs general /gallery.html
   const galleryComponents = [...combined.matchAll(/gallery\.html#component=([^'"`\s&]+)/g)];

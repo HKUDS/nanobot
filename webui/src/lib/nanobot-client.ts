@@ -33,7 +33,7 @@ import {
   ClientRunLedger, type CanonicalRunSnapshot, type RunEffect, type RunObservation, type RunState,
 } from "../../../packages/client-core/client-run-ledger";
 
-export type { CanonicalRunSnapshot, RunState };
+export type { CanonicalRunSnapshot };
 
 const WS_DEBUG_CACHE_TTL_MS = 1_000;
 let wsDebugCache: { checkedAt: number; enabled: boolean } | null = null;

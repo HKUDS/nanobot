@@ -1,11 +1,11 @@
 import type { ContextCompaction, NotificationEvent, RecoveryState, RetryStatus as WireRetryStatus } from "../../../packages/client-events/notifications";
 import type { CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceScopePayload } from "../../../packages/client-core/sessions";
-import type { SubagentTaskSnapshot, SubagentTaskState } from "../../../packages/client-core/subagent-tasks";
+import type { SubagentTaskSnapshot } from "../../../packages/client-core/subagent-tasks";
 export type { RecoveryState } from "../../../packages/client-events/notifications";
 export type {
   ChatSummary, CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceAccessMode, WorkspaceScopePayload,
 } from "../../../packages/client-core/sessions";
-export type { SubagentTaskSnapshot, SubagentTaskState };
+export type { SubagentTaskSnapshot };
 
 type Role = "user" | "assistant" | "tool" | "system";
 

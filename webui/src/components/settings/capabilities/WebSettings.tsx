@@ -52,7 +52,7 @@ export function webSearchProviderAcceptsApiKey(provider?: WebSearchProviderOptio
   return provider?.credential === "api_key" || provider?.credential === "optional_api_key";
 }
 
-export function webSearchProviderRequiresApiKey(provider?: WebSearchProviderOption): boolean {
+function webSearchProviderRequiresApiKey(provider?: WebSearchProviderOption): boolean {
   return provider?.credential === "api_key";
 }
 

@@ -18,7 +18,7 @@ const HighlightedDiff = memo(DiffSyntaxHighlight);
 
 // Inspect only enough hunk lines to choose the default. Parsing and highlighting
 // belong to the open body, never to a summary or a closed disclosure.
-export function exceedsDiffLineLimit(text: string): boolean {
+function exceedsDiffLineLimit(text: string): boolean {
   const start = text.indexOf("@@ ");
   if (start < 0) return false;
   const line = /^[ +-]/gm;

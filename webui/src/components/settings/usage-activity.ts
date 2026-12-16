@@ -5,7 +5,7 @@ import { usageSpeed } from "@/lib/usage-number";
 export type UsagePayload = NonNullable<SettingsPayload["usage"]>;
 export type UsageDay = UsagePayload["days"][number];
 
-export const SOURCE_KEYS = ["user", "api", "cron", "dream", "system"] as const;
+const SOURCE_KEYS = ["user", "api", "cron", "dream", "system"] as const;
 export type KnownSourceKey = (typeof SOURCE_KEYS)[number] | "other";
 
 export const USAGE_MODEL_COLORS = [
