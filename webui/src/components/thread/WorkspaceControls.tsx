@@ -212,39 +212,34 @@ export function WorkspaceProjectPicker({ scope, defaultScope, controls, onChange
   controls: WorkspacesPayload["controls"] | null;
   onChange?: (scope: WorkspaceScopePayload) => void;
 }) {
-  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   if (!defaultScope || !onChange || controls?.can_change_project === false) return null;
   const base = scope ?? defaultScope;
   const projectLabel = base.project_name || projectNameFromPath(base.project_path);
-  const label = t("workspace.picker.switchDirectory");
   return (
     <DirectoryPicker {...picker} initialPath={base.project_path} defaultPath={defaultScope.project_path}
-      hint={`${label}\n${base.project_path}`} projectLabel={projectLabel}
+      open={open} onOpenChange={setOpen} projectLabel={projectLabel}
       onBrowseDirectories={controls?.can_browse_directories ? picker.onBrowseDirectories : undefined}
       onResolveProject={controls?.can_resolve_project ? picker.onResolveProject : undefined}
-      onChoose={(path, name) => onChange({ ...base, project_path: path, project_name: name || projectNameFromPath(path) })}>
-      <button type="button" disabled={picker.disabled} aria-label={label} className="thread-composer-workspace touch-target inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 text-[12px] font-medium text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-55">
-        <WorkspaceIcon className="h-3.5 w-3.5 shrink-0" />
-        <span className="min-w-0 truncate">{projectLabel}</span>
-        <ChevronDown className="h-3 w-3 shrink-0" aria-hidden />
-      </button>
-    </DirectoryPicker>
+      onChoose={(path, name) => onChange({ ...base, project_path: path, project_name: name || projectNameFromPath(path) })} />
   );
 }
 
 export function DirectoryPicker({
-  initialPath, defaultPath, projectLabel, hint, children, disabled, error, onLoadProjects,
+  initialPath, defaultPath, projectLabel, disabled, error, onLoadProjects,
+  open, onOpenChange: setOpen, onCloseAutoFocus,
   onResolveProject, onFavoriteProject, onBrowseDirectories, layoutAnchor, hostOnline, onChoose,
 }: DirectoryPickerProps & {
   initialPath: string;
   defaultPath?: string;
   projectLabel?: string;
-  hint: string;
-  children: ReactElement;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
   onChoose: (path: string, name?: string) => void;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const label = t("workspace.picker.switchDirectory");
   const [pathDraft, setPathDraft] = useState("");
   const [editingPath, setEditingPath] = useState(false);
   const [pathFocused, setPathFocused] = useState(false);
@@ -676,13 +671,17 @@ export function DirectoryPicker({
   return (
     <div className="inline-flex min-w-0 max-w-[17.5rem] shrink items-center">
       <Dialog open={open} onOpenChange={setOpen}>
-        <HoverHint content={hint}>
+        {projectLabel && <HoverHint content={`${label}\n${initialPath}`}>
           <DialogTrigger asChild ref={triggerRef} {...escapeFocus.triggerProps}
             onClick={event => { openedWithKeyboard.current = event.detail === 0; }}
             onPointerDown={() => setKeyboardInteraction(false)} onKeyDown={() => setKeyboardInteraction(true)}>
-            {children}
+            <button type="button" disabled={disabled} aria-label={label} className="thread-composer-workspace touch-target inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 text-[12px] font-medium text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-55">
+              <WorkspaceIcon className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 truncate">{projectLabel}</span>
+              <ChevronDown className="h-3 w-3 shrink-0" aria-hidden />
+            </button>
           </DialogTrigger>
-        </HoverHint>
+        </HoverHint>}
         <DialogContent showCloseButton={false} layoutAnchor={layoutAnchor} centerInLayoutAnchor className="flex h-[min(37rem,calc(100%-2rem))] max-w-5xl flex-col gap-0 overflow-hidden p-0 text-[13px] leading-5 [--picker-sidebar-width:12rem] [--picker-toolbar-inset:0.75rem] [--picker-field-radius:calc(var(--radius-modal)_-_var(--picker-toolbar-inset))] sm:[--picker-toolbar-inset:1rem] dark:bg-background"
           onOpenAutoFocus={event => { event.preventDefault(); if (canBrowse) focusDirectory(); else inputRef.current?.focus(); }}
           onPointerDownCapture={() => setKeyboardInteraction(false)}
@@ -696,6 +695,7 @@ export function DirectoryPicker({
             else escapeFocus.contentProps.onEscapeKeyDown();
           }}
           onCloseAutoFocus={event => {
+            onCloseAutoFocus?.(event);
             escapeFocus.contentProps.onCloseAutoFocus(event);
             if (!openedWithKeyboard.current) event.preventDefault();
           }}>

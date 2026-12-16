@@ -180,7 +180,7 @@ async def test_discovery_separates_temporary_workspaces_from_regular_profiles(tm
     monkeypatch.setattr(profiles.settings, "load", read)
     items = profiles.preview("")
     read.assert_called_once_with()
-    assert [p["name"] for p in items if not p["other"]] == ["nanobot"]
+    assert items[0]["name"] == "nanobot" and not items[0]["other"]
     assert {p["name"] for p in items if p["other"]} == {"test", "ephemeral"}
     for item in profiles.preview(str(root)):
         await profiles.apply({"id": item["id"], "parts": ["chats"]})

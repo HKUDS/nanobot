@@ -11,7 +11,8 @@ const path = "agents.defaults.session_ttl_minutes";
 const storageKey = "fixture.idle-compaction-minutes";
 const client = new NanobotClient({ url: "ws://127.0.0.1:1", reconnect: false });
 let failNext = false;
-const native = new URLSearchParams(location.search).has("native");
+const options = new URLSearchParams(location.search);
+const native = options.has("native");
 const initial: SettingsPayload = {
   ...settings,
   ...(native ? {
@@ -29,17 +30,23 @@ let persisted = initial;
 
 client.requestMutation = async <T,>(action: string, payload?: Record<string, unknown>): Promise<T> => {
   if (action === "profile_import.preview") {
-    const base = {
-      workspace: "", latest: "2026-12-01T09:00:00", chats: 14, existing: 0, models: true, other: false,
-    };
+    const base = { workspace: "", chats: 14, existing: 0, models: true, other: false };
+    if (payload?.path) {
+      return { profiles: [{ ...base, id: "custom", chats: 0, name: "archive", path: String(payload.path) }] } as T;
+    }
+    if (options.has("temporaryOnly")) {
+      const profiles = Array.from({ length: 108 }, (_, i) => ({
+        ...base, id: String(i), name: `tmp-${i}`, path: `/tmp/${i}`, other: true,
+      }));
+      return { profiles } as T;
+    }
     const work = { ...base, id: "work", name: "work", path: "/profiles/work", chats: 138 };
     const personal = { ...base, id: "personal", name: "personal", path: "/profiles/personal" };
-    const profiles = payload?.path ? [{ ...base, id: "custom", chats: 0, name: "archive", path: String(payload.path) }]
-      : document.body.dataset.sourceRemoved ? [personal] : [
-        work, personal,
-        { ...base, id: "lab", name: "research", path: "/Users/demo/Library/Application Support/nanobot (beta)/data",
-          workspace: "/Users/demo/projects/research", other: true, existing: 6 },
-      ];
+    const profiles = document.body.dataset.sourceRemoved ? [personal] : [
+      work, personal, { ...work, id: "backup", path: "/backups/work" },
+      { ...base, id: "lab", name: "research", path: "/Users/demo/Library/Application Support/nanobot (beta)/data",
+        workspace: "/Users/demo/projects/research", other: true, existing: 6 },
+    ];
     return { profiles } as T;
   }
   if (action === "profile_import.apply") {
@@ -84,7 +91,7 @@ export function installIdleCompactionApi() {
 
 export function IdleCompactionFixture() {
   const [snapshot, setSnapshot] = useState(initial);
-  const capabilities = new URLSearchParams(location.search).has("noImport") ? [] : ["webui.profile-import.v1"];
+  const capabilities = options.has("noImport") ? [] : ["webui.profile-import.v1"];
   return <ClientProvider client={client} token="fixture" webuiCapabilities={capabilities}>
     <div className="flex min-h-screen flex-col">
       <div className="flex gap-3 p-2 text-xs">

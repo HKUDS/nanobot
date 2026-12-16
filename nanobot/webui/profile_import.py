@@ -34,8 +34,10 @@ from nanobot.webui.transcript import session_display_facts
 
 
 def _local(path: Path) -> bool:
-    return (path.is_absolute() and not str(path).startswith(("//", "\\\\")) and ".." not in path.parts
-            and path.resolve() == path)
+    with suppress(OSError, RuntimeError):
+        return (path.is_absolute() and not str(path).startswith(("//", "\\\\")) and ".." not in path.parts
+                and path.resolve() == path)
+    return False
 
 
 def _read(path: Path, limit: int) -> bytes:
@@ -146,12 +148,9 @@ def _workspaces(
 ) -> Iterator[tuple[Path | None, Path, list[sqlite3.Row], dict[str, str]]]:
     sessions = root / "sessions"
     found = False
-    try:
-        folders = list(sessions.iterdir()) if _local(sessions) else []
-    except (OSError, RuntimeError):
-        folders = []
+    folders = sessions.glob("*") if _local(sessions) else ()
     for folder in folders:
-        if not re.fullmatch("[0-9a-f]{32}", folder.name) or not _local(folder):
+        if not re.fullmatch("[0-9a-f]{32}", folder.name) or folder.is_symlink():
             continue
         with suppress(OSError, RuntimeError, ValueError, sqlite3.Error):
             workspace = Path(_read(folder / ".workspace", 8192).decode().strip())
@@ -221,9 +220,8 @@ class LocalProfiles:
             raise ValueError("Invalid profile directory")
         names = _roots()
         roots = [Path(path)] if path else names
-        locations = [(root, root / "config.json") for root in roots]
-        if not path:
-            locations = [*_registered(), *locations]
+        locations = [] if path else list(_registered())
+        locations.extend((root, root / "config.json") for root in roots)
         target = SqliteSessionStore(self.manager.sessions_dir)
         known = set(map(_import_key, target.inspect_import())) if target.path.is_file() else set[str]()
         allow_models = _empty(self.settings.load())
@@ -255,7 +253,7 @@ class LocalProfiles:
                     "latest": max((row["updated_at"] for row in rows), default=""),
                 })
         self._choices = choices
-        return sorted(results, key=lambda item: (item["chats"] > 0, item["latest"]), reverse=True)
+        return sorted(results, key=lambda item: (not item["other"], bool(item["chats"]), item["latest"]), reverse=True)
 
     async def apply(self, payload: dict[str, Any]) -> dict[str, Any]:
         token, parts = payload.get("id"), payload.get("parts")

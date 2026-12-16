@@ -1,202 +1,161 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsGroup, SettingsRow } from "@/components/settings/shared/SettingsControls";
 import { DirectoryPicker } from "@/components/thread/WorkspaceControls";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Disclosure } from "@/components/ui/disclosure";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { ToggleButton } from "@/components/ui/toggle-button";
-import { HoverHint } from "@/components/ui/tooltip";
 import { useWorkspaceBrowser } from "@/hooks/useWorkspaceBrowser";
-import { ChevronLeft, ChevronRight, FolderOpen, Info, RefreshCw } from "@/icons";
+import { FolderOpen, RefreshCw } from "@/icons";
 import { useClient } from "@/providers/ClientProvider";
 
 type Profile = {
   id: string;
   name: string;
-  other: boolean;
-  existing: number;
   path: string;
   workspace: string;
-  latest: string;
+  other: boolean;
   chats: number;
+  existing: number;
   models: boolean;
 };
-const PARTS = ["chats", "models"] as const;
-type Part = typeof PARTS[number];
-type Preview = { main: Profile[]; others: Profile[]; directory?: string };
+type Preview = { profiles: Profile[]; path?: string };
+const parts = ["chats", "models"] as const;
+type Part = typeof parts[number];
 
-function location({ path, workspace }: Profile) {
-  return workspace ? `${path}\n${workspace}` : path;
+function location(profile: Profile) {
+  return [profile.path, profile.workspace].filter(Boolean).join(", ");
 }
 
 export function ProfileImport({ onModelsImported }: { onModelsImported: () => void }) {
   const { client, getToken } = useClient();
   const { loadWorkspaceProjects, browseWorkspaceDirectories } = useWorkspaceBrowser(getToken);
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const toast = useToast();
+  const summaryId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [browsing, setBrowsing] = useState(false);
   const [preview, setPreview] = useState<Preview>();
   const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
   const [source, setSource] = useState<Profile>();
-  const [parts, setParts] = useState<Part[]>([]);
-  const { main = [], others = [], directory } = preview ?? {};
+  const [selected, setSelected] = useState<Part[]>([]);
+  const { profiles = [], path } = preview ?? {};
 
   function select(profile?: Profile) {
     setSource(profile);
-    setParts(profile?.chats ? ["chats"] : []);
+    setSelected(profile?.chats ? ["chats"] : []);
   }
 
-  async function run(action: "open" | "refresh" | "back" | "apply", path?: string) {
+  async function run(action: "preview" | "refresh" | "apply", folder?: string) {
     setBusy(action === "apply" ? "apply" : "preview");
     try {
-      if (action === "apply") {
-        if (!source || !parts.length) return;
+      if (action !== "apply") {
+        setPreview({ profiles: [], path: folder });
+        select();
+        const { profiles } = await client.requestMutation<Preview>("profile_import.preview", { path: folder }, 30_000);
+        setPreview({ profiles, path: folder });
+        select(action === "refresh" ? profiles.find(p => p.id === source?.id)
+          : profiles.find(p => !p.other || (folder && profiles.length === 1)));
+      } else if (source && selected.length) {
         const result = await client.requestMutation<{ chats: number; models: boolean }>(
-          "profile_import.apply", { id: source.id, parts }, 300_000,
+          "profile_import.apply", { id: source.id, parts: selected }, 300_000,
         );
         if (result.models) onModelsImported();
         setPreview(undefined);
-        toast?.({ tone: "success", message: parts.includes("chats")
+        toast?.({ tone: "success", message: selected.includes("chats")
           ? t("profileImport.done", { total: result.chats }) : t("profileImport.saved") });
-        return;
       }
-
-      const { profiles } = await client.requestMutation<{ profiles: Profile[] }>(
-        "profile_import.preview", { path }, 30_000,
-      );
-      const regular = profiles.filter(p => !p.other);
-      setPreview({ main: regular, others: profiles.filter(p => p.other), directory: path });
-      const candidates = path ? profiles : regular;
-      select(action === "refresh" ? profiles.find(p => p.id === source?.id)
-        : action === "open" && candidates.length === 1 ? candidates[0] : undefined);
     } catch {
       select();
-      setPreview({ main: [], others: [], directory: path });
+      setPreview({ profiles: [], path: folder });
       toast?.({ tone: "error", message: t("profileImport.failed"), dedupeKey: "profile-import" });
     } finally {
       setBusy(null);
     }
   }
 
-  const title = t("profileImport.title");
-  const summaryId = useId();
-  const browse = t("profileImport.browse");
-  const refresh = t("common.refresh");
-  const choose = t("profileImport.chooseSource");
-  const sourceLabel = t("profileImport.source");
-
-  function row(profile: Profile) {
-    const info = profile.chats ? t("profileImport.chats", { total: profile.chats }) : t("profileImport.models");
-    return (
-      <Button key={profile.id} variant="ghost" disabled={!!busy} title={location(profile)}
-        className="h-auto w-full gap-3 px-3 py-3 text-start disabled:opacity-100" onClick={() => select(profile)}>
-        <FolderOpen className="size-5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1">
-          <bdi className="block truncate text-sm">{profile.name}</bdi>
-          <span className="mt-0.5 flex flex-wrap gap-x-3 whitespace-normal text-caption font-normal text-muted-foreground">
-            <span>{info}</span>
-            {profile.latest && <time dateTime={profile.latest}>
-              {new Date(profile.latest).toLocaleDateString(i18n.language, { dateStyle: "medium" })}
-            </time>}
-          </span>
-        </span>
-        <ChevronRight className="size-4 text-muted-foreground rtl:rotate-180" />
-      </Button>
-    );
+  function changeSource(id: string) {
+    if (id === ":browse") setBrowsing(true);
+    else if (id === ":auto") void run("preview");
+    else select(profiles.find(p => p.id === id));
   }
+
+  const names = new Map<string, number>();
+  for (const { name } of profiles) names.set(name, (names.get(name) ?? 0) + 1);
+  const title = t("profileImport.title");
+  const choose = t("profileImport.chooseSource");
+  const label = t("profileImport.source");
   return (
     <SettingsGroup>
       <SettingsRow title={<>
         {title}
         <span id={summaryId} className="mt-1 block text-caption text-muted-foreground">{t("profileImport.summary")}</span>
       </>}>
-        <Dialog open={!!preview} onOpenChange={next => {
+        <Dialog open={!!preview} onOpenChange={open => {
           if (busy) return;
-          select();
-          setPreview(next ? { main: [], others: [] } : undefined);
-          if (next) void run("open");
+          if (open) void run("preview");
+          else setPreview(undefined);
         }}>
           <DialogTrigger asChild>
             <Button variant="secondary" size="sm" aria-describedby={summaryId}>{choose}</Button>
           </DialogTrigger>
-          <DialogContent className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto" showCloseButton={!busy}>
+          <DialogContent className="grid-cols-[minmax(0,1fr)]" showCloseButton={!busy}>
             <DialogHeader>
               <DialogTitle>{title}</DialogTitle>
               <DialogDescription>{t("profileImport.hint")}</DialogDescription>
             </DialogHeader>
-            <div className="flex min-w-0 items-center gap-1" aria-busy={busy === "preview"}>
-              {source || directory ? (
-                <Button variant="ghost" size="sm" aria-label={choose} disabled={!!busy}
-                  className="min-w-0 gap-1 px-1" onClick={() => directory ? void run("back") : select()}>
-                  <ChevronLeft className="size-4 shrink-0 rtl:rotate-180" />
-                  <bdi className="truncate">{source?.name ?? choose}</bdi>
-                </Button>
-              ) : <h3 className="text-sm font-medium">{sourceLabel}</h3>}
-              {source && <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-7 shrink-0 text-muted-foreground" aria-label={sourceLabel}>
-                    <Info className="size-4" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent aria-label={sourceLabel} className="max-w-[min(22rem,calc(100vw-3rem))] overflow-y-auto px-3 py-2">
-                  <bdi dir="ltr" className="block select-text whitespace-pre-line text-caption [overflow-wrap:anywhere]">
-                    {location(source)}
-                  </bdi>
-                </PopoverContent>
-              </Popover>}
-              <div className="ms-auto" />
-              <HoverHint content={refresh}>
-                <Button variant="ghost" size="icon" aria-label={refresh} disabled={!!busy} onClick={() => void run("refresh", directory)}>
+            <SettingsGroup>
+              <SettingsRow title={label} description={source && location(source)}>
+                <Select value={source?.id ?? ""} onValueChange={changeSource} disabled={!!busy}>
+                  <SelectTrigger ref={trigger} aria-label={label} className="max-w-[min(13rem,45vw)] rounded-full">
+                    <SelectValue placeholder={choose}>{source?.name}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent onCloseAutoFocus={event => { if (browsing) event.preventDefault(); }}>
+                    <SelectItem value=":browse"><span className="flex items-center gap-2">
+                      <FolderOpen className="size-4" />{t("profileImport.browse")}
+                    </span></SelectItem>
+                    {path && <SelectItem value=":auto">{t("profileImport.other")}</SelectItem>}
+                    {profiles.map(p => <SelectItem key={p.id} value={p.id} textValue={p.name} className="h-auto py-2 [&>span:first-child]:w-full">
+                      <span className="flex max-w-[min(18rem,60vw)] items-center gap-3">
+                        <bdi className="truncate">{p.name}</bdi>
+                        <span className="ms-auto text-caption text-muted-foreground">{p.chats || ""}</span>
+                      </span>
+                      {names.get(p.name) !== 1 && <bdi dir="ltr"
+                        className="block max-w-[min(18rem,60vw)] text-caption text-muted-foreground [overflow-wrap:anywhere]">
+                        {location(p)}
+                      </bdi>}
+                    </SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Button variant="ghost" size="icon" aria-label={t("common.refresh")} disabled={!!busy}
+                  onClick={() => void run("refresh", path)}>
                   {busy === "preview" ? <LoadingRing className="size-4" /> : <RefreshCw className="size-4" />}
                 </Button>
-              </HoverHint>
-            </div>
-            {source ? <>
-              {source.existing > 0 && <p className="text-caption text-muted-foreground">
-                {t("profileImport.skipped", { total: source.existing })}
-              </p>}
-              <SettingsGroup>
-                {PARTS.map(part => {
-                  if (!source[part]) return null;
-                  const label = t(`profileImport.${part}`, { total: source[part] });
-                  return <SettingsRow key={part} title={label}>
-                    <ToggleButton label={label} checked={parts.includes(part)} disabled={!!busy}
-                      onChange={checked => setParts(prev => checked ? [...prev, part] : prev.filter(p => p !== part))} />
-                  </SettingsRow>;
-                })}
-              </SettingsGroup>
-            </> : (
-              <div className="-mt-3 max-h-[45dvh] overflow-y-auto overscroll-contain">
-                {main.length > 0 && <SettingsGroup>{main.map(row)}</SettingsGroup>}
-                {others.length > 0 && <Disclosure className="mt-1" summaryClassName="flex items-center gap-1.5 px-2 py-2 text-caption text-muted-foreground"
-                  summary={<>
-                    <ChevronRight className="size-3.5 transition-transform group-data-[state=open]/disclosure:rotate-90 motion-reduce:transition-none" />
-                    {t("profileImport.other")} <span className="tabular-nums">{others.length}</span>
-                  </>}>
-                  {others.map(row)}
-                </Disclosure>}
-                {!busy && !main.length && !others.length && <p className="py-2 text-sm text-muted-foreground">{t("profileImport.empty")}</p>}
-              </div>
-            )}
-            <DialogFooter className={source ? undefined : "flex-row flex-wrap items-center justify-between sm:justify-between"}>
-              {!source && <DirectoryPicker initialPath={directory ?? main[0]?.path ?? "~"} hint={browse} disabled={!!busy}
-                onBrowseDirectories={browseWorkspaceDirectories} onLoadProjects={loadWorkspaceProjects}
-                onChoose={path => void run("open", path)}>
-                <Button variant="ghost" className="me-auto gap-2" disabled={!!busy}>
-                  <FolderOpen className="size-4" />{browse}
-                </Button>
-              </DirectoryPicker>}
-              <DialogClose asChild>
-                <Button variant="ghost" disabled={!!busy}>{t("common.cancel")}</Button>
-              </DialogClose>
-              {source && <Button disabled={!!busy || !parts.length} onClick={() => void run("apply", directory)}>
+                <DirectoryPicker open={browsing} onOpenChange={setBrowsing} onCloseAutoFocus={() => trigger.current?.focus()}
+                  initialPath={path ?? source?.path ?? "~"} onChoose={folder => void run("preview", folder)}
+                  onBrowseDirectories={browseWorkspaceDirectories} onLoadProjects={loadWorkspaceProjects} />
+              </SettingsRow>
+              {source && parts.map(part => {
+                if (!source[part]) return null;
+                const name = t(`profileImport.${part}`, { total: source[part] });
+                return <SettingsRow key={part} title={name}>
+                  <ToggleButton label={name} checked={selected.includes(part)} disabled={!!busy}
+                    onChange={checked => setSelected(prev => checked ? [...prev, part] : prev.filter(p => p !== part))} />
+                </SettingsRow>;
+              })}
+            </SettingsGroup>
+            {!busy && !profiles.length && <p className="text-sm text-muted-foreground">{t("profileImport.empty")}</p>}
+            {!!source?.existing && <p className="text-caption text-muted-foreground">{t("profileImport.skipped", { total: source.existing })}</p>}
+            <DialogFooter>
+              <DialogClose asChild><Button variant="ghost" disabled={!!busy}>{t("common.cancel")}</Button></DialogClose>
+              <Button disabled={!!busy || !selected.length} onClick={() => void run("apply", path)}>
                 {busy === "apply" && <LoadingRing className="me-2 size-4" />}
                 {t("profileImport.action")}
-              </Button>}
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

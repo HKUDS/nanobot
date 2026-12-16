@@ -3,20 +3,13 @@ import { devices, expect, test, type Page } from "@playwright/test";
 const fixture = "/browser/fixture.html?case=idle-compaction";
 const title = "Import nanobot data";
 
-async function checkLocation(page: Page, path: string, workspace?: string) {
-  const panel = page.getByRole("dialog", { name: title });
-  await expect(panel.getByText(path)).toBeHidden();
-  const trigger = panel.getByRole("button", { name: "Data source", exact: true });
-  await trigger.press("Enter");
-  const details = page.getByRole("dialog", { name: "Data source", exact: true });
-  await expect(details).toBeFocused();
-  await expect(details).toHaveCSS("pointer-events", "auto");
-  await expect(details).toContainText(path);
-  if (workspace) await expect(details).toContainText(workspace);
-  expect(await details.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
-  await page.keyboard.press("Escape");
-  await expect(details).toBeHidden();
-  await expect(trigger).toBeFocused();
+function source(page: Page) {
+  return page.getByRole("combobox", { name: "Data source" });
+}
+
+async function choose(page: Page, name: RegExp) {
+  await source(page).press("Enter");
+  await page.getByRole("option", { name }).click();
 }
 
 test("a regular browser has no local import action", async ({ page }) => {
@@ -52,27 +45,28 @@ test.describe("desktop import", () => {
       await expect(page.getByText(/chats.*model settings/i)).toBeVisible();
       await entry.click();
       const dialog = page.getByRole("dialog", { name: title });
-      const other = dialog.getByRole("button", { name: /Other sources/ });
-      await expect(other).toHaveAttribute("aria-expanded", "false");
-      await expect(dialog.getByRole("button", { name: /work.*138/ })).toBeEnabled();
-      await expect(dialog.getByRole("button", { name: /research/ })).toHaveCount(0);
-      await expect(dialog.getByRole("button", { name: "Import", exact: true })).toHaveCount(0);
-      await dialog.getByRole("button", { name: /work.*138/ }).click();
+      await expect(source(page)).toContainText("work");
+      await expect(dialog.getByRole("switch", { name: /138/ })).toBeChecked();
       const models = dialog.getByRole("switch", { name: /API keys/ });
       await expect(models).not.toBeChecked();
       await expect(dialog.getByRole("switch")).toHaveCount(2);
       await models.click();
-      const back = dialog.getByRole("button", { name: "Choose source", exact: true });
-      await checkLocation(page, "/profiles/work");
-      await back.press("Enter");
-      await other.click();
-      await dialog.getByRole("button", { name: /research/ }).click();
-      await checkLocation(page, "/Users/demo/Library/Application Support/nanobot (beta)/data", "/Users/demo/projects/research");
-      await expect(dialog.getByText(/Already present: 6/)).toBeVisible();
+      await choose(page, /backups\/work/);
       await expect(models).not.toBeChecked();
       await models.click();
-      await back.click();
-      await dialog.getByRole("button", { name: /personal/ }).click();
+      await choose(page, /research/);
+      await expect(source(page)).toContainText("research");
+      await expect(dialog.getByText(/Already present: 6/)).toBeVisible();
+      const details = dialog.getByRole("button", { name: "Data source", exact: true });
+      await details.press("Enter");
+      const location = page.getByRole("tooltip");
+      await expect(location).toContainText("/Users/demo/Library/Application Support/nanobot (beta)/data");
+      await expect(location).toContainText("/Users/demo/projects/research");
+      await page.keyboard.press("Escape");
+      await expect(details).toBeFocused();
+      await expect(models).not.toBeChecked();
+      await models.click();
+      await choose(page, /personal/);
       await expect(models).not.toBeChecked();
       await expect(dialog.getByRole("switch", { name: /Chats/ })).toBeChecked();
       expect(await dialog.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
@@ -86,59 +80,61 @@ test.describe("desktop import", () => {
     });
   }
 
-  test("a single source opens a preview, but returning and refreshing stays in the chooser", async ({ page }) => {
-    await page.goto(fixture);
-    await page.evaluate(() => { document.body.dataset.sourceRemoved = "yes"; });
+  test("temporary sources stay unselected and the last one is reachable by keyboard", async ({ page }) => {
+    await page.goto(fixture + "&temporaryOnly");
     await page.getByRole("button", { name: "Choose source", exact: true }).click();
-    const panel = page.getByRole("dialog", { name: title });
-    await checkLocation(page, "/profiles/personal");
-    await expect(panel.getByRole("switch", { name: /Chats/ })).toBeChecked();
-    await panel.getByRole("button", { name: "Choose source", exact: true }).click();
-    await panel.getByRole("button", { name: "Refresh" }).click();
-    await expect(panel.getByRole("button", { name: /personal/ })).toBeVisible();
-    await expect(panel.getByRole("button", { name: "Choose data folder" })).toBeVisible();
-    await expect(page.locator("body")).not.toHaveAttribute("data-imported");
+    await expect(source(page)).toHaveText("Choose source");
+    await expect(page.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
+    await source(page).press("Enter");
+    await expect(page.getByRole("option", { name: /Choose data folder/ })).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(page.getByRole("option", { name: /tmp-107/ })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(source(page)).toHaveText("tmp-107");
   });
 
   test("refresh never arms a replacement when the selected source disappears", async ({ page }) => {
     await page.goto(fixture);
     await page.getByRole("button", { name: "Choose source", exact: true }).click();
     const panel = page.getByRole("dialog", { name: title });
-    await panel.getByRole("button", { name: /work.*138/ }).click();
     await expect(panel.getByRole("switch", { name: /Chats/ })).toBeChecked();
     await page.evaluate(() => { document.body.dataset.sourceRemoved = "yes"; });
     await panel.getByRole("button", { name: "Refresh" }).click();
-    await expect(panel.getByRole("button", { name: /personal/ })).toBeVisible();
+    await expect(source(page)).toHaveText("Choose source");
     await expect(panel.getByRole("switch")).toHaveCount(0);
-    await expect(panel.getByRole("button", { name: "Import", exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
+    await choose(page, /personal/);
+    await expect(panel.getByRole("switch", { name: /Chats/ })).toBeChecked();
   });
 
   test("browse without switching project, cancel, then preview a custom directory", async ({ page }) => {
     await page.goto(fixture);
     await page.getByRole("button", { name: "Choose source", exact: true }).click();
     const panel = page.getByRole("dialog", { name: title });
-    const folder = panel.getByRole("button", { name: "Choose data folder" });
+    const browse = () => choose(page, /Choose data folder/);
     const picker = page.getByRole("dialog", { name: "Choose directory" });
-    const source = panel.getByRole("button", { name: /work.*138/ });
-    await folder.press("Enter");
+    await browse();
     await expect(picker).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(folder).toBeFocused();
-    await expect(source).toBeVisible();
-    await folder.click();
+    await expect(source(page)).toBeFocused();
+    await expect(source(page)).toContainText("work");
+    await browse();
     await picker.getByRole("option", { name: "archive" }).click();
     await picker.getByRole("button", { name: "Confirm" }).click();
-    await checkLocation(page, "/profiles/work/archive");
+    await expect(source(page)).toContainText("archive");
     await expect(panel.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
     const models = panel.getByRole("switch", { name: /API keys/ });
     await models.click();
     await panel.getByRole("button", { name: "Refresh" }).click();
     await expect(models).not.toBeChecked();
-    await checkLocation(page, "/profiles/work/archive");
+    await expect(source(page)).toContainText("archive");
+    await choose(page, /Other sources/);
+    await expect(source(page)).toContainText("work");
+    await expect(models).not.toBeChecked();
     await panel.getByRole("button", { name: "Cancel" }).click();
     await expect(panel).toBeHidden();
     await expect(page.locator("body")).not.toHaveAttribute("data-imported");
     await page.getByRole("button", { name: "Choose source", exact: true }).click();
-    await expect(source).toBeVisible();
+    await expect(source(page)).toContainText("work");
   });
 });
