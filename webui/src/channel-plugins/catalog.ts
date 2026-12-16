@@ -40,7 +40,7 @@ type ChannelCatalogSetupPresentation = {
 export type ChannelFieldPresentation = {
   key: string;
   section?: string;
-  control?: "switch";
+  control?: "switch" | "language";
 };
 
 export type ChannelFieldSection =
@@ -84,7 +84,7 @@ export type ChannelConfigField = {
   kind?: "string" | "secret" | "int" | "bool" | "list" | "enum" | string;
   section?: string;
   defaultValue?: string;
-  control?: "switch";
+  control?: ChannelFieldPresentation["control"];
   options?: ChannelConfigOption[];
 };
 

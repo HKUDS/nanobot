@@ -36,9 +36,10 @@ from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.channels.base import BaseChannel
+from nanobot.channels.telegram.manifest import BOT_LANGUAGES
 from nanobot.channels.telegram.topic_titles import generate_topic_title
 from nanobot.command.application import build_help_text
-from nanobot.command_copy import catalog, command_text, locale_code
+from nanobot.command_copy import command_text, locale_code
 from nanobot.config.network import NetworkConfig
 from nanobot.config.paths import get_media_dir
 from nanobot.config_base import Base
@@ -517,10 +518,12 @@ class TelegramConfig(Base):
         value = value.strip()
         if not value:
             return ""
+        # Client locales are best-effort, but a typo in an explicit script must not change it.
         code = locale_code(value)
-        supported = catalog()["native.startDescription"]
-        if code not in supported:
-            raise ValueError(f"language must be one of: {', '.join(sorted(supported))}")
+        if code not in BOT_LANGUAGES or not re.fullmatch(
+            r"(?:[a-z]{2}|zh[-_]Han[st])(?:[-_](?:[a-z]{2}|[0-9]{3}))?", value, re.I,
+        ):
+            raise ValueError(f"language must be one of: {', '.join(BOT_LANGUAGES)}")
         return code
 
     @field_validator("webhook_path")
@@ -877,20 +880,19 @@ class TelegramChannel(BaseChannel):
         # setMyCommands accepts two-letter codes, unlike User.language_code. Chinese
         # has one menu slot, so show both scripts when their descriptions differ.
         languages: dict[str, list[str]] = {}
-        for locale in catalog()["native.startDescription"]:
+        for locale in BOT_LANGUAGES:
             languages.setdefault(locale.split("-")[0], []).append(locale)
-        configured = self.config.language
         for language, locales in languages.items():
-            # A configured language replaces every menu slot so Telegram clients in
-            # any language show the same descriptions.
-            menu_locales = [configured] if configured else locales
+            # Overwrite existing per-language menus too, not just Telegram's default.
+            if self.config.language:
+                locales = [self.config.language]
             commands: list[BotCommand] = []
             for name in self._MENU_COMMANDS:
                 key = "native.startDescription" if name == "start" else f"palette.{name}.description"
-                description = " / ".join(dict.fromkeys(command_text(key, locale) for locale in menu_locales))
+                description = " / ".join(dict.fromkeys(command_text(key, locale) for locale in locales))
                 commands.append(BotCommand(name.replace("-", "_"), description))
             try:
-                # English is the default menu for users with no matching language.
+                # Use the English slot as the default for clients without a matching menu.
                 await self._call_with_retry(
                     bot.set_my_commands, commands, language_code=None if language == "en" else language,
                 )
@@ -1835,10 +1837,7 @@ class TelegramChannel(BaseChannel):
         await update.message.reply_text(_telegram_command_text(help_text))
 
     def _ui_locale(self, user: User) -> str | None:
-        """Return the configured bot language, or the user's Telegram language."""
-        if self.config.language:
-            return self.config.language
-        return getattr(user, "language_code", None)
+        return self.config.language or getattr(user, "language_code", None)
 
     @staticmethod
     def _sender_id(user: User) -> str:
@@ -2474,6 +2473,7 @@ class TelegramChannel(BaseChannel):
             metadata={
                 "callback_query_id": query.id,
                 "button_label": button_label,
+                **({"locale": self.config.language} if self.config.language else {}),
                 "user_id": user.id,
                 "username": user.username,
                 "first_name": user.first_name,

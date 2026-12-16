@@ -15,8 +15,8 @@
         "placeholder": "* или ID пользователей Telegram"
       },
       "language": {
-        "label": "Язык бота",
-        "placeholder": "zh-CN, en, ja (пусто: как в Telegram)"
+        "label": "Язык команд",
+        "placeholder": "Как в Telegram"
       },
       "groupPolicy": {
         "label": "Правила групп",

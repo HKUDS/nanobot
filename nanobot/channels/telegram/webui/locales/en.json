@@ -15,8 +15,8 @@
         "placeholder": "* or Telegram user IDs"
       },
       "language": {
-        "label": "Bot language",
-        "placeholder": "zh-CN, en, ja (empty follows Telegram)"
+        "label": "Command language",
+        "placeholder": "Follow Telegram"
       },
       "groupPolicy": {
         "label": "Group rules",

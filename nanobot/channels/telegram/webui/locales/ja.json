@@ -15,8 +15,8 @@
         "placeholder": "* または Telegram ユーザー ID"
       },
       "language": {
-        "label": "ボットの言語",
-        "placeholder": "zh-CN、en、ja（空欄は Telegram に従う）"
+        "label": "コマンドの言語",
+        "placeholder": "Telegram に従う"
       },
       "groupPolicy": {
         "label": "グループのルール",

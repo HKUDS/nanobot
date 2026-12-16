@@ -10,7 +10,9 @@ import {
   BlurMorph,
   SegmentedHighlight,
 } from "@/components/ui/motion-primitives";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { supportedLocales } from "@/i18n/config";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { cn } from "@/lib/utils";
@@ -155,6 +157,33 @@ export function CredentialForm({
                   label={field.label}
                   onChange={(checked) => onChange(field.key, String(checked))}
                 />
+              </div>
+            </div>
+          );
+        }
+        if (field.control === "language" && field.options) {
+          const languages = field.options.map(({ value }) => ({
+            value,
+            label: supportedLocales.find((locale) => locale.code === value)?.nativeLabel ?? value,
+          }));
+          return (
+            <div key={field.key} className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-center gap-x-4">
+              <label htmlFor={inputId}>{header}</label>
+              <div className="min-w-0">
+                <Select value={selectedOption || "auto"} disabled={disabled}
+                  onValueChange={(code) => onChange(field.key, code === "auto" ? "" : code)}>
+                  <SelectTrigger id={inputId} aria-label={field.label} aria-invalid={Boolean(error)}
+                    aria-describedby={describedBy} className="w-full rounded-full">
+                    <SelectValue>{selectedOption
+                      ? languages.find((item) => item.value === selectedOption)?.label ?? selectedOption
+                      : field.placeholder}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">{field.placeholder}</SelectItem>
+                    {languages.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                {errorMessage}
               </div>
             </div>
           );

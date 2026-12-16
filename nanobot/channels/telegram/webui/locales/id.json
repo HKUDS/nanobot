@@ -15,8 +15,8 @@
         "placeholder": "* atau ID pengguna Telegram"
       },
       "language": {
-        "label": "Bahasa bot",
-        "placeholder": "zh-CN, en, ja (kosong mengikuti Telegram)"
+        "label": "Bahasa perintah",
+        "placeholder": "Ikuti Telegram"
       },
       "groupPolicy": {
         "label": "Aturan grup",

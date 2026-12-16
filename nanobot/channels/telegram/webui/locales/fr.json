@@ -15,8 +15,8 @@
         "placeholder": "* ou ID utilisateur Telegram"
       },
       "language": {
-        "label": "Langue du bot",
-        "placeholder": "zh-CN, en, ja (vide suit Telegram)"
+        "label": "Langue des commandes",
+        "placeholder": "Selon Telegram"
       },
       "groupPolicy": {
         "label": "Règles des groupes",

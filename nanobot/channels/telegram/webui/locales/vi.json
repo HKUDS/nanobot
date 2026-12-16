@@ -15,8 +15,8 @@
         "placeholder": "* hoặc ID người dùng Telegram"
       },
       "language": {
-        "label": "Ngôn ngữ của bot",
-        "placeholder": "zh-CN, en, ja (để trống theo Telegram)"
+        "label": "Ngôn ngữ lệnh",
+        "placeholder": "Theo Telegram"
       },
       "groupPolicy": {
         "label": "Quy tắc nhóm",

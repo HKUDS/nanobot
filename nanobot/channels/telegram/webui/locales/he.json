@@ -15,8 +15,8 @@
         "placeholder": "* או מזהי משתמשים ב־Telegram"
       },
       "language": {
-        "label": "שפת הבוט",
-        "placeholder": "zh-CN, en, ja (ריק לפי טלגרם)"
+        "label": "שפת הפקודות",
+        "placeholder": "לפי טלגרם"
       },
       "groupPolicy": {
         "label": "כללים לקבוצות",

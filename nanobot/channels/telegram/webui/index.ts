@@ -14,6 +14,7 @@ export default {
         { key: "channels.telegram.token", section: "credentials" },
         { key: "channels.telegram.useProxy", section: "connection", control: "switch" },
         { key: "channels.telegram.allowFrom", section: "access" },
+        { key: "channels.telegram.language", section: "behavior", control: "language" },
         { key: "channels.telegram.groupPolicy", section: "behavior" },
       ],
     },

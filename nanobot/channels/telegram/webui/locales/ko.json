@@ -15,8 +15,8 @@
         "placeholder": "* 또는 Telegram 사용자 ID"
       },
       "language": {
-        "label": "봇 언어",
-        "placeholder": "zh-CN, en, ja (비워 두면 Telegram 설정)"
+        "label": "명령어 언어",
+        "placeholder": "Telegram 설정 따르기"
       },
       "groupPolicy": {
         "label": "그룹 규칙",

@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -80,6 +81,33 @@ describe("CredentialForm", () => {
       expect(onChange, channel).toHaveBeenLastCalledWith(proxyKey, "true");
       cleanup();
     }
+  });
+
+  it("offers only the host's command languages and lets Telegram follow the user again", async () => {
+    const user = userEvent.setup();
+    const key = "channels.telegram.language";
+    const setup = channelSetup({
+      name: "telegram", display_name: "Telegram", type: "channel", enabled: true,
+      webui: "webui/index.ts", installed: true, ready: true, status: "enabled",
+      install_supported: true, requires_restart: false,
+      setup: { fields: [{ key, field: "language", kind: "enum", choices: ["ja", "zh-TW"],
+        required: false, default_value: "", inheritable: true }] },
+    });
+    const props = { fields: setup.fields!, visibleSecrets: {}, onChange: vi.fn(), onToggleSecret: vi.fn() };
+    const { rerender } = render(<CredentialForm {...props} values={{}} />);
+    const picker = screen.getByRole("combobox", { name: "Command language" });
+    expect(picker).toHaveTextContent("Follow Telegram");
+    await user.click(picker);
+    expect(screen.getAllByRole("option").map((item) => item.textContent)).toEqual([
+      "Follow Telegram", "日本語", "繁體中文",
+    ]);
+    await user.click(screen.getByRole("option", { name: "繁體中文" }));
+    expect(props.onChange).toHaveBeenCalledWith(key, "zh-TW");
+    rerender(<CredentialForm {...props} values={{ [key]: "zh-TW" }} />);
+    expect(picker).toHaveTextContent("繁體中文");
+    await user.click(picker);
+    await user.click(screen.getByRole("option", { name: "Follow Telegram" }));
+    expect(props.onChange).toHaveBeenLastCalledWith(key, "");
   });
 
   it("uses native radio semantics, associates option errors, and exposes a stable focus target", () => {

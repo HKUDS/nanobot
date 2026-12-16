@@ -15,8 +15,8 @@
         "placeholder": "* 或 Telegram 用户 ID"
       },
       "language": {
-        "label": "机器人语言",
-        "placeholder": "zh-CN、en、ja（留空跟随 Telegram）"
+        "label": "命令语言",
+        "placeholder": "跟随 Telegram"
       },
       "groupPolicy": {
         "label": "群聊规则",

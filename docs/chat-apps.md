@@ -179,7 +179,7 @@ HTTP, HTTPS, SOCKS5, and SOCKS5H proxy URLs are accepted. Treat a proxy URL cont
 >
 > `richMessages` defaults to `false`. Set it to `true` only if your Telegram client supports Bot API 10.1 rich messages and you want richer markdown rendering; keep it disabled for Telegram Web, which may show unsupported-message errors for rich messages.
 >
-> `language` sets the language of the bot's own text (command menu, `/help`, `/start`, and command replies) for every user, for example `"zh-CN"` or `"ja"`. Leave it empty to follow each user's Telegram language.
+> To use one language for the command menu, `/start`, `/help`, and command replies, choose **Telegram → Advanced → Command language** or set `channels.telegram.language` (e.g. `"zh-CN"` or `"ja"`). Select **Follow Telegram** or leave it empty to use each user's Telegram language. Restart the gateway to update the menus. This setting does not change AI responses.
 
 
 **3. Run**

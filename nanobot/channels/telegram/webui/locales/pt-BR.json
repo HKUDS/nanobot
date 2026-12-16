@@ -15,8 +15,8 @@
         "placeholder": "* ou IDs de usuário do Telegram"
       },
       "language": {
-        "label": "Idioma do bot",
-        "placeholder": "zh-CN, en, ja (vazio segue o Telegram)"
+        "label": "Idioma dos comandos",
+        "placeholder": "Usar o do Telegram"
       },
       "groupPolicy": {
         "label": "Regras de grupo",
