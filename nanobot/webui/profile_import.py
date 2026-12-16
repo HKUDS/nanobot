@@ -99,7 +99,7 @@ class _FileConfig(Config):
         return (init_settings,)
 
 
-def _models(config: Path) -> Config | None:
+def _models(config: Path) -> tuple[Config | None, bytes | None]:
     # Only validate the selected fields. Loading a foreign config would resolve its environment references.
     with suppress(OSError, ValueError, TypeError, AttributeError):
         raw: dict[str, Any] = json.loads(_read(config, 4 << 20))
@@ -113,8 +113,8 @@ def _models(config: Path) -> Config | None:
         if "${" not in json.dumps(data):
             source = _FileConfig.model_validate(data)
             if source.model_presets or source.providers != ProvidersConfig():
-                return source
-    return None
+                return source, hashlib.sha256(source.model_dump_json().encode()).digest()
+    return None, None
 
 
 def _empty(config: Config) -> bool:
@@ -153,8 +153,7 @@ def _workspaces(
         if not re.fullmatch("[0-9a-f]{32}", folder.name) or folder.is_symlink():
             continue
         with suppress(OSError, RuntimeError, ValueError, sqlite3.Error):
-            workspace = Path(_read(folder / ".workspace", 8192).decode().strip())
-            rows = _chats(folder)
+            workspace, rows = _chats(folder)
             keys = {r["key"]: key for r in rows if (key := _import_key(r)) not in known}
             if keys:
                 found = True
@@ -163,8 +162,9 @@ def _workspaces(
         yield None, root / "workspace", [], {}
 
 
-def _chats(folder: Path, snapshot: SqliteSessionStore | None = None) -> list[sqlite3.Row]:
-    return [
+def _chats(folder: Path, snapshot: SqliteSessionStore | None = None) -> tuple[Path, list[sqlite3.Row]]:
+    workspace = Path(_read(folder / ".workspace", 8192).decode().strip())
+    return workspace, [
         row for row in SqliteSessionStore(folder).inspect_import(snapshot)
         if row["conversation"] and not row["draft"] and (
             session_identity.is_webui_session_key(row["key"]) or row["key"].startswith("cli:")
@@ -173,18 +173,14 @@ def _chats(folder: Path, snapshot: SqliteSessionStore | None = None) -> list[sql
     ]
 
 
-def _revision(rows: list[sqlite3.Row]) -> bytes:
-    digest = hashlib.sha256()
+def _revision(workspace: Path, rows: list[sqlite3.Row]) -> bytes:
+    digest = hashlib.sha256(os.fsencode(workspace) + b"\0")
     for row in rows:
         digest.update(repr(tuple(row)).encode())
     return digest.digest()
 
 
-def _model_revision(config: Config | None) -> bytes | None:
-    return hashlib.sha256(config.model_dump_json().encode()).digest() if config else None
-
-
-@dataclass
+@dataclass(frozen=True)
 class Choice:
     root: Path
     config: Path
@@ -219,9 +215,8 @@ class LocalProfiles:
         if not isinstance(path, str) or "\0" in path:
             raise ValueError("Invalid profile directory")
         names = _roots()
-        roots = [Path(path)] if path else names
         locations = [] if path else list(_registered())
-        locations.extend((root, root / "config.json") for root in roots)
+        locations.extend((root, root / "config.json") for root in ([Path(path)] if path else names))
         target = SqliteSessionStore(self.manager.sessions_dir)
         known = set(map(_import_key, target.inspect_import())) if target.path.is_file() else set[str]()
         allow_models = _empty(self.settings.load())
@@ -233,17 +228,16 @@ class LocalProfiles:
                 continue
             try:
                 self._check_source(root, config)
-                models = _model_revision(_models(config)) if allow_models else None
+                models = _models(config)[1] if allow_models else None
             except (OSError, RuntimeError, ValueError):
                 continue
             for folder, workspace, rows, keys in _workspaces(root, known):
                 if not keys and not models:
                     continue
                 seen.add(root)
-                revision = _revision(rows)
-                identity = repr((root, config, folder, workspace)).encode()
-                token = hmac.digest(self._secret, identity + revision + (models or b""), "sha256").hex()
-                choices[token] = Choice(root, config, folder, keys, revision, models)
+                choice = Choice(root, config, folder, keys, _revision(workspace, rows), models)
+                token = hmac.digest(self._secret, repr(choice).encode(), "sha256").hex()
+                choices[token] = choice
                 default = workspace == root / "workspace"
                 results.append({
                     "id": token, "path": str(root), "workspace": "" if default else str(workspace),
@@ -275,13 +269,11 @@ class LocalProfiles:
 
     def _stage(self, choice: Choice, snapshot: SqliteSessionStore | None, with_models: bool) -> Config | None:
         self._check_source(choice.root, choice.config)
-        if snapshot and (
-            not choice.folder or not _local(choice.folder) or _revision(_chats(choice.folder, snapshot)) != choice.chats
-        ):
+        if snapshot and (not choice.folder or _revision(*_chats(choice.folder, snapshot)) != choice.chats):
             raise ValueError("Preview changed")
         if not with_models:
             return None
-        models = _models(choice.config)
-        if not models or _model_revision(models) != choice.models or not _empty(self.settings.load()):
+        models, revision = _models(choice.config)
+        if revision != choice.models or not _empty(self.settings.load()):
             raise ValueError("Preview changed")
         return models

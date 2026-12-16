@@ -147,6 +147,31 @@ async def test_display_only_chat_requires_a_fresh_preview(tmp_path, dst, profile
     assert b"Question" in thread.body and b"Answer" in thread.body
 
 
+async def test_changed_workspace_requires_a_fresh_preview(src, dst, profiles):
+    src.save(Session("websocket:one"))
+    [item] = profiles.preview("")
+    (src.sessions_dir / ".workspace").write_text(str(src.workspace.parent / "other"))
+    with pytest.raises(ValueError, match="Preview changed"):
+        await profiles.apply({"id": item["id"], "parts": ["chats"]})
+    assert not await dst.state.list_metadata()
+
+
+async def test_refresh_cannot_expand_an_earlier_selection(src, dst, profiles):
+    old = Session("websocket:old")
+    src.save(old)
+    src.save(Session("websocket:new"))
+    dst.save(Session(old.key, generation=old.generation))
+    [before] = profiles.preview("")
+    assert before["chats"] == 1
+
+    assert await dst.state.delete(old.key)
+    [after] = profiles.preview("")
+    assert after["chats"] == 2
+    with pytest.raises(ValueError, match="Preview required"):
+        await profiles.apply({"id": before["id"], "parts": ["chats"]})
+    assert (await profiles.apply({"id": after["id"], "parts": ["chats"]}))["chats"] == 2
+
+
 async def test_skip_same_generation_in_preview_and_at_commit(src, dst, profiles):
     original, late, fresh = [Session(f"websocket:{name}") for name in ("old", "late", "new")]
     for session in (original, late, fresh):
