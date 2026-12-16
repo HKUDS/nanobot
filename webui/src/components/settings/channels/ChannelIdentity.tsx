@@ -45,8 +45,7 @@ export function channelSetup(
     field: ChannelFieldPresentation,
   ): ChannelConfigField => ({
     ...localizeField(field.key),
-    section: field.section,
-    control: field.control,
+    ...field,
   });
   const presentation: ChannelSetupPresentation = {
     ...definition,
@@ -82,9 +81,7 @@ export function channelSetup(
     const choiceLabels = setupMessages?.fields?.[
       channelFieldMessageKey(feature.name, field.key)
     ]?.choices ?? {};
-    const choices = field.kind === "bool"
-      ? (field.inheritable ? ["", "true", "false"] : ["true", "false"])
-      : field.choices;
+    const choices = field.kind === "bool" ? ["true", "false"] : field.choices;
     return {
       ...copy,
       key: field.key,
@@ -97,10 +94,10 @@ export function channelSetup(
       defaultValue: field.default_value,
       options:
         field.kind === "enum" || field.kind === "bool"
-          ? choices.map((choice) => ({
+          ? (field.inheritable ? ["", ...choices] : choices).map((choice) => ({
               value: choice,
-              label: choiceLabels[choice] ?? (choice === ""
-                ? i18n.t("settings.values.default", { lng: locale, ns: "common" })
+              label: choiceLabels[choice] ?? copy.choiceLabels?.[choice] ?? (choice === ""
+                ? copy.placeholder ?? i18n.t("settings.values.default", { lng: locale, ns: "common" })
                 : fieldLabel(choice)),
             }))
           : undefined,

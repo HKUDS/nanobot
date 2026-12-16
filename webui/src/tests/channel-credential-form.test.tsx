@@ -83,6 +83,21 @@ describe("CredentialForm", () => {
     }
   });
 
+  it("renders a select without adding a default or treating 'auto' as an empty value", async () => {
+    const user = userEvent.setup();
+    const field: ChannelConfigField = {
+      key: "channels.example.mode", label: "Mode", control: "select",
+      options: [{ value: "manual", label: "Manual" }, { value: "auto", label: "Automatic" }],
+    };
+    const onChange = vi.fn();
+    render(<CredentialForm fields={[field]} values={{}} visibleSecrets={{}}
+      onChange={onChange} onToggleSecret={vi.fn()} />);
+    await user.click(screen.getByRole("combobox", { name: "Mode" }));
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    await user.click(screen.getByRole("option", { name: "Automatic" }));
+    expect(onChange).toHaveBeenCalledWith(field.key, "auto");
+  });
+
   it("offers only the host's command languages and lets Telegram follow the user again", async () => {
     const user = userEvent.setup();
     const key = "channels.telegram.language";

@@ -40,7 +40,8 @@ type ChannelCatalogSetupPresentation = {
 export type ChannelFieldPresentation = {
   key: string;
   section?: string;
-  control?: "switch" | "language";
+  control?: "switch" | "select";
+  choiceLabels?: Record<string, string>;
 };
 
 export type ChannelFieldSection =
@@ -74,17 +75,14 @@ export type ChannelProviderPreset = {
   values: Record<string, string>;
 };
 
-export type ChannelConfigField = {
-  key: string;
+export type ChannelConfigField = ChannelFieldPresentation & {
   label: string;
   placeholder?: string;
   secret?: boolean;
   optional?: boolean;
   inputType?: "text" | "number" | "url" | "email" | "tel";
   kind?: "string" | "secret" | "int" | "bool" | "list" | "enum" | string;
-  section?: string;
   defaultValue?: string;
-  control?: ChannelFieldPresentation["control"];
   options?: ChannelConfigOption[];
 };
 
