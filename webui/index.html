@@ -64,6 +64,11 @@
       html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) {
         padding-left: var(--window-controls-left, 16px);
         padding-right: var(--window-controls-right, 16px);
+        min-height: calc(3rem + var(--window-controls-top, 0px));
+      }
+      /* Keep the caption strip draggable and move the whole row, including the absolute goal slot. */
+      html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) > * {
+        margin-top: var(--window-controls-top, 0px);
       }
 
       /* Work around iOS standalone's scroll-edge blur with a fixed color surface.
