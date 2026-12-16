@@ -57,21 +57,48 @@ async function openPicker(page: Page, query = "") {
 
 async function expectCenteredModelPill(button: Locator) {
   const pill = button.locator(".composer-model-pill");
-  const { start, end, logoY, labelY } = await pill.evaluate((element) => {
+  const { start, end, logoY, labelY, logoBg, logoSurface, alignedWithPrimary } = await pill.evaluate((element) => {
     const box = element.getBoundingClientRect();
-    const logo = element.querySelector('[data-testid^="composer-model-logo"]')!.getBoundingClientRect();
+    const logoNode = element.querySelector<HTMLElement>('[data-testid^="composer-model-logo"]')!;
+    const logo = logoNode.getBoundingClientRect();
     const label = element.querySelector(".thread-composer-model-label")!.getBoundingClientRect();
     const centerY = box.y + box.height / 2;
+    const footerActions = element.closest(".thread-composer-footer-actions");
+    const primaryAction = footerActions?.querySelector<HTMLElement>(".composer-primary-action");
+    const pillStyle = getComputedStyle(element);
+    let primaryDiff: { bgClip: string; topDiff: number; bottomDiff: number } | null = null;
+    if (primaryAction) {
+      const actionBox = primaryAction.getBoundingClientRect();
+      const actionStyle = getComputedStyle(primaryAction);
+      const pillInset = pillStyle.backgroundClip === "padding-box" ? parseFloat(pillStyle.borderTopWidth) || 0 : 0;
+      const actionInset = actionStyle.backgroundClip === "padding-box" ? parseFloat(actionStyle.borderTopWidth) || 0 : 0;
+      primaryDiff = {
+        bgClip: pillStyle.backgroundClip,
+        topDiff: Math.abs((box.top + pillInset) - (actionBox.top + actionInset)),
+        bottomDiff: Math.abs((box.bottom - pillInset) - (actionBox.bottom - actionInset)),
+      };
+    }
     return {
       start: logo.left - box.left,
       end: box.right - label.right,
       logoY: logo.y + logo.height / 2 - centerY,
       labelY: label.y + label.height / 2 - centerY,
+      logoBg: getComputedStyle(logoNode).backgroundColor,
+      logoSurface: logoNode.dataset.logoSurface,
+      alignedWithPrimary: primaryDiff,
     };
   });
   expect(start).toBeCloseTo(end, 0);
   expect(Math.abs(logoY)).toBeLessThan(0.5);
   expect(Math.abs(labelY)).toBeLessThan(1);
+  if (logoSurface === "monochrome" || logoSurface === "mark") {
+    expect(logoBg).toBe("rgba(0, 0, 0, 0)");
+  }
+  if (alignedWithPrimary) {
+    expect(alignedWithPrimary.bgClip).toBe("padding-box");
+    expect(alignedWithPrimary.topDiff).toBeLessThan(0.5);
+    expect(alignedWithPrimary.bottomDiff).toBeLessThan(0.5);
+  }
 }
 
 async function settle(dialog: Locator) {

@@ -73,12 +73,14 @@
 @media (hover: hover) {
   :where(button:enabled:not([data-setup-feedback])).thread-composer-model-badge:hover > .glass-control {
     background-color: var(--control-hover-fill);
+    color: hsl(var(--foreground) / 0.9);
   }
 }
 
 .thread-composer-model-badge[aria-expanded="true"] > .composer-model-pill,
 .thread-composer-model-badge:not([data-switching="true"]):active > .composer-model-pill {
   background-color: var(--control-active-fill);
+  color: hsl(var(--foreground) / 0.92);
 }
 
 @keyframes composer-model-pill-viewport-enter {

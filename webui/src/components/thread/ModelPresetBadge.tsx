@@ -27,7 +27,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
-import { inferProviderFromModelName, providerBrand } from "@/lib/provider-brand";
+import { inferProviderFromModelName, providerBrand, providerLogoSurface } from "@/lib/provider-brand";
 import { cn } from "@/lib/utils";
 
 const pickerWidthClassName = "w-[min(18rem,calc(100vw-2rem))]";
@@ -576,7 +576,7 @@ function PresetOption({
       className={cn(
         floatingItemClassName,
         floatingItemFocusClassName,
-        "flex min-h-9 w-full cursor-pointer gap-2.5 px-2.5 py-1.5 text-left hover:bg-muted/55 max-sm:min-h-11",
+        "group flex min-h-9 w-full cursor-pointer gap-2.5 px-2.5 py-1.5 text-left hover:bg-muted/55 max-sm:min-h-11",
         selected && "bg-muted/55 text-foreground",
       )}
     >
@@ -667,10 +667,10 @@ function PresetPill({
               iconOnly && !needsSetup ? "justify-center px-1.5" : needsSetup ? "px-2.5" : "gap-1.5 px-[0.5625rem]",
             )
           : cn(
-              "glass-control border",
+              "glass-control border bg-clip-padding",
               isHero
-                ? cn("gap-1.5 text-[12px]", needsSetup ? "px-3.5" : "px-3")
-                : cn("gap-2 text-[12.5px]", needsSetup ? "px-4" : "px-3.5"),
+                ? cn("gap-1.5 text-[12px]", needsSetup ? "px-3.5" : "px-2.5")
+                : cn("gap-1.5 text-[12.5px]", needsSetup ? "px-4" : "px-3"),
             ),
         needsSetup && "composer-model-pill-setup",
         offset !== undefined && "composer-model-pill-dock",
@@ -740,21 +740,28 @@ export function PresetProviderIcon({
   const inferredProvider = provider || inferProviderFromModelName(modelDetail || label);
   const brand = providerBrand(inferredProvider);
   const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(brand?.logoUrls);
-  const isLogoTile = brand?.logoLayout === "tile" && logoUrl === brand.logoUrl;
+  const surface = providerLogoSurface(brand, logoUrl);
+  const isDirectGlyph = surface === "monochrome" || surface === "mark";
   return (
     <span
       data-testid={testId}
+      data-logo-surface={logoUrl ? surface : undefined}
       className={cn(
-        "grid shrink-0 place-items-center overflow-hidden rounded-[5px]",
-        isHero ? "h-4 w-4" : "h-[18px] w-[18px]",
-        logoUrl && (logoLoaded ? (isLogoTile ? "bg-transparent" : "bg-white") : "bg-muted"),
+        "grid h-4 w-4 shrink-0 place-items-center overflow-hidden",
+        (!logoUrl || !logoLoaded || !isDirectGlyph) && "rounded-full",
+        logoUrl && (logoLoaded
+          ? surface === "plate"
+            ? "bg-white/95 ring-1 ring-inset ring-foreground/[0.10] dark:bg-white/90 dark:ring-white/20"
+            : surface === "tile"
+              ? "bg-transparent ring-1 ring-inset ring-foreground/[0.12] dark:ring-white/[0.16]"
+              : "bg-transparent"
+          : "bg-muted"),
       )}
       aria-hidden
     >
       <span
         className={cn(
-          "col-start-1 row-start-1 grid h-full w-full place-items-center rounded-[5px] text-white transition-opacity duration-150",
-          isHero ? "text-[7.5px]" : "text-[8px]",
+          "col-start-1 row-start-1 grid h-full w-full place-items-center rounded-full text-[7.5px] text-white transition-opacity duration-150",
           logoLoaded ? "opacity-0" : "opacity-100",
         )}
         style={brand ? { backgroundColor: brand.color } : undefined}
@@ -770,9 +777,17 @@ export function PresetProviderIcon({
           loading="lazy"
           referrerPolicy="no-referrer"
           className={cn(
-            "col-start-1 row-start-1 object-contain transition-opacity duration-150",
-            isLogoTile ? "h-full w-full" : "h-3.5 w-3.5",
-            logoLoaded ? "opacity-100" : "opacity-0",
+            "col-start-1 row-start-1 transition-[opacity,filter] duration-150",
+            surface === "tile"
+              ? "h-full w-full object-cover"
+              : isDirectGlyph
+                ? cn("object-contain", isHero ? "h-3.5 w-3.5" : "h-[15px] w-[15px]")
+                : "h-3 w-3 rounded-full object-contain",
+            logoLoaded
+              ? surface === "monochrome"
+                ? "opacity-[0.72] group-hover:opacity-90 group-aria-expanded:opacity-90 group-aria-selected:opacity-90 dark:invert dark:opacity-[0.82] dark:group-hover:opacity-95 dark:group-aria-expanded:opacity-95 dark:group-aria-selected:opacity-95"
+                : "opacity-100"
+              : "opacity-0",
           )}
           onLoad={onLogoLoad}
           onError={onLogoError}
