@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -8,16 +9,25 @@ from agent.session_helpers import make_agent_loop
 from nanobot.agent.tools.context import RequestContext, current_request_context, request_context
 from nanobot.agent.tools.cron import CronTool
 from nanobot.bus.delivery import DELIVERY_RUN_META
+from nanobot.bus.events import INBOUND_META_MESSAGE_SOURCE, INBOUND_META_TURN_ID
 from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import Config
 from nanobot.cron.binding import CronBinding, binding_revision
 from nanobot.cron.bound_runner import run_bound_cron_job
 from nanobot.cron.service import CronService
-from nanobot.cron.session_turns import CRON_TRIGGER_META
 from nanobot.cron.types import CronSchedule
 from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
 from nanobot.session.manager import SessionManager
 from nanobot.webui.automation_results import cron_run_response
+
+
+async def dispatch_report(bus, agent):
+    async with asyncio.timeout(5):
+        notice = await bus.consume_inbound()
+        assert notice.metadata["injected_event"] == "subagent_result"
+        await agent._dispatch_inbound(notice)
+        while notice.session_key in agent._pending_queues:
+            await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio
@@ -27,12 +37,13 @@ async def test_bound_job_runs_with_its_saved_session_key(tmp_path):
         "Reminder", CronSchedule(kind="every", every_ms=86_400_000), "Take a break",
         session_key="unified:default", origin_channel="telegram", origin_chat_id="old",
     )
-    agent = MagicMock(submit_automation_turn=AsyncMock(return_value=None))
-
+    agent = MagicMock()
+    agent.subagents.run_scheduled_task = AsyncMock(return_value=MagicMock(session_key="child", content="Break"))
     await run_bound_cron_job(job, agent=agent, cron=cron)
-    message = agent.submit_automation_turn.await_args.args[0]
-    assert message.session_key == "unified:default"
-    assert (message.channel, message.chat_id) == ("telegram", "old")
+    child = agent.subagents.run_scheduled_task.await_args.kwargs
+    assert child["parent_key"] == "unified:default"
+    assert child["origin"] == ("telegram", "old", {})
+    agent.submit_automation_turn.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -65,14 +76,15 @@ async def test_moved_cron_keeps_reply_send_and_prompt_prefix_contract(tmp_path, 
     async def reply(**kwargs):
         ctx = current_request_context()
         assert ctx is not None
-        trigger = ctx.metadata.get(CRON_TRIGGER_META)
+        if ctx.session_key != "telegram:new":
+            assert instructions[delivery] in str(kwargs["messages"][-1])
+            return LLMResponse(content="Drink water")
+        run_id = ctx.metadata.get(DELIVERY_RUN_META)
         requests.append(json.loads(json.dumps({
-            "tools": kwargs["tools"], "messages": kwargs["messages"],
-            "run": trigger["run_id"] if trigger else None,
+            "tools": kwargs["tools"], "messages": kwargs["messages"], "run": run_id,
         })))
-        if trigger is None:
+        if not run_id:
             return LLMResponse(content="Ready")
-        run_id = trigger["run_id"]
         if run_id not in runs:
             runs.add(run_id)
             if delivery == "legacy_message":
@@ -107,6 +119,7 @@ async def test_moved_cron_keeps_reply_send_and_prompt_prefix_contract(tmp_path, 
             while bus.outbound_size:
                 await bus.consume_outbound()
             await run_bound_cron_job(moved, agent=agent, cron=cron)
+            await dispatch_report(bus, agent)
             outbound = []
             while bus.outbound_size:
                 message = await bus.consume_outbound()
@@ -156,6 +169,8 @@ async def test_saved_cron_separates_source_chat_from_explicit_recipient(tmp_path
     cron = CronService(tmp_path / "cron" / "jobs.json")
     chat_id = "source" if origin == "websocket" else "target"
     session_key = f"{origin}:{chat_id}"
+    await sessions.state.get_header(session_key)
+    await sessions.state.update_metadata(session_key, {"title": "Reports"})
     instructions = "Prepare a report and use message to send it to whatsapp:target."
     with request_context(RequestContext(origin, chat_id, session_key=session_key)):
         created = await CronTool(cron).execute(action="add", message=instructions, every_seconds=86400)
@@ -174,6 +189,8 @@ async def test_saved_cron_separates_source_chat_from_explicit_recipient(tmp_path
     requests = []
 
     async def reply(**kwargs):
+        if current_request_context().session_key != session_key:
+            return LLMResponse(content="Report")
         requests.append(json.loads(json.dumps({"messages": kwargs["messages"], "tools": kwargs["tools"]})))
         if explicit_send and len(requests) == 1:
             return LLMResponse(content=None, tool_calls=[ToolCallRequest(
@@ -188,10 +205,15 @@ async def test_saved_cron_separates_source_chat_from_explicit_recipient(tmp_path
                       session_manager=sessions, tools_config=Config().tools, cron_service=cron)
     try:
         await run_bound_cron_job(job, agent=agent, cron=cron)
+        child, = await agent.subagents.alist_for_parent(session_key)
+        await dispatch_report(bus, agent)
         messages = []
         while bus.outbound_size:
             message = await bus.consume_outbound()
             if message.event is None and message.content:
+                if f"{message.channel}:{message.chat_id}" == child["session_key"]:
+                    assert message.delivery is None  # only the private child transcript
+                    continue
                 messages.append(message)
         expected = [(origin, chat_id)]
         if explicit_send and origin == "websocket":
@@ -221,11 +243,11 @@ async def test_background_cron_only_reports_actionable_owned_results(tmp_path, c
     parent = "websocket:checks"
     await sessions.state.get_header(parent)
     await sessions.state.update_metadata(parent, {"webui": True})
-    with request_context(RequestContext("websocket", "checks", session_key=parent)):
-        await CronTool(cron).execute(action="add", message="Check for updates", every_seconds=3600, background=True)
+    with request_context(RequestContext("websocket", "checks", session_key=parent,
+                                        metadata={INBOUND_META_TURN_ID: "original"})):
+        await CronTool(cron).execute(action="add", name="Updates", message="Check for updates", every_seconds=3600)
     cron = CronService(cron.store_path)
     job = cron.list_jobs()[0]
-    assert job.payload.background
     provider = MagicMock(aclose=AsyncMock())
     provider.generation = GenerationSettings(max_tokens=100)
     provider.can_resume_conversation_state.return_value = False
@@ -252,12 +274,15 @@ async def test_background_cron_only_reports_actionable_owned_results(tmp_path, c
     try:
         await asyncio.wait_for(started.wait(), 5)
         child, = await agent.subagents.alist_for_parent(parent)
+        assert child["title"] == "Updates"
         assert "NO_NOTIFY" in str(calls[0]["messages"][-1])
         if case == "promoted":
             await agent.subagents.promote(child["task_id"], parent)
         proceed.set()
         result = await asyncio.wait_for(run, 5)
         assert bool(result.error) == (case == "error")
+        started_at = datetime.fromtimestamp(int(result.run_id.split(":")[1]) / 1000).astimezone()
+        assert started_at.isoformat(timespec="seconds") in str(calls[0]["messages"][-1])
         assert len(calls) == 1
         assert (await sessions.state.read_replay(parent)).messages == before
         if case in {"report", "queued"}:
@@ -268,6 +293,8 @@ async def test_background_cron_only_reports_actionable_owned_results(tmp_path, c
             notice = await bus.consume_inbound()
             assert notice.metadata["injected_event"] == "subagent_result"
             assert notice.metadata[DELIVERY_RUN_META] == result.run_id
+            assert notice.metadata[INBOUND_META_MESSAGE_SOURCE] == {"kind": "cron", "label": "Updates"}
+            assert INBOUND_META_TURN_ID not in notice.metadata
             assert notice.metadata["subagent_session_key"] == child["session_key"]
             await agent._dispatch_inbound(notice)
             async with asyncio.timeout(5):
@@ -279,9 +306,6 @@ async def test_background_cron_only_reports_actionable_owned_results(tmp_path, c
         else:
             assert not result.response
             assert bus.inbound_size == 0
-        with request_context(RequestContext("websocket", "checks", session_key=parent)):
-            await CronTool(cron).execute(action="update", job_id=job.id, background=False)
-        assert not CronService(cron.store_path).get_job(job.id).payload.background
     finally:
         proceed.set()
         if not run.done():
@@ -292,8 +316,8 @@ async def test_background_cron_only_reports_actionable_owned_results(tmp_path, c
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("same_topic", [True, False])
-async def test_prequeued_checks_share_a_parent_reply_only_for_the_same_destination(tmp_path, same_topic):
+@pytest.mark.parametrize("same_topic,mid_reply", [(True, False), (True, True), (False, False)])
+async def test_results_share_a_parent_reply_only_for_the_same_destination(tmp_path, same_topic, mid_reply):
     workspace = tmp_path / "workspace"
     sessions = SessionManager(workspace)
     bus = MessageBus()
@@ -305,13 +329,19 @@ async def test_prequeued_checks_share_a_parent_reply_only_for_the_same_destinati
     provider.can_resume_conversation_state.return_value = False
     provider.estimate_prompt_tokens.return_value = (100, "test")
     parent_calls = []
+    first_report = asyncio.Event()
+    resume = asyncio.Event()
 
     async def reply(**kwargs):
         messages = str(kwargs["messages"])
-        for name in ("alpha", "beta"):
-            if f"Check {name}" in messages:
+        for name in ("Tokyo", "Beijing", "Nanjing"):
+            if current_request_context().session_key != parent and f"Check {name}" in messages:
                 return LLMResponse(content=f"Finding {name}")
-        parent_calls.append(messages)
+        parent_calls.append(str(kwargs["messages"][-1]["content"]))
+        if len(parent_calls) == 1 and mid_reply:
+            first_report.set()
+            await resume.wait()
+            return LLMResponse(content="First report")
         return LLMResponse(content="Parent reply")
 
     async def on_job(job):
@@ -323,23 +353,34 @@ async def test_prequeued_checks_share_a_parent_reply_only_for_the_same_destinati
                             session_manager=sessions, tools_config=Config().tools, cron_service=cron)
     await cron.start()
     try:
-        for name, topic in [("alpha", 42), ("beta", 42 if same_topic else 43)]:
-            cron.add_job(name, CronSchedule(kind="every", every_ms=3600000), f"Check {name}",
-                         session_key=parent, origin_channel="telegram", origin_chat_id="-100",
-                         origin_metadata={"message_thread_id": topic}, background=True)
+        def schedule(name, topic):
+            return cron.add_job(name, CronSchedule(kind="every", every_ms=3600000), f"Check {name}",
+                                session_key=parent, origin_channel="telegram", origin_chat_id="-100",
+                                origin_metadata={"message_thread_id": topic})
+
         async with asyncio.timeout(5):
-            async with agent._get_session_lock(parent):
-                assert all(await asyncio.gather(*(cron.run_job(job.id) for job in cron.list_jobs())))
-                assert bus.inbound_size == 2
-                for job in CronService(cron.store_path).list_jobs():
-                    run, = job.state.run_history
-                    assert cron_run_response(cron.store_path.parent / "runs", job, run) == f"Finding {job.name}"
-                    await agent._dispatch_inbound(await bus.consume_inbound())
+            if mid_reply:
+                # Two results arrive while the parent is reporting the first city.
+                assert await cron.run_job(schedule("Tokyo", 42).id)
+                await agent._dispatch_inbound(await bus.consume_inbound())
+                await first_report.wait()
+            a, b = schedule("Beijing", 42), schedule("Nanjing", 42 if same_topic else 43)
+            assert all(await asyncio.gather(cron.run_job(a.id), cron.run_job(b.id)))
+            assert bus.inbound_size == 2
+            for job in CronService(cron.store_path).list_jobs():
+                run, = job.state.run_history
+                assert cron_run_response(cron.store_path.parent / "runs", job, run) == f"Finding {job.name}"
+            for _ in range(2):
+                await agent._dispatch_inbound(await bus.consume_inbound())
+            resume.set()
             while parent in agent._pending_queues:
                 await asyncio.sleep(0.01)
-        assert len(parent_calls) == (1 if same_topic else 2)
+        assert len(parent_calls) == (1 if same_topic and not mid_reply else 2)
+        if mid_reply:
+            assert "Finding Tokyo" in parent_calls[0] and "Finding Tokyo" not in parent_calls[1]
         if same_topic:
-            assert "Finding alpha" in parent_calls[0] and "Finding beta" in parent_calls[0]
+            assert "Result 1 of 2" in parent_calls[-1] and "Result 2 of 2" in parent_calls[-1]
+            assert "Finding Beijing" in parent_calls[-1] and "Finding Nanjing" in parent_calls[-1]
         topics = []
         while bus.outbound_size:
             message = await bus.consume_outbound()
@@ -348,5 +389,6 @@ async def test_prequeued_checks_share_a_parent_reply_only_for_the_same_destinati
                 topics.append(message.metadata["message_thread_id"])
         assert sorted(topics) == ([42] if same_topic else [42, 43])
     finally:
+        resume.set()
         cron.stop()
         await agent.aclose()

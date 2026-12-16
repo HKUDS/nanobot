@@ -60,7 +60,7 @@ async def test_import_preserves_history_offline_edits_and_user_control(workspace
     assert is_bound_cron_job(job) and job.enabled
     assert job.schedule == CronSchedule(kind="every", every_ms=1_800_000)
     assert job.state.next_run_at_ms is not None
-    assert job.payload.message == tasks and job.payload.background is True
+    assert job.payload.message == tasks
     assert job.payload.origin_channel == "websocket"
     assert job.payload.session_key == f"websocket:{job.payload.origin_chat_id}"
     assert job.state.run_history[0].session_key == "heartbeat"
@@ -77,7 +77,7 @@ async def test_import_preserves_history_offline_edits_and_user_control(workspace
     await import_heartbeat_task(config, path, restarted, sessions)
     saved = restarted.get_job(job.id)
     assert saved.name == "Edited" and saved.payload.message == "Check tests"
-    assert not saved.enabled and saved.schedule.every_ms == 3_600_000 and saved.payload.background
+    assert not saved.enabled and saved.schedule.every_ms == 3_600_000
     assert restarted.enable_job(job.id, True).enabled
     assert restarted.remove_job(job.id) == "removed"
     after_delete = service(config)
@@ -119,7 +119,7 @@ async def test_disabled_source_is_an_ordinary_paused_job(workspace, opt_out, mon
     await import_heartbeat_task(config, path, cron, sessions)
     job, = cron.list_jobs(include_disabled=True)
     assert not job.enabled and job.schedule.every_ms == 1_800_000
-    assert job.payload.message == "- Check tests" and job.payload.background
+    assert job.payload.message == "- Check tests"
     assert cron.enable_job(job.id, True).enabled
 
 

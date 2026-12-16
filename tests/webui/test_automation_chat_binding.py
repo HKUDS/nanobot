@@ -238,7 +238,15 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
     server = asyncio.create_task(channel.start())
     client = None
     try:
-        assert await cron.run_job(job.id)
+        async def run_and_report():
+            assert await cron.run_job(job.id)
+            notice = await asyncio.wait_for(bus.consume_inbound(), 3)
+            await agent._dispatch_inbound(notice)
+            async with asyncio.timeout(5):
+                while notice.session_key in agent._pending_queues:
+                    await asyncio.sleep(.01)
+
+        await run_and_report()
         old = cron.get_job(job.id)
         old_run = old.state.run_history[-1]
         token = gateway.tokens.issue_token(60, audience="webui")
@@ -285,7 +293,8 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
         assert moved.state.next_run_at_ms == old.state.next_run_at_ms
         assert cron_run_response(cron.store_path.parent / "runs", moved, old_run) == "Synthetic result"
         assert not (await mutate(client, values, job.id))["ok"]
-        assert await cron.run_job(job.id)
+        await run_and_report()
+        assert target["title"] not in json.dumps(requests[-2])  # isolated child
         assert target["title"] in json.dumps(requests[-1])
         assert "Daily report" not in json.dumps(requests[-1])
         outgoing = []

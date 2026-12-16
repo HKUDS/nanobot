@@ -10,7 +10,7 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.subagent import SUBAGENT_RUN_META
-from nanobot.agent.tools.context import current_request_context
+from nanobot.agent.tools.context import BACKGROUND_CHECK_META, current_request_context
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import (
     GoalStateSyncEvent,
@@ -47,6 +47,7 @@ from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.webui.goal_state import goal_state_ws_blob
 from nanobot.webui.metadata import (
     WEBSOCKET_TURN_OWNER_METADATA_KEY,
+    WEBUI_MESSAGE_SOURCE_METADATA_KEY,
     WEBUI_SESSION_TOOLS_METADATA_KEY,
     WEBUI_TURN_METADATA_KEY,
 )
@@ -278,7 +279,11 @@ class WebuiTurnRoutePolicy:
                     "_wants_stream": True,
                     WEBUI_TURN_METADATA_KEY: turn_id,
                 })
-                if isinstance(subagent_run_id, str) and subagent_run_id and is_webui_session_key(session_key):
+                if subagent_wakeup and WEBUI_MESSAGE_SOURCE_METADATA_KEY in msg.metadata:
+                    metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] = msg.metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY]
+                # Scheduled children already have the job title. Don't ask them to rename the chat.
+                if (isinstance(subagent_run_id, str) and subagent_run_id and is_webui_session_key(session_key)
+                        and not msg.metadata.get(BACKGROUND_CHECK_META)):
                     tools_scope = [route.chat_id, session_key]
                     metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = tools_scope
                     msg.metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = tools_scope

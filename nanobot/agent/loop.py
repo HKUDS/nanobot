@@ -36,6 +36,7 @@ from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, A
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
 from nanobot.agent.subagent import SUBAGENT_RUN_META, SubagentService
 from nanobot.agent.tools.context import (
+    BACKGROUND_CHECK_META,
     RequestContext,
     bind_request_context,
     current_request_context,
@@ -1246,7 +1247,9 @@ class AgentLoop:
                 initial_messages=None,
                 reply_target=(
                     (request_ctx.channel, request_ctx.chat_id)
-                    if initial_message is not None and initial_message.is_user_input else None
+                    if initial_message is not None and (
+                        initial_message.is_user_input or DELIVERY_RUN_META in initial_message.metadata
+                    ) else None
                 ),
                 tools=effective_tools,
                 runtime=runtime,
@@ -1934,7 +1937,8 @@ class AgentLoop:
                 ctx.msg,
                 final_content=ctx.final_content,
                 stop_reason=ctx.stop_reason,
-                error=ctx.failure_message,
+                error=(ctx.failure_error_kind if ctx.msg.metadata.get(BACKGROUND_CHECK_META) else None)
+                or ctx.failure_message,
             )
             self._log_turn_completion(ctx)
             return ctx.outbound

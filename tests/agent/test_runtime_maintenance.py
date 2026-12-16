@@ -734,7 +734,8 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
         started, release = asyncio.Event(), asyncio.Event()
 
         async def chat_cron(*args, **kwargs):
-            if current_request_context().session_key == dead_key:
+            if "work on deleted session" in str(kwargs["messages"][-1]):
+                assert current_request_context().session_key != dead_key
                 started.set()
                 await release.wait()
                 return LLMResponse(content="stale cron reply")
@@ -787,6 +788,9 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
                 ):
                     await asyncio.sleep(0.01)
 
+            notice = await asyncio.wait_for(agent.bus.consume_inbound(), 3)
+            assert notice.session_key == healthy_key
+            await agent._dispatch_inbound(notice)
             await settle(agent)
             with agent.maintenance():
                 assert agent.bus.admission.paused

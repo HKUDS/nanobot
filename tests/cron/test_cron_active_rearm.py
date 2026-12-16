@@ -8,18 +8,6 @@ from nanobot.cron.types import CronJob, CronSchedule
 from nanobot.runtime_admission import RuntimeBusyError
 
 
-async def _wait_for_job_entry(timer: asyncio.Task[None], entered: asyncio.Event) -> None:
-    entry = asyncio.create_task(entered.wait())
-    try:
-        await asyncio.wait((timer, entry), return_when=asyncio.FIRST_COMPLETED)
-        if timer.done():
-            await timer
-        assert entered.is_set(), "timer finished without starting the due job"
-    finally:
-        entry.cancel()
-        await asyncio.gather(entry, return_exceptions=True)
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["add", "update", "remove", "disable"])
 @pytest.mark.parametrize("edit_from_callback", [True, False])
@@ -71,13 +59,12 @@ async def test_edit_during_timer_execution_preserves_turn(
         service._arm_timer()
         timer = service._timer_task
         assert timer is not None
-        await _wait_for_job_entry(timer, entered)
+        await asyncio.wait_for(entered.wait(), 3)
+        check = service._checks[active.id]
         if not edit_from_callback:
             edit_store()
         release.set()
-        await asyncio.wait((timer,))
-        if not timer.cancelled():
-            timer.result()
+        await asyncio.wait_for(check, 3)
         assert outcomes == ["completed"]
         assert service._active_executions == 0
         restored = CronService(service.store_path).get_job(active.id)
@@ -126,11 +113,9 @@ async def test_due_job_edited_while_waiting_is_skipped(tmp_path: Path, action: s
         for job in jobs:
             job.state.next_run_at_ms = 1
         service._save_store()
-        service._arm_timer()
-
-        timer = service._timer_task
-        assert timer is not None
-        await _wait_for_job_entry(timer, entered)
+        # Edit after the tick has reserved all three jobs but before their first step.
+        await service._on_timer()
+        assert len(service._checks) == 3
         if action == "remove":
             assert service.remove_job(waiting.id) == "removed"
         elif action == "disable":
@@ -141,10 +126,9 @@ async def test_due_job_edited_while_waiting_is_skipped(tmp_path: Path, action: s
             )
         edited = service.get_job(waiting.id)
         next_run = edited.state.next_run_at_ms if edited is not None else None
+        await asyncio.wait_for(entered.wait(), 3)
         release.set()
-        await asyncio.wait((timer,))
-        if not timer.cancelled():
-            timer.result()
+        await asyncio.gather(*service._checks.values())
         assert service._active_executions == 0
 
         assert calls == ["first", "last"]
@@ -191,8 +175,7 @@ async def test_background_checks_overlap_without_reentering_or_losing_results(tm
     try:
         for name in entered:
             service.add_job(name, CronSchedule(kind="every", every_ms=3600000), name,
-                            session_key="websocket:room", origin_channel="websocket", origin_chat_id="room",
-                            background=True)
+                            session_key="websocket:room", origin_channel="websocket", origin_chat_id="room")
         first, second = sorted(service.list_jobs(), key=lambda j: j.name)
         first.state.next_run_at_ms = 1
         if not staggered:
@@ -240,8 +223,7 @@ async def test_detached_check_blocks_maintenance_until_stopped(tmp_path):
     await service.start()
     try:
         job = service.add_job("check", CronSchedule(kind="every", every_ms=3600000), "Check",
-                              session_key="websocket:room", origin_channel="websocket", origin_chat_id="room",
-                              background=True)
+                              session_key="websocket:room", origin_channel="websocket", origin_chat_id="room")
         job.state.next_run_at_ms = 1
         service._save_store()
         await service._on_timer()

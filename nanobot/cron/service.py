@@ -214,13 +214,14 @@ class CronService:
         self._running = False
         self._serial_executions = 0
         self._checks: dict[str, asyncio.Task[None]] = {}
+        self._manual_jobs: set[str] = set()
         self._store_dirty = False
         self._suspended_system_jobs: set[str] = set()
         self.max_sleep_ms = max_sleep_ms
 
     @property
     def _active_executions(self) -> int:
-        return self._serial_executions + len(self._checks)
+        return self._serial_executions + len(self._checks) + len(self._manual_jobs)
 
     def _should_persist_store(self) -> bool:
         return self._running or self._active_executions > 0
@@ -417,9 +418,10 @@ class CronService:
         """Keep a retired system job on disk but inert for this gateway instance."""
         self._suspended_system_jobs.add(job_id)
 
-    def _can_run(self, job: CronJob, *, force: bool = False) -> bool:
-        if job.id in self._checks:
-            return False
+    def _can_run(self, job: CronJob) -> bool:
+        return job.id not in self._checks and job.id not in self._manual_jobs and self._enabled(job)
+
+    def _enabled(self, job: CronJob, *, force: bool = False) -> bool:
         if job.payload.kind == "system_event" and job.id in self._suspended_system_jobs:
             return False
         return job.enabled or force
@@ -444,11 +446,11 @@ class CronService:
         return min(times) if times else None
 
     def _arm_timer(self) -> None:
-        # Checks own their callbacks independently of the timer. An ordinary
-        # turn still belongs to the tick and must not be cancelled by edits.
+        # Only system callbacks still belong to the tick. A store edit must
+        # not cancel one while it is executing.
         if self._serial_executions:
             return
-        if self._timer_task:
+        if self._timer_task and self._timer_task is not asyncio.current_task():
             self._timer_task.cancel()
 
         if not self._running:
@@ -475,8 +477,12 @@ class CronService:
         with self.admission.activity():
             await self._run_timer()
 
-    def _start_check(self, job: CronJob) -> asyncio.Task[None]:
+    def _start_check(self, job: CronJob) -> None:
         async def run() -> None:
+            # An edit can land between admission and the first task step.
+            if (self.get_job(job.id) is not job or not job.enabled
+                    or not job.state.next_run_at_ms or job.state.next_run_at_ms > _now_ms()):
+                return
             await self._execute_job(job)
             self._save_store()
 
@@ -491,7 +497,6 @@ class CronService:
         self._checks[job.id] = task
         unregister = self.admission.register_pending_work(lambda: job.id in self._checks)
         task.add_done_callback(finished)
-        return task
 
     async def _run_timer(self) -> None:
         reload_store = self._active_executions == 0
@@ -512,7 +517,7 @@ class CronService:
             for job in store.jobs:
                 if not self._can_run(job) or not job.state.next_run_at_ms or job.state.next_run_at_ms > now:
                     continue
-                if job.payload.background:
+                if job.payload.kind == "agent_turn":
                     self._start_check(job)
                 else:
                     due_jobs.append(job)
@@ -529,7 +534,8 @@ class CronService:
                     continue
                 await self._execute_job(job)
 
-            self._save_store()
+            if due_jobs:
+                self._save_store()
         except Exception:
             logger.exception(
                 "Cron: tick failed ({}); "
@@ -742,7 +748,6 @@ class CronService:
         origin_channel: str | None = None,
         origin_chat_id: str | None = None,
         origin_metadata: dict[str, Any] | None = None,
-        background: bool = False,
     ) -> CronJob:
         """Add a new job."""
         _validate_schedule_for_add(schedule)
@@ -764,7 +769,6 @@ class CronService:
                 origin_channel=origin_channel,
                 origin_chat_id=origin_chat_id,
                 origin_metadata=origin_metadata or {},
-                background=background,
             ),
             state=CronJobState(next_run_at_ms=_compute_next_run(schedule, now)),
             created_at_ms=now,
@@ -872,7 +876,6 @@ class CronService:
         channel: str | None | EllipsisType = ...,
         to: str | None | EllipsisType = ...,
         delete_after_run: bool | None = None,
-        background: bool | None = None,
     ) -> CronJob | Literal["not_found", "protected"]:
         """Update mutable fields of an existing job. System jobs cannot be updated.
 
@@ -896,8 +899,6 @@ class CronService:
             job.name = name
         if message is not None:
             job.payload.message = message
-        if background is not None:
-            job.payload.background = background
         if deliver is not None:
             job.payload.deliver = deliver
         if channel is not ...:
@@ -930,12 +931,12 @@ class CronService:
             return await self._run_job(job_id, force)
 
     async def _run_job(self, job_id: str, force: bool) -> bool:
+        # A manual run belongs to its caller, not to the timer stopped by stop().
+        if job_id in self._checks or job_id in self._manual_jobs:
+            return False
         reload_store = self._active_executions == 0
-        self._serial_executions += 1
+        self._manual_jobs.add(job_id)
         try:
-            # A manual run is another side-effecting entrypoint.  Do not start
-            # it while the result of a previous timer execution is still only
-            # in memory.
             if self._store_dirty:
                 self._save_store()
             store = self._load_store(reload_during_execution=reload_store)
@@ -946,19 +947,15 @@ class CronService:
                 self._enforce_agent_binding(job)
                 self._save_store()
                 return False
-            if not self._can_run(job, force=force):
+            if not self._enabled(job, force=force):
                 return False
-            if not job.payload.background:
-                await self._execute_job(job)
-                self._save_store()
-                return True
-            check = self._start_check(job)
+            await self._execute_job(job)
+            self._save_store()
+            return True
         finally:
-            self._serial_executions -= 1
+            self._manual_jobs.remove(job_id)
             if self._running:
                 self._arm_timer()
-        await check
-        return True
 
     def get_job(self, job_id: str) -> CronJob | None:
         """Get a job by ID."""

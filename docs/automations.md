@@ -37,9 +37,9 @@ For a background check, tell nanobot what to check, how often, and when to notif
 Every 30 minutes, check the weather in Vancouver, BC. Only notify me here if a storm warning is in effect.
 ```
 
-With `cron`, set `background=true` on `add` or `update` only for conditional checks. Each check runs from the task instructions alone, without chat history, and reports to the original chat only when the condition is met. Reminders and existing scheduled tasks keep their usual behavior by default.
+Every scheduled task, including existing reminders and reports, runs in a new background chat without the original conversation history. Include everything the task needs in the instructions. For conditional checks, say when to notify you. If there’s nothing to report, the original chat stays quiet.
 
-Different checks can run at the same time. Checks for the same chat may share a reply, but each run keeps its own result. Taking over a check before it submits its result prevents a notification. Taking it over later does not retract a queued result.
+Different tasks can run at the same time. Results for the same chat may share a reply, but each run keeps its own result. Taking over a task before it submits its result prevents a notification. Taking it over later does not retract a queued result.
 
 ### Change the chat for a scheduled task
 
@@ -50,7 +50,7 @@ To move a scheduled task to a different chat:
 3. Review the task instructions—click **Edit instructions** if you need to update any hardcoded destination text.
 4. Click **Confirm change** (or **Save and change**).
 
-Future replies go to the new chat. Regular tasks use that chat's history; background checks still use only their instructions. Previous messages stay in the original chat. Note that members of the new chat will see future results, and moving a task does not isolate workspace files or shared memory.
+Future replies go to the new chat. The task still runs from its instructions, not that chat’s history. Previous messages stay in the original chat. Note that members of the new chat will see future results, and moving a task does not isolate workspace files or shared memory.
 
 ## Local Triggers
 

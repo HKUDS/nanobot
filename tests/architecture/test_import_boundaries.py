@@ -80,7 +80,7 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         ("nanobot.session.sqlite_catalog", "session-storage"),
         ("nanobot.session.sqlite_archive", "session-storage"),
         ("nanobot.session.state", "session-storage"),
-        ("nanobot.cron.webui_metadata", "cron-services"),
+        ("nanobot.cron.bound_runner", "cron-services"),
         ("nanobot.triggers.local_runner", "trigger-services"),
         ("nanobot.utils.restart", "core-utilities"),
         ("nanobot.security.workspace_policy", "security-primitives"),
@@ -95,7 +95,7 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         ], module
 
     for module, rule in (
-        ("nanobot.cron.webui_metadata", "cron-services"),
+        ("nanobot.cron.bound_runner", "cron-services"),
         ("nanobot.triggers.local_runner", "trigger-services"),
         ("nanobot.utils.restart", "core-utilities"),
     ):

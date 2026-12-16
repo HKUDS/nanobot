@@ -151,8 +151,8 @@ def test_scheduling_channel_format_and_memory_skill_contracts(tmp_path) -> None:
         system = messages[0]["content"]
 
         assert "Use `cron` for all scheduled work" in system
-        assert "Keep reminders and regular reports in the default mode" in system
-        assert "`background=true`" in system
+        assert "Each run starts a fresh subagent" in system
+        assert "`after_seconds`" in system and "background=true" not in system
         assert "self-contained instructions" in system
         assert "only when the condition is met" in system
         if legacy_workspace:

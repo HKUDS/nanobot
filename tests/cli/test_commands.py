@@ -34,18 +34,12 @@ from nanobot.cli.commands import app
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.schema import AgentDefaults, Config
 from nanobot.cron.service import CronJobSkippedError
-from nanobot.cron.session_turns import CRON_DEFER_UNTIL_IDLE_META, CRON_TRIGGER_META
 from nanobot.cron.types import CronJob, CronPayload, CronRunResult
-from nanobot.cron.webui_metadata import cron_proactive_delivery_metadata
 from nanobot.providers.factory import ProviderSnapshot, make_provider, provider_signature
 from nanobot.providers.openai_codex_provider import _strip_model_prefix
 from nanobot.providers.registry import find_by_name
 from nanobot.providers.unconfigured_provider import UnconfiguredProvider
 from nanobot.webui.dev import WebUIDevError
-from nanobot.webui.metadata import (
-    WEBUI_MESSAGE_SOURCE_METADATA_KEY,
-    WEBUI_TURN_METADATA_KEY,
-)
 
 runner = CliRunner()
 
@@ -365,25 +359,7 @@ def _patch_cli_command_runtime(
 # ---------------------------------------------------------------------------
 
 
-def test_gateway_runtime_helpers_proactive_metadata_and_dream_cursor(tmp_path: Path) -> None:
-    # Proactive WebSocket delivery receives a fresh turn ID while preserving context metadata.
-    metadata = {
-        "webui": True,
-        WEBUI_TURN_METADATA_KEY: "turn-that-created-the-reminder",
-        "workspace_scope": {"mode": "default"},
-    }
-    out = cron_proactive_delivery_metadata(
-        "websocket",
-        metadata,
-        turn_seed="cron:drink-water",
-        source_label="drink water",
-    )
-    assert out["webui"] is True
-    assert out["workspace_scope"] == {"mode": "default"}
-    assert out[WEBUI_TURN_METADATA_KEY].startswith("cron:drink-water:")
-    assert out[WEBUI_TURN_METADATA_KEY] != metadata[WEBUI_TURN_METADATA_KEY]
-    assert out[WEBUI_MESSAGE_SOURCE_METADATA_KEY] == {"kind": "cron", "label": "drink water"}
-
+def test_gateway_runtime_dream_cursor(tmp_path: Path) -> None:
     # Disabled dream cursor only advances when behind the latest history cursor.
     store = MemoryStore(tmp_path)
     store.append_history("first")
@@ -2713,7 +2689,7 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
             asyncio.run(cron.on_job(unbound_job))
         bus.publish_outbound.assert_not_awaited()
 
-    # Bound cron jobs dispatch as session turns across websocket, discord, telegram, and feishu origins.
+    # All bound jobs launch a child with the saved origin, irrespective of their name.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "bound"
         config_file = _write_instance_config(case_dir)
@@ -2746,10 +2722,11 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
                 self.provider = kwargs.get("provider", object())
                 self.tools = {}
                 seen["agent"] = self
+                self.subagents = SimpleNamespace(run_scheduled_task=self.run_scheduled_task)
 
-            async def submit_automation_turn(self, msg: InboundMessage):
-                seen["cron_msg"] = msg
-                return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="Checked the repo.")
+            async def run_scheduled_task(self, prompt, **kwargs):
+                seen["child"] = {"prompt": prompt, **kwargs}
+                return SimpleNamespace(session_key="subagent:check", content="Checked the repo.")
 
             async def aclose(self) -> None:
                 return None
@@ -2793,19 +2770,12 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
         assert isinstance(response, CronRunResult)
         assert response.response == "Checked the repo."
         assert response.run_id == seen["run_records"][-1][0]
-        msg = seen["cron_msg"]
-        assert isinstance(msg, InboundMessage)
-        assert (msg.channel, msg.chat_id, msg.sender_id, msg.session_key_override) == (
-            "websocket", "chat-1", "cron", "websocket:chat-1",
-        )
-        assert "Cron job: Check repository health." in msg.content
-        assert msg.metadata["webui"] is True
-        assert msg.metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] == {"kind": "cron", "label": "Repo check"}
-        trigger = msg.metadata[CRON_TRIGGER_META]
-        assert trigger["job_id"] == "repo-check"
-        assert trigger["job_name"] == "Repo check"
-        assert trigger["persist_content"] == "Scheduled cron job triggered: Repo check\n\nCheck repository health."
-        assert msg.metadata[CRON_DEFER_UNTIL_IDLE_META] is True
+        child = seen["child"]
+        assert child["parent_key"] == "websocket:chat-1"
+        assert child["origin"] == ("websocket", "chat-1", {})
+        assert child["run_id"] == response.run_id
+        assert "Check repository health." in child["prompt"]
+        assert seen["run_records"][-1][1]["check_session_key"] == "subagent:check"
         assert [record["status"] for _rid, record in seen["run_records"]] == ["queued", "ok"]
         assert seen["run_records"][0][0] == seen["run_records"][1][0]
 
@@ -2814,7 +2784,8 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
             response = asyncio.run(cron.on_job(ws_job))
             assert isinstance(response, CronRunResult)
             assert response.response == "Checked the repo."
-            assert seen["cron_msg"].metadata[CRON_TRIGGER_META]["job_name"] == name
+            assert seen["child"]["run_id"] == response.run_id
+            assert seen["run_records"][-1][1]["job_name"] == name
 
         origin_cases = [
             (
@@ -2873,13 +2844,13 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
             assert isinstance(response, CronRunResult)
             assert response.response == "Checked the repo."
             assert response.run_id == seen["run_records"][-1][0]
-            msg = seen["cron_msg"]
-            assert isinstance(msg, InboundMessage)
-            assert msg.channel == job.payload.origin_channel
-            assert msg.chat_id == job.payload.origin_chat_id
-            assert msg.session_key_override == job.payload.session_key
+            child = seen["child"]
+            channel, chat_id, metadata = child["origin"]
+            assert channel == job.payload.origin_channel
+            assert chat_id == job.payload.origin_chat_id
+            assert child["parent_key"] == job.payload.session_key
             for key, value in expected_meta.items():
-                assert msg.metadata[key] == value, (job.id, key)
+                assert metadata[key] == value, (job.id, key)
 
 
 def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: Path) -> None:

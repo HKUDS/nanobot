@@ -11,7 +11,7 @@ from loguru import logger
 
 from nanobot.agent.tools.context import BACKGROUND_CHECK_META
 from nanobot.bus.delivery import DELIVERY_RUN_META
-from nanobot.bus.events import InboundMessage
+from nanobot.bus.events import INBOUND_META_MESSAGE_SOURCE, InboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.notification_routes import TurnRoute, notification_metadata
@@ -76,7 +76,7 @@ class SubagentTurnOutcome:
 
 
 @dataclass(frozen=True, slots=True)
-class BackgroundCheckResult:
+class ScheduledTaskResult:
     session_key: str
     content: str
 
@@ -89,6 +89,7 @@ class _ActiveChild:
     parent_key: str
     parent_generation: str | None
     task_text: str
+    prompt: str
     workspace_scope: WorkspaceScope | None
     turn_future: asyncio.Future[SubagentTurnOutcome]
     origin_message_id: str | None = None
@@ -301,16 +302,21 @@ class SubagentService:
             "I'll notify you when it completes. Don't duplicate its work."
         )
 
-    async def run_background_check(
-        self, task: str, *, parent_key: str, origin: tuple[str, str, Mapping[str, Any]], run_id: str,
-    ) -> BackgroundCheckResult:
-        """Wait for the check and its optional enqueue, never for the parent's reply."""
+    async def run_scheduled_task(
+        self, prompt: str, *, name: str, instructions: str, parent_key: str,
+        origin: tuple[str, str, Mapping[str, Any]], run_id: str,
+    ) -> ScheduledTaskResult:
+        """Wait for the child and its optional enqueue, never for the parent's reply."""
         channel, chat_id, source = origin
         metadata = notification_metadata(channel, source)
         metadata[DELIVERY_RUN_META] = run_id
-        route = TurnRoute(channel, chat_id, metadata)
-        entry = await self._start(task, parent_key=parent_key, check_route=route)
-        return BackgroundCheckResult(entry.session_key, await self._wait(entry))
+        if channel == _WEBUI_CHANNEL:
+            metadata[INBOUND_META_MESSAGE_SOURCE] = {"kind": "cron", "label": name}
+        entry = await self._start(
+            instructions, parent_key=parent_key, check_route=TurnRoute(channel, chat_id, metadata),
+            prompt=prompt, title=name,
+        )
+        return ScheduledTaskResult(entry.session_key, await self._wait(entry))
 
     async def _wait(self, entry: _ActiveChild) -> str:
         assert entry.runner_task is not None
@@ -325,7 +331,7 @@ class SubagentService:
         origin_turn_id: str | None = None, origin_message_id: str | None = None,
         workspace_scope: WorkspaceScope | None = None, model_preset: str | None = None,
         session_policy: SessionPolicy | None = None, parent_generation: str | None = None,
-        check_route: TurnRoute | None = None,
+        check_route: TurnRoute | None = None, prompt: str | None = None, title: str | None = None,
     ) -> _ActiveChild:
         self.bus.admission.check()
         if self._closed or len(self._active) + self._admitting >= self.MAX_ACTIVE:
@@ -361,7 +367,8 @@ class SubagentService:
                 metadata["webui"] = True
             if check_route is not None:
                 if parent_header is None:
-                    raise SubagentControlError("scheduled check requires an existing session")
+                    raise SubagentControlError("scheduled task requires an existing session")
+                metadata["title"] = _preview_title(title or task)
                 parent_generation = parent_header.generation
                 if WORKSPACE_SCOPE_METADATA_KEY in parent_header.metadata:
                     metadata[WORKSPACE_SCOPE_METADATA_KEY] = parent_header.metadata[WORKSPACE_SCOPE_METADATA_KEY]
@@ -418,6 +425,7 @@ class SubagentService:
                 parent_key=parent_key,
                 parent_generation=parent_generation,
                 task_text=task,
+                prompt=prompt or task,
                 workspace_scope=workspace_scope,
                 suppress_notice=suppress_notice,
                 turn_future=loop.create_future(),
@@ -528,7 +536,7 @@ class SubagentService:
                             channel="system",
                             sender_id=SUBAGENT_SPAWN_SENDER,
                             chat_id=entry.session_key,
-                            content=entry.task_text,
+                            content=entry.prompt,
                             session_key_override=entry.session_key,
                             session_generation=entry.session_generation,
                             require_existing_session=True,
@@ -672,6 +680,7 @@ class SubagentService:
         route = entry.check_route
         content = render_template(
             "agent/cron_result.md" if route else "agent/subagent_announce.md",
+            instructions=entry.task_text,
             session_key=entry.session_key,
             title=title,
             result=result,
@@ -686,7 +695,7 @@ class SubagentService:
             "subagent_state": state,
             "subagent_stop_reason": stop_reason,
             HIDDEN_HISTORY_META: {
-                "kind": "subagent_result",
+                "kind": "cron_result" if route else "subagent_result",
                 "subagent_task_id": entry.task_id,
             },
         }

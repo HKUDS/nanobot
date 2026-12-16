@@ -52,7 +52,9 @@ async def test_metadata_edit_preserves_due_occurrence(tmp_path, monkeypatch, kin
     assert loaded is not None
     assert loaded.state.next_run_at_ms == due_at
     await reader._on_timer()
+    await asyncio.gather(*reader._checks.values())
     await reader._on_timer()
+    assert not reader._checks
     assert calls == [(job.id, "Updated report", "Include the latest figures")]
 
     finished = reader.get_job(job.id)
@@ -148,4 +150,5 @@ async def test_reschedule_during_execution_preserves_new_occurrence(
 
     now = next_run
     await restored._on_timer()
+    await asyncio.gather(*restored._checks.values())
     assert calls == [job.id, job.id]

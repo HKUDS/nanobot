@@ -100,7 +100,6 @@ async def import_heartbeat_task(
         schedule=CronSchedule(kind="every", every_ms=30 * 60 * 1000),
         payload=CronPayload(
             message=instructions or (content if content.strip() else "Add instructions before enabling this imported task."),
-            background=True,
             session_key=session_key,
             origin_channel="websocket",
             origin_chat_id=chat_id,
