@@ -4,6 +4,20 @@ import { installArchiveCatalog } from "./archive-rows-fixture";
 test.describe("touch topic actions", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
+  test("keeps batch actions inside the bar on narrow screens", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await installArchiveCatalog(page);
+    await page.goto("/#/overview");
+    await page.getByRole("button", { name: "Select: Check the illustrations" }).tap();
+    await page.getByRole("button", { name: "Select: Review the outline" }).tap();
+
+    const bar = page.getByTestId("mission-control-batch-bar");
+    expect(await bar.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    await expect(bar.getByRole("button", { name: "Delete" })).toBeInViewport({ ratio: 1 });
+    await bar.getByRole("button", { name: "Clear selection" }).tap();
+    await expect(bar).toBeHidden();
+  });
+
   test("keeps the mobile toolbar usable between archive and Undo", async ({ page }) => {
     await page.clock.install();
     await installArchiveCatalog(page);

@@ -868,12 +868,12 @@ export function MissionControlView({
             initial={motionAllowed ? { opacity: 0, y: 14, scale: 0.96, filter: "blur(4px)" } : false}
             animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
             transition={MOTION_SPRINGS.smooth}
-            className="pointer-events-auto inline-flex max-w-full items-center gap-1 rounded-full bg-background/95 p-1.5 ps-4 text-caption shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:bg-popover/95 dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
+            className="pointer-events-auto inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-panel bg-background/95 p-1.5 text-caption [corner-shape:round] shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:bg-popover/95 dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
           >
             <RollingNumber
               value={t("chat.selectedCount", { count: selectedKeys.size })}
               numericValue={selectedKeys.size}
-              className="shrink-0 font-medium text-foreground"
+              className="shrink-0 ps-2.5 font-medium text-foreground"
             />
 
             <button
@@ -944,33 +944,35 @@ export function MissionControlView({
               </DropdownMenu>
             ) : null}
 
-            <button
-              type="button"
-              disabled={selectedArchivableKeys.length === 0}
-              onClick={() => void applyBatch("archive")}
-              className="icon-action inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35"
-            >
-              <Archive className="h-3.5 w-3.5" aria-hidden />
-              <span>{t("chat.archive")}</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-1">
+              <button
+                type="button"
+                disabled={selectedArchivableKeys.length === 0}
+                onClick={() => void applyBatch("archive")}
+                className="icon-action inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35"
+              >
+                <Archive className="h-3.5 w-3.5" aria-hidden />
+                <span>{t("chat.archive")}</span>
+              </button>
 
-            {!includesChannel && <button
-              type="button"
-              onClick={() => void applyBatch("delete")}
-              className="icon-action inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-destructive transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden />
-              <span>{t("chat.delete")}</span>
-            </button>}
+              {!includesChannel && <button
+                type="button"
+                onClick={() => void applyBatch("delete")}
+                className="icon-action inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-destructive transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                <span>{t("chat.delete")}</span>
+              </button>}
 
-            <button
-              type="button"
-              aria-label={t("common.clearSelection")}
-              onClick={() => setSelection(new Map())}
-              className="icon-action inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden />
-            </button>
+              <button
+                type="button"
+                aria-label={t("common.clearSelection")}
+                onClick={() => setSelection(new Map())}
+                className="icon-action inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            </div>
           </motion.div>
         </div>
       ) : null}
