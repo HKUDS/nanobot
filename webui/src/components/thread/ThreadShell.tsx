@@ -35,7 +35,6 @@ import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ShakeBox } from "@/components/ui/motion-primitives";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
 import { ChatCreationCancelledError } from "@/lib/nanobot-client";
-import { ThreadWelcomeMark } from "@/components/thread/ThreadWelcomeMark";
 import {
   ComposerUsagePopover,
   type ComposerContextUsage,
@@ -1654,9 +1653,8 @@ function ThreadShellContent({
   ) : (
     <>
       <h1 className="sr-only">{session ? title : t(temporary || temporaryChatEnabled ? "temporaryChat.title" : "sidebar.newChat")}</h1>
-      <ThreadWelcomeMark />
       {temporary || temporaryChatEnabled ? (
-        <div className="relative max-w-md px-5 text-center text-sm text-muted-foreground">
+        <div className="max-w-md px-5 text-center text-sm text-muted-foreground">
           <p className="mb-1 font-medium text-foreground">{t("temporaryChat.title")}</p>
           <p>{t("temporaryChat.retention")} {t("temporaryChat.expiration")}</p>
           <p>{t("temporaryChat.externalEffects")}</p>
