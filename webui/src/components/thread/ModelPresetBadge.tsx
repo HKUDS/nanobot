@@ -693,10 +693,8 @@ function PresetPill({
       {showLabel ? (
         <span
           ref={labelRef}
-          className={cn(
-            "thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center leading-[1.25]",
-            !needsSetup && "-translate-y-[0.5px]",
-          )}
+          data-optical-center={!needsSetup ? "true" : undefined}
+          className="thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center leading-[1.25]"
         >
           {needsSetup ? <SetupPromptLabel label={label} /> : label}
         </span>
