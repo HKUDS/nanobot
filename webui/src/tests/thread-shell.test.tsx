@@ -79,6 +79,7 @@ function makeClient() {
     },
     subagentTasks: lifecycle.subagentTasks,
     runStore: lifecycle.runStore,
+    stops: lifecycle.stops,
     clearGoalState: lifecycle.clearGoalState.bind(lifecycle),
     onRunStatus: lifecycle.onRunStatus.bind(lifecycle),
     onRunCompletion: lifecycle.onRunCompletion.bind(lifecycle),
