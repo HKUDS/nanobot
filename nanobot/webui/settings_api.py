@@ -29,8 +29,7 @@ if TYPE_CHECKING:
 
 RuntimeSurface = Literal["browser", "native"]
 
-# Preserve established direct imports of focused helpers.
-_query_first = contracts.query_first
+# Preserve established direct import of focused helper.
 _oauth_provider_status = models.oauth_provider_status
 
 
