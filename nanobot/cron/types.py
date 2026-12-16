@@ -47,6 +47,7 @@ class CronPayload:
     origin_chat_id: str | None = None
     origin_metadata: dict[str, Any] = field(default_factory=dict)
     binding_version: int = 0
+    background: bool = False
 
     @classmethod
     def from_store_dict(cls, data: dict[str, Any]) -> CronPayload:
@@ -62,6 +63,7 @@ class CronPayload:
             origin_chat_id=_store_value(data, "origin_chat_id"),
             origin_metadata=dict(_store_value(data, "origin_metadata") or {}),
             binding_version=store_int(data, "binding_version"),
+            background=data.get("background") is True,
         )
 
 
@@ -173,10 +175,13 @@ class CronJob:
         return {
             **_store_fields(self, "id", "name", "enabled"),
             "schedule": _store_fields(self.schedule, "kind", "at_ms", "every_ms", "expr", "tz"),
-            "payload": _store_fields(
-                self.payload, "kind", "message", "deliver", "channel", "to", "channel_meta",
-                "session_key", "origin_channel", "origin_chat_id", "origin_metadata", "binding_version",
-            ),
+            "payload": {
+                **_store_fields(
+                    self.payload, "kind", "message", "deliver", "channel", "to", "channel_meta",
+                    "session_key", "origin_channel", "origin_chat_id", "origin_metadata", "binding_version",
+                ),
+                **({"background": True} if self.payload.background else {}),
+            },
             "state": {
                 **_store_fields(self.state, "next_run_at_ms", "last_run_at_ms", "last_status", "last_error"),
                 "runHistory": [
@@ -193,3 +198,4 @@ class CronStore:
     """Persistent store for cron jobs."""
     version: int = 1
     jobs: list[CronJob] = field(default_factory=list)
+    completed_imports: list[str] = field(default_factory=list)

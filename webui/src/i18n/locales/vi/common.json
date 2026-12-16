@@ -523,14 +523,6 @@
           "label": "Sắp xếp bộ nhớ",
           "help": "Tự động sắp xếp bộ nhớ; tắt vẫn giữ bộ nhớ có sẵn.\n\nTự động sắp xếp thông tin hữu ích từ cuộc trò chuyện. Bộ nhớ hiện có vẫn được sử dụng khi tắt."
         },
-        "gateway_heartbeat_enabled": {
-          "label": "Kiểm tra định kỳ",
-          "help": "Kiểm tra tác vụ trong HEARTBEAT.md định kỳ.\n\nKiểm tra các tác vụ trong HEARTBEAT.md định kỳ."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Khoảng kiểm tra",
-          "help": "Số giây giữa các lần kiểm tra heartbeat.\n\nGateway lên lịch kiểm tra định kỳ khi khởi động."
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "Số lượt công cụ",
           "help": "Số lượt công cụ tối đa mỗi câu trả lời.\n\nSố lần trao đổi tối đa giữa mô hình và công cụ trong một lượt."
@@ -672,10 +664,6 @@
         "memory": {
           "title": "Bộ nhớ",
           "help": "Bật hoặc tắt tự động sắp xếp bộ nhớ."
-        },
-        "heartbeat": {
-          "title": "Lịch kiểm tra định kỳ",
-          "help": "Đặt kiểm tra tác vụ định kỳ."
         },
         "execution": {
           "title": "Giới hạn chạy",

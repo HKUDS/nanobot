@@ -57,7 +57,7 @@ const BUILTIN_COMMAND_ICONS: Record<string, IconComponent> = {
   "/restart": RestartIcon, "/status": StatusIcon, "/model": ModelsIcon,
   "/goal": GoalIcon, "/trigger": TriggerIcon,
   "/dream": DreamIcon, "/dream-log": DreamLogIcon, "/dream-restore": RestoreMemoryIcon,
-  "/dream-prompt": PromptTemplateIcon, "/evaluator-prompt": PromptTemplateIcon,
+  "/dream-prompt": PromptTemplateIcon,
   "/help": HelpIcon, "/pairing": PairingIcon,
 };
 

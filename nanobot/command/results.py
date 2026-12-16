@@ -43,7 +43,7 @@ def as_text_message(msg: OutboundMessage) -> OutboundMessage:
     # Preserve literal command syntax and diagnostics on Markdown-capable text channels.
     literal = msg.event.command in {
         "/help", "/__shell", "/status", "/model", "/goal", "/cancel_goal", "/dream-prompt",
-        "/evaluator-prompt", "/dream-log", "/dream-restore", "/trigger",
+        "/dream-log", "/dream-restore", "/trigger",
     } or any(p.get("key") in {"invalid.command", "invalid.args", "dream.no_input"} for p in msg.event.parts)
     metadata = {**msg.metadata, "render_as": "text"} if literal else msg.metadata
     return replace(msg, content=message_text(msg), metadata=metadata)

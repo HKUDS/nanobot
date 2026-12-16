@@ -173,6 +173,16 @@ def save_config(config: Config, config_path: Path | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
     data = config.model_dump(mode="json", by_alias=True)
+    # WebUI setup can save before the gateway imports old instructions. Keep
+    # the original opt-out on disk without restoring a runtime config field.
+    if "gateway" in config.model_fields_set and path.is_file():
+        try:
+            previous = _as_config_object(json.loads(path.read_text(encoding="utf-8")))
+        except ValueError:
+            previous = None
+        gateway = _as_config_object(previous.get("gateway")) if previous else None
+        if gateway and "heartbeat" in gateway:
+            data["gateway"]["heartbeat"] = gateway["heartbeat"]
     # OAuth credentials live in dedicated token stores. Persist only the
     # non-credential request settings consumed by these provider backends.
     for alias, provider in (

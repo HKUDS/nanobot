@@ -203,10 +203,6 @@ function baseSettingsPayload() {
       workspace_path: "/tmp/workspace",
       gateway_host: "127.0.0.1",
       gateway_port: 18790,
-      heartbeat: {
-        enabled: true,
-        interval_s: 1800,
-      },
       dream: {
         schedule: "every 2h",
       },
@@ -2192,8 +2188,8 @@ describe("App layout", () => {
               },
             },
             {
-              id: "heartbeat",
-              name: "heartbeat",
+              id: "dream",
+              name: "dream",
               enabled: true,
               protected: true,
               schedule: { kind: "every", every_ms: 60_000 },
@@ -2245,9 +2241,9 @@ describe("App layout", () => {
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       expect(screen.queryByText("weixin:wx-chat")).not.toBeInTheDocument();
       expect(screen.queryByText("memory with dream state")).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /heartbeat/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /dream/ })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "System tasks 1" })).not.toBeInTheDocument();
-      expect(screen.queryByText("heartbeat")).not.toBeInTheDocument();
+      expect(screen.queryByText("dream")).not.toBeInTheDocument();
       expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Automations");
       expect(document.title).toBe("Automations");
     }
@@ -4050,10 +4046,6 @@ describe("App layout", () => {
                   workspace_path: "/tmp/workspace",
                   gateway_host: "127.0.0.1",
                   gateway_port: 18790,
-                  heartbeat: {
-                    enabled: true,
-                    interval_s: 1800,
-                  },
                   dream: {
                     schedule: "every 2h",
                   },

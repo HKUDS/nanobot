@@ -9,6 +9,7 @@ from typing import Any, Literal, TypedDict, cast
 
 from loguru import logger
 
+from nanobot.agent.tools.context import BACKGROUND_CHECK_META
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
@@ -72,6 +73,13 @@ class SubagentTurnOutcome:
     cancelled: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class BackgroundCheckResult:
+    session_key: str
+    parent_generation: str
+    content: str | None
+
+
 @dataclass(slots=True)
 class _ActiveChild:
     task_id: str
@@ -85,6 +93,7 @@ class _ActiveChild:
     turn_future: asyncio.Future[SubagentTurnOutcome]
     origin_message_id: str | None = None
     log_content: bool = True
+    background_check: bool = False
     runner_task: asyncio.Task[str] | None = None
     slot_held: bool = False
     promoted: bool = False
@@ -280,6 +289,40 @@ class SubagentService:
         parent_generation: str | None = None,
     ) -> str:
         """Create a background child session and run *task* on AgentLoop."""
+        entry = await self._start(
+            task, parent_key=parent_key, origin_turn_id=origin_turn_id, origin_message_id=origin_message_id,
+            workspace_scope=workspace_scope, model_preset=model_preset, wait=wait,
+            session_policy=session_policy, parent_generation=parent_generation,
+        )
+        if wait:
+            return await self._wait(entry)
+        return (
+            f"Subagent started (id: {entry.task_id}, session_key: {entry.session_key}). "
+            "I'll notify you when it completes. Don't duplicate its work."
+        )
+
+    async def run_background_check(self, task: str, *, parent_key: str) -> BackgroundCheckResult:
+        """Let the scheduler own reporting instead of sending a child completion notice."""
+        entry = await self._start(task, parent_key=parent_key, wait=True, background_check=True)
+        result = await self._wait(entry)
+        assert entry.parent_generation is not None
+        return BackgroundCheckResult(entry.session_key, entry.parent_generation, result or None)
+
+    async def _wait(self, entry: _ActiveChild) -> str:
+        assert entry.runner_task is not None
+        try:
+            return await asyncio.shield(entry.runner_task)
+        except asyncio.CancelledError:
+            await self._cancel_entry(entry, suppress_notice=True)
+            raise
+
+    async def _start(
+        self, task: str, *, parent_key: str, wait: bool,
+        origin_turn_id: str | None = None, origin_message_id: str | None = None,
+        workspace_scope: WorkspaceScope | None = None, model_preset: str | None = None,
+        session_policy: SessionPolicy | None = None, parent_generation: str | None = None,
+        background_check: bool = False,
+    ) -> _ActiveChild:
         self.bus.admission.check()
         if self._closed or len(self._active) + self._admitting >= self.MAX_ACTIVE:
             raise SubagentControlError("subagent service is closed or at task capacity")
@@ -312,6 +355,12 @@ class SubagentService:
             }
             if self._is_webui_key(parent_key):
                 metadata["webui"] = True
+            if background_check:
+                if parent_header is None:
+                    raise SubagentControlError("scheduled check requires an existing session")
+                parent_generation = parent_header.generation
+                if WORKSPACE_SCOPE_METADATA_KEY in parent_header.metadata:
+                    metadata[WORKSPACE_SCOPE_METADATA_KEY] = parent_header.metadata[WORKSPACE_SCOPE_METADATA_KEY]
             if workspace_scope is not None:
                 metadata[WORKSPACE_SCOPE_METADATA_KEY] = workspace_scope.metadata()
 
@@ -339,6 +388,7 @@ class SubagentService:
                     metadata=metadata,
                     content=None,
                     policy=session_policy or SessionPolicy(),
+                    expected_parent_generation=parent_generation,
                 ))
                 try:
                     child = await shield_and_drain(admission)
@@ -369,6 +419,7 @@ class SubagentService:
                 turn_future=loop.create_future(),
                 origin_message_id=origin_message_id,
                 log_content=child.policy.log_content,
+                background_check=background_check,
             )
             self._active[task_id] = entry
         finally:
@@ -379,17 +430,7 @@ class SubagentService:
         runner.add_done_callback(lambda _t: self._active.pop(task_id, None))
         await self._notify_parent_ui(parent_key)
 
-        if wait:
-            try:
-                return await asyncio.shield(runner)
-            except asyncio.CancelledError:
-                await self._cancel_entry(entry, suppress_notice=True)
-                raise
-
-        return (
-            f"Subagent started (id: {task_id}, session_key: {child.key}). "
-            "I'll notify you when it completes. Don't duplicate its work."
-        )
+        return entry
 
     def complete_turn(
         self,
@@ -475,6 +516,8 @@ class SubagentService:
                         await self._update_task_fields(entry.session_key, {"state": "running"})
                         await self._notify_parent_ui(entry.parent_key)
                         msg_metadata: dict[str, Any] = {SUBAGENT_RUN_META: entry.task_id}
+                        if entry.background_check:
+                            msg_metadata[BACKGROUND_CHECK_META] = True
                         if entry.workspace_scope is not None:
                             msg_metadata[WORKSPACE_SCOPE_METADATA_KEY] = entry.workspace_scope.metadata()
                         msg = InboundMessage(
@@ -568,6 +611,12 @@ class SubagentService:
             and settled is not None
             and not settled["promoted"]
         )
+        if entry.background_check:
+            if state != "done" or not outcome.final_content or not outcome.final_content.strip():
+                raise SubagentControlError(err or stop_reason or "empty background check result")
+            if not still_background or outcome.final_content.strip() == "NO_NOTIFY":
+                return ""
+            return result_text
         display_title = (
             settled["title"]
             if settled is not None
@@ -589,6 +638,7 @@ class SubagentService:
             await self._announce_result(
                 entry,
                 title=display_title,
+                result=result_text,
                 state=state,
                 stop_reason=stop_reason,
             )
@@ -600,6 +650,7 @@ class SubagentService:
         entry: _ActiveChild,
         *,
         title: str,
+        result: str,
         state: SubagentState,
         stop_reason: str | None,
     ) -> None:
@@ -619,6 +670,7 @@ class SubagentService:
             "agent/subagent_announce.md",
             session_key=entry.session_key,
             title=title,
+            result=result,
             state=state,
             stop_reason=stop_reason,
         )

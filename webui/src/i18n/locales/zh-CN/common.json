@@ -523,14 +523,6 @@
           "label": "记忆整理",
           "help": "自动整理记忆；关闭后仍可用已有记忆\n\n自动整理对话中的有用信息。关闭后停止整理，已有记忆仍可使用。"
         },
-        "gateway_heartbeat_enabled": {
-          "label": "心跳任务",
-          "help": "定期检查 HEARTBEAT.md 任务\n\n定期检查 HEARTBEAT.md 中的任务。"
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "检查间隔",
-          "help": "心跳任务的检查间隔，单位秒"
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "交互上限",
           "help": "每次回复最多与工具交互多少轮\n\n每次回复中，模型与工具最多可以交互多少轮。"
@@ -672,10 +664,6 @@
         "memory": {
           "title": "记忆",
           "help": "开启或关闭自动记忆整理"
-        },
-        "heartbeat": {
-          "title": "心跳计划",
-          "help": "设置定期任务检查"
         },
         "execution": {
           "title": "运行限制",

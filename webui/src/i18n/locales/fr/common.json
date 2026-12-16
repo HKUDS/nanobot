@@ -523,14 +523,6 @@
           "label": "Consolidation de la mémoire",
           "help": "Organisez la mémoire automatiquement ; la désactivation conserve les souvenirs existants.\n\nOrganise les informations utiles des conversations. La mémoire existante reste disponible après désactivation."
         },
-        "gateway_heartbeat_enabled": {
-          "label": "Vérification périodique",
-          "help": "Vérifiez régulièrement les tâches dans HEARTBEAT.md.\n\nRecherche régulièrement des tâches dans HEARTBEAT.md."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Intervalle de vérification",
-          "help": "Secondes entre les vérifications du heartbeat.\n\nLa passerelle programme les vérifications à son démarrage."
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "Cycles d’outils",
           "help": "Nombre maximal de cycles d’outils par réponse.\n\nNombre maximal d’échanges entre le modèle et les outils par tour."
@@ -672,10 +664,6 @@
         "memory": {
           "title": "Mémoire",
           "help": "Activez ou désactivez l’organisation automatique de la mémoire."
-        },
-        "heartbeat": {
-          "title": "Vérifications périodiques",
-          "help": "Configurez la vérification régulière des tâches."
         },
         "execution": {
           "title": "Limites d’exécution",

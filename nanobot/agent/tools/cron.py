@@ -29,6 +29,11 @@ _CRON_PARAMETERS = tool_parameters_schema(
         "Do not copy the current channel/chat ID or require a message tool call for that reply. "
         "Include other recipients only when the user requests separate sends."
     ),
+    background=BooleanSchema(
+        description="For add/update: true for conditional checks that should only notify when needed. "
+        "Runs in a separate session without chat history; include the full task and notification condition. "
+        "Leave false for reminders, regular reports and explicit sends."
+    ),
     every_seconds=IntegerSchema(
         description="Interval in seconds (for recurring tasks)", minimum=1
     ),
@@ -50,7 +55,7 @@ _CRON_PARAMETERS = tool_parameters_schema(
     required=["action"],
     description=(
         "add requires exactly one schedule: every_seconds, cron_expr, or at. "
-        "update changes only supplied fields and requires name, message, or one schedule."
+        "update changes only supplied fields and requires name, message, background, or one schedule."
     ),
 )
 
@@ -137,18 +142,19 @@ class CronTool(Tool):
         job_id: str | None = None,
         include_disabled: bool = False,
         limit: int = 5,
+        background: bool | None = None,
     ) -> str:
         if action == "add":
             request = current_request_context()
             if request is not None and is_cron_turn(request.metadata):
                 return ToolResult.error("Error: cannot schedule new jobs from within a cron job execution")
-            return self._add_job(name, message or "", every_seconds, cron_expr, tz, at)
+            return self._add_job(name, message or "", every_seconds, cron_expr, tz, at, bool(background))
         elif action == "list":
             return self._list_jobs(include_disabled=include_disabled)
         elif action == "remove":
             return self._remove_job(job_id)
         elif action == "update":
-            return self._update_job(job_id, name, message, every_seconds, cron_expr, tz, at)
+            return self._update_job(job_id, name, message, every_seconds, cron_expr, tz, at, background)
         elif action in {"enable", "disable"}:
             return self._set_job_enabled(job_id, enabled=action == "enable")
         elif action == "history":
@@ -163,6 +169,7 @@ class CronTool(Tool):
         cron_expr: str | None,
         tz: str | None,
         at: str | None,
+        background: bool = False,
     ) -> str:
         if not message:
             return ToolResult.error(
@@ -190,6 +197,7 @@ class CronTool(Tool):
             origin_channel=origin_channel,
             origin_chat_id=origin_chat_id,
             origin_metadata=origin_metadata,
+            background=background,
         )
         return f"Created job '{job.name}' (id: {job.id})"
 
@@ -243,10 +251,11 @@ class CronTool(Tool):
     def _update_job(
         self, job_id: str | None, name: str | None, message: str | None,
         every_seconds: int | None, cron_expr: str | None, tz: str | None, at: str | None,
+        background: bool | None,
     ) -> str:
         if not job_id:
             return ToolResult.error("Error: job_id is required for update")
-        if all(value is None for value in (name, message, every_seconds, cron_expr, tz, at)):
+        if all(value is None for value in (name, message, every_seconds, cron_expr, tz, at, background)):
             return ToolResult.error("Error: update requires at least one changed field")
         for field, value in (("name", name), ("message", message)):
             if value is not None and not value.strip():
@@ -262,7 +271,9 @@ class CronTool(Tool):
             if isinstance(schedule, str):
                 return schedule
         try:
-            result = self._cron.update_job(job_id, name=name, message=message, schedule=schedule)
+            result = self._cron.update_job(
+                job_id, name=name, message=message, schedule=schedule, background=background,
+            )
         except ValueError as exc:
             return ToolResult.error(f"Error: {exc}")
         if result == "protected":
@@ -319,6 +330,8 @@ class CronTool(Tool):
             parts = [f"- {j.name} (id: {j.id}, {timing})"]
             if include_disabled:
                 parts.append(f"  Status: {'enabled' if j.enabled else 'disabled'}")
+            if j.payload.background:
+                parts.append("  Background check: notify only when needed")
             if j.payload.kind == "system_event":
                 parts.append(f"  Purpose: {self._system_job_purpose(j)}")
                 parts.append("  Protected: visible for inspection, but cannot be removed.")

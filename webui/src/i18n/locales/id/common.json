@@ -523,14 +523,6 @@
           "label": "Penataan memori",
           "help": "Atur memori otomatis; menonaktifkan tetap menyimpan memori yang ada.\n\nMenata informasi berguna dari percakapan secara otomatis. Memori yang ada tetap digunakan saat dinonaktifkan."
         },
-        "gateway_heartbeat_enabled": {
-          "label": "Pemeriksaan berkala",
-          "help": "Periksa tugas di HEARTBEAT.md secara berkala.\n\nMemeriksa tugas di HEARTBEAT.md secara berkala."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Interval pemeriksaan",
-          "help": "Jeda pemeriksaan heartbeat dalam detik.\n\nGateway menjadwalkan pemeriksaan berkala saat dimulai."
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "Putaran alat",
           "help": "Batas putaran alat untuk tiap balasan.\n\nJumlah maksimum interaksi model dan alat dalam satu giliran."
@@ -672,10 +664,6 @@
         "memory": {
           "title": "Memori",
           "help": "Aktifkan atau nonaktifkan pengaturan memori otomatis."
-        },
-        "heartbeat": {
-          "title": "Jadwal pemeriksaan berkala",
-          "help": "Atur pemeriksaan tugas berkala."
         },
         "execution": {
           "title": "Batas eksekusi",

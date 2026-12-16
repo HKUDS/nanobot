@@ -523,14 +523,6 @@
           "label": "기억 정리",
           "help": "메모리를 자동 정리합니다. 꺼도 기존 메모리는 유지됩니다.\n\n대화의 유용한 정보를 자동으로 정리합니다. 꺼도 기존 기억은 계속 사용합니다."
         },
-        "gateway_heartbeat_enabled": {
-          "label": "주기적 확인",
-          "help": "HEARTBEAT.md의 작업을 정기적으로 확인합니다.\n\nHEARTBEAT.md의 작업을 주기적으로 확인합니다."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "확인 간격",
-          "help": "하트비트 확인 간격입니다. 단위는 초입니다.\n\n게이트웨이가 시작될 때 기본 주기적 확인을 예약합니다."
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "도구 실행 횟수",
           "help": "답변당 도구 실행 횟수의 상한입니다.\n\n한 턴에서 모델과 도구가 상호작용하는 최대 횟수입니다."
@@ -672,10 +664,6 @@
         "memory": {
           "title": "기억",
           "help": "메모리 자동 정리를 켜거나 끄세요."
-        },
-        "heartbeat": {
-          "title": "주기적 확인 일정",
-          "help": "정기 작업 확인을 설정하세요."
         },
         "execution": {
           "title": "실행 제한",

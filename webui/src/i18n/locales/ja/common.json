@@ -523,14 +523,6 @@
           "label": "記憶の整理",
           "help": "メモリーを自動整理します。オフにしても既存のメモリーは使えます。\n\n会話の有用な情報を自動で整理します。オフにしても既存の記憶は使用できます。"
         },
-        "gateway_heartbeat_enabled": {
-          "label": "定期チェック",
-          "help": "HEARTBEAT.md のタスクを定期的に確認します。"
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "確認間隔",
-          "help": "ハートビートの確認間隔（秒）です。\n\nゲートウェイの起動時に定期チェックを予約します。"
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "ツールの回数",
           "help": "返信ごとのツール実行回数の上限です。\n\n1 ターンでモデルとツールがやり取りする回数の上限です。"
@@ -672,10 +664,6 @@
         "memory": {
           "title": "記憶",
           "help": "メモリーの自動整理をオン・オフします。"
-        },
-        "heartbeat": {
-          "title": "定期チェックのスケジュール",
-          "help": "タスクの定期確認を設定します。"
         },
         "execution": {
           "title": "実行の制限",

@@ -7,16 +7,24 @@ import uuid
 from typing import Any, Protocol
 
 from nanobot.agent.automation_turns import AutomationTurnError
+from nanobot.agent.subagent import SubagentControlError, SubagentService
 from nanobot.bus.delivery import DELIVERY_RUN_META
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.cron.session_delivery import origin_delivery_context
-from nanobot.cron.session_turns import CRON_DEFER_UNTIL_IDLE_META, CRON_TRIGGER_META
+from nanobot.cron.session_turns import (
+    CRON_CHECK_SESSION_META,
+    CRON_DEFER_UNTIL_IDLE_META,
+    CRON_TRIGGER_META,
+)
 from nanobot.cron.types import CronJob, CronRunResult
 from nanobot.cron.webui_metadata import cron_proactive_delivery_metadata
 from nanobot.utils.prompt_templates import render_template
 
 
 class BoundCronAgent(Protocol):
+    @property
+    def subagents(self) -> SubagentService: ...
+
     async def submit_automation_turn(self, msg: InboundMessage) -> OutboundMessage | None:
         ...
 
@@ -26,9 +34,9 @@ class CronRunRecorder(Protocol):
         ...
 
 
-def _cron_prompt_ref(prompt: str) -> dict[str, Any]:
+def _cron_prompt_ref(prompt: str, *, background: bool) -> dict[str, Any]:
     return {
-        "id": "cron.agent_turn.reminder",
+        "id": "cron.agent_turn.check" if background else "cron.agent_turn.reminder",
         "version": 1,
         "sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
     }
@@ -72,11 +80,11 @@ async def run_bound_cron_job(
         raise ValueError(f"cron job {job.id} is missing payload.session_key")
 
     prompt = render_template(
-        "agent/cron_reminder.md",
+        "agent/cron_check.md" if job.payload.background else "agent/cron_reminder.md",
         strip=True,
         message=job.payload.message,
     )
-    prompt_ref = _cron_prompt_ref(prompt)
+    prompt_ref = _cron_prompt_ref(prompt, background=job.payload.background)
     run_id = f"{job.id}:{int(time.time() * 1000)}:{uuid.uuid4().hex[:8]}"
     channel, chat_id, metadata = _bound_session_delivery_context(
         job,
@@ -112,6 +120,17 @@ async def run_bound_cron_job(
     )
 
     try:
+        generation = None
+        if job.payload.background:
+            check = await agent.subagents.run_background_check(prompt, parent_key=session_key)
+            run_record_base["check_session_key"] = check.session_key
+            if check.content is None:
+                cron.write_run_record(run_id, {**run_record_base, "status": "ok", "response": ""})
+                return CronRunResult(run_id=run_id, response="")
+            generation = check.parent_generation
+            metadata[CRON_CHECK_SESSION_META] = check.session_key
+            prompt = render_template("agent/cron_result.md", strip=True, result=check.content)
+            metadata[CRON_TRIGGER_META]["persist_content"] = f"Scheduled check: {job.name}\n\n{prompt}"
         resp = await agent.submit_automation_turn(
             InboundMessage(
                 channel=channel,
@@ -120,6 +139,8 @@ async def run_bound_cron_job(
                 content=prompt,
                 metadata=metadata,
                 session_key_override=session_key,
+                session_generation=generation,
+                require_existing_session=generation is not None,
             )
         )
     except (Exception, asyncio.CancelledError) as exc:
@@ -132,7 +153,7 @@ async def run_bound_cron_job(
                 "error": error_text,
             },
         )
-        if isinstance(exc, AutomationTurnError):
+        if isinstance(exc, (AutomationTurnError, SubagentControlError)):
             return CronRunResult(run_id=run_id, response="", error=error_text)
         raise
     response = resp.content if resp else ""

@@ -523,14 +523,6 @@
           "label": "Memory consolidation",
           "help": "Organize memory automatically; turning off keeps existing memories.\n\nAutomatically organize useful information from conversations. Turning this off keeps existing memories available."
         },
-        "gateway_heartbeat_enabled": {
-          "label": "Heartbeat",
-          "help": "Check HEARTBEAT.md for tasks regularly.\n\nPeriodically check HEARTBEAT.md for tasks."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Check interval",
-          "help": "Seconds between heartbeat checks.\n\nSchedule the built-in heartbeat when the gateway starts."
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "Tool rounds",
           "help": "Maximum tool rounds per reply.\n\nMaximum number of model and tool rounds for each reply."
@@ -672,10 +664,6 @@
         "memory": {
           "title": "Memory",
           "help": "Turn automatic memory organization on or off."
-        },
-        "heartbeat": {
-          "title": "Heartbeat schedule",
-          "help": "Set up periodic task checks."
         },
         "execution": {
           "title": "Run limits",

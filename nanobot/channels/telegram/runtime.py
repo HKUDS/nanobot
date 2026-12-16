@@ -561,16 +561,7 @@ _TELEGRAM_COMMAND_ALIASES = {
     "/dream_log": "/dream-log",
     "/dream_restore": "/dream-restore",
     "/dream_prompt": "/dream-prompt",
-    "/evaluator_prompt": "/evaluator-prompt",
 }
-# ``evaluator-prompt`` has no handler of its own, so the shared handler also
-# accepts its canonical spelling; the remaining canonical names keep theirs.
-_TELEGRAM_BUS_CANONICAL_COMMANDS = ("/evaluator-prompt",)
-_TELEGRAM_DEDICATED_CANONICAL_COMMANDS = tuple(
-    canonical
-    for canonical in _TELEGRAM_COMMAND_ALIASES.values()
-    if canonical not in _TELEGRAM_BUS_CANONICAL_COMMANDS
-)
 # Canonical spelling -> underscore spelling, for adapting control-reply text.
 _TELEGRAM_DISPLAY_NAMES = {
     canonical: alias for alias, canonical in _TELEGRAM_COMMAND_ALIASES.items()
@@ -626,7 +617,7 @@ class TelegramChannel(BaseChannel):
     _MENU_COMMANDS = (
         "start", "new", "compact", "stop", "restart", "status", "goal", "cancel_goal",
         "trigger", "pairing", "model", "skill", "dream", "dream-log", "dream-restore",
-        "dream-prompt", "evaluator-prompt", "help",
+        "dream-prompt", "help",
     )
 
     # Regex for slash commands routed to AgentLoop via ``_forward_command``.
@@ -634,13 +625,12 @@ class TelegramChannel(BaseChannel):
     # Canonical hyphenated commands stay on a separate handler (below).
     TELEGRAM_BUS_SLASH_COMMAND_RE = re.compile(
         rf"^/(?:new|compact|stop|restart|status|dream|goal|cancel_goal|trigger|pairing|model|skill"
-        rf"|{_command_alternation(_TELEGRAM_COMMAND_ALIASES)}"
-        rf"|{_command_alternation(_TELEGRAM_BUS_CANONICAL_COMMANDS)})(?:@\w+)?(?:\s+[\s\S]*)?$"
+        rf"|{_command_alternation(_TELEGRAM_COMMAND_ALIASES)})(?:@\w+)?(?:\s+[\s\S]*)?$"
     )
     # Canonical spellings that need their own handler because Telegram tracks
     # the command entity by its first token.
     TELEGRAM_DEDICATED_COMMAND_RE = re.compile(
-        rf"^/(?:{_command_alternation(_TELEGRAM_DEDICATED_CANONICAL_COMMANDS)})"
+        rf"^/(?:{_command_alternation(_TELEGRAM_COMMAND_ALIASES.values())})"
         rf"(?:@\w+)?(?:\s+[\s\S]*)?$"
     )
 

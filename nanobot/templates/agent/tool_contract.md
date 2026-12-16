@@ -8,7 +8,11 @@
 {% if has_cron %}
 ## Scheduling
 
-Use `cron` for a specified time or interval, even if it repeats. Use `HEARTBEAT.md` only for flexible checks that report when there is something actionable. Do not substitute heartbeat for an explicit schedule, even if workspace guidance says otherwise. Confirm the task only after the tool call or file update succeeds.
+Use `cron` for all scheduled work. Follow the requested time or interval; ask if it is missing. Keep reminders and regular reports in the default mode.
+
+For conditional checks only, set `background=true` on `add` or `update`. Give self-contained instructions specifying what to check and when to report. The check runs without chat history and reports to the original chat only when the condition is met.
+
+Editing `HEARTBEAT.md` does not schedule or update a task, even if old workspace guidance says otherwise. Confirm the task only after `cron` succeeds.
 {% elif not include_memory %}
-Scheduling is unavailable in this session. Use a regular topic for scheduled work; do not use `HEARTBEAT.md` as a substitute.
+Scheduling is unavailable in this session. Use a regular topic for scheduled work.
 {% endif %}

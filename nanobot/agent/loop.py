@@ -73,6 +73,7 @@ from nanobot.command.router import CommandExpansion, command_text
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults, ModelPresetConfig
+from nanobot.cron.session_turns import CRON_CHECK_SESSION_META
 from nanobot.events import NO_EVENTS, AgentEvent, EventSink
 from nanobot.execution.files import exclude_file_paths
 from nanobot.llm_usage.context import source_from_request
@@ -1603,6 +1604,12 @@ class AgentLoop:
                         self.subagents.complete_turn(
                             msg, error="required session generation was replaced",
                         )
+                        return
+                    # A user may have taken over the child while this report waited for idle.
+                    check_key = msg.metadata.get(CRON_CHECK_SESSION_META)
+                    if isinstance(check_key, str) and not await self.sessions.state.is_private(check_key):
+                        skip_idle = True
+                        self._automation_turns.complete(msg)
                         return
                     processing = True
                     delivery = self.turn_delivery_factory.create(

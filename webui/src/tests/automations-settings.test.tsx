@@ -20,7 +20,7 @@ const task: SessionAutomationJob = {
   created_at_ms: now - 86_400_000,
 };
 const systemTask: SessionAutomationJob = {
-  ...task, id: "heartbeat", name: "heartbeat", protected: true, origin: null,
+  ...task, id: "dream", name: "dream", protected: true, origin: null,
   payload: { message: "" },
 };
 const modelSettings = {
@@ -130,7 +130,7 @@ describe("Automation task list and detail sheet", () => {
     const first = render(<Harness payload={{ jobs: [triggerTask, task, systemTask] }} />);
     expect(screen.getByRole("button", { name: "Calendar" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
-    expect(screen.queryByRole("button", { name: /heartbeat/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /dream/ })).not.toBeInTheDocument();
     first.unmount();
     render(<Harness payload={{ jobs: [triggerTask, task, systemTask] }} />);
     expect(screen.getByRole("button", { name: "Calendar" })).toHaveAttribute("aria-pressed", "true");
@@ -164,7 +164,7 @@ describe("Automation task list and detail sheet", () => {
     for (const viewName of ["Calendar", "Tasks"]) {
       fireEvent.click(screen.getByRole("button", { name: viewName }));
       expect(screen.queryByRole("switch", { name: "Show system tasks" }), viewName).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /heartbeat/ }), viewName).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /dream/ }), viewName).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /PR watch/ }), viewName).toBeVisible();
       const menu = openFilters();
       expect(within(menu).getByRole("menuitemradio", { name: "All 1" }), viewName).toBeVisible();
@@ -184,7 +184,7 @@ describe("Automation task list and detail sheet", () => {
     expect(screen.queryByRole("button", { name: "Create in chat" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open a chat" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Filter/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /heartbeat/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /dream/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
     expect(screen.getByText("No automations yet.")).toBeVisible();
   });
@@ -318,7 +318,7 @@ describe("Automation task list and detail sheet", () => {
     expect(screen.getByRole("button", { name: /^Filter/ })).toBeVisible();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitemradio")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /heartbeat/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /dream/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create in chat" })).not.toBeInTheDocument();
     const row = screen.getByRole("button", { name: /PR watch/ });
     expect(row).toHaveAttribute("aria-haspopup", "dialog");

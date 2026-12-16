@@ -523,14 +523,6 @@
           "label": "Consolidación de memoria",
           "help": "Organiza la memoria automáticamente; al desactivar, conserva los recuerdos.\n\nOrganiza la información útil de las conversaciones. La memoria existente sigue disponible al desactivarla."
         },
-        "gateway_heartbeat_enabled": {
-          "label": "Comprobación periódica",
-          "help": "Revisa periódicamente las tareas de HEARTBEAT.md.\n\nBusca tareas periódicamente en HEARTBEAT.md."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Intervalo de revisión",
-          "help": "Segundos entre revisiones del heartbeat.\n\nLa gateway programa las comprobaciones al iniciarse."
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "Rondas de herramientas",
           "help": "Máximo de rondas de herramientas por respuesta.\n\nMáximo de intercambios entre el modelo y las herramientas en un turno."
@@ -672,10 +664,6 @@
         "memory": {
           "title": "Memoria",
           "help": "Activa o desactiva la organización automática de memoria."
-        },
-        "heartbeat": {
-          "title": "Comprobaciones periódicas",
-          "help": "Configura revisiones periódicas de tareas."
         },
         "execution": {
           "title": "Límites de ejecución",

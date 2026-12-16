@@ -7,7 +7,7 @@ from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 from types import EllipsisType
-from typing import Any, Callable, Coroutine, Literal
+from typing import Any, Callable, Coroutine, Literal, cast
 
 from filelock import FileLock
 from loguru import logger
@@ -254,19 +254,24 @@ class CronService:
             changed = self._enforce_agent_binding(job) or changed
         return changed
 
-    def _load_jobs(self) -> tuple[list[CronJob], int]:
+    def _load_jobs(self) -> CronStore:
         """A missing store starts empty; an unreadable store needs manual recovery."""
-        jobs: list[CronJob] = []
-        version = 1
+        store = CronStore()
         if self.store_path.exists():
             try:
                 data = json.loads(self.store_path.read_text(encoding="utf-8"))
-                jobs = []
-                version = data.get("version", 1)
+                store.version = data.get("version", 1)
+                imports: object = data.get("completedImports", [])
+                if not isinstance(imports, list):
+                    raise ValueError("invalid completed cron imports")
+                for key in cast(list[object], imports):
+                    if not isinstance(key, str):
+                        raise ValueError("invalid completed cron import key")
+                    store.completed_imports.append(key)
                 for j in data.get("jobs", []):
                     job = CronJob.from_store_dict(j)
                     _normalize_agent_turn_job(job)
-                    jobs.append(job)
+                    store.jobs.append(job)
             except Exception as load_error:
                 backup = self.store_path.with_suffix(
                     self.store_path.suffix + f".corrupt-{int(time.time())}"
@@ -283,7 +288,7 @@ class CronService:
                 )
                 logger.exception(message)
                 raise _UnreadableStoreError(message) from load_error
-        return jobs, version
+        return store
 
     def _merge_action(self, store: CronStore) -> None:
         if not self._action_path.exists():
@@ -339,12 +344,11 @@ class CronService:
         if self._active_executions > 0 and self._store and not reload_during_execution:
             return self._store
         try:
-            jobs, version = self._load_jobs()
+            self._store = self._load_jobs()
         except _UnreadableStoreError:
             if self._store is None:
                 raise
             return self._store
-        self._store = CronStore(version=version, jobs=jobs)
         self._merge_action(self._store)
         if self._enforce_store_agent_bindings() and self._should_persist_store():
             self._save_store()
@@ -366,6 +370,7 @@ class CronService:
 
         data = {
             "version": store.version,
+            "completedImports": store.completed_imports,
             "jobs": [job.to_store_dict() for job in store.jobs],
         }
 
@@ -608,15 +613,60 @@ class CronService:
                 # Directory fsync can fail after replace. Reconcile that exact
                 # commit instead of claiming that the old binding survived.
                 try:
-                    jobs, _ = self._load_jobs()
+                    saved = self._load_jobs()
                 except _UnreadableStoreError as load_error:
                     raise write_error from load_error
-                if jobs != candidate.jobs:
+                if saved != candidate:
                     raise
                 logger.warning("Cron: binding saved, but directory sync failed for {}", job_id)
             self._store = candidate
             self._arm_timer()
             return moved
+
+    def has_completed_import(self, key: str) -> bool:
+        """The store receipt outlives edits and deletion of the imported job."""
+        with self._lock:
+            return key in self._load_store().completed_imports
+
+    def import_job_once(
+        self, key: str, job: CronJob | None, *, replace_system_job_id: str,
+    ) -> bool:
+        """Retire a system job and commit its optional replacement and receipt together."""
+        if self._running or self._active_executions or self._store_dirty:
+            raise RuntimeError("cron imports must finish before the scheduler starts")
+        with self._lock:
+            # Reload under the action lock: offline CLI edits can arrive while
+            # the importer is preparing its destination session.
+            store = self._load_store()
+            if key in store.completed_imports:
+                return False
+            candidate = deepcopy(store)
+            previous = next((j for j in candidate.jobs if j.id == replace_system_job_id
+                             and j.payload.kind == "system_event"), None)
+            if previous is not None:
+                candidate.jobs.remove(previous)
+            if job is not None:
+                if any(j.id == job.id for j in candidate.jobs):
+                    raise ValueError(f"cron import would overwrite job {job.id}")
+                if not is_bound_cron_job(job):
+                    raise ValueError("imported cron job must have a bound session")
+                _validate_schedule_for_add(job.schedule)
+                imported = deepcopy(job)
+                if previous is not None:
+                    imported.enabled = imported.enabled and previous.enabled
+                    imported.state = previous.state
+                    for run in imported.state.run_history:
+                        run.session_key = run.session_key or previous.id
+                imported.state.next_run_at_ms = (
+                    _compute_next_run(imported.schedule, _now_ms()) if imported.enabled else None
+                )
+                candidate.jobs.append(imported)
+            candidate.completed_imports.append(key)
+            self._write_store(candidate)
+            self._store = candidate
+            if self._action_path.exists():
+                self._action_path.write_text("", encoding="utf-8")
+            return True
 
     def list_jobs(self, include_disabled: bool = False) -> list[CronJob]:
         """List all jobs."""
@@ -652,6 +702,7 @@ class CronService:
         origin_channel: str | None = None,
         origin_chat_id: str | None = None,
         origin_metadata: dict[str, Any] | None = None,
+        background: bool = False,
     ) -> CronJob:
         """Add a new job."""
         _validate_schedule_for_add(schedule)
@@ -673,6 +724,7 @@ class CronService:
                 origin_channel=origin_channel,
                 origin_chat_id=origin_chat_id,
                 origin_metadata=origin_metadata or {},
+                background=background,
             ),
             state=CronJobState(next_run_at_ms=_compute_next_run(schedule, now)),
             created_at_ms=now,
@@ -780,6 +832,7 @@ class CronService:
         channel: str | None | EllipsisType = ...,
         to: str | None | EllipsisType = ...,
         delete_after_run: bool | None = None,
+        background: bool | None = None,
     ) -> CronJob | Literal["not_found", "protected"]:
         """Update mutable fields of an existing job. System jobs cannot be updated.
 
@@ -803,6 +856,8 @@ class CronService:
             job.name = name
         if message is not None:
             job.payload.message = message
+        if background is not None:
+            job.payload.background = background
         if deliver is not None:
             job.payload.deliver = deliver
         if channel is not ...:

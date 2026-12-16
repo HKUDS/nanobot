@@ -523,14 +523,6 @@
           "label": "記憶整理",
           "help": "自動整理記憶；關閉後仍可用已有記憶\n\n自動整理對話中的有用資訊。關閉後停止整理，已有記憶仍可使用。"
         },
-        "gateway_heartbeat_enabled": {
-          "label": "定期檢查",
-          "help": "定期檢查 HEARTBEAT.md 任務\n\n定期檢查 HEARTBEAT.md 中的任務。"
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "檢查間隔",
-          "help": "心跳任務的檢查間隔，單位秒"
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "互動上限",
           "help": "每次回覆最多與工具互動多少輪\n\n每次回覆中，模型與工具最多可以互動多少輪。"
@@ -672,10 +664,6 @@
         "memory": {
           "title": "記憶",
           "help": "開啟或關閉自動記憶整理"
-        },
-        "heartbeat": {
-          "title": "定期檢查排程",
-          "help": "設定定期任務檢查"
         },
         "execution": {
           "title": "執行限制",

@@ -490,6 +490,34 @@ def canonical_records(path: Path, tables: tuple[str, ...] = ("sessions", "messag
                 for table in tables}
 
 
+def assert_preserved_canonical(before: dict, current: dict, workspace: Path) -> None:
+    """Allow only the paused import's new topic, never changes to previous history."""
+    if current == before:
+        return
+    from nanobot.cron.service import CronService
+
+    source = workspace / "HEARTBEAT.md"
+    assert source.exists(), "canonical records changed without legacy instructions"
+    cron = CronService(workspace / "cron/jobs.json")
+    assert cron.has_completed_import("heartbeat-to-scheduled-task-v1")
+    imports = [job for job in cron.list_jobs(include_disabled=True)
+               if job.name == "Imported Heartbeat" and job.id.startswith("import-")]
+    assert len(imports) == 1, "upgrade must create exactly one ordinary imported task"
+    job = imports[0]
+    assert job.payload.kind == "agent_turn" and job.payload.background
+    assert job.payload.origin_channel == "websocket"
+    assert job.payload.session_key == f"websocket:{job.payload.origin_chat_id}"
+    assert not job.enabled and job.state.next_run_at_ms is None
+    assert job.schedule.kind == "every" and job.schedule.every_ms == 1_800_000
+    assert job.payload.message == source.read_text(encoding="utf-8")
+    assert job.payload.origin_metadata["workspace_scope"]["project_path"] == str(workspace.resolve())
+    old_keys = {row[0] for row in before["sessions"]}
+    added_keys = {row[0] for row in current["sessions"]} - old_keys
+    assert added_keys == {job.payload.session_key}, "only the imported task may add a topic"
+    preserved = {**current, "sessions": [row for row in current["sessions"] if row[0] in old_keys]}
+    assert preserved == before
+
+
 def canonical_context(root: Path) -> dict:
     context = request(root, "/api/sessions/websocket%3Acanonical-only/context")
     # Tokenizer availability can alter estimates; stored message content is
@@ -575,7 +603,6 @@ def seed(root: Path) -> None:
     config.network.proxy = "http://127.0.0.1:9"
     config.providers.custom.use_proxy = True
     config.gateway.host, config.gateway.port = "127.0.0.1", free_port()
-    config.gateway.heartbeat.enabled = False
     config.channels.websocket = {"enabled": True, "host": "127.0.0.1", "port": free_port(),
                                  "tokenIssueSecret": secrets.token_urlsafe(32), "websocketRequiresToken": True}
     save_config(config, config_path)
@@ -719,7 +746,7 @@ def verify_data(root: Path, expected: str) -> None:
     assert canonical_context(root) == before["canonical_only"]
     database = Path(before["database"])
     canonical = canonical_records(database)
-    assert canonical == before["canonical"]
+    assert_preserved_canonical(before["canonical"], canonical, config.workspace_path)
     delivery = root / "account/.nanobot/delivery/outbox.sqlite3"
     assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
     assert not any(row[0] == "websocket:display-only" for row in canonical["messages"])
