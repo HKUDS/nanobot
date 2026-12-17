@@ -561,3 +561,94 @@ async def test_catalog_refreshes_membership_and_workbench_reads_only_keys(tmp_pa
         assert await state.delete(chat)
         assert await workbench_keys() == [draft, private]
         assert await list_titles("") == {draft: "Published", private: "Now visible"}
+
+
+def test_catalog_and_handle_queries_exclude_subagents_in_sql_and_keep_promoted(tmp_path: Path) -> None:
+    from nanobot.agent.subagent import SUBAGENT, SUBAGENT_METADATA_KEY
+    from nanobot.session import sqlite_catalog, sqlite_store
+    from nanobot.session.types import PARENT_SESSION_KEY
+
+    manager = SessionManager(tmp_path)
+    manager.types.register(SUBAGENT)
+    store = manager._store
+
+    # Seed public chats, private subagents (including oversized metadata), a promoted subagent,
+    # and a NUL-escaped session_type key that must not be mistaken for a subagent.
+    parent = manager.get_or_create("websocket:parent")
+    parent.metadata["title"] = "Parent"
+    manager.save(parent)
+
+    promoted = manager.get_or_create("websocket:promoted-child")
+    promoted.metadata.update({
+        PARENT_SESSION_KEY: "websocket:parent",
+        "webui": True,
+        "title": "Promoted Check",
+        SUBAGENT_METADATA_KEY: {"task_id": "promoted-child", "state": "done", "scheduled": True, "created_at": 10.0},
+    })
+    manager.save(promoted)
+
+    nul_escaped = manager.get_or_create("websocket:nul-escaped")
+    nul_escaped.metadata = {
+        SESSION_TYPE_KEY + "\0suffix": SUBAGENT.name,
+        "title": "Not a subagent",
+    }
+    manager.save(nul_escaped)
+
+    for i in range(50):
+        child = manager.get_or_create(f"websocket:sub-{i}")
+        child.metadata.update({
+            SESSION_TYPE_KEY: SUBAGENT.name,
+            PARENT_SESSION_KEY: "websocket:parent",
+            "webui": True,
+            "extension_state": "x" * 32_768 if i == 0 else "",
+            SUBAGENT_METADATA_KEY: {
+                "task_id": f"sub-{i}",
+                "state": "running" if i == 0 else "done",
+                "scheduled": True,
+                "created_at": float(i),
+            },
+        })
+        manager.save(child)
+
+    patterns = session_catalog_key_patterns()
+    expected_public = {"websocket:parent", "websocket:promoted-child", "websocket:nul-escaped"}
+    with store.transaction(write=False) as db:
+        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 16_384)
+        webui_rows = store.list_webui_metadata(key_patterns=patterns)
+        assert {row["key"] for row in webui_rows} == expected_public
+        handle_rows = store.list_handle_metadata()
+        assert {row["key"] for row in handle_rows} == expected_public
+        key_types = store.list_webui_key_types(WEBUI_SESSION_STORAGE_PREFIX)
+        assert {key for key, _ in key_types} == expected_public
+
+        # Verify SQLite uses the partial indexes for catalog, handles, active subagents, and recovery.
+        handle_plan = "\n".join(
+            row[3] for row in db.execute(
+                f"EXPLAIN QUERY PLAN SELECT key, created_at, "
+                f"{sqlite_catalog._exact_or(sqlite_catalog._HANDLE)}, "
+                f"{sqlite_catalog._exact_or(sqlite_catalog._KIND)} "
+                f"{sqlite_catalog._HANDLE_SOURCE} WHERE {sqlite_catalog._NOT_SUBAGENT}"
+            )
+        )
+        assert sqlite_catalog._HANDLE_INDEX in handle_plan
+
+        active_plan = "\n".join(
+            row[3] for row in db.execute(
+                f"EXPLAIN QUERY PLAN SELECT key, metadata FROM sessions "
+                f"WHERE {sqlite_store._ACTIVE_SUBAGENT_FILTER} ORDER BY updated_at DESC, rowid"
+            )
+        )
+        assert "sessions_active_subagents" in active_plan
+
+        recovery_plan = "\n".join(
+            row[3] for row in db.execute(
+                f"EXPLAIN QUERY PLAN SELECT key FROM sessions "
+                f"WHERE key GLOB ? AND ({sqlite_store._RECOVERY_JOURNALED_FILTER})",
+                ("websocket:*",),
+            )
+        )
+        assert "sessions_recovery_journaled" in recovery_plan
+
+    # General list_metadata still includes private subagents for maintenance/renaming APIs.
+    assert len(store.list_metadata()) == 53
+    assert [key for key, _ in store.active_subagent_headers()] == ["websocket:sub-0"]

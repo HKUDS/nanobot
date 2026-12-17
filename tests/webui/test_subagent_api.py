@@ -581,3 +581,92 @@ async def test_webui_subagent_trace_detail_route_respects_parent_ownership(
         assert other_resp is not None and other_resp.status_code == 404
     finally:
         await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_prune_scheduled_subagents_keeps_newest_and_preserves_promoted_active_normal(
+    tmp_path: Path,
+) -> None:
+    bus = MessageBus()
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_StaticProvider(None))
+    parent = "websocket:checks"
+    other = "websocket:other"
+
+    def save_child(
+        task_id: str,
+        created: float,
+        state: str,
+        *,
+        owner: str = parent,
+        scheduled: bool = True,
+        promoted: bool = False,
+    ) -> None:
+        task: dict[str, Any] = {"task_id": task_id, "state": state, "created_at": created}
+        if scheduled:
+            task["scheduled"] = True
+        metadata: dict[str, Any] = {"parent_session_key": owner, "webui": True, "subagent_task": task}
+        if not promoted:
+            metadata["session_type"] = "subagent"
+        loop.sessions.save(Session(key=f"websocket:{task_id}", metadata=metadata))
+
+    try:
+        for key in (parent, other):
+            loop.sessions.save(Session(key=key, metadata={"webui": True}))
+        save_child("normal", 1.0, "done", scheduled=False)
+        save_child("promoted", 2.0, "done", promoted=True)
+        save_child("queued", 3.0, "queued")
+        save_child("running", 4.0, "running")
+        terminal = ("done", "incomplete", "error", "cancelled", "interrupted")
+        # Save oldest last so updated_at order differs from task created_at order.
+        for i in range(34, 4, -1):
+            save_child(f"check-{i}", float(i), terminal[i % len(terminal)])
+        save_child("other-old", 1.0, "done", owner=other)
+
+        removed = await loop.sessions.state.prune_scheduled_subagents(parent, keep=20)
+        assert removed == 10
+        assert await loop.sessions.state.prune_scheduled_subagents(parent, keep=20) == 0
+
+        remaining = set(loop.sessions.child_session_keys(parent))
+        assert remaining == {
+            "websocket:normal",
+            "websocket:promoted",
+            "websocket:queued",
+            "websocket:running",
+            *(f"websocket:check-{i}" for i in range(15, 35)),
+        }
+        assert loop.sessions.child_session_keys(other) == ["websocket:other-old"]
+        assert await loop.sessions.state.read_header(parent) is not None
+        assert {key for key, _ in await loop.sessions.state.active_subagent_headers()} == {
+            "websocket:queued",
+            "websocket:running",
+        }
+
+        # Scoped pruning must never delete keys outside its locked candidate set or newly promoted keys.
+        from nanobot.session.manager import SessionPolicy
+
+        for i in (35, 36):
+            await loop.sessions.state.create_child(
+                parent,
+                f"websocket:check-{i}",
+                metadata={
+                    "session_type": "subagent",
+                    "webui": True,
+                    "subagent_task": {"task_id": f"check-{i}", "state": "done", "created_at": float(i), "scheduled": True},
+                },
+                content=None,
+                policy=SessionPolicy(),
+            )
+        # check-16 is now beyond keep=20, while check-15 was promoted; locked candidate_keys=[check-15]
+        # must delete neither the promoted key nor the unlocked check-16 key.
+        promoted_key = "websocket:check-15"
+        await loop.sessions.state.mutate_metadata(promoted_key, lambda meta: meta.pop("session_type", None))
+        assert loop.sessions._store.prune_scheduled_subagents(
+            parent, keep=20, candidate_keys=[promoted_key],
+        ) == []
+        assert await loop.sessions.state.read_header(promoted_key) is not None
+        assert await loop.sessions.state.read_header("websocket:check-16") is not None
+        # Unscoped prune now cleans check-16 cleanly.
+        assert await loop.sessions.state.prune_scheduled_subagents(parent, keep=20) == 1
+        assert await loop.sessions.state.read_header("websocket:check-16") is None
+    finally:
+        await loop.aclose()

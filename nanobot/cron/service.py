@@ -1,5 +1,6 @@
 import asyncio
 import json
+import threading
 import time
 import uuid
 from copy import deepcopy
@@ -25,7 +26,12 @@ from nanobot.cron.types import (
 )
 from nanobot.runtime_admission import RuntimeAdmission
 from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META
+from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.helpers import atomic_write_text
+from nanobot.utils.run_records import (
+    delete_run_records,
+    prune_job_run_records,
+)
 from nanobot.utils.run_records import (
     write_run_record as write_automation_run_record,
 )
@@ -190,6 +196,8 @@ class CronService:
     """Service for managing and executing scheduled jobs."""
 
     _MAX_RUN_HISTORY = 20
+    _DEFAULT_MAX_CONCURRENT_CHECKS = 8
+    _SAVE_COALESCE_SECONDS = 0.5
     _UNBOUND_AGENT_JOB_REASON = (
         "agent cron payload is missing bound session delivery context; "
         "recreate it from a chat session"
@@ -202,20 +210,37 @@ class CronService:
         max_sleep_ms: int = 300_000,
         *,
         admission: RuntimeAdmission | None = None,
+        max_concurrent_checks: int = _DEFAULT_MAX_CONCURRENT_CHECKS,
     ):
+        if max_concurrent_checks < 1:
+            raise ValueError("max_concurrent_checks must be positive")
         self.admission = admission if admission is not None else RuntimeAdmission()
         self.store_path = store_path
         self._action_path = store_path.parent / "action.jsonl"
         self._run_records_dir = store_path.parent / "runs"
         self._lock = FileLock(str(self._action_path.parent) + ".lock")
+        self._io_lock = threading.Lock()
         self.on_job = on_job
         self._store: CronStore | None = None
         self._timer_task: asyncio.Task[None] | None = None
         self._running = False
         self._serial_executions = 0
         self._checks: dict[str, asyncio.Task[None]] = {}
+        self._checks_executing: set[str] = set()
         self._inline_jobs: set[str] = set()
+        self._max_concurrent_checks = max_concurrent_checks
+        self._check_slots = asyncio.Semaphore(max_concurrent_checks)
         self._store_dirty = False
+        self._store_generation = 0
+        self._store_written_generation = 0
+        self._io_written_generation = 0
+        self._save_task: asyncio.Task[None] | None = None
+        self._save_waiters: list[tuple[int, asyncio.Future[None]]] = []
+        self._flush_now_event = asyncio.Event()
+        self._immediate_flush = False
+        self._pruned_run_jobs: set[str] = set()
+        self._pending_deleted_run_ids: list[str] = []
+        self._pending_pruned_run_jobs: dict[str, tuple[str, ...]] = {}
         self._suspended_system_jobs: set[str] = set()
         self.max_sleep_ms = max_sleep_ms
 
@@ -362,6 +387,51 @@ class CronService:
 
         return self._store
 
+    @staticmethod
+    def _serialize_store(store: CronStore) -> str:
+        data = {
+            "version": store.version,
+            "completedImports": store.completed_imports,
+            "jobs": [job.to_store_dict() for job in store.jobs],
+        }
+        return json.dumps(data, indent=2, ensure_ascii=False)
+
+    def _next_store_generation(self) -> int:
+        self._store_generation += 1
+        return self._store_generation
+
+    def _write_serialized(self, content: str, *, generation: int | None = None) -> bool:
+        with self._io_lock:
+            if generation is not None and generation < self._io_written_generation:
+                return False
+            self.store_path.parent.mkdir(parents=True, exist_ok=True)
+            self._atomic_write(self.store_path, content)
+            if generation is not None:
+                self._io_written_generation = max(self._io_written_generation, generation)
+            return True
+
+    def _take_pending_run_prunes(self) -> tuple[list[str], dict[str, tuple[str, ...]]]:
+        deleted = self._pending_deleted_run_ids
+        pruned = self._pending_pruned_run_jobs
+        self._pending_deleted_run_ids = []
+        self._pending_pruned_run_jobs = {}
+        return deleted, pruned
+
+    def _run_pending_prunes(
+        self,
+        deleted_run_ids: list[str],
+        pruned_jobs: dict[str, tuple[str, ...]],
+    ) -> None:
+        if deleted_run_ids:
+            delete_run_records(self._run_records_dir, deleted_run_ids)
+        for job_id, keep_ids in pruned_jobs.items():
+            prune_job_run_records(
+                self._run_records_dir,
+                job_id,
+                keep_run_ids=keep_ids,
+                max_keep=self._MAX_RUN_HISTORY,
+            )
+
     def _save_store(self) -> None:
         if not self._store:
             return
@@ -370,18 +440,133 @@ class CronService:
         # the in-memory snapshot authoritative until a later save succeeds.
         self._store_dirty = True
         self._write_store(self._store)
-        self._store_dirty = False
+        gen = self._store_generation
+        self._store_written_generation = max(self._store_written_generation, gen)
+        if self._store_written_generation >= self._store_generation:
+            self._store_dirty = False
+            self._flush_now_event.set()
+        deleted_run_ids, pruned_jobs = self._take_pending_run_prunes()
+        if deleted_run_ids or pruned_jobs:
+            self._run_pending_prunes(deleted_run_ids, pruned_jobs)
+
+    async def _save_store_async(self, *, coalesce: bool = True) -> None:
+        """Persist the job store off the event loop, coalescing concurrent saves."""
+        if not self._store:
+            return
+        self._store_dirty = True
+        target_gen = self._next_store_generation()
+        if not coalesce:
+            self._immediate_flush = True
+            self._flush_now_event.set()
+        loop = asyncio.get_running_loop()
+        waiter: asyncio.Future[None] = loop.create_future()
+        self._save_waiters.append((target_gen, waiter))
+        if self._save_task is None or self._save_task.done():
+            self._save_task = loop.create_task(self._drain_store_saves())
+        try:
+            await asyncio.shield(waiter)
+        except asyncio.CancelledError:
+            # Consume any later exception if this caller stops waiting.
+            waiter.add_done_callback(lambda fut: None if fut.cancelled() else fut.exception())
+            raise
+
+    async def _drain_store_saves(self) -> None:
+        try:
+            while self._store is not None and (self._store_dirty or self._save_waiters):
+                if not self._immediate_flush and self._store_dirty:
+                    # Yield one turn so checks completing together enter one batch.
+                    await asyncio.sleep(0)
+                    if not self._immediate_flush and self._store_dirty and self._checks_executing:
+                        self._flush_now_event.clear()
+                        if not self._immediate_flush and self._store_dirty and self._checks_executing:
+                            try:
+                                await asyncio.wait_for(
+                                    self._flush_now_event.wait(),
+                                    timeout=self._SAVE_COALESCE_SECONDS,
+                                )
+                            except TimeoutError:
+                                pass
+                self._immediate_flush = False
+                if not self._store_dirty:
+                    remaining: list[tuple[int, asyncio.Future[None]]] = []
+                    for req_gen, fut in self._save_waiters:
+                        if req_gen <= self._store_written_generation:
+                            if not fut.done():
+                                fut.set_result(None)
+                        else:
+                            remaining.append((req_gen, fut))
+                    self._save_waiters = remaining
+                    if not remaining:
+                        return
+                gen = self._store_generation
+                deleted_run_ids: list[str] = []
+                pruned_jobs: dict[str, tuple[str, ...]] = {}
+                try:
+                    content = self._serialize_store(self._store)
+                    deleted_run_ids, pruned_jobs = self._take_pending_run_prunes()
+
+                    def _write_and_prune() -> None:
+                        self._write_serialized(content, generation=gen)
+                        if deleted_run_ids or pruned_jobs:
+                            self._run_pending_prunes(deleted_run_ids, pruned_jobs)
+
+                    await shield_and_drain(asyncio.to_thread(_write_and_prune))
+                except asyncio.CancelledError:
+                    if deleted_run_ids:
+                        self._pending_deleted_run_ids = deleted_run_ids + self._pending_deleted_run_ids
+                    for job_id, keep_ids in pruned_jobs.items():
+                        self._pending_pruned_run_jobs.setdefault(job_id, keep_ids)
+                    raise
+                except Exception as exc:
+                    if deleted_run_ids:
+                        self._pending_deleted_run_ids = deleted_run_ids + self._pending_deleted_run_ids
+                    for job_id, keep_ids in pruned_jobs.items():
+                        self._pending_pruned_run_jobs.setdefault(job_id, keep_ids)
+                    remaining = []
+                    for req_gen, fut in self._save_waiters:
+                        if req_gen <= gen:
+                            if not fut.done():
+                                fut.set_exception(exc)
+                        else:
+                            remaining.append((req_gen, fut))
+                    self._save_waiters = remaining
+                    if not remaining:
+                        return
+                else:
+                    self._store_written_generation = max(self._store_written_generation, gen)
+                    if self._store_written_generation >= self._store_generation:
+                        self._store_dirty = False
+                    remaining = []
+                    for req_gen, fut in self._save_waiters:
+                        if req_gen <= self._store_written_generation:
+                            if not fut.done():
+                                fut.set_result(None)
+                        else:
+                            remaining.append((req_gen, fut))
+                    self._save_waiters = remaining
+                    if not self._store_dirty and not self._save_waiters:
+                        return
+        except BaseException as exc:
+            waiters, self._save_waiters = self._save_waiters, []
+            for _req_gen, fut in waiters:
+                if not fut.done():
+                    if isinstance(exc, asyncio.CancelledError):
+                        fut.cancel()
+                    else:
+                        fut.set_exception(exc)
+            raise
+        finally:
+            if self._save_task is asyncio.current_task():
+                self._save_task = None
+            if self._save_waiters:
+                waiters, self._save_waiters = self._save_waiters, []
+                for _req_gen, fut in waiters:
+                    if not fut.done():
+                        fut.set_result(None)
 
     def _write_store(self, store: CronStore) -> None:
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
-
-        data = {
-            "version": store.version,
-            "completedImports": store.completed_imports,
-            "jobs": [job.to_store_dict() for job in store.jobs],
-        }
-
-        self._atomic_write(self.store_path, json.dumps(data, indent=2, ensure_ascii=False))
+        gen = self._next_store_generation()
+        self._write_serialized(self._serialize_store(store), generation=gen)
 
     @staticmethod
     def _atomic_write(path: Path, content: str) -> None:
@@ -401,29 +586,49 @@ class CronService:
             self._running = False
             raise
         self._recompute_next_runs()
-        self._save_store()
+        await self._save_store_async(coalesce=False)
         self._arm_timer()
         logger.info("Cron service started with {} jobs", len(self._store.jobs if self._store else []))
 
-    def stop(self) -> None:
-        """Stop the cron service."""
+    def _stop_tasks(self) -> None:
         self._running = False
+        self._immediate_flush = True
+        self._flush_now_event.set()
         if self._timer_task:
             self._timer_task.cancel()
             self._timer_task = None
         for task in self._checks.values():
             task.cancel()
 
+    def stop(self) -> None:
+        """Stop the cron service and flush any pending dirty store snapshot."""
+        self._stop_tasks()
+        if self._store_dirty and self._store is not None:
+            try:
+                self._save_store()
+            except Exception:
+                logger.exception("Cron: failed to flush dirty store on stop ({})", self.store_path)
+
     async def aclose(self) -> None:
         """Stop scheduler-owned tasks before the agent closes its session store."""
         tasks = list(self._checks.values())
         if self._timer_task is not None:
             tasks.append(self._timer_task)
-        self.stop()
+        self._stop_tasks()
         if tasks:
             _, pending = await asyncio.wait(tasks, timeout=5)
             if pending:
                 logger.warning("Cron: {} tasks still stopping at shutdown", len(pending))
+        save_task = self._save_task
+        if save_task is not None and not save_task.done():
+            _, pending_save = await asyncio.wait({save_task}, timeout=5)
+            if pending_save:
+                logger.warning("Cron: store save still finishing at shutdown")
+        if self._store_dirty and self._store is not None:
+            try:
+                await self._save_store_async(coalesce=False)
+            except Exception:
+                logger.exception("Cron: failed to flush dirty store on shutdown ({})", self.store_path)
 
     def suspend_system_job(self, job_id: str) -> None:
         """Keep a retired system job on disk but inert for this gateway instance."""
@@ -505,21 +710,34 @@ class CronService:
 
     def _start_check(self, job: CronJob, *, immediate: bool = False) -> None:
         async def run() -> None:
-            # An edit can land between admission and the first task step.
-            if self.get_job(job.id) is not job or not job.enabled:
-                return
-            if not immediate and (not job.state.next_run_at_ms or job.state.next_run_at_ms > _now_ms()):
-                return
-            await self._execute_job(job)
-            self._save_store()
+            executed = False
+            try:
+                async with self._check_slots:
+                    # An edit can land between admission and acquiring a run slot.
+                    if self.get_job(job.id) is not job or not job.enabled:
+                        return
+                    if not immediate and (not job.state.next_run_at_ms or job.state.next_run_at_ms > _now_ms()):
+                        return
+                    await self._execute_job(job)
+                    executed = True
+            finally:
+                self._checks_executing.discard(job.id)
+                if not self._checks_executing:
+                    self._flush_now_event.set()
+            if executed:
+                await self._save_store_async()
 
         def finished(task: asyncio.Task[None]) -> None:
             unregister()
+            self._checks_executing.discard(job.id)
+            if not self._checks_executing:
+                self._flush_now_event.set()
             del self._checks[job.id]
             if not task.cancelled() and (error := task.exception()) is not None:
                 logger.opt(exception=error).error("Cron: failed to finish check {}", job.id)
             self._arm_timer()
 
+        self._checks_executing.add(job.id)
         task = asyncio.create_task(run(), name=f"cron-check:{job.id}")
         self._checks[job.id] = task
         unregister = self.admission.register_pending_work(lambda: job.id in self._checks)
@@ -534,7 +752,7 @@ class CronService:
             # before reloading or executing anything else; otherwise the older
             # disk state can replay the same job.
             if self._store_dirty:
-                self._save_store()
+                await self._save_store_async(coalesce=False)
                 return
 
             store = self._load_store(reload_during_execution=reload_store)
@@ -566,7 +784,7 @@ class CronService:
                     self._inline_jobs.remove(job.id)
 
             if due_jobs:
-                self._save_store()
+                await self._save_store_async(coalesce=False)
         except Exception:
             logger.exception(
                 "Cron: tick failed ({}); "
@@ -625,7 +843,22 @@ class CronService:
             run_id=result.run_id if isinstance(result, CronRunResult) else None,
             session_key=job.payload.session_key,
         ))
+        evicted = (
+            job.state.run_history[:-self._MAX_RUN_HISTORY]
+            if len(job.state.run_history) > self._MAX_RUN_HISTORY
+            else []
+        )
         job.state.run_history = job.state.run_history[-self._MAX_RUN_HISTORY:]
+        if job.payload.kind == "agent_turn":
+            if job.id not in self._pruned_run_jobs or any(item.run_id is None for item in evicted):
+                keep_ids = tuple(item.run_id for item in job.state.run_history if item.run_id)
+                self._pending_pruned_run_jobs[job.id] = keep_ids
+                if len(keep_ids) >= self._MAX_RUN_HISTORY:
+                    self._pruned_run_jobs.add(job.id)
+            elif evicted:
+                self._pending_deleted_run_ids.extend(
+                    item.run_id for item in evicted if item.run_id
+                )
 
         # Completion belongs to the schedule that started this run.
         if job.schedule is not schedule:

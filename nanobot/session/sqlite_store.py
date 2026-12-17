@@ -50,11 +50,19 @@ _CHILD_HEADERS = "SELECT key, created_at, updated_at, metadata FROM sessions IND
 _HAS_PARENT = f"json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'"
 _CHILD_OF = f"{_SUBAGENT_PARENT}=? AND {_HAS_PARENT}"
 _SCHEDULED_HISTORY_LIMIT = 20
+SCHEDULED_HISTORY_LIMIT = _SCHEDULED_HISTORY_LIMIT
 _TASK_CREATED = "json_extract(metadata, '$.subagent_task.created_at')"
 _TERMINAL_SCHEDULED = f"""CASE WHEN json_extract(metadata, '$.{SESSION_TYPE_KEY}')='subagent'
     AND json_type(metadata, '$.subagent_task.scheduled')='true'
     AND json_extract(metadata, '$.subagent_task.state') IN ('done','incomplete','error','cancelled','interrupted')
     THEN 1 ELSE 0 END"""
+_ACTIVE_SUBAGENT_FILTER = "json_extract(metadata, '$.subagent_task.state') IN ('queued', 'running')"
+_RECOVERY_JOURNALED_FILTER = (
+    "json_type(metadata, '$.pending_user_turn')='true' "
+    "OR (json_extract(metadata, '$.webui_recovery.status') IN ('resuming', 'awaiting_user', 'failed') "
+    "AND json_type(metadata, '$.webui_recovery.recovery_id')='text')"
+)
+_INCOMPLETE_HISTORY_FILTER = "json_type(record, '$.content.transcript_incomplete')='true'"
 
 
 def _encode(value: object) -> str:
@@ -313,6 +321,18 @@ class SqliteSessionStore:
                     session_key, kind, turn_ordinal, position
                 )"""
             )
+            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_active_subagents ON sessions (
+                updated_at DESC
+            ) WHERE {_ACTIVE_SUBAGENT_FILTER}""")
+            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_recovery_journaled ON sessions (
+                key
+            ) WHERE {_RECOVERY_JOURNALED_FILTER}""")
+            db.execute("""CREATE INDEX IF NOT EXISTS history_turns_uncompleted ON history_turns (
+                session_key
+            ) WHERE completed = 0""")
+            db.execute(f"""CREATE INDEX IF NOT EXISTS history_entries_incomplete ON history_entries (
+                session_key
+            ) WHERE {_INCOMPLETE_HISTORY_FILTER}""")
 
     def _metadata(self, db: sqlite3.Connection, key: str, raw: str) -> dict[str, Any]:
         metadata = _object(raw)
@@ -624,9 +644,25 @@ class SqliteSessionStore:
         takes precedence, including on imported records. The append cursor's
         `completed` flag alone cannot answer either question.
         """
+        pattern = f"{key_prefix}*"
         with self.transaction(write=False) as db:
             rows = db.execute(f"""
-                WITH scan AS (
+                WITH candidates(key) AS (
+                    SELECT key FROM sessions
+                    WHERE key GLOB ? AND ({_RECOVERY_JOURNALED_FILTER})
+                    UNION
+                    SELECT session_key FROM checkpoints WHERE session_key GLOB ?
+                    UNION
+                    SELECT session_key FROM pending_inputs
+                    WHERE session_key GLOB ? AND kind='pending_user_followups'
+                    UNION
+                    SELECT session_key FROM history_turns
+                    WHERE session_key GLOB ? AND completed=0
+                    UNION
+                    SELECT session_key FROM history_entries
+                    WHERE session_key GLOB ? AND {_INCOMPLETE_HISTORY_FILTER}
+                ),
+                scan AS (
                     SELECT s.key, s.updated_at, s.rowid AS tie,
                            json_type(s.metadata, '$.pending_user_turn')='true'
                            OR (json_extract(s.metadata, '$.webui_recovery.status')
@@ -636,10 +672,10 @@ class SqliteSessionStore:
                            OR EXISTS (SELECT 1 FROM pending_inputs WHERE session_key=s.key
                                       AND kind='pending_user_followups') AS journaled,
                            ({sqlite_archive.UNFINISHED_TAIL}) AS unfinished
-                    FROM sessions s WHERE s.key GLOB ?
+                    FROM candidates c JOIN sessions s ON s.key = c.key
                 )
                 SELECT key, unfinished FROM scan WHERE journaled OR unfinished ORDER BY updated_at DESC, tie
-            """, (f"{key_prefix}*",))
+            """, (pattern, pattern, pattern, pattern, pattern))
             return [(key, bool(unfinished)) for key, unfinished in rows]
 
     def read_history_header(self, key: str) -> SessionHistoryPayload | None:
@@ -950,10 +986,52 @@ class SqliteSessionStore:
         """Read all sessions (background or promoted) whose subagent_task is still queued or running."""
         with self.transaction(write=False) as db:
             return [(key, _object(metadata)) for key, metadata in db.execute(
-                """SELECT key, metadata FROM sessions
-                   WHERE json_extract(metadata, '$.subagent_task.state') IN ('queued', 'running')
+                f"""SELECT key, metadata FROM sessions
+                   WHERE {_ACTIVE_SUBAGENT_FILTER}
                    ORDER BY updated_at DESC, rowid""",
             )]
+
+    def prunable_scheduled_subagent_keys(
+        self, parent_key: str, *, keep: int = _SCHEDULED_HISTORY_LIMIT,
+    ) -> list[str]:
+        """Return oldest unpromoted terminal scheduled subagent keys exceeding *keep*."""
+        with self.transaction(write=False) as db:
+            return [row[0] for row in db.execute(
+                f"""SELECT key FROM sessions INDEXED BY sessions_child_listing
+                    WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=1
+                    ORDER BY {_TASK_CREATED} DESC, rowid DESC
+                    LIMIT -1 OFFSET ?""",
+                (parent_key, max(0, keep)),
+            )]
+
+    def prune_scheduled_subagents(
+        self,
+        parent_key: str,
+        *,
+        keep: int = _SCHEDULED_HISTORY_LIMIT,
+        candidate_keys: Sequence[str] | None = None,
+    ) -> list[str]:
+        """Delete oldest unpromoted terminal scheduled subagents for *parent_key* beyond *keep*.
+
+        When *candidate_keys* is provided, only keys that are both still prunable beyond
+        *keep* and present in *candidate_keys* are deleted so callers holding per-key
+        barriers never delete a key outside their locked scope.
+        """
+        allowed = set(candidate_keys) if candidate_keys is not None else None
+        if allowed is not None and not allowed:
+            return []
+        with self.transaction() as db:
+            prunable = [row[0] for row in db.execute(
+                f"""SELECT key FROM sessions INDEXED BY sessions_child_listing
+                    WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=1
+                    ORDER BY {_TASK_CREATED} DESC, rowid DESC
+                    LIMIT -1 OFFSET ?""",
+                (parent_key, max(0, keep)),
+            )]
+            removed = [key for key in prunable if allowed is None or key in allowed]
+            for key in removed:
+                self.delete(key)
+            return removed
 
     def _read_headers(self, query: str, params: tuple[str, ...]) -> list[SessionMetadataPayload]:
         with self.transaction(write=False) as db:
