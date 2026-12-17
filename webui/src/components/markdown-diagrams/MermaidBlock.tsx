@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { Maximize2 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -346,7 +346,7 @@ export default function MermaidBlock({ source }: { source: string }) {
       <span>{t(`diagram.errors.${state.reason}`)}</span>
       {canRetry && <button type="button" className={buttonClass} onClick={() => { setView("diagram"); request.current?.retry(); }}>{t("common.retry")}</button>}
     </div>}
-    <motion.div
+    <m.div
       key={bodyKey}
       initial={motionAllowed ? { opacity: 0, filter: "blur(2px)" } : false}
       animate={{ opacity: 1, filter: "blur(0px)" }}
@@ -364,6 +364,6 @@ export default function MermaidBlock({ source }: { source: string }) {
             <CodeBlock language="mermaid" code={source} chrome="none" highlight={false} />
           )}
         </div>}
-    </motion.div>
+    </m.div>
   </div>;
 }

@@ -599,11 +599,14 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
         mp.setattr("nanobot.agent.skills.shutil.which", fake_which)
         mp.setattr("nanobot.agent.skills.time.monotonic", lambda: now)
 
+        def build_ping_prompt() -> str:
+            return builder.build_transcript(
+                TranscriptInput(history=[], current_message="ping"),
+                channel="websocket",
+            )[0]["content"]
+
         # 5 repeated turns reuse cached reads, YAML parses, resolves, and shutil.which (5 -> 1).
-        prompts = [
-            builder.build_messages([], "ping", channel="websocket")[0]["content"]
-            for _ in range(5)
-        ]
+        prompts = [build_ping_prompt() for _ in range(5)]
         assert all("Alpha v1" in p and "Shared v1" in p and "**beta**" not in p for p in prompts)
         assert len(reads) == 3
         assert len(parses) == 3
@@ -618,7 +621,7 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
             original_read(alpha).replace("Alpha v1", "Alpha v2 updated"),
             encoding="utf-8",
         )
-        updated_prompt = builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        updated_prompt = build_ping_prompt()
         assert "Alpha v2 updated" in updated_prompt and "Alpha v1" not in updated_prompt
         assert reads == [alpha]
         assert len(parses) == 1
@@ -626,31 +629,31 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
 
         # Adding and removing a SKILL.md immediately updates discovered skills.
         gamma = _write_skill(skills, "gamma", body="Gamma instructions")
-        added_prompt = builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        added_prompt = build_ping_prompt()
         assert "**gamma**" in added_prompt
         shutil.rmtree(gamma.parent)
-        removed_prompt = builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        removed_prompt = build_ping_prompt()
         assert "**gamma**" not in removed_prompt
 
         # Changing PATH immediately invalidates the binary availability cache.
         cli_available = True
         which_calls.clear()
         mp.setenv("PATH", os.environ.get("PATH", "") + os.pathsep + str(tmp_path / "extra-bin"))
-        path_updated_prompt = builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        path_updated_prompt = build_ping_prompt()
         assert "**beta**" in path_updated_prompt
         assert which_calls == ["cached-cli"]
         # Subsequent turn with the new PATH hits cache.
         which_calls.clear()
-        assert "**beta**" in builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        assert "**beta**" in build_ping_prompt()
         assert which_calls == []
 
         # Binary availability stays cached within TTL and refreshes immediately after TTL expiry.
         cli_available = False
         now += agent_skills._BINARY_CACHE_TTL_SECONDS / 2
-        assert "**beta**" in builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        assert "**beta**" in build_ping_prompt()
         assert which_calls == []
         now += agent_skills._BINARY_CACHE_TTL_SECONDS
-        expired_prompt = builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        expired_prompt = build_ping_prompt()
         assert "**beta**" not in expired_prompt
         assert which_calls == ["cached-cli"]
 
@@ -664,7 +667,7 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
         parses.clear()
         which_calls.clear()
         SkillsLoader.clear_caches()
-        builder.build_messages([], "ping", channel="websocket")
+        build_ping_prompt()
         assert len(reads) == 3
         assert len(parses) == 3
         assert which_calls == ["cached-cli"]

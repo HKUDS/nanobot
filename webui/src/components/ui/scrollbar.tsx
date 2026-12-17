@@ -77,10 +77,16 @@ const observedResizeBatch = new Set<ScrollbarBatchTask>();
 
 function startSharedResizeObserver() {
   sharedResizeObserver = new ResizeObserver((entries) => {
-    for (const entry of entries) {
-      const listeners = resizeCallbacks.get(entry.target);
-      if (!listeners) continue;
-      for (const listener of listeners) listener();
+    if (entries && typeof entries[Symbol.iterator] === "function") {
+      for (const entry of entries) {
+        const listeners = resizeCallbacks.get(entry.target);
+        if (!listeners) continue;
+        for (const listener of listeners) listener();
+      }
+    } else {
+      for (const listeners of resizeCallbacks.values()) {
+        for (const listener of listeners) listener();
+      }
     }
     if (observedResizeBatch.size === 0) return;
     // ResizeObserver runs immediately after natural browser layout. Perform
@@ -107,10 +113,12 @@ function observeSharedResize(target: Element, onResize: () => void) {
   let listeners = resizeCallbacks.get(target);
   if (!listeners) {
     listeners = new Set();
+    listeners.add(onResize);
     resizeCallbacks.set(target, listeners);
     sharedResizeObserver?.observe(target);
+  } else {
+    listeners.add(onResize);
   }
-  listeners.add(onResize);
 }
 
 function unobserveSharedResize(target: Element, onResize: () => void) {
@@ -127,6 +135,7 @@ function unobserveSharedResize(target: Element, onResize: () => void) {
 
 let rootDirection: 1 | -1 = 1;
 const directionListeners = new Set<() => void>();
+let stopObservingDirection: (() => void) | null = null;
 
 function readRootDirection(): 1 | -1 {
   const attr = document.documentElement.dir.toLowerCase();
@@ -135,9 +144,13 @@ function readRootDirection(): 1 | -1 {
   return getComputedStyle(document.documentElement).direction === "rtl" ? -1 : 1;
 }
 
-function observeRootDirection() {
+function ensureRootDirectionObserver() {
+  if (stopObservingDirection) return;
   rootDirection = readRootDirection();
-  if (typeof MutationObserver === "undefined") return () => {};
+  if (typeof MutationObserver === "undefined") {
+    stopObservingDirection = () => {};
+    return;
+  }
   const observer = new MutationObserver(() => {
     const next = readRootDirection();
     if (next === rootDirection) return;
@@ -148,10 +161,11 @@ function observeRootDirection() {
     attributes: true,
     attributeFilter: ["dir"],
   });
-  return () => observer.disconnect();
+  stopObservingDirection = () => observer.disconnect();
 }
 
 function readElementDirection(node: HTMLElement): 1 | -1 {
+  ensureRootDirectionObserver();
   const inlineDir = node.style.direction.toLowerCase();
   if (inlineDir === "rtl") return -1;
   if (inlineDir === "ltr") return 1;
@@ -185,7 +199,6 @@ function computeTrackLength(
 
 let users = 0;
 let stopObserving: () => void;
-let stopObservingDirection: () => void;
 let stopSharedResize: () => void;
 
 interface ScrollbarProps {
@@ -207,7 +220,6 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
     if (!(node instanceof HTMLElement) || typeof ResizeObserver === "undefined") return;
     if (users++ === 0) {
       stopObserving = observeNativeGutter();
-      stopObservingDirection = observeRootDirection();
       stopSharedResize = startSharedResizeObserver();
     }
     const thumb = rail.firstElementChild as HTMLElement;
@@ -472,7 +484,8 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
       if (horizontal) directionListeners.delete(scheduleMeasure);
       if (--users === 0) {
         stopObserving();
-        stopObservingDirection();
+        stopObservingDirection?.();
+        stopObservingDirection = null;
         stopSharedResize();
         pendingReadWrite.clear();
         pendingWrites.clear();

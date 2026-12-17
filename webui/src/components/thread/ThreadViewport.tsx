@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { ArrowDown } from "@/icons";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
@@ -1760,14 +1760,14 @@ function ScrollToBottomGlassButton({
       style={{ bottom }}
     >
       {motionAllowed ? (
-        <motion.div
+        <m.div
           initial={{ scale: 0.85, y: 8, opacity: 0 }}
           animate={{ scale: 1, y: 0, opacity: 1 }}
           exit={{ scale: 0.85, y: 8, opacity: 0 }}
           transition={MOTION_SPRINGS.snappy}
         >
           {button}
-        </motion.div>
+        </m.div>
       ) : button}
     </div>
   );

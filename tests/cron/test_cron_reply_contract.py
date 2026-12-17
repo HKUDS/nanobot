@@ -535,7 +535,7 @@ async def test_80_bound_cron_burst_avoids_queue_overflow_offloads_records_and_pr
         assert [j.state.last_error for j in jobs if j.state.last_status != "ok"] == []
         assert len(record_threads) == 160
         assert all(tid != loop_thread for tid in record_threads), "run record writes must not block event loop"
-        assert len(sessions.child_session_keys(parent)) == 20
+        assert len(sessions._store.child_session_keys(parent)) == 20
     finally:
         await cron.aclose()
         await agent.aclose()

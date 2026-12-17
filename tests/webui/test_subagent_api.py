@@ -626,7 +626,7 @@ async def test_prune_scheduled_subagents_keeps_newest_and_preserves_promoted_act
         assert removed == 10
         assert await loop.sessions.state.prune_scheduled_subagents(parent, keep=20) == 0
 
-        remaining = set(loop.sessions.child_session_keys(parent))
+        remaining = set(loop.sessions._store.child_session_keys(parent))
         assert remaining == {
             "websocket:normal",
             "websocket:promoted",
@@ -634,7 +634,7 @@ async def test_prune_scheduled_subagents_keeps_newest_and_preserves_promoted_act
             "websocket:running",
             *(f"websocket:check-{i}" for i in range(15, 35)),
         }
-        assert loop.sessions.child_session_keys(other) == ["websocket:other-old"]
+        assert loop.sessions._store.child_session_keys(other) == ["websocket:other-old"]
         assert await loop.sessions.state.read_header(parent) is not None
         assert {key for key, _ in await loop.sessions.state.active_subagent_headers()} == {
             "websocket:queued",

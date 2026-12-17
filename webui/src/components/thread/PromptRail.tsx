@@ -1,5 +1,5 @@
 import { memo, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { MarkdownText } from "@/components/MarkdownText";
 import { floatingSurfaceElevationClassName } from "@/components/ui/floating-surface";
@@ -244,7 +244,7 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     {motionAllowed ? (
       <AnimatePresence>
         {preview && focused !== null ? (
-          <motion.div
+          <m.div
             key="prompt-rail-preview"
             aria-hidden
             ref={(node) => { if (node) node.inert = true; }}
@@ -263,7 +263,7 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
             {preview.answerPreview ? <div className="mt-1.5 max-h-[4.5rem] overflow-hidden break-words text-sm leading-6 text-muted-foreground">
               <MarkdownText className="max-w-none prose-headings:my-0 prose-p:my-0">{preview.answerPreview}</MarkdownText>
             </div> : null}
-          </motion.div>
+          </m.div>
         ) : null}
       </AnimatePresence>
     ) : preview && focused !== null ? (
