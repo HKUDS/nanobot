@@ -186,6 +186,7 @@ interface ThreadComposerProps {
   onManageModels?: () => void;
   renderContextUsage?: ComposerUsageControl;
   footerGoal?: ReactNode;
+  selectionToolbarRef?: (node: HTMLDivElement | null) => void;
   variant?: "thread" | "hero";
   slashCommands?: SlashCommand[];
   onMentionSearch?: () => void;
@@ -476,6 +477,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   onManageModels,
   renderContextUsage,
   footerGoal,
+  selectionToolbarRef,
   variant = "thread",
   slashCommands = [],
   onMentionSearch,
@@ -2389,7 +2391,7 @@ export const ThreadComposer = memo(function ThreadComposer({
         </div>
       </div>
       {workspaceControl || footerGoal || (mobileWorkspaceControls && (accessControl || (mobileInlineThread && modelControl))) || (usageInMeta && usageControl) ? (
-        <div className={cn(
+        <div ref={mobileInlineThread ? selectionToolbarRef : undefined} className={cn(
           "thread-composer-meta mx-auto flex w-full min-w-0 items-center gap-x-2 pr-2 sm:pr-3",
           mobileWorkspaceControls ? "mt-0.5 flex-nowrap gap-x-1 pr-0" : "mt-1 flex-wrap gap-y-1",
           isHero ? "max-w-[58rem]" : "max-w-[49.5rem]",
