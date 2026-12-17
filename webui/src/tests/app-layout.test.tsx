@@ -5549,9 +5549,10 @@ describe("App layout", () => {
       }
     }
 
-    // 3. NAN-823: Project rename dialog allows clearing custom name to reset override.
+    // 3. NAN-823: Project rename dialog auto-selects, restores focus on Escape, and allows clearing custom name to reset override.
     await resetAppScenario();
     {
+      const user = userEvent.setup();
       const persisted: { state?: SidebarStatePayload } = {
         state: { project_name_overrides: { "/code/demo": "Custom Demo" } } as unknown as SidebarStatePayload,
       };
@@ -5571,12 +5572,23 @@ describe("App layout", () => {
       await screen.findByTestId("workspace-top-bar");
       const drawer = await openOverview();
       const projectSection = within(drawer).getByRole("region", { name: "Custom Demo" });
-      fireEvent.pointerDown(within(projectSection).getByRole("button", { name: "Topic actions for Custom Demo" }), { button: 0 });
+      const actionsButton = within(projectSection).getByRole("button", { name: "Topic actions for Custom Demo" });
+      fireEvent.pointerDown(actionsButton, { button: 0 });
       fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
       const dialog = await screen.findByRole("dialog", { name: "Rename project" });
-      const field = within(dialog).getByRole("textbox", { name: "Project name" });
-      fireEvent.change(field, { target: { value: "" } });
-      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      const field = within(dialog).getByRole("textbox", { name: "Project name" }) as HTMLInputElement;
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(field.selectionStart).toBe(0);
+      expect(field.selectionEnd).toBe("Custom Demo".length);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Rename project" })).not.toBeInTheDocument());
+      await waitFor(() => expect(actionsButton).toHaveFocus());
+      fireEvent.pointerDown(actionsButton, { button: 0 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      const reopenedDialog = await screen.findByRole("dialog", { name: "Rename project" });
+      const reopenedField = within(reopenedDialog).getByRole("textbox", { name: "Project name" });
+      fireEvent.change(reopenedField, { target: { value: "" } });
+      fireEvent.click(within(reopenedDialog).getByRole("button", { name: "Save" }));
       await waitFor(() => expect(persisted.state?.project_name_overrides["/code/demo"]).toBeUndefined());
     }
 

@@ -20,6 +20,7 @@ interface RenameDialogProps {
   description: string;
   placeholder: string;
   allowEmpty?: boolean;
+  returnFocusTo?: HTMLElement | null;
   onCancel: () => void;
   onConfirm: (title: string) => void;
 }
@@ -40,21 +41,50 @@ export function RenameDialog({
   description,
   placeholder,
   allowEmpty = false,
+  returnFocusTo = null,
   onCancel,
   onConfirm,
 }: RenameDialogProps) {
   const { t } = useTranslation();
   const [value, setValue] = useState(title);
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [prevTitle, setPrevTitle] = useState(title);
 
   const fieldId = useId();
   const input = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const focusFrameRef = useRef<number | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const [attempted, setAttempted] = useState(false);
   const [shakeCount, setShakeCount] = useState(0);
 
+  if (open !== prevOpen || (open && title !== prevTitle)) {
+    setPrevOpen(open);
+    setPrevTitle(title);
+    if (open) {
+      setValue(title);
+      setAttempted(false);
+      setShakeCount(0);
+    }
+  }
+
   useEffect(() => {
-    if (open) { setValue(title); setAttempted(false); setShakeCount(0); }
-  }, [open, title]);
+    if (open && returnFocusTo) returnFocus.current = returnFocusTo;
+  }, [open, returnFocusTo]);
+
+  useEffect(() => {
+    if (!open && focusFrameRef.current !== null) {
+      cancelAnimationFrame(focusFrameRef.current);
+      focusFrameRef.current = null;
+    }
+    return () => {
+      if (focusFrameRef.current !== null) {
+        cancelAnimationFrame(focusFrameRef.current);
+        focusFrameRef.current = null;
+      }
+    };
+  }, [open]);
 
   const trimmed = value.trim();
   const error = !allowEmpty && attempted && !trimmed ? t("common.nameRequired", "Enter a name.") : null;
@@ -70,14 +100,32 @@ export function RenameDialog({
         }}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
-          const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          returnFocus.current = findMenuTriggerFor(active) ?? active;
-          input.current?.focus({ preventScroll: true });
-          input.current?.select();
+          if (returnFocusTo) {
+            returnFocus.current = returnFocusTo;
+          } else {
+            const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            returnFocus.current = findMenuTriggerFor(active)
+              ?? (active && active !== document.body && active !== input.current ? active : null);
+          }
+          const node = input.current;
+          if (openRef.current && node) {
+            node.focus({ preventScroll: true });
+            node.select();
+          }
+          if (focusFrameRef.current !== null) cancelAnimationFrame(focusFrameRef.current);
+          focusFrameRef.current = requestAnimationFrame(() => {
+            focusFrameRef.current = null;
+            const current = input.current;
+            if (!openRef.current || !current || current.value !== title) return;
+            if (document.activeElement !== current || (current.value.length > 0 && current.selectionStart === current.selectionEnd)) {
+              current.focus({ preventScroll: true });
+              current.select();
+            }
+          });
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          const target = returnFocus.current;
+          const target = returnFocus.current ?? returnFocusTo ?? null;
           returnFocus.current = null;
           if (target?.isConnected) target.focus({ preventScroll: true });
         }}
@@ -108,7 +156,6 @@ export function RenameDialog({
                 value={value}
                 onChange={(event) => setValue(event.target.value)}
                 placeholder={placeholder}
-                autoFocus
                 maxLength={160}
               />
             </ShakeBox>

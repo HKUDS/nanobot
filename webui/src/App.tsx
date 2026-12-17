@@ -563,14 +563,16 @@ function Shell({
   const [pendingTabRename, setPendingTabRename] = useState<{
     key: string;
     label: string;
+    returnFocus: HTMLElement | null;
   } | null>(null);
-  const lastTabRenameRef = useRef<{ key: string; label: string } | null>(null);
+  const lastTabRenameRef = useRef<{ key: string; label: string; returnFocus: HTMLElement | null } | null>(null);
   if (pendingTabRename) lastTabRenameRef.current = pendingTabRename;
   const [pendingProjectRename, setPendingProjectRename] = useState<{
     key: string;
     label: string;
+    returnFocus: HTMLElement | null;
   } | null>(null);
-  const lastProjectRenameRef = useRef<{ key: string; label: string } | null>(null);
+  const lastProjectRenameRef = useRef<{ key: string; label: string; returnFocus: HTMLElement | null } | null>(null);
   if (pendingProjectRename) lastProjectRenameRef.current = pendingProjectRename;
   const restartSawDisconnectRef = useRef(false);
   const restartStartedAtRef = useRef(0);
@@ -1439,9 +1441,22 @@ function Shell({
     }
   }, [nativeSessionKeys, saveSessionTitle, showToast, t]);
 
-  const onRequestRenameTab = useCallback((key: string, label: string) => {
-    setPendingTabRename({ key, label });
+  const captureDialogReturnFocus = useCallback((): HTMLElement | null => {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const menu = active?.closest<HTMLElement>('[role="menu"]');
+    if (menu?.id) {
+      for (const candidate of document.querySelectorAll<HTMLElement>("[aria-controls]")) {
+        if (candidate.getAttribute("aria-controls") === menu.id) return candidate;
+      }
+    }
+    const openTrigger = document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]');
+    if (openTrigger) return openTrigger;
+    return active && active !== document.body ? active : null;
   }, []);
+
+  const onRequestRenameTab = useCallback((key: string, label: string) => {
+    setPendingTabRename({ key, label, returnFocus: captureDialogReturnFocus() });
+  }, [captureDialogReturnFocus]);
 
   const onConfirmTabRename = useCallback((title: string) => {
     if (!pendingTabRename) return;
@@ -1452,8 +1467,8 @@ function Shell({
   }, [pendingTabRename, updateWorkbenchState]);
 
   const onRequestRenameProject = useCallback((key: string, label: string) => {
-    setPendingProjectRename({ key, label });
-  }, []);
+    setPendingProjectRename({ key, label, returnFocus: captureDialogReturnFocus() });
+  }, [captureDialogReturnFocus]);
 
   const onConfirmProjectRename = useCallback(
     (title: string) => {
@@ -2713,6 +2728,7 @@ function Shell({
             <RenameDialog
               open={Boolean(pendingTabRename)}
               title={(pendingTabRename ?? lastTabRenameRef.current).label}
+              returnFocusTo={(pendingTabRename ?? lastTabRenameRef.current).returnFocus}
               dialogTitle={t("workbench.renameGroupTitle")}
               description={t("workbench.renameGroupDescription")}
               placeholder={t("workbench.renameGroupPlaceholder")}
@@ -2726,6 +2742,7 @@ function Shell({
             <RenameDialog
               open={Boolean(pendingProjectRename)}
               title={(pendingProjectRename ?? lastProjectRenameRef.current).label}
+              returnFocusTo={(pendingProjectRename ?? lastProjectRenameRef.current).returnFocus}
               dialogTitle={t("chat.renameProjectTitle")}
               description={t("chat.renameProjectDescription")}
               placeholder={t("chat.renameProjectPlaceholder")}
