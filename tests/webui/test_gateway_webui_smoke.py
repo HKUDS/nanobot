@@ -211,7 +211,6 @@ def _write_smoke_config(path: Path, *, workspace: Path, ws_port: int, gateway_po
         "gateway": {
             "host": "127.0.0.1",
             "port": gateway_port,
-            "heartbeat": {"enabled": False},
         },
     }
     path.write_text(json.dumps(config), encoding="utf-8")

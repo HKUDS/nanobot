@@ -146,7 +146,9 @@ class TurnDeliveryFactory:
                 return EventSink()
             if not isinstance(metadata, dict):
                 return EventSink()
-            metadata = dict(cast(dict[str, Any], metadata))
+            # Scheduled chat bindings also use this snapshot. Idle notices must
+            # never inherit scheduled-only fields such as email force_send.
+            metadata = notification_metadata(channel, cast(dict[str, Any], metadata))
             if isinstance(saved_generation := saved_route.get("generation"), str):
                 metadata[HISTORY_GENERATION_METADATA_KEY] = saved_generation
         else:
@@ -245,7 +247,7 @@ class TurnDelivery:
         self._routed_events = _bind_events(self.bus, self.route, self.session_key)
 
     def remember_session_route(self, session_metadata: dict[str, Any]) -> None:
-        """Keep only routing fields needed to deliver a later idle notification."""
+        """Remember the address for idle notices and explicit automation bindings."""
         if is_internal_session(self.session_key):
             session_metadata.pop("_compaction_route", None)
             return
@@ -255,7 +257,7 @@ class TurnDelivery:
         session_metadata["_compaction_route"] = {
             "channel": self.route.channel,
             "chat_id": self.route.chat_id,
-            "metadata": notification_metadata(self.route.channel, self.route.metadata),
+            "metadata": notification_metadata(self.route.channel, self.route.metadata, scheduled=True),
         }
         if generation := self.route.metadata.get(HISTORY_GENERATION_METADATA_KEY):
             session_metadata["_compaction_route"]["generation"] = generation

@@ -67,20 +67,13 @@ async def _deliver_to_channel(
     *,
     bus: MessageBus,
     session_manager: SessionManager,
-    record: bool = False,
-    session_key: str | None = None,
-    session_generation: str | None = None,
 ) -> None:
     metadata = dict(msg.metadata or {})
-    record = record or bool(metadata.pop("_record_channel_delivery", False))
+    record = metadata.pop("_record_channel_delivery", False)
     raw_key = metadata.pop("_session_key", None)
     raw_generation = metadata.pop("_session_generation", None)
-    expected_generation = (
-        session_generation
-        if session_generation is not None
-        else raw_generation if isinstance(raw_generation, str) else None
-    )
-    key = session_key or (raw_key if isinstance(raw_key, str) else None)
+    expected_generation = raw_generation if isinstance(raw_generation, str) else None
+    key = raw_key if isinstance(raw_key, str) else None
     if msg.channel == "websocket":
         from nanobot.channels.notification_routes import TurnRoute
         from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY

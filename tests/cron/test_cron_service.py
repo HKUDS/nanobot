@@ -165,7 +165,7 @@ def test_load_jobs_deserialization_and_coercion(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_old_jobs_reload_without_a_mode_switch(tmp_path) -> None:
+async def test_offline_add_and_edit_survive_gateway_restart(tmp_path) -> None:
     path = tmp_path / "cron/jobs.json"
     offline = CronService(path)
     schedule = CronSchedule(kind="every", every_ms=60_000)
@@ -176,22 +176,14 @@ async def test_old_jobs_reload_without_a_mode_switch(tmp_path) -> None:
     gateway = CronService(path)
     await gateway.start()
     try:
-        stored = {job["id"]: job["payload"] for job in json.loads(path.read_text(encoding="utf-8"))["jobs"]}
-        assert "background" not in stored[normal.id]
-        assert "background" not in stored[check.id]
         due = gateway.get_job(check.id).state.next_run_at_ms
-        data = json.loads(path.read_text(encoding="utf-8"))
-        for job in data["jobs"]:
-            job["payload"]["background"] = job["id"] == check.id
-        path.write_text(json.dumps(data), encoding="utf-8")
-        restarted = CronService(path)
-        assert restarted.get_job(normal.id).payload.message == "Stretch"
-        saved = restarted.get_job(check.id)
-        assert "background" not in saved.to_store_dict()["payload"]
-        assert saved.payload.message == "Check builds"
-        assert saved.state.next_run_at_ms == due
     finally:
-        gateway.stop()
+        await gateway.aclose()
+    restarted = CronService(path)
+    assert restarted.get_job(normal.id).payload.message == "Stretch"
+    saved = restarted.get_job(check.id)
+    assert saved.payload.message == "Check builds"
+    assert saved.state.next_run_at_ms == due
 
 
 def test_add_job_schedule_validation_timezone_and_run_record(tmp_path) -> None:

@@ -214,14 +214,14 @@ class CronService:
         self._running = False
         self._serial_executions = 0
         self._checks: dict[str, asyncio.Task[None]] = {}
-        self._manual_jobs: set[str] = set()
+        self._inline_jobs: set[str] = set()
         self._store_dirty = False
         self._suspended_system_jobs: set[str] = set()
         self.max_sleep_ms = max_sleep_ms
 
     @property
     def _active_executions(self) -> int:
-        return self._serial_executions + len(self._checks) + len(self._manual_jobs)
+        return self._serial_executions + len(self._checks) + len(self._inline_jobs)
 
     def _should_persist_store(self) -> bool:
         return self._running or self._active_executions > 0
@@ -431,7 +431,7 @@ class CronService:
 
     def is_running(self, job_id: str) -> bool:
         """Include reserved timer runs and manual runs, without persisting transient state."""
-        return job_id in self._checks or job_id in self._manual_jobs
+        return job_id in self._checks or job_id in self._inline_jobs
 
     def _can_run(self, job: CronJob) -> bool:
         return not self.is_running(job.id) and self._enabled(job)
@@ -559,7 +559,11 @@ class CronService:
                     or job.state.next_run_at_ms > _now_ms()
                 ):
                     continue
-                await self._execute_job(job)
+                self._inline_jobs.add(job.id)
+                try:
+                    await self._execute_job(job)
+                finally:
+                    self._inline_jobs.remove(job.id)
 
             if due_jobs:
                 self._save_store()
@@ -962,7 +966,7 @@ class CronService:
         if self.is_running(job_id):
             return False
         reload_store = self._active_executions == 0
-        self._manual_jobs.add(job_id)
+        self._inline_jobs.add(job_id)
         try:
             if self._store_dirty:
                 self._save_store()
@@ -980,7 +984,7 @@ class CronService:
             self._save_store()
             return True
         finally:
-            self._manual_jobs.remove(job_id)
+            self._inline_jobs.remove(job_id)
             if self._running:
                 self._arm_timer()
 

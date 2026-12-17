@@ -594,7 +594,9 @@ class SubagentService:
             result_text = ""
         else:
             state = "done"
-            result_text = (outcome.final_content or "Task completed.")[:max_chars]
+            result_text = outcome.final_content or "Task completed."
+            if entry.check_route is None:
+                result_text = result_text[:max_chars]
             stop_reason = outcome.stop_reason
             err = None
 
@@ -632,7 +634,7 @@ class SubagentService:
         if entry.check_route is not None:
             if state != "done":
                 raise SubagentControlError(err or stop_reason or "scheduled task failed")
-            if not still_background or (outcome.final_content or "").strip() == "NO_NOTIFY":
+            if not still_background or result_text.strip() == "NO_NOTIFY":
                 return ""
         display_title = (
             settled["title"]

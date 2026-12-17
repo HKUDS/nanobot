@@ -1,6 +1,5 @@
 """One-time conversion of retired Heartbeat instructions to a session-bound cron job."""
 
-import os
 import re
 import time
 from collections.abc import Mapping
@@ -8,7 +7,8 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 from loguru import logger
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
+from pydantic_settings import BaseSettings
 
 from nanobot.config.loader import read_legacy_heartbeat_enabled
 from nanobot.config.schema import Config
@@ -21,11 +21,20 @@ from nanobot.webui.session_identity import webui_session_key
 _IMPORT_KEY = "heartbeat-to-scheduled-task-v1"
 
 
+class _LegacyGateway(BaseModel):
+    heartbeat: dict[str, object] = {}
+
+
+class _LegacyEnvironment(BaseSettings):
+    model_config = Config.model_config
+    gateway: _LegacyGateway = _LegacyGateway()
+
+
 def _legacy_enabled(config_path: Path) -> bool:
     """Read the retired opt-out only at import, not as a runtime setting."""
     enabled = read_legacy_heartbeat_enabled(config_path)
     if enabled is None:
-        enabled = os.environ.get("NANOBOT_GATEWAY__HEARTBEAT__ENABLED", True)
+        enabled = _LegacyEnvironment().gateway.heartbeat.get("enabled", True)
     return TypeAdapter(bool).validate_python(enabled)
 
 
@@ -62,7 +71,14 @@ async def import_heartbeat_task(
     if cron.has_completed_import(_IMPORT_KEY):
         return
     workspace = config.workspace_path.resolve()
-    sources = [path for name in ("HEARTBEAT.md", "heartbeat.md") if (path := workspace / name).exists()]
+    sources: list[Path] = []
+    for name in ("HEARTBEAT.md", "heartbeat.md"):
+        path = workspace / name
+        try:
+            path.lstat()  # A broken symlink must not commit a permanent no-file receipt.
+        except FileNotFoundError:
+            continue
+        sources.append(path)
     if not sources:
         cron.import_job_once(_IMPORT_KEY, None, replace_system_job_id="heartbeat")
         return
@@ -85,14 +101,14 @@ async def import_heartbeat_task(
         if (
             metadata.get("title") != title
             or metadata.get(WORKSPACE_SCOPE_METADATA_KEY) != scope
-            or metadata.get("webui", True) is not True
+            or metadata.get("webui") is not True
         ):
             raise ValueError("Heartbeat import would reuse an unrelated WebUI chat")
 
     # Publish only after creating a destination. Retry a failed jobs.json
     # commit against the same topic, never against someone else's chat.
     await sessions.state.open_with_metadata(
-        session_key, {"webui": True}, on_create={"title": title, WORKSPACE_SCOPE_METADATA_KEY: scope},
+        session_key, {}, on_create={"webui": True, "title": title, WORKSPACE_SCOPE_METADATA_KEY: scope},
         validate_existing=validate_retry,
     )
     now_ms = int(time.time() * 1000)

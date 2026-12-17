@@ -19,14 +19,6 @@ from nanobot.webui.session_identity import is_webui_session_key
 AutomationJob = CronJob | LocalTrigger
 
 
-def automation_session_key(job: AutomationJob) -> str | None:
-    if isinstance(job, LocalTrigger):
-        key, channel, chat_id = job.session_key, job.channel, job.chat_id
-    else:
-        key, channel, chat_id = job.payload.session_key, job.payload.origin_channel, job.payload.origin_chat_id
-    return key or (f"{channel}:{chat_id}" if channel and chat_id else None)
-
-
 class _CronServiceLike(Protocol):
     def is_running(self, job_id: str) -> bool: ...
 
@@ -163,11 +155,8 @@ def serialize_automation_jobs(
     pending_for = cache(pending_automations_for_session) if pending_automations_for_session else None
     rows: list[dict[str, Any]] = []
     for job in jobs:
-        pending = False
-        if pending_for is not None and (key := automation_session_key(job)):
-            kind = "local_trigger" if isinstance(job, LocalTrigger) else "cron"
-            pending = (kind, job.id) in pending_for(key)
         if isinstance(job, LocalTrigger):
+            pending = pending_for is not None and ("local_trigger", job.id) in pending_for(job.session_key)
             command = None
             if include_details:
                 if local_trigger_store is None:
@@ -175,7 +164,7 @@ def serialize_automation_jobs(
                 command = local_trigger_store.command_for(job.id)
             rows.append(_serialize_trigger(job, command, pending=pending, session_manager=session_manager))
         else:
-            pending = pending or (cron_service is not None and cron_service.is_running(job.id))
+            pending = cron_service is not None and cron_service.is_running(job.id)
             rows.append(_serialize_cron_job(job, pending=pending, include_details=include_details,
                                             session_manager=session_manager))
     return rows

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from nanobot.cron.service import CronService
-from nanobot.cron.types import CronJob, CronSchedule
+from nanobot.cron.types import CronJob, CronPayload, CronSchedule
 from nanobot.runtime_admission import RuntimeBusyError
 
 
@@ -237,3 +237,35 @@ async def test_detached_check_blocks_maintenance_until_stopped(tmp_path):
     assert stopped.is_set()
     with service.admission.pause_if_idle(lambda: False):
         assert service._active_executions == 0
+
+
+async def test_system_job_cannot_reenter_from_a_forced_run(tmp_path):
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls = []
+
+    async def on_job(job):
+        calls.append(job.id)
+        if len(calls) == 1:
+            started.set()
+            await release.wait()
+
+    service = CronService(tmp_path / "cron/jobs.json", on_job=on_job)
+    await service.start()
+    try:
+        job = service.register_system_job(CronJob(
+            id="dream", name="dream", schedule=CronSchedule(kind="every", every_ms=60_000),
+            payload=CronPayload(kind="system_event"),
+        ))
+        job.state.next_run_at_ms = 1
+        service._save_store()
+        service._arm_timer()
+        await asyncio.wait_for(started.wait(), 3)
+        assert not await service.run_job(job.id, force=True)
+        assert calls == [job.id]
+        release.set()
+        await asyncio.wait_for(service._timer_task, 3)
+        assert not service.is_running(job.id)
+    finally:
+        release.set()
+        await service.aclose()

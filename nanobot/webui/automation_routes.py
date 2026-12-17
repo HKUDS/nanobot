@@ -26,7 +26,6 @@ from nanobot.webui.http_utils import query_first as _query_first
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.session_automations import (
     all_automations_payload,
-    automation_session_key,
     session_automation_counts,
     session_automation_jobs,
     session_automations_payload,
@@ -222,11 +221,7 @@ class WebUIAutomationRoutes:
                     or set(values) != {"target_id", "revision", "message"}
                     or not all(isinstance(v, str) for v in values.values())):
                 return MutationResult.failure(400, "invalid automation chat payload")
-            key = automation_session_key(job)
-            if self.cron_service.is_running(job.id) or (
-                key and self.pending_automations_for_session
-                and ("cron", job.id) in self.pending_automations_for_session(key)
-            ):
+            if self.cron_service.is_running(job.id):
                 return MutationResult.failure(409, "automation_chat_busy")
             target = next((chat for chat in await self._automation_chats(job)
                            if chat.id == values["target_id"]), None)

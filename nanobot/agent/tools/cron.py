@@ -14,8 +14,9 @@ from nanobot.agent.tools.schema import (
     StringSchema,
     tool_parameters_schema,
 )
+from nanobot.bus.delivery import CRON_REPORT_META, is_scheduled_result
 from nanobot.cron.service import CronService
-from nanobot.cron.session_turns import is_bound_cron_job, is_cron_turn
+from nanobot.cron.session_turns import is_bound_cron_job
 from nanobot.cron.types import CronJob, CronJobState, CronSchedule
 
 _CRON_PARAMETERS = tool_parameters_schema(
@@ -92,7 +93,7 @@ class CronTool(Tool):
 
         try:
             ZoneInfo(tz)
-        except (KeyError, Exception):
+        except (KeyError, ValueError):
             return ToolResult.error(f"Error: unknown timezone '{tz}'")
         return None
 
@@ -145,7 +146,7 @@ class CronTool(Tool):
     ) -> str:
         if action == "add":
             request = current_request_context()
-            if request is not None and is_cron_turn(request.metadata):
+            if request is not None and (request.metadata.get(CRON_REPORT_META) or is_scheduled_result(request.metadata)):
                 return ToolResult.error("Error: cannot schedule new jobs from within a cron job execution")
             return self._add_job(name, message or "", every_seconds, cron_expr, tz, at, after_seconds)
         elif action == "list":
@@ -177,9 +178,7 @@ class CronTool(Tool):
                 "(e.g. the reminder text). Retry including message=\"...\"."
             )
         session_key, origin_channel, origin_chat_id, origin_metadata = self._request_route()
-        if not session_key:
-            return ToolResult.error("Error: scheduled cron jobs must be created from a chat session")
-        if not origin_channel or not origin_chat_id:
+        if not session_key or not origin_channel or not origin_chat_id:
             return ToolResult.error("Error: scheduled cron jobs must be created from a chat session")
         if cron_expr and not tz:
             tz = self._default_timezone

@@ -1033,7 +1033,7 @@ async def test_session_delete_waiting_on_sqlite_does_not_block_event_loop(
 
 @pytest.mark.asyncio
 async def test_session_automations_filtering_unified_and_local_triggers(
-    bus: MagicMock, tmp_path: Path,
+    bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 1. Filters cron jobs by WebUI session and pending state
     d1 = tmp_path / "filter"
@@ -1048,10 +1048,8 @@ async def test_session_automations_filtering_unified_and_local_triggers(
     cron.add_job(name="Legacy same target", schedule=hourly, message="Legacy job should be migrated", deliver=True, channel="websocket", to="abc", session_key="websocket:abc")
     cron.register_system_job(CronJob(id="dream", name="dream", schedule=CronSchedule(kind="every", every_ms=60_000), payload=CronPayload(kind="system_event")))
     port1 = _free_port()
-    ch1 = _ch(
-        bus, session_manager=_seed_session(d1, key="websocket:abc"), cron_service=cron, port=port1,
-        pending_automations_for_session=lambda key: {("cron", pending_job_id)} if key == "websocket:abc" else set(),
-    )
+    monkeypatch.setattr(cron, "is_running", lambda job_id: job_id == pending_job_id)
+    ch1 = _ch(bus, session_manager=_seed_session(d1, key="websocket:abc"), cron_service=cron, port=port1)
     t1 = asyncio.create_task(ch1.start())
     try:
         assert (await _http_get(f"http://127.0.0.1:{port1}/api/sessions/websocket:abc/automations")).status_code == 401
@@ -1262,10 +1260,8 @@ async def test_webui_automations_list_actions_edit_and_result(
     ext_s = Session(key="weixin:wx-chat")
     ext_s.add_message("user", "Scheduled cron job triggered")
     sm_a.save(ext_s)
-    ch_a = _ch(
-        bus, session_manager=sm_a, cron_service=cron_a, port=port_a,
-        pending_automations_for_session=lambda key: {("cron", user_job.id)} if key == "websocket:abc" else set(),
-    )
+    monkeypatch.setattr(cron_a, "is_running", lambda job_id: job_id == user_job.id)
+    ch_a = _ch(bus, session_manager=sm_a, cron_service=cron_a, port=port_a)
     t_a = asyncio.create_task(ch_a.start())
     try:
         assert (await _http_get(f"{base_a}/api/webui/automations")).status_code == 401

@@ -490,17 +490,17 @@ def canonical_records(path: Path, tables: tuple[str, ...] = ("sessions", "messag
                 for table in tables}
 
 
-def assert_preserved_canonical(before: dict, current: dict, workspace: Path) -> None:
+def assert_preserved_canonical(before: dict, current: dict, workspace: Path, *, restored: bool = False) -> None:
     """Allow only the paused import's new topic, never changes to previous history."""
-    if current == before:
+    source = workspace / "HEARTBEAT.md"
+    if restored or not source.exists():
+        assert current == before, "canonical records changed without a successful import"
         return
     from nanobot.cron.service import CronService
     from nanobot.cron.session_turns import is_bound_cron_job
 
-    source = workspace / "HEARTBEAT.md"
-    assert source.exists(), "canonical records changed without legacy instructions"
     cron = CronService(workspace / "cron/jobs.json")
-    assert cron.has_completed_import("heartbeat-to-scheduled-task-v1")
+    assert cron.has_completed_import("heartbeat-to-scheduled-task-v1"), "missing Heartbeat import receipt"
     imports = [job for job in cron.list_jobs(include_disabled=True)
                if job.name == "Imported Heartbeat" and job.id.startswith("import-")]
     assert len(imports) == 1, "upgrade must create exactly one ordinary imported task"
@@ -513,6 +513,9 @@ def assert_preserved_canonical(before: dict, current: dict, workspace: Path) -> 
     assert job.payload.message == source.read_text(encoding="utf-8")
     assert job.payload.origin_metadata["workspace_scope"]["project_path"] == str(workspace.resolve())
     old_keys = {row[0] for row in before["sessions"]}
+    if job.payload.session_key in old_keys:
+        assert current == before, "repeat upgrade changed canonical records"
+        return
     added_keys = {row[0] for row in current["sessions"]} - old_keys
     assert added_keys == {job.payload.session_key}, "only the imported task may add a topic"
     preserved = {**current, "sessions": [row for row in current["sessions"] if row[0] in old_keys]}
@@ -645,10 +648,12 @@ def snapshot(root: Path) -> None:
     assert "独立验收数据" in json.dumps(display_before, ensure_ascii=False)
     delivery_before = canonical_records(delivery, ("deliveries",))
     assert any(row[1] == "acceptance-run" and row[5] == "pending" for row in delivery_before["deliveries"])
+    files = [config_path, config.workspace_path / "HEARTBEAT.md"]
     # SQLite/WAL bytes may change on shutdown; compare their logical records.
     write(root / "before.json", {"chat_id": chat_id, "history": before, "mixed": mixed_before,
                                 "display_only": display_before, "canonical_only": context_before,
-                                "files": {str(config_path): digest(config_path)}, "run_id": receipt.run_id,
+                                "files": {str(path): digest(path) for path in files if path.exists()},
+                                "run_id": receipt.run_id,
                                 "database": str(sessions / "sessions.sqlite3"), "delivery": delivery_before,
                                 "canonical": canonical_records(sessions / "sessions.sqlite3")})
 
@@ -705,7 +710,7 @@ def verify(root: Path) -> dict:
     if not restored:
         assert COMMIT == case["commit"]
         assert digest(Path(case["target_wheel"])) == case["target_sha256"]
-    verify_data(root, expected)
+    verify_data(root, expected, restored=restored)
     if case["scenario"] in {"worker-exit", "metadata-loss"}:
         assert (directory / "fault-fired").exists()
     if case["scenario"] in {"worker-exit", "metadata-loss", "backup-failure"}:
@@ -721,7 +726,7 @@ def verify(root: Path) -> dict:
             "dock_restart_verified": True if _dock_supported(root) else None}
 
 
-def verify_data(root: Path, expected: str) -> None:
+def verify_data(root: Path, expected: str, *, restored: bool = False) -> None:
     """Public reads and subsequent writes, shared by inline and owner-driven updates."""
     from nanobot.config.loader import load_config, set_config_path
 
@@ -747,7 +752,7 @@ def verify_data(root: Path, expected: str) -> None:
     assert canonical_context(root) == before["canonical_only"]
     database = Path(before["database"])
     canonical = canonical_records(database)
-    assert_preserved_canonical(before["canonical"], canonical, config.workspace_path)
+    assert_preserved_canonical(before["canonical"], canonical, config.workspace_path, restored=restored)
     delivery = root / "account/.nanobot/delivery/outbox.sqlite3"
     assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
     assert not any(row[0] == "websocket:display-only" for row in canonical["messages"])

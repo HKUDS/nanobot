@@ -10,6 +10,8 @@ import pytest
 import websockets
 from agent.session_helpers import make_agent_loop
 
+from nanobot.agent.turn_delivery import TurnDeliveryFactory
+from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.config.schema import Config
@@ -400,3 +402,26 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
         await asyncio.wait_for(server, 5)
         cron.stop()
         await agent.aclose()
+
+
+async def test_move_to_linear_keeps_only_the_destination_across_restart(tmp_path):
+    sessions, cron, job = seed(tmp_path)
+    workspaces = WebUIWorkspaceController(session_manager=sessions,
+        default_workspace=tmp_path / "workspace", default_restrict_to_workspace=False)
+    address = {"organization_id": "org", "agent_session_id": "target"}
+    session = sessions.get_or_create("linear:target")
+    msg = InboundMessage(channel="linear", sender_id="user", chat_id="target", content="hi",
+                         metadata={"linear": {**address, "delivery_id": "old"}})
+    TurnDeliveryFactory(MessageBus()).create(msg, session.key).remember_session_route(session.metadata)
+    session.add_message("user", "hi")
+    sessions.save(session)
+    chats = await automation_chats(job, sessions, workspaces, {"linear": {"running": True}})
+    target = next(chat for chat in chats if chat.binding.channel == "linear")
+    await cron.start()
+    try:
+        cron.change_binding(job.id, revision=binding_revision(cron.get_job(job.id)),
+                            binding=target.binding, message="Check CI")
+    finally:
+        await cron.aclose()
+    saved = CronService(cron.store_path).get_job(job.id)
+    assert saved.payload.origin_metadata == {"linear": address}

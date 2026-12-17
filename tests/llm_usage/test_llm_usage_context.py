@@ -5,11 +5,6 @@ def test_automation_metadata_overrides_user_session_source() -> None:
     assert source_from_request(
         "websocket:ordinary-session",
         channel="websocket",
-        metadata={"_cron_trigger": {"job_id": "job"}},
-    ) == "cron"
-    assert source_from_request(
-        "websocket:ordinary-session",
-        channel="websocket",
         metadata={"_local_trigger": {"trigger_id": "trigger"}},
     ) == "cron"
 

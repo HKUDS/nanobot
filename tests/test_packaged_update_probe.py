@@ -186,10 +186,14 @@ async def test_upgrade_allows_only_the_paused_import_topic_and_preserves_history
     config.agents.defaults.workspace = str(workspace)
     cron = CronService(workspace / "cron/jobs.json")
     try:
+        probe.assert_preserved_canonical(before, before, workspace, restored=True)
+        with pytest.raises(AssertionError, match="missing Heartbeat import receipt"):
+            probe.assert_preserved_canonical(before, before, workspace)
         await import_heartbeat_task(config, history_root / "account/.nanobot/config.json", cron, sessions)
         current = canonical_records(database)
         assert len(current["sessions"]) == len(before["sessions"]) + 1
         probe.assert_preserved_canonical(before, current, workspace)
+        probe.assert_preserved_canonical(current, current, workspace)
         changed_message = deepcopy(current)
         changed_message["messages"][0][2] = '{"role":"user","content":"lost old content"}'
         with pytest.raises(AssertionError):

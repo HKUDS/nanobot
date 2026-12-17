@@ -100,7 +100,7 @@ async def test_cancellation_requires_a_current_user_request(loop, source):
     msg = cancel_message()
     session = await loop.sessions.state.get(msg.session_key)
     if source == "automation":
-        msg.metadata = {"_cron_trigger": {"job_id": "job"}}
+        msg.metadata = {"_local_trigger": {"trigger_id": "trigger"}}
     elif source == "continuation":
         msg.metadata = {"_internal_continuation": True}
     else:

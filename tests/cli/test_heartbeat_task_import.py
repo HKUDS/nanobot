@@ -206,9 +206,6 @@ async def test_failed_commit_is_retryable_without_duplicate_jobs_or_topics(works
     with pytest.raises(OSError, match="disk unavailable"):
         await import_heartbeat_task(config, path, cron, sessions)
     topic, = await sessions.state.list_sessions()
-    if not after_replace:
-        # Earlier imports could leave a topic without a WebUI marker before the job commit.
-        await sessions.state.open_with_metadata(topic["key"], {}, remove=("webui",))
     restarted = service(config)
     await import_heartbeat_task(config, path, restarted, sessions)
     job, = restarted.list_jobs(include_disabled=True)
@@ -218,7 +215,7 @@ async def test_failed_commit_is_retryable_without_duplicate_jobs_or_topics(works
     assert len(await sessions.state.list_sessions()) == 1
 
 
-@pytest.mark.parametrize("conflict", ["job", "chat", "non_webui"])
+@pytest.mark.parametrize("conflict", ["job", "chat", "non_webui", "unmarked"])
 async def test_import_does_not_overwrite_existing_job_or_chat(workspace, conflict):
     config, path, sessions = workspace
     (config.workspace_path / "HEARTBEAT.md").write_text("- Check CI", encoding="utf-8")
@@ -230,6 +227,8 @@ async def test_import_does_not_overwrite_existing_job_or_chat(workspace, conflic
             "title": "Imported Heartbeat", "webui": False,
             "workspace_scope": {"project_path": str(config.workspace_path.resolve()), "access_mode": "restricted"},
         }
+        if conflict == "unmarked":
+            del metadata["webui"]
         await sessions.state.open_with_metadata(key, metadata)
         before = await sessions.state.read_metadata(key)
         with pytest.raises(ValueError, match="unrelated WebUI chat"):
@@ -318,3 +317,31 @@ async def test_failed_heartbeat_import_does_not_block_cron_and_retries_on_restar
     assert imported.payload.message == "- Retry me" and imported.enabled == enabled
     assert imported.state.run_history[0].run_at_ms == 100
     assert restarted.get_job(other.id).state.last_status == "ok"
+
+
+@pytest.mark.parametrize("key, value", [
+    ("nanobot_gateway__heartbeat__enabled", "off"),
+    ("NANOBOT_GATEWAY__HEARTBEAT", '{"enabled":false}'),
+    ("NANOBOT_GATEWAY", '{"heartbeat":{"enabled":false}}'),
+])
+async def test_import_preserves_nested_environment_opt_out(workspace, monkeypatch, key, value):
+    config, path, sessions = workspace
+    monkeypatch.setenv(key, value)
+    (config.workspace_path / "HEARTBEAT.md").write_text("Check CI", encoding="utf-8")
+    cron = service(config)
+    await import_heartbeat_task(config, path, cron, sessions)
+    job, = cron.list_jobs(include_disabled=True)
+    assert not job.enabled
+
+
+async def test_import_retries_unavailable_link_target(workspace):
+    config, path, sessions = workspace
+    target = config.workspace_path / "checks.md"
+    (config.workspace_path / "HEARTBEAT.md").symlink_to(target)
+    with pytest.raises(FileNotFoundError):
+        await import_heartbeat_task(config, path, service(config), sessions)
+    target.write_text("Check CI", encoding="utf-8")
+    restarted = service(config)
+    await import_heartbeat_task(config, path, restarted, sessions)
+    job, = restarted.list_jobs()
+    assert job.payload.message == "Check CI"

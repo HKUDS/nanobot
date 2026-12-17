@@ -39,11 +39,11 @@ async def test_bound_job_runs_with_its_saved_session_key(tmp_path):
     )
     agent = MagicMock()
     agent.subagents.run_scheduled_task = AsyncMock(return_value=MagicMock(session_key="child", content="Break"))
-    await run_bound_cron_job(job, agent=agent, cron=cron)
+    result = await run_bound_cron_job(job, agent=agent, cron=cron)
     child = agent.subagents.run_scheduled_task.await_args.kwargs
     assert child["parent_key"] == "unified:default"
     assert child["origin"] == ("telegram", "old", {})
-    agent.submit_automation_turn.assert_not_called()
+    assert result.response == "Break" and child["run_id"] == result.run_id
 
 
 @pytest.mark.asyncio
@@ -283,6 +283,9 @@ async def test_background_cron_only_reports_actionable_owned_results(tmp_path, c
     provider.chat_stream_with_retry = reply
     agent = make_agent_loop(bus=bus, provider=provider, workspace=workspace, model="test-model",
                             session_manager=sessions, tools_config=Config().tools, cron_service=cron)
+    # A scheduled result isn't a tool return. Its tail must reach both history and the report.
+    if case == "queued":
+        agent.subagents.settings_store.update(max_tool_result_chars=10)
     before = (await sessions.state.read_replay(parent)).messages
     run = asyncio.create_task(run_bound_cron_job(job, agent=agent, cron=cron))
     try:

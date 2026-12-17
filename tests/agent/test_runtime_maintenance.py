@@ -40,9 +40,7 @@ async def _make_agent(loop_factory):
 
 def message(content="hello", *, kind=None):
     metadata = {}
-    if kind == "cron":
-        metadata = {"_cron_trigger": {"job_id": "job", "run_id": "run"}}
-    elif kind == "trigger":
+    if kind == "trigger":
         metadata = {"_local_trigger": {"trigger_id": "trigger", "delivery_id": "delivery"}}
     return InboundMessage("cli", "user", "direct", content, metadata=metadata)
 
@@ -65,9 +63,8 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
                     await agent.process_direct("not accepted")
                 with pytest.raises(RuntimeMaintenanceError):
                     await agent.discard_session("cli:direct")
-                for kind in ("cron", "trigger"):
-                    with pytest.raises(RuntimeMaintenanceError):
-                        await agent.submit_automation_turn(message(kind=kind))
+                with pytest.raises(RuntimeMaintenanceError):
+                    await agent.submit_automation_turn(message(kind="trigger"))
                 with pytest.raises(RuntimeMaintenanceError):
                     agent.schedule_background(background)
                 assert inspect.getcoroutinestate(background) == inspect.CORO_CLOSED

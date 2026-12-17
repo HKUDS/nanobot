@@ -149,7 +149,7 @@ class CronJob:
         kwargs["schedule"] = CronSchedule(
             **cast(dict[str, Any], kwargs.get("schedule", {"kind": "every"}))
         )
-        kwargs["payload"] = CronPayload.from_store_dict(kwargs.get("payload", {}))
+        kwargs["payload"] = CronPayload(**cast(dict[str, Any], kwargs.get("payload", {})))
         kwargs["state"] = CronJobState(**state_kwargs)
         return cls(**cast(Any, kwargs))
 
