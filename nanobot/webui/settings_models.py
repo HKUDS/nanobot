@@ -1079,13 +1079,7 @@ def _legacy_model_configuration_migratable(
     config: Config,
     oauth_status: OAuthStatusReader,
 ) -> bool:
-    """Return whether the implicit default represents usable legacy configuration.
-
-    A pristine config still carries schema defaults for backwards compatibility.
-    Those defaults are not user configuration and must not be materialized as a
-    preset. Inline fallbacks, or a default whose matching provider is configured,
-    are evidence that there is real legacy state to preserve.
-    """
+    """Preserve fallback chains and configured, non-default model settings."""
     _, editable = _model_call_order_state(config)
     if editable:
         return False
@@ -1093,6 +1087,9 @@ def _legacy_model_configuration_migratable(
     defaults = config.agents.defaults
     if defaults.fallback_models:
         return True
+    # Adding a provider key alone does not make the built-in model a user choice.
+    if not defaults.model_dump(include=set(ModelPresetConfig.model_fields), exclude_defaults=True):
+        return False
 
     provider_name = defaults.provider
     if provider_name == "auto":

@@ -147,18 +147,17 @@ export function useModelSettingsActions({
   };
 
   const showPresetNameConflict = () => {
-    setModelPresetNameError(
-      t("settings.models.presetNameDuplicate", {
-        defaultValue: "A preset with this name already exists.",
-      }),
-    );
+    setModelPresetNameError(t("settings.models.presetNameDuplicate"));
     setError(null);
   };
 
   const handlePresetSaveError = (reason: unknown) => {
     if (reason instanceof ApiError && reason.status === 409) {
-      showPresetNameConflict();
-      return;
+      if (reason.message === "configuration already exists") return showPresetNameConflict();
+      if (showToast && reason.message === "convert the existing model configuration to presets first") {
+        showToast({ tone: "error", message: t("settings.models.convertHelp") });
+        return;
+      }
     }
     setError((reason as Error).message);
   };
@@ -190,16 +189,7 @@ export function useModelSettingsActions({
       const name = form.modelPreset.trim();
       const provider = form.provider.trim();
       const model = form.model.trim();
-      if (
-        !name ||
-        !provider ||
-        !model ||
-        form.maxTokens <= 0 ||
-        form.temperature < 0 ||
-        form.temperature > 2
-      ) {
-        return false;
-      }
+      if (!name || !provider || !model) return false;
       if (presetNameConflict(name)) {
         showPresetNameConflict();
         return false;

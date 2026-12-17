@@ -483,6 +483,28 @@ def test_legacy_shengsuanyun_keeps_custom_route_and_settings(tmp_path: Path) -> 
         assert row["label"] == "My private router"
 
 
+@pytest.mark.parametrize("provider, model", [
+    ("openai", "openai/gpt-4o-mini"),
+    ("anthropic", "claude-sonnet-4-5"),
+])
+def test_first_preset_becomes_primary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str, model: str,
+) -> None:
+    config = Config()
+    config.agents.defaults.bot_name = "Desk"
+    getattr(config.providers, provider).api_key = "sk-test"
+    path = _use_config(tmp_path, monkeypatch, "first_append", config)
+    assert settings_payload()["model_configuration_migratable"] is False
+    result = create_model_configuration(
+        {"name": ["Writer"], "provider": [provider], "model": [model], "append_to_order": ["true"]},
+        config_path=path,
+    )
+    assert result["model_call_order"] == ["Writer"]
+    saved = load_config(path)
+    assert saved.agents.defaults.model_preset == "Writer"
+    assert saved.agents.defaults.fallback_models == []
+
+
 def test_create_model_configuration_naming_and_append_semantics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -516,25 +538,6 @@ def test_create_model_configuration_naming_and_append_semantics(
         assert updated["model_call_order"] == ["primary", "Writer"]
         assert "usage" not in updated
 
-    # Create-and-append first preset becomes primary once
-    with monkeypatch.context() as mp:
-        config = Config()
-        config.providers.openai.api_key = "sk-test"
-        config_path = _use_config(tmp_path, mp, "first_append", config)
-        result = create_model_configuration(
-            {
-                "name": ["Writer"],
-                "provider": ["openai"],
-                "model": ["openai/gpt-4o-mini"],
-                "append_to_order": ["true"],
-            },
-            config_path=config_path,
-        )
-        assert result["model_call_order"] == ["Writer"]
-        saved = load_config(config_path)
-        assert saved.agents.defaults.model_preset == "Writer"
-        assert saved.agents.defaults.fallback_models == []
-
     # Create-and-append does not persist when legacy order needs migration
     with monkeypatch.context() as mp:
         config = Config()
@@ -543,7 +546,7 @@ def test_create_model_configuration_naming_and_append_semantics(
         config.agents.defaults.provider = "openai"
         config_path = _use_config(tmp_path, mp, "legacy_append_reject", config)
         before = config_path.read_bytes()
-        with pytest.raises(WebUISettingsError, match="convert"):
+        with pytest.raises(WebUISettingsError) as migration:
             create_model_configuration(
                 {
                     "name": ["Writer"],
@@ -553,6 +556,8 @@ def test_create_model_configuration_naming_and_append_semantics(
                 },
                 config_path=config_path,
             )
+        assert migration.value.status == 409
+        assert str(migration.value) == "convert the existing model configuration to presets first"
         assert config_path.read_bytes() == before
 
     # Creating a preset when legacy default is configured leaves call order unchanged + duplicate 409
@@ -589,6 +594,7 @@ def test_create_model_configuration_naming_and_append_semantics(
                 }
             )
         assert duplicate.value.status == 409
+        assert str(duplicate.value) == "configuration already exists"
 
     # First configuration replaces unused schema default
     with monkeypatch.context() as mp:
@@ -844,6 +850,7 @@ def test_update_and_delete_model_configuration_lifecycle(
         with pytest.raises(WebUISettingsError) as duplicate:
             update_model_configuration({"name": ["openai"], "new_name": ["codex"]})
         assert duplicate.value.status == 409
+        assert str(duplicate.value) == "configuration already exists"
         assert set(load_config(config_path).model_presets) == {"openai", "Codex"}
 
     # Roll back session renames when config save fails
@@ -940,6 +947,14 @@ def test_model_call_order_and_legacy_migration(
         saved = load_config(config_path)
         assert saved.agents.defaults.model_preset is None
         assert saved.agents.defaults.model == "openai/gpt-4o"
+
+    # A custom generation setting is a real choice, even with the built-in model.
+    with monkeypatch.context() as mp:
+        config = Config()
+        config.providers.anthropic.api_key = "sk-test"
+        config.agents.defaults.temperature = 0.6
+        _use_config(tmp_path, mp, "custom_temperature", config)
+        assert settings_payload()["model_configuration_migratable"] is True
 
     # Schema default is not exposed or materialized as legacy configuration
     with monkeypatch.context() as mp:
