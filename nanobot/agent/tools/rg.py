@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from typing import Any, cast
+from typing import Any
 
 from nanobot.agent.tools.base import ToolResult
 from nanobot.agent.tools.context import ToolContext
@@ -30,29 +30,16 @@ class RgTool(ExecTool):
     def description(self) -> str:
         return (
             "Search file contents and discover files with ripgrep. "
-            "Accepts native rg arguments as an array of strings."
+            "Pass native rg arguments as an array of strings. Use exec for custom programs or config files."
         )
 
     @property
-    def exclusive(self) -> bool:
-        # Unlike arbitrary shell commands, only some rg invocations need to run alone.
-        return False
-
-    def is_plain_search(self, args: object) -> bool:
-        if not isinstance(args, list) or not args:
-            return False
-        # Config files can supply the same external helpers as explicit flags.
-        if any(key.upper() == "RIPGREP_CONFIG_PATH" for key in self.allowed_env_keys):
-            return False
-        for arg in cast(list[object], args):
-            if not isinstance(arg, str):
-                return False
-            if arg.startswith("--"):
-                if arg.partition("=")[0] in ("--pre", "--hostname-bin", "--search-zip"):
-                    return False
-            elif arg.startswith("-") and "z" in arg:  # Includes clustered flags like -inz.
-                return False
+    def read_only(self) -> bool:
         return True
+
+    @property
+    def exclusive(self) -> bool:
+        return False
 
     @property
     def parameters(self) -> dict[str, Any]:
@@ -70,6 +57,8 @@ class RgTool(ExecTool):
     async def execute(self, args: list[str], **kwargs: Any) -> str:
         if not args:
             return ToolResult.error("Error: Provide rg arguments, such as --help or --files.")
+        if any(arg.partition("=")[0] in ("--pre", "--hostname-bin") for arg in args):
+            return ToolResult.error("Error: Use exec for rg with --pre or --hostname-bin.")
         for name in ("command", "cmd", "shell", "login"):
             kwargs.pop(name, None)
-        return await super().execute(command=["rg", *args], **kwargs)
+        return await super().execute(command=["rg", "--no-config", *args], **kwargs)

@@ -144,7 +144,7 @@ class ToolRegistry:
         if isinstance(tool, ContextAware) and (ctx := current_request_context()) is not None:
             tool.set_context(ctx)
 
-        params = self.coerce_params(tool, params)
+        params = self._coerce_params(tool, params)
         if not isinstance(params, dict):
             return tool, params, (
                 ToolResult.error(
@@ -184,7 +184,7 @@ class ToolRegistry:
         return parsed
 
     @classmethod
-    def coerce_params(cls, tool: Tool, params: Any) -> Any:
+    def _coerce_params(cls, tool: Tool, params: Any) -> Any:
         params = cls._coerce_argument_value(params)
         return cls._unwrap_arguments_payload(tool, params)
 

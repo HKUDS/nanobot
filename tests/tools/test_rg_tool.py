@@ -92,19 +92,14 @@ def test_loader_search_backend_selection_and_fallbacks(tmp_path, monkeypatch):
         ])
 
 
-def test_rg_only_batches_searches_without_external_helpers():
-    tool = RgTool()
-    assert ExecTool().exclusive and not tool.exclusive
-    assert tool.is_plain_search(["-nF", "-g", "*.py", "needle", "."])
-    assert tool.is_plain_search(["--files", "--hidden"])
-    for args in (
-        ["--pre", "filter", "needle"], ["--pre=filter", "needle"],
-        ["--hostname-bin=host", "needle"], ["--search-zip", "needle"], ["-inz", "needle"],
-        [], [1], "--files", None,
-    ):
-        assert not tool.is_plain_search(args), args
-    configured = RgTool(allowed_env_keys=["RIPGREP_CONFIG_PATH"])
-    assert not configured.is_plain_search(["needle"])
+async def test_rg_rejects_custom_programs_before_launch(monkeypatch):
+    launch = AsyncMock(return_value="unexpected launch")
+    monkeypatch.setattr(ExecTool, "execute", launch)
+    for flag in ("--pre", "--hostname-bin"):
+        for args in ([flag, "helper", "needle"], [f"{flag}=helper", "needle"]):
+            result = await RgTool().execute(args=args)
+            assert result.is_error and "exec" in result
+    launch.assert_not_awaited()
 
 
 async def test_rg_schema_argument_forwarding_and_workspace_policy(tmp_path, monkeypatch):
@@ -127,10 +122,11 @@ async def test_rg_schema_argument_forwarding_and_workspace_policy(tmp_path, monk
         )
         assert result == "native output"
         execute.assert_awaited_once_with(
-            command=["rg", *arguments], working_dir="project", timeout=12,
+            command=["rg", "--no-config", *arguments], working_dir="project", timeout=12,
             yield_time_ms=25, max_output_chars=1500,
         )
-        assert RgTool().read_only is False
+        assert RgTool().read_only and RgTool().concurrency_safe
+        assert not ExecTool().concurrency_safe
 
     # Workspace restriction policy rejects directories outside the configured workspace.
     ws_dir = tmp_path / "workspace"
@@ -153,6 +149,11 @@ async def test_native_rg_search_sessions_and_configured_path(tmp_path, monkeypat
     assert "2:needle" in result
     assert "before" in result and "after" in result
     assert "Exit code: 0" in result
+    config = tmp_path / "rg.conf"
+    config.write_text("--pre=nonexistent-filter\n", encoding="utf-8")
+    monkeypatch.setenv("RIPGREP_CONFIG_PATH", str(config))
+    configured = RgTool(working_dir=str(search_dir), allowed_env_keys=["RIPGREP_CONFIG_PATH"])
+    assert "2:needle" in await configured.execute(args=["-n", "needle", "."])
     files = await search_tool.execute(args=["--files", "-g", "*.py", "."])
     assert "source.py" in files
     absent = await search_tool.execute(args=["absent", "."])
