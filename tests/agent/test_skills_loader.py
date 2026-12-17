@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -540,3 +543,128 @@ def test_skill_metadata_yaml_descriptions_types_and_null_requirements(tmp_path: 
         "missing_bins": [],
         "missing_env": [],
     }
+
+
+def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace, builtin = _make_dirs(tmp_path / "cached")
+    shared = paths.get_shared_skills_dir()
+    skills = workspace / "skills"
+    alpha = _write_skill(skills, "alpha", metadata_json={"always": True}, body="Alpha v1")
+    beta = _write_skill(skills, "beta", metadata_json={"requires": {"bins": ["cached-cli"]}}, body="Beta v1")
+    shared_skill = shared / "shared-one" / "SKILL.md"
+    shared_skill.parent.mkdir(parents=True)
+    shared_skill.write_text(
+        "---\nname: shared-one\ndescription: Shared v1\n---\nShared body",
+        encoding="utf-8",
+    )
+
+    builder = ContextBuilder(workspace)
+    builder.skills = SkillsLoader(workspace, builtin_skills_dir=builtin)
+    tracked = {alpha, beta, shared_skill, shared_skill.resolve()}
+    reads: list[Path] = []
+    parses: list[str] = []
+    which_calls: list[str] = []
+    resolves: list[Path] = []
+    cli_available = False
+    now = 1000.0
+
+    original_read = Path.read_text
+    original_parse = agent_skills.parse_skill_metadata
+    original_resolve = Path.resolve
+
+    def counted_read(path: Path, *args, **kwargs) -> str:
+        if path in tracked:
+            reads.append(path)
+        return original_read(path, *args, **kwargs)
+
+    def counted_parse(content: str):
+        parses.append(content)
+        return original_parse(content)
+
+    def counted_resolve(path: Path, *args, **kwargs) -> Path:
+        if path in tracked:
+            resolves.append(path)
+        return original_resolve(path, *args, **kwargs)
+
+    def fake_which(command: str) -> str | None:
+        which_calls.append(command)
+        return "/fake/cached-cli" if (cli_available and command == "cached-cli") else None
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "read_text", counted_read)
+        mp.setattr(agent_skills, "parse_skill_metadata", counted_parse)
+        mp.setattr(Path, "resolve", counted_resolve)
+        mp.setattr("nanobot.agent.skills.shutil.which", fake_which)
+        mp.setattr("nanobot.agent.skills.time.monotonic", lambda: now)
+
+        # 5 repeated turns reuse cached reads, YAML parses, resolves, and shutil.which (5 -> 1).
+        prompts = [
+            builder.build_messages([], "ping", channel="websocket")[0]["content"]
+            for _ in range(5)
+        ]
+        assert all("Alpha v1" in p and "Shared v1" in p and "**beta**" not in p for p in prompts)
+        assert len(reads) == 3
+        assert len(parses) == 3
+        assert which_calls == ["cached-cli"]
+        assert len(resolves) == 3
+
+        # Modifying one SKILL.md refreshes only that file without re-reading/re-parsing unchanged skills.
+        reads.clear()
+        parses.clear()
+        which_calls.clear()
+        alpha.write_text(
+            original_read(alpha).replace("Alpha v1", "Alpha v2 updated"),
+            encoding="utf-8",
+        )
+        updated_prompt = builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        assert "Alpha v2 updated" in updated_prompt and "Alpha v1" not in updated_prompt
+        assert reads == [alpha]
+        assert len(parses) == 1
+        assert which_calls == []
+
+        # Adding and removing a SKILL.md immediately updates discovered skills.
+        gamma = _write_skill(skills, "gamma", body="Gamma instructions")
+        added_prompt = builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        assert "**gamma**" in added_prompt
+        shutil.rmtree(gamma.parent)
+        removed_prompt = builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        assert "**gamma**" not in removed_prompt
+
+        # Changing PATH immediately invalidates the binary availability cache.
+        cli_available = True
+        which_calls.clear()
+        mp.setenv("PATH", os.environ.get("PATH", "") + os.pathsep + str(tmp_path / "extra-bin"))
+        path_updated_prompt = builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        assert "**beta**" in path_updated_prompt
+        assert which_calls == ["cached-cli"]
+        # Subsequent turn with the new PATH hits cache.
+        which_calls.clear()
+        assert "**beta**" in builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        assert which_calls == []
+
+        # Binary availability stays cached within TTL and refreshes immediately after TTL expiry.
+        cli_available = False
+        now += agent_skills._BINARY_CACHE_TTL_SECONDS / 2
+        assert "**beta**" in builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        assert which_calls == []
+        now += agent_skills._BINARY_CACHE_TTL_SECONDS
+        expired_prompt = builder.build_messages([], "ping", channel="websocket")[0]["content"]
+        assert "**beta**" not in expired_prompt
+        assert which_calls == ["cached-cli"]
+
+        # Concurrent reads across threads return consistent snapshots safely.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            summaries = list(pool.map(lambda _: builder.skills.build_skills_summary(), range(12)))
+        assert all("Shared v1" in s and "**beta**" not in s for s in summaries)
+
+        # Explicit cache clear forces fresh reads and binary checks on the next turn.
+        reads.clear()
+        parses.clear()
+        which_calls.clear()
+        SkillsLoader.clear_caches()
+        builder.build_messages([], "ping", channel="websocket")
+        assert len(reads) == 3
+        assert len(parses) == 3
+        assert which_calls == ["cached-cli"]
