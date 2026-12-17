@@ -94,6 +94,24 @@ type ChannelConfigOption = {
   label: string;
 };
 
+export function channelFieldInputType(
+  field: string,
+  kind: string,
+): ChannelConfigField["inputType"] {
+  if (kind === "int" || kind === "float") return "number";
+  if (kind !== "string") return undefined;
+  const normalized = field.toLowerCase();
+  if (normalized === "url" || normalized.endsWith("url")) return "url";
+  if (
+    (normalized.includes("email") && !normalized.includes("mailbox"))
+    || normalized.endsWith("address")
+  ) {
+    return "email";
+  }
+  if (normalized.includes("phone")) return "tel";
+  return undefined;
+}
+
 const NANOBOT_DOCS_URL = "https://nanobot.wiki/docs/latest";
 const CHAT_APPS_DOCS_URL = `${NANOBOT_DOCS_URL}/getting-started/chat-apps`;
 

@@ -1,7 +1,6 @@
 import { channelFieldMessageKey } from "@/channel-plugins/i18n";
 import { channelLocaleMessages } from "@/channel-plugins/locale-registry";
-import type { ChannelConfigField } from "@/channel-plugins/catalog";
-import { channelFieldInputType } from "@/components/settings/channels/ChannelIdentity";
+import { channelFieldInputType, type ChannelConfigField } from "@/channel-plugins/catalog";
 import { normalizeLocale } from "@/i18n/config";
 import type { ChannelConnectPayload, ChannelSetupContractField, NanobotFeatureInfo } from "@/lib/types";
 

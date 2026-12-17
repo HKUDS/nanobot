@@ -11,11 +11,13 @@ import {
   channelUiOwner,
   channelUiPresentation,
 } from "@/channel-plugins/registry";
-import type {
-  ChannelConfigField,
-  ChannelFieldPresentation,
-  ChannelSetupPresentation,
+import {
+  channelFieldInputType,
+  type ChannelConfigField,
+  type ChannelFieldPresentation,
+  type ChannelSetupPresentation,
 } from "@/channel-plugins/catalog";
+export { channelFieldInputType } from "@/channel-plugins/catalog";
 import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { normalizeLocale } from "@/i18n/config";
@@ -142,24 +144,6 @@ export function channelSetup(
     fields: fields.length ? fields : undefined,
     manualFields: manual.length ? manual : undefined,
   };
-}
-
-export function channelFieldInputType(
-  field: string,
-  kind: string,
-): ChannelConfigField["inputType"] {
-  if (kind === "int" || kind === "float") return "number";
-  if (kind !== "string") return undefined;
-  const normalized = field.toLowerCase();
-  if (normalized === "url" || normalized.endsWith("url")) return "url";
-  if (
-    (normalized.includes("email") && !normalized.includes("mailbox"))
-    || normalized.endsWith("address")
-  ) {
-    return "email";
-  }
-  if (normalized.includes("phone")) return "tel";
-  return undefined;
 }
 
 function fieldLabel(value: string): string {
