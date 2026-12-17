@@ -47,8 +47,9 @@ describe("Context inspector", () => {
     const user = userEvent.setup();
     render(<ContextInspector context={null} rounds={[]} snapshots={snapshots} onOpenFile={open} />);
 
-    // Token breakdown opens on focus and click/tap (not hover-only).
+    // Token breakdown opens on focus and click/tap (not hover-only) while keeping progressbar outside the button.
     const meter = screen.getByRole("button", { name: "Open context usage" });
+    expect(screen.getByRole("progressbar").closest("button")).toBeNull();
     act(() => meter.focus());
     expect(screen.getByText("2k / 10k")).toBeVisible();
     await user.click(meter);

@@ -1816,11 +1816,11 @@ function ThreadShellContent({
               {opening && connectionOffline && (
                 <PersistentToast tone="info" message={t("thread.composer.waitingForConnection")} />
               )}
-              {historyError && !initialHistoryLoading && (session || openingHistoryKey) && (
+              {initialHistoryFailed && (
                 <PersistentToast
                   tone="error"
                   message={t("thread.history.loadFailed")}
-                  detail={historyError}
+                  detail={historyError ?? undefined}
                   action={{ label: t("common.retry"), run: refreshHistory }}
                 />
               )}

@@ -97,7 +97,11 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
       }
     }}>
       <PopoverAnchor asChild>
-        <div className="relative flex min-w-0 flex-1">
+        <div
+          onPointerEnter={(event) => { if (event.pointerType !== "touch") setMeterHover(true); }}
+          onPointerLeave={() => setMeterHover(false)}
+          className={cn(surface, "relative flex h-14 min-w-0 flex-1 items-center gap-4 px-4")}
+        >
           <button
             ref={meterButtonRef}
             type="button"
@@ -106,8 +110,6 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
             aria-expanded={hasBreakdown ? breakdownVisible : undefined}
             aria-haspopup={hasBreakdown ? "dialog" : undefined}
             onClick={() => { if (hasBreakdown) setMeterOpen((open) => !open); }}
-            onPointerEnter={(event) => { if (event.pointerType !== "touch") setMeterHover(true); }}
-            onPointerLeave={() => setMeterHover(false)}
             onFocus={(event) => { if (!hasTouchFocusIntent(event.currentTarget.ownerDocument)) setMeterFocus(true); }}
             onBlur={() => setMeterFocus(false)}
             onKeyDown={(event) => {
@@ -120,27 +122,25 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
               }
             }}
             className={cn(
-              surface,
-              "relative flex h-14 min-w-0 flex-1 items-center gap-4 px-4 text-left",
+              "absolute inset-0 rounded-[inherit]",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               hasBreakdown ? "cursor-pointer" : "cursor-default",
             )}
-          >
-            <span className="flex h-11 flex-1 items-center">
-              <span role="progressbar" aria-label={t("thread.composer.context.contextTitle")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used === null ? undefined : Math.round(used)} className="relative block h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <span className="absolute inset-0 origin-left rounded-full bg-muted-foreground/45 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${(used ?? 0) / 100})` }} />
-                <span className="absolute inset-0 origin-left rounded-full bg-orange-500 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${cachedWidth / 100})` }} />
-              </span>
-            </span>
-            <span className="text-sm tabular-nums">
-              {used === null ? "-" : (
-                <RollingNumber
-                  value={`${estimated ? "≈" : ""}${Math.round(used)}%`}
-                  numericValue={Math.round(used)}
-                />
-              )}
-            </span>
-          </button>
+          />
+          <div className="pointer-events-none flex h-11 flex-1 items-center">
+            <div role="progressbar" aria-label={t("thread.composer.context.contextTitle")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used === null ? undefined : Math.round(used)} className="relative h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <span className="absolute inset-0 origin-left rounded-full bg-muted-foreground/45 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${(used ?? 0) / 100})` }} />
+              <span className="absolute inset-0 origin-left rounded-full bg-orange-500 transition-transform [transition-duration:250ms] [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${cachedWidth / 100})` }} />
+            </div>
+          </div>
+          <span className="pointer-events-none text-sm tabular-nums">
+            {used === null ? "-" : (
+              <RollingNumber
+                value={`${estimated ? "≈" : ""}${Math.round(used)}%`}
+                numericValue={Math.round(used)}
+              />
+            )}
+          </span>
           <AnimatePresence>
             {!meterOpen && breakdownVisible ? (
               <motion.div

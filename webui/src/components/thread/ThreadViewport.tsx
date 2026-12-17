@@ -1437,7 +1437,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const navigationStatus = navigation?.operation !== "older"
     && Boolean(navigation?.loading || (navigation?.operation !== "search" && navigation?.error));
   const showInitialHistoryStatus = !navigationStatus && historyUnknown && hasMessages && conversationReady
-    && atHistoryTop && Boolean(initialLoading || (!toastViewport && initialError));
+    && atHistoryTop && Boolean(initialLoading || initialError);
   const showHistoryStatus = !historyUnknown && !historySlotCompleted && !navigationStatus && messages.length > 0 && conversationReady
     && (atHistoryTop && (!historyExhausted || showHistoryExhausted) || historyPhase !== "hidden" || loadingOlder);
   const detachedAtTail = Boolean(historyWindow && !historyWindow.hasMoreAfter);
@@ -1607,7 +1607,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         </div>
         {!retainedHistorySlotKey ? historyStatus : null}
         {showInitialHistoryStatus ? <ThreadHistoryStatus loading={initialLoading}
-          error={toastViewport ? null : initialError} floating onRetry={() => onRetryInitial?.()} /> : null}
+          error={initialError} floating onRetry={() => onRetryInitial?.()} /> : null}
         {navigationStatus && navigation ? <ThreadHistoryStatus
           loading={navigation.loading}
           error={navigation.error}
