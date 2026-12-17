@@ -84,14 +84,24 @@
     word-wrap: break-word;
   }
 
+  .markdown-content :not(.katex-display) > .katex {
+    display: inline-block;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    vertical-align: text-bottom;
+    -webkit-overflow-scrolling: touch;
+  }
+
   .markdown-content > p code.markdown-inline-code,
-  .markdown-content > p code.markdown-wide-inline-code {
+  .markdown-content code.markdown-wide-inline-code {
     white-space: break-spaces;
   }
 
-  .markdown-content > p code.markdown-wide-inline-code {
+  .markdown-content code.markdown-wide-inline-code {
     display: inline;
     overflow: visible;
+    overflow-wrap: anywhere;
   }
 
   .markdown-content pre,

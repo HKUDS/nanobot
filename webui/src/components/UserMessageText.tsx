@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { OPEN_IMAGE_REFERENCE_EVENT } from "@/components/ImageGallery";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { WebLink } from "@/components/WebLink";
 import { userWebLinkRanges } from "@/lib/user-web-links";
@@ -26,7 +27,17 @@ export function UserMessageText({ text, attachments = [], ...mentions }: Props &
     ? <HoverHint key={i} content={ref.label}>
         <button type="button" aria-label={ref.label} aria-controls={ref.target}
           className="select-text rounded-sm bg-muted/70 px-0.5 underline decoration-dotted underline-offset-2 focus-visible:outline"
-          onClick={() => document.getElementById(ref.target)?.focus()}>{ref.name}</button>
+          onClick={(event) => {
+            const target = document.getElementById(ref.target);
+            if (!target) return;
+            const openEvent = new CustomEvent(OPEN_IMAGE_REFERENCE_EVENT, {
+              cancelable: true,
+              detail: { opener: event.currentTarget },
+            });
+            if (target.dispatchEvent(openEvent)) {
+              target.focus();
+            }
+          }}>{ref.name}</button>
       </HoverHint>
     : <MentionedText key={i} text={part} {...mentions} />);
 }

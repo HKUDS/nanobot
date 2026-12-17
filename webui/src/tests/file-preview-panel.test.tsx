@@ -356,4 +356,33 @@ describe("FilePreviewPanel", () => {
     expect(open).toHaveBeenCalledWith("/workspace/reports/../notes one.md");
     expect(fetchFilePreview).toHaveBeenCalledTimes(1);
   });
+
+  it("renders alert semantics with a working Retry action on preview load failure and constrains tall images within viewport height", async () => {
+    vi.mocked(fetchFilePreview)
+      .mockRejectedValueOnce(new Error("Temporary failure"))
+      .mockResolvedValueOnce({
+        kind: "image",
+        path: "/workspace/tall.png",
+        display_path: "tall.png",
+        project_path: "/workspace",
+        size: 1024,
+        mime_type: "image/png",
+        data_url: "data:image/png;base64,tall",
+      });
+
+    render(<FilePreviewPanel sessionKey="a" path="tall.png" token="test" />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not preview this file.");
+
+    const retryButton = screen.getByRole("button", { name: "Retry" });
+    fireEvent.click(retryButton);
+
+    const img = await screen.findByRole("img", { name: "tall.png" });
+    expect(fetchFilePreview).toHaveBeenCalledTimes(2);
+    expect(img).toHaveClass("max-h-full", "max-w-full", "object-contain");
+    const triggerButton = img.closest("button");
+    expect(triggerButton).toHaveClass("h-full", "max-h-full", "max-w-full");
+    const scroller = screen.getByTestId("file-preview-panel").querySelector("[data-file-preview-scroll]");
+    expect(scroller?.firstElementChild).toHaveClass("flex", "h-full", "min-h-full", "flex-col");
+  });
 });

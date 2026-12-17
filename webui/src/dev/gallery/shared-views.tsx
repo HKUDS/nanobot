@@ -83,9 +83,9 @@ function FilesPreview() {
   const [display, setDisplay] = useState<"summary" | "diff" | "collapsed_diff">("diff");
   const [opened, setOpened] = useState("");
   const diffs = {
-    create: '@@ -0,0 +1 @@\n+export const greeting = "Hello, Nanobot";\n',
-    edit: '@@ -1,2 +1,2 @@\n-export const greeting = "Hello";\n+export const greeting = "Hello, Nanobot";\n export const ready = true;\n',
-    delete: '@@ -1 +0,0 @@\n-export const greeting = "Hello";\n',
+    create: '--- /dev/null\n+++ b/src/greeting.ts\n@@ -0,0 +1 @@\n+export const greeting = "Hello, Nanobot";\n',
+    edit: '--- a/src/greeting.ts\n+++ b/src/greeting.ts\n@@ -1,2 +1,2 @@\n-export const greeting = "Hello";\n+export const greeting = "Hello, Nanobot";\n export const ready = true;\n',
+    delete: '--- a/src/greeting.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const greeting = "Hello";\n',
   };
   const edit: FileEditSummary = {
     key: "example-edit", path: "src/greeting.ts", added: operation === "delete" ? 0 : 1, deleted: operation === "create" ? 0 : 1, approximate: false, binary: false,
