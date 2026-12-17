@@ -8,7 +8,7 @@ import { CodeRow } from "@/components/CodeRow";
 import { StreamingPlainText } from "@/components/StreamingBlurText";
 
 import { useThemeValue } from "@/hooks/useTheme";
-import { hasAnsi, parseAnsiSegments, stripAnsi } from "@/lib/ansi";
+import { hasAnsi, parseAnsiLines, parseAnsiSegments, stripAnsi, type AnsiSegment } from "@/lib/ansi";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { normalizeCodeLanguage } from "@/lib/code-language";
 import { discardCodeHighlight } from "@/lib/code-highlight-cache";
@@ -70,12 +70,17 @@ function renderPlainText(value: string): ReactNode {
   return value;
 }
 
-function renderAnsiText(value: string, theme: "light" | "dark"): ReactNode {
-  return parseAnsiSegments(value, theme).map((segment, index) => (
+function renderAnsiSegments(segments: AnsiSegment[]): ReactNode {
+  if (!segments.length) return "";
+  return segments.map((segment, index) => (
     <span key={index} style={segment.style}>
       {segment.text}
     </span>
   ));
+}
+
+function renderAnsiText(value: string, theme: "light" | "dark"): ReactNode {
+  return renderAnsiSegments(parseAnsiSegments(value, theme));
 }
 
 function CodeTextBlock({
@@ -86,6 +91,7 @@ function CodeTextBlock({
   testId,
   className,
   renderText = renderPlainText,
+  renderLines,
   streamLines = false,
   compact = false,
 }: {
@@ -96,11 +102,13 @@ function CodeTextBlock({
   testId: string;
   className?: string;
   renderText?: (value: string) => ReactNode;
+  renderLines?: (value: string) => ReactNode[];
   streamLines?: boolean;
   compact?: boolean;
 }) {
   // Keep the first animated row mounted when the second line adds the gutter.
   const lines = showLineNumbers || streamLines ? code.split("\n") : null;
+  const renderedLines = lines && !compact && renderLines ? renderLines(code) : null;
   return <>
     <pre
       className={cn(
@@ -121,6 +129,12 @@ function CodeTextBlock({
               style={{ minWidth: `calc(${String(lines.length).length}ch + 1.15rem)` }}>{lines.map((_, index) => index + 1).join("\n")}</span>
             <span>{renderText(code)}</span>
           </span>
+        ) : renderedLines ? (
+          renderedLines.map((line, index) => (
+            <CodeRow key={index} lineNumber={showLineNumbers ? index + 1 : undefined} animate={streamLines}>
+              {line}
+            </CodeRow>
+          ))
         ) : lines ? (
           lines.map((line, index) => (
             <CodeRow key={index} lineNumber={showLineNumbers ? index + 1 : undefined} animate={streamLines}>
@@ -236,8 +250,10 @@ export const CodeBlock = memo(function CodeBlock({
           code={code}
           chrome={chrome}
           showLineNumbers={showLineNumbers}
+          wrapLongLines={wrapLongLines}
           testId="ansi-code"
           renderText={(value) => renderAnsiText(value, isDark ? "dark" : "light")}
+          renderLines={(value) => parseAnsiLines(value, isDark ? "dark" : "light").map(renderAnsiSegments)}
           compact={useViewportHighlight}
         />
       ) : highlight && withinHighlightBudget && (!deferHighlight || highlightedSource === code) ? (
@@ -261,7 +277,7 @@ export const CodeBlock = memo(function CodeBlock({
         />
       ) : null}
       {hasActions ? (
-        <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1">
+        <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 rounded-full bg-secondary/95 backdrop-blur-sm">
           {copyAdjacentAction}
           {showCopyButton ? (
             <button

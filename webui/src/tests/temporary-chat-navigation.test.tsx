@@ -461,7 +461,7 @@ describe("temporary chat navigation", () => {
     vi.spyOn(resizePanel.parentElement!, "getBoundingClientRect")
       .mockReturnValue(DOMRect.fromRect({ width: 1_200 }));
     fireEvent(window, new Event("resize"));
-    const handle = screen.getByRole("button", { name: "Resize file preview" });
+    const handle = screen.getByRole("separator", { name: "Resize file preview" });
     const { cursor, userSelect } = document.body.style;
     fireEvent.pointerDown(handle, { clientX: 700 });
     expect(document.body.style.cursor).toBe("col-resize");

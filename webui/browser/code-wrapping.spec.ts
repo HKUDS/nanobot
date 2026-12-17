@@ -134,7 +134,7 @@ test("single-line inline code wraps in streaming and completed messages without 
         inline.locator("li code"),
       ]) {
         expect(await code.textContent()).toBe(outsideCode);
-        const unchanged = await code.evaluate(node => {
+        const keptInline = await code.evaluate(node => {
           const range = document.createRange();
           range.selectNodeContents(node);
           const selection = window.getSelection()!;
@@ -142,7 +142,7 @@ test("single-line inline code wraps in streaming and completed messages without 
           selection.addRange(range);
           return { display: getComputedStyle(node).display, whiteSpace: getComputedStyle(node).whiteSpace, selected: selection.toString() };
         });
-        expect(unchanged).toEqual({ display: "block", whiteSpace: "pre", selected: outsideCode });
+        expect(keptInline).toEqual({ display: "inline", whiteSpace: "break-spaces", selected: outsideCode });
       }
       const blocks = inline.locator("[data-language='text'] pre");
       await expect(blocks).toHaveCount(2);
@@ -210,7 +210,7 @@ test("streaming message keeps growing inline code in its paragraph through compl
 });
 
 
-test("message lists and quotes retain their existing whitespace and scrolling", async ({ page }) => {
+test("message lists and quotes keep long single-line inline code inline while preserving whitespace", async ({ page }) => {
   await page.goto("/browser/fixture.html?case=code-wrapping");
   const source = page.getByRole("textbox", { name: "Inline message source" });
   const message = page.getByTestId("inline-message-wrapping");
@@ -245,16 +245,16 @@ test("message lists and quotes retain their existing whitespace and scrolling", 
         return {
           text: node.textContent, parent: node.parentElement!.tagName,
           display: style.display, whiteSpace: style.whiteSpace, overflowX: style.overflowX,
-          lines: node.getClientRects().length, scrollable: node.scrollWidth > node.clientWidth,
+          scrollable: node.scrollWidth > node.clientWidth,
           selected: selection.toString(),
         };
       });
       expect(result).toEqual(item.short ? {
         text: codeText, parent: item.parent, display: "inline", whiteSpace: "normal", overflowX: "visible",
-        lines: 1, scrollable: false, selected: "List one two after",
+        scrollable: false, selected: "List one two after",
       } : {
-        text: codeText, parent: item.parent, display: "block", whiteSpace: "pre", overflowX: "auto",
-        lines: 1, scrollable: true, selected: `List\n${text}\nafter`,
+        text: codeText, parent: item.parent, display: "inline", whiteSpace: "break-spaces", overflowX: "visible",
+        scrollable: false, selected: `List ${text} after`,
       });
     }
   }
@@ -267,7 +267,7 @@ test("message lists and quotes retain their existing whitespace and scrolling", 
     display: getComputedStyle(node).display,
     whiteSpace: getComputedStyle(node).whiteSpace,
     overflowX: getComputedStyle(node).overflowX,
-  }))).toEqual({ display: "block", whiteSpace: "pre", overflowX: "auto" });
+  }))).toEqual({ display: "inline", whiteSpace: "break-spaces", overflowX: "visible" });
 });
 
 test("inline code uses a translucent surface over a custom background", async ({ page }) => {
