@@ -40,6 +40,7 @@ import { logoFallbackUrls } from "@/lib/provider-brand";
 import { sessionHandleColor } from "@/lib/session-handle";
 import type { SessionMention } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import "./composer-palette.css";
 
 const PALETTE_CHROME_PX = 12;
@@ -182,8 +183,9 @@ function PalettePreviewShell({
     <>
       <div
         key={itemKey}
-        className="composer-palette-preview-body inset-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4"
+        className="composer-palette-preview-body min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4"
       >
+        <Scrollbar compact />
         <div className={cn("flex gap-3", alignIcon === "start" ? "items-start" : "items-center")}>
           <span className={cn(
             "flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-background text-foreground ring-1 ring-border/70 shadow-[0_1px_2px_rgba(15,23,42,0.05)] dark:bg-white/[0.06] dark:ring-white/[0.09] dark:shadow-none",
@@ -300,11 +302,12 @@ function ComposerPaletteSurface({
       <div
         ref={listRef}
         className={cn(
-          "inset-scrollbar min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain",
+          "min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain",
           showSplitPreview && "p-1.5",
         )}
         style={{ maxHeight: listMaxHeight }}
       >
+        <Scrollbar compact />
         {children}
       </div>
       {showSplitPreview ? (

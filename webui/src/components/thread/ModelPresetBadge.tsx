@@ -465,7 +465,7 @@ export function ModelPresetBadge({
         onOpenAutoFocus={(event) => event.preventDefault()}
         className={cn(
           effort || showsSpeedControl ? optionsWidthClassName : pickerWidthClassName,
-          "inset-scrollbar flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
+          "flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
         )}
       >
         <LayoutGroup id={thinkingId}>

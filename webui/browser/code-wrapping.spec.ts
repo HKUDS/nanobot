@@ -283,3 +283,50 @@ test("inline code uses a translucent surface over a custom background", async ({
   await page.evaluate(() => { delete document.documentElement.dataset.customBackground; });
   await expect(code).toHaveCSS("background-color", original);
 });
+
+for (const width of [390, 1280]) {
+  test(`drag wide content without scrolling past the first rows at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.addInitScript(() => localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({ codeWrap: false })));
+    await page.route("**/api/commands", route => route.fulfill({ json: [] }));
+    await page.route("**/webui-thread/prompts*", route => route.fulfill({ json: { prompts: [] } }));
+    const table = ["| File | Description |", "|---|---|", ...Array.from({ length: 50 }, (_, i) => `| ${i} | ${"file".repeat(50)} |`)];
+    const code = Array.from({ length: 50 }, (_, i) => `const line${i} = '${"long".repeat(50)}';`);
+    const text = [...table, "", "```js", ...code, "```", "", "Done"].join("\n");
+    await page.route("**/api/sessions/*/webui-thread?*", route => route.fulfill({ json: {
+      schemaVersion: 3, projection: "events", has_more: false, has_pending_tool_calls: false,
+      events: [
+        { event: "user_message", chat_id: "boundary-a", turn_id: "t", turn_seq: 1, starts_turn: true, text: "Show the files" },
+        { event: "message", chat_id: "boundary-a", turn_id: "t", turn_seq: 2, text },
+        { event: "turn_end", chat_id: "boundary-a", turn_id: "t", turn_seq: 3 },
+      ],
+    } }));
+    await page.goto("/browser/fixture.html?case=history-boundary");
+    const region = page.getByTestId("thread-message-region");
+    const dock = page.getByTestId("thread-composer-dock");
+    const rails = region.locator('[data-scrollbar="x"]');
+    for (const [index, block] of [region.getByTestId("markdown-data-table"), region.getByTestId("highlighted-code")].entries()) {
+      await expect(block).toBeVisible();
+      await block.evaluate(node => node.scrollIntoView({ block: "start" }));
+      const rail = rails.nth(index);
+      const bottom = (await dock.boundingBox())!.y;
+      await expect.poll(async () => (await rail.boundingBox())?.y ?? Infinity).toBeLessThan(bottom);
+      const box = (await rail.boundingBox())!;
+      expect(box.y).toBeGreaterThan(bottom - 45);
+      await block.evaluate(node => { node.scrollLeft = 1; });
+      await expect(rail).toHaveCSS("opacity", "1");
+      const start = await region.evaluate(n => n.scrollTop);
+      await page.mouse.move(box.x + 4, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width, box.y + box.height / 2);
+      await page.mouse.up();
+      await expect.poll(() => block.evaluate(n => n.scrollWidth - n.scrollLeft - n.clientWidth)).toBeLessThan(2);
+      expect(await region.evaluate(n => n.scrollTop)).toBeCloseTo(start, 0);
+      await region.evaluate(n => { n.scrollTop += 160; });
+      await expect.poll(async () => (await rail.boundingBox())!.y).toBeCloseTo(box.y, 0);
+    }
+    await region.evaluate(n => { n.scrollTop = n.scrollHeight; });
+    const codeBottom = await region.locator("pre").evaluate(n => n.getBoundingClientRect().bottom);
+    await expect.poll(() => rails.last().evaluate(n => n.getBoundingClientRect().bottom)).toBeCloseTo(codeBottom, 0);
+  });
+}

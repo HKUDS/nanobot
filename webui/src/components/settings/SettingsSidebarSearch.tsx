@@ -27,6 +27,7 @@ import {
 import { Search, X } from "@/icons";
 import { loadLocaleResources } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 const HEIGHT_SPRING = {
   type: "spring",
@@ -185,6 +186,7 @@ export function SettingsSidebarSearch({
         aria-label={triggerLabel}
         className="relative max-h-64 overflow-y-auto p-1"
       >
+        <Scrollbar compact />
         <AnimatePresence initial={false} mode="popLayout">
           {matches.map((item, index) => {
             const active = index === activeIndex;

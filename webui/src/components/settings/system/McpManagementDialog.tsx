@@ -29,6 +29,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
 import type { McpPresetAction, McpPresetInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 export type McpManagementTab = "overview" | "tools" | "connection";
 
@@ -219,9 +220,10 @@ export function McpManagementDialog({
             "min-h-0 flex-1 px-5 sm:px-6",
             toolsPinnedLayout
               ? "flex flex-col overflow-hidden py-4 [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col"
-              : "overflow-y-auto overscroll-contain py-5 inset-scrollbar",
+              : "overflow-y-auto overscroll-contain py-5",
           )}
         >
+          {!toolsPinnedLayout && <Scrollbar />}
           <SlideSwap
             contentKey={tab}
             direction={tabNav.direction}
@@ -606,7 +608,8 @@ function ToolsPanel({
 
         <SearchSummary query={search.query} pending={search.pending || testBusy} count={filteredTools.length} />
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain inset-scrollbar">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <Scrollbar compact />
           {filteredTools.length ? filteredTools.map((toolName) => {
             const selected = selectedTools.has(toolName);
             const displayName = displayToolName(toolName, preset.name);

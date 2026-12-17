@@ -13,6 +13,7 @@ import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { normalizeCodeLanguage } from "@/lib/code-language";
 import { discardCodeHighlight } from "@/lib/code-highlight-cache";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 interface CodeBlockProps {
   language?: string;
@@ -100,7 +101,7 @@ function CodeTextBlock({
 }) {
   // Keep the first animated row mounted when the second line adds the gutter.
   const lines = showLineNumbers || streamLines ? code.split("\n") : null;
-  return (
+  return <>
     <pre
       className={cn(
         "m-0 bg-transparent font-mono text-code text-foreground/90",
@@ -113,7 +114,7 @@ function CodeTextBlock({
       )}
       data-testid={testId}
     >
-      <code className="text-inherit">
+      <code className={cn("text-inherit", !wrapLongLines && !compact && "block w-max")}>
         {lines && compact ? (
           <span className="flex min-w-max">
             <span aria-hidden className="shrink-0 select-none pr-[1.15rem] text-right text-muted-foreground"
@@ -129,7 +130,8 @@ function CodeTextBlock({
         ) : renderText(code)}
       </code>
     </pre>
-  );
+    {!compact && <Scrollbar horizontal />}
+  </>;
 }
 
 function shouldRenderAnsi(language: string | undefined, code: string): boolean {
@@ -221,7 +223,7 @@ export const CodeBlock = memo(function CodeBlock({
       ref={rootRef}
       className={cn(
         "not-prose relative code-content font-mono text-code",
-        useViewportHighlight ? "overflow-visible" : "overflow-hidden",
+        useViewportHighlight ? "overflow-visible" : "overflow-clip",
         hasChrome && "rounded-floating bg-secondary/70",
         hasChrome && !hasActions && "[--code-action-gutter:1.25rem]",
         hasChrome && showCopyButton && copyAdjacentAction && "[--code-action-gutter:5.75rem]",

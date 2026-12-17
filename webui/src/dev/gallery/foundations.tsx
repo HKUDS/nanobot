@@ -225,7 +225,7 @@ function Menus() {
   const [action, setAction] = useState("none");
   return <div className="space-y-4">
     <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline">{t("controls.menu.view")}</Button></DropdownMenuTrigger>
-      <DropdownMenuContent><DropdownMenuLabel>{t("controls.menu.layout")}</DropdownMenuLabel>
+      <DropdownMenuContent className="max-h-40"><DropdownMenuLabel>{t("controls.menu.layout")}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={density} onValueChange={setDensity}>
           <DropdownMenuRadioItem value="comfortable">{t("controls.menu.comfortable")}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="compact">{t("controls.menu.compact")}</DropdownMenuRadioItem>
@@ -369,7 +369,7 @@ export const foundationExamples: ComponentExample[] = [
   { title: "controls.popover.title", files: ["popover"], Preview: Popovers,
     description: "controls.popover.description", options: "controls.popover.options",
     code: '<Popover><PopoverTrigger asChild><Button>Note</Button></PopoverTrigger><PopoverContent>{editor}</PopoverContent></Popover>' },
-  { title: "controls.menu.title", files: ["dropdown-menu"], Preview: Menus,
+  { title: "controls.menu.title", files: ["dropdown-menu", "scrollbar"], Preview: Menus,
     description: "controls.menu.description", options: "controls.menu.options",
     code: '<DropdownMenu><DropdownMenuTrigger asChild><Button>Actions</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem onSelect={rename}>Rename</DropdownMenuItem></DropdownMenuContent></DropdownMenu>' },
   { title: "controls.tooltip.title", files: ["tooltip", "tooltip-primitives", "hover-hint"], Preview: Tooltips,

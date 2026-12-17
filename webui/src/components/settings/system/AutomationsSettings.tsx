@@ -55,6 +55,7 @@ import type {
   SessionAutomationJob,
   SettingsPayload,
 } from "@/lib/types";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 
 export type AutomationFilter = "all" | "active" | "paused" | "failed" | "system";
@@ -622,6 +623,7 @@ function AutomationDetailPanel({
         {(actionKey === `enable:${job.id}` || actionKey === `disable:${job.id}`) && <p role="status" className="text-xs text-muted-foreground">{t("settings.actions.saving")}</p>}
       </DialogHeader>
       <div className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-3">
+        <Scrollbar />
         {canManage && localTrigger ? (
           <>
             <section data-trigger-latest-message className="pb-4">

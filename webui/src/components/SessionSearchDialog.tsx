@@ -25,6 +25,7 @@ import {
   type SessionAttentionState,
 } from "@/lib/session-intelligence";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 import type { ChatSummary } from "@/lib/types";
 
@@ -400,10 +401,11 @@ export function SessionSearchDialog({
           data-testid="session-search-scroll"
           aria-busy={searchPending || history.pending}
           className={cn(
-            "zen-no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-2",
+            "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-2",
             itemCount > 6 && "[mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)]",
           )}
         >
+          <Scrollbar compact />
           <section>
             {loading && sessions.length === 0 ? (
               <div className="px-2 py-7 text-center text-ui text-muted-foreground">

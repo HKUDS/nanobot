@@ -36,6 +36,7 @@ import { ToggleButton, ToggleButtonSkeleton } from "@/components/ui/toggle-butto
 import { deleteSkill, fetchSkillDetail, updateSkillEnabled } from "@/lib/api";
 import { notifySkillsChanged, requestSkillsRefresh } from "@/lib/skill-events";
 import type { MarketplaceProvider, SkillDetail, SkillSummary } from "@/lib/types";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 import { useClient } from "@/providers/ClientProvider";
 
@@ -428,6 +429,7 @@ function SkillDetailSheet({
               "pb-[max(1rem,env(safe-area-inset-bottom))]",
             )}
           >
+            <Scrollbar />
             <div className="flex items-start gap-3 pr-8">
               <div className="min-w-0 flex-1">
                 <SheetTitle className="truncate text-[19px] font-semibold sm:text-[20px]">
@@ -629,6 +631,7 @@ function SkillDetailSheet({
 
 function RawInstructionsBlock({ markdown }: { markdown: string }) {
   const { t } = useTranslation();
+  const instructions = useRef<HTMLPreElement>(null);
   const content =
     markdown ||
     t("settings.skills.rawInstructionsEmpty", {
@@ -648,18 +651,16 @@ function RawInstructionsBlock({ markdown }: { markdown: string }) {
         </code>
       </>}
     >
-      <div className="mt-3 overflow-hidden rounded-control border border-border/35 bg-background/70">
-        <pre
+      <div className="relative mt-3 overflow-hidden rounded-control border border-border/35 bg-background/70">
+        <pre ref={instructions}
           className={cn(
             "max-h-[min(42vh,32rem)] overflow-auto overscroll-contain px-3.5 py-3 pr-4",
             "whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.7] text-foreground/62",
-            "scrollbar-thin scrollbar-track-transparent",
-            "[&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar]:w-1.5",
-            "[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25",
           )}
         >
           {content}
         </pre>
+        <Scrollbar viewport={instructions} compact />
       </div>
     </Disclosure>
   );

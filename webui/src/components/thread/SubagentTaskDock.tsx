@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 import { MarkdownText } from "@/components/MarkdownText";
 import { StopIcon } from "@/icons";
@@ -253,7 +254,8 @@ function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentT
 function TaskTree({ tasks, maxHeight }: { tasks: readonly ObservedSubagentTask[]; maxHeight: number }) {
   const { t } = useTranslation("common");
   const context = useSubagentTasks()!;
-  return <div data-testid="subagent-task-tree" style={{ maxHeight }} className="min-h-0 overflow-y-auto overscroll-contain p-1.5 pt-0 scrollbar-thin">
+  return <div data-testid="subagent-task-tree" style={{ maxHeight }} className="min-h-0 overflow-y-auto overscroll-contain p-1.5 pt-0">
+    <Scrollbar compact />
     <ol className="space-y-0.5">
       {tasks.map(task => <li key={task.task_id} data-task-state={task.state}
         onClick={event => {

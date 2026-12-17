@@ -32,6 +32,7 @@ import { useToast } from "@/components/ui/toast";
 import { useClient } from "@/providers/ClientProvider";
 import { groupRemoteProfiles, isCompatibilityError, remoteAction, type RemoteInspection, type RemoteProfile } from "@/lib/remote-instances";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { hasOpenDialogSurface } from "@/lib/dom-overlays";
 import { parseSSHAddress } from "@/lib/ssh-address";
 import { clearPairReturn, readPairReturn, subscribePairReturn } from "@/lib/remote-pair-return";
@@ -335,7 +336,8 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
   </>;
 
   return <div ref={page} tabIndex={-1} role="region" aria-label={t("remote.title")} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-settings-canvas outline-none">
-    <div className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+    <div className="min-w-0 flex-1 overflow-y-auto">
+      <Scrollbar />
       <div data-settings-section="remote"
         className={cn("settings-grid settings-feature-page mx-auto w-full animate-in fade-in-0 slide-in-from-bottom-1 py-6 duration-200 ease-out motion-reduce:animate-none sm:py-8 lg:py-12",
           hostChromeInset && "pt-[4.25rem] sm:pt-[4.25rem] lg:pt-[4.75rem]")}>

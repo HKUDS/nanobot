@@ -2,6 +2,7 @@ import { ClearSearch, SearchSummary } from "@/components/ui/search";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RotateCcw, ShieldCheck, X } from "@/icons";
 import { useTranslation } from "react-i18next";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 import { useChannelPairing } from "@/components/pairing/ChannelPairing";
 import { CatalogAnimatedBody, CatalogControls, CatalogToggle, CatalogToolbar } from "@/components/settings/shared/CatalogToolbar";
@@ -223,7 +224,8 @@ export function ChannelsSettings({
             triggerRef.current?.focus({ preventScroll: true });
           }}>
           <DialogTitle className="sr-only">{t("settings.nav.channels")}</DialogTitle>
-          <div className="max-h-[85dvh] min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="max-h-[85dvh] min-h-0 overflow-y-auto overscroll-contain">
+            <Scrollbar />
             <div className="relative">
               <div className="absolute end-6 top-6 z-10 flex h-10 items-center gap-1">
                 {selectedChannel ? <ChannelHelpMenu feature={selectedChannel} chatAppsDocsUrl={chatAppsDocsUrl} /> : null}
