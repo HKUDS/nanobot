@@ -495,6 +495,7 @@ def assert_preserved_canonical(before: dict, current: dict, workspace: Path) -> 
     if current == before:
         return
     from nanobot.cron.service import CronService
+    from nanobot.cron.session_turns import is_bound_cron_job
 
     source = workspace / "HEARTBEAT.md"
     assert source.exists(), "canonical records changed without legacy instructions"
@@ -504,7 +505,7 @@ def assert_preserved_canonical(before: dict, current: dict, workspace: Path) -> 
                if job.name == "Imported Heartbeat" and job.id.startswith("import-")]
     assert len(imports) == 1, "upgrade must create exactly one ordinary imported task"
     job = imports[0]
-    assert job.payload.kind == "agent_turn" and job.payload.background
+    assert is_bound_cron_job(job), "import must be a session-bound scheduled task"
     assert job.payload.origin_channel == "websocket"
     assert job.payload.session_key == f"websocket:{job.payload.origin_chat_id}"
     assert not job.enabled and job.state.next_run_at_ms is None
