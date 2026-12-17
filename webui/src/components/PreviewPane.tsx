@@ -61,6 +61,7 @@ export function PreviewPane({
     openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
   }
   const restoredFocusRef = useRef(false);
+  const prevIsClosingRef = useRef(isClosing);
 
   const setPanelRef = useCallback((node: HTMLElement | null) => {
     localPanelRef.current = node;
@@ -72,17 +73,28 @@ export function PreviewPane({
     if (restoredFocusRef.current) return;
     const opener = openerRef.current;
     if (!opener || !opener.isConnected) return;
+    if (typeof getComputedStyle === "function" && getComputedStyle(opener).visibility === "hidden") return;
     const active = document.activeElement;
     const focusInsideOrLost = !active || active === document.body || Boolean(localPanelRef.current?.contains(active));
     if (!focusInsideOrLost) return;
-    restoredFocusRef.current = true;
     opener.focus({ preventScroll: true });
+    if (document.activeElement === opener) {
+      restoredFocusRef.current = true;
+    }
   }, []);
 
   useLayoutEffect(() => {
+    const wasClosing = prevIsClosingRef.current;
+    prevIsClosingRef.current = isClosing;
     if (isClosing) {
       restoreOpenerFocus();
     } else {
+      if (wasClosing) {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && active !== document.body && !localPanelRef.current?.contains(active)) {
+          openerRef.current = active;
+        }
+      }
       restoredFocusRef.current = false;
     }
   }, [isClosing, restoreOpenerFocus]);

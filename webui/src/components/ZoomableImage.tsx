@@ -85,6 +85,8 @@ export function ZoomableImage({ src, alt, controllerRef, onBackdropClick }: Zoom
     const element = image.current;
     if (element && element.complete && element.naturalWidth > 0) {
       setLoadState("loaded");
+    } else {
+      setLoadState("loading");
     }
   }, [src, retryKey]);
 

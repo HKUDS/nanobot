@@ -171,6 +171,56 @@ describe("preview tabs", () => {
     }
   });
 
+  it("defers focus restoration until narrow overlay close animation ends and opener becomes visible again", () => {
+    const originalInnerWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 640, configurable: true });
+    try {
+      function NarrowAnimatedHarness({ phase }: { phase: "closed" | "open" | "closing" }) {
+        const covered = phase !== "closed";
+        return (
+          <div>
+            <div style={{ visibility: covered ? "hidden" : "visible" }}>
+              <button type="button">Open report.md</button>
+            </div>
+            {covered ? (
+              <PreviewPane
+                tabs={[{ id: "file:report.md", value: "report.md" }]}
+                activeId="file:report.md"
+                width={544}
+                isClosing={phase === "closing"}
+                onSelect={() => {}}
+                onCloseTab={() => {}}
+                onClose={() => {}}
+                onResizeStart={() => {}}
+              >
+                <p>Report body</p>
+              </PreviewPane>
+            ) : null}
+          </div>
+        );
+      }
+
+      const { rerender } = render(<NarrowAnimatedHarness phase="closed" />);
+      const trigger = screen.getByRole("button", { name: "Open report.md" });
+      trigger.focus();
+      expect(trigger).toHaveFocus();
+
+      rerender(<NarrowAnimatedHarness phase="open" />);
+      expect(screen.getByRole("tab", { name: "report.md" })).toHaveFocus();
+
+      // During the close animation, the underlying conversation stays visibility: hidden.
+      rerender(<NarrowAnimatedHarness phase="closing" />);
+      expect(trigger).not.toHaveFocus();
+
+      // Once the pane unmounts and the conversation becomes visible again, focus returns to the opener.
+      rerender(<NarrowAnimatedHarness phase="closed" />);
+      expect(screen.queryByTestId("preview-pane")).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: originalInnerWidth, configurable: true });
+    }
+  });
+
   it("supports WAI-ARIA keyboard resizing and ignores non-primary or mismatched pointers", () => {
     function ResizableHarness() {
       const shellRef = useRef<HTMLDivElement>(null);
