@@ -3,15 +3,23 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { useTranslation } from "react-i18next";
 
 import { CodexSpeedControl } from "@/components/ui/codex-speed-control";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
-import { ArrowLeft, Check, ChevronRight } from "@/icons";
+import { ArrowLeft, Check, ChevronRight, CircleAlert } from "@/icons";
 import type { ModelOptionsCapability, SessionModelOptions } from "@/lib/types";
 
 import "./model-options-control.css";
 
 export interface ModelOptionsControlProps {
-  data: { value: SessionModelOptions; capability: ModelOptionsCapability; efforts: string[]; effortsPending: boolean } | null;
+  data: {
+    value: SessionModelOptions;
+    capability: ModelOptionsCapability;
+    efforts: string[];
+    effortsPending: boolean;
+    effortsFailed?: boolean;
+    onRetryEfforts?: () => void;
+  } | null;
   onChange: (value: SessionModelOptions) => void;
 }
 
@@ -26,14 +34,15 @@ export function thinkingOptions(data: ModelOptionsControlProps["data"]) {
   const values = new Set(data.efforts);
   if (preset) values.add(preset);
   if (selected) values.add(selected);
-  if (!values.size) return null;
+  const pending = data.effortsPending && (!values.size || [...values].some((value) => !data.efforts.includes(value)));
+  const failed = Boolean(data.effortsFailed) && !pending && !data.efforts.length;
+  if (!values.size && !pending && !failed) return null;
 
   // Catalogs may list strongest first. Only rank levels the model actually offers.
   const scale = levels.filter((level) => data.efforts.includes(level));
   const others: (string | null)[] = [...values].filter((value) => !scale.includes(value));
-  if (preset === null) others.push(null);
-  const pending = data.effortsPending && [...values].some((value) => !data.efforts.includes(value));
-  return { selected, scale, others, pending, editable: !pending && scale.length + others.length > 1 };
+  if (preset === null && values.size > 0) others.push(null);
+  return { selected, scale, others, pending, failed, retry: data.onRetryEfforts, editable: !pending && scale.length + others.length > 1 };
 }
 
 type ThinkingOptions = NonNullable<ReturnType<typeof thinkingOptions>>;
@@ -51,16 +60,18 @@ function useThinkingName({ scale, others, pending }: ThinkingOptions) {
 export function ThinkingSummary({ options }: { options: ThinkingOptions }) {
   const name = useThinkingName(options);
   const animate = useMotionAllowed();
-  const { selected, scale, editable } = options;
+  const { selected, scale, editable, pending, failed } = options;
   return (
-    <span className="thinking-summary">
+    <span className="thinking-summary" data-pending={pending || undefined} data-failed={failed || undefined}>
       {editable && selected && scale.includes(selected) && (
         <span className="thinking-ticks" aria-hidden>
           {scale.map((level) => <motion.i key={level} layoutId={animate ? level : undefined}
             transition={MOTION_SPRINGS.smooth} data-current={level === selected || undefined} />)}
         </span>
       )}
-      <span className="max-w-28 truncate">{name(selected)}</span>
+      {(selected !== null || (!pending && !failed)) && <span className="max-w-28 truncate">{name(selected)}</span>}
+      {pending && <LoadingRing className="size-3.5 shrink-0" />}
+      {!pending && failed && <CircleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden />}
       {editable && <ChevronRight className="size-3.5 shrink-0 rtl:rotate-180" aria-hidden />}
     </span>
   );
