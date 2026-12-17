@@ -208,7 +208,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     return index.prompts.map((item, position) => ({
       ...item,
       index: position,
-      label: item.preview.replace(/\s+/g, " ").slice(0, 80)
+      label: item.preview.replace(/\s+/g, " ").trim().slice(0, 80)
         || t("thread.promptNavigator.promptFallback", { index: position + 1 }),
     }));
   }, [index, t]);

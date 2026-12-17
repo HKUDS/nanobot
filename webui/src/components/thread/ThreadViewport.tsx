@@ -108,7 +108,6 @@ interface HistoryScrollAnchor {
   identity: HistoryRowIdentity;
   offsetTop: number;
   scrollTop: number;
-  scrollHeight: number;
 }
 
 const THREAD_DISPLAY_UNIT_SELECTOR = "[data-thread-display-unit]";
@@ -590,7 +589,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     historyScrollAnchorRef.current = {
       identity,
       scrollTop: scroller.scrollTop,
-      scrollHeight: scroller.scrollHeight,
       // Normalize out the reveal lease, even when reading above its inline slot.
       offsetTop: element.getBoundingClientRect().top - viewport.top
         - (historySlotRef.current ? HISTORY_HOLD_PX : 0),
@@ -605,29 +603,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     if (!scroller || !content || !anchor) return false;
     const maxScrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     if (Math.abs(scroller.scrollTop - Math.min(anchor.scrollTop, maxScrollTop)) >= 0.5) {
-      // Preserve anchor-delta compensation when offscreen items resize during a scroll tick.
-      if (Math.abs(scroller.scrollHeight - anchor.scrollHeight) >= 0.5) {
-        const element = matchHistoryRow(
-          anchor.identity, content.querySelectorAll<HTMLElement>(THREAD_DISPLAY_UNIT_SELECTOR), historyRows,
-        );
-        if (element) {
-          const nextOffset =
-            element.getBoundingClientRect().top
-            - scroller.getBoundingClientRect().top
-            - (historySlotRef.current ? HISTORY_HOLD_PX : 0);
-          const layoutDelta = (scroller.scrollTop + nextOffset) - (anchor.scrollTop + anchor.offsetTop);
-          const heightDelta = scroller.scrollHeight - anchor.scrollHeight;
-          if (
-            Math.abs(layoutDelta) >= 0.5
-            && Math.sign(layoutDelta) === Math.sign(heightDelta)
-            && Math.abs(layoutDelta) <= Math.abs(heightDelta) + 2
-          ) {
-            const requestedTop = scroller.scrollTop + layoutDelta;
-            const nextTop = Math.min(maxScrollTop, Math.max(0, requestedTop));
-            threadMotionRef.current?.jumpTo(nextTop);
-          }
-        }
-      }
       return captureHistoryScrollAnchor();
     }
     const element = matchHistoryRow(
@@ -643,15 +618,11 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       - scroller.getBoundingClientRect().top
       - (historySlotRef.current ? HISTORY_HOLD_PX : 0);
     const delta = nextOffset - anchor.offsetTop;
-    if (Math.abs(delta) < 0.5) {
-      anchor.scrollHeight = scroller.scrollHeight;
-      return true;
-    }
+    if (Math.abs(delta) < 0.5) return true;
     const requestedTop = scroller.scrollTop + delta;
     const nextTop = Math.min(maxScrollTop, Math.max(0, requestedTop));
     threadMotionRef.current?.jumpTo(nextTop);
     anchor.scrollTop = scroller.scrollTop;
-    anchor.scrollHeight = scroller.scrollHeight;
     // A clamped layout is the new reading position, not space owed by a later prepend.
     anchor.offsetTop += requestedTop - nextTop;
     return true;
@@ -1126,7 +1097,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   const scrollEffectDepsRef = useRef({
     captureHistoryScrollAnchor,
-    reconcileHistoryScrollAnchor,
     reattachToLatest,
     clearHistoryTouchTarget,
     conversationReady,
@@ -1147,7 +1117,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   });
   scrollEffectDepsRef.current = {
     captureHistoryScrollAnchor,
-    reconcileHistoryScrollAnchor,
     reattachToLatest,
     clearHistoryTouchTarget,
     conversationReady,
@@ -1189,8 +1158,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         // Restoring the anchor also emits scroll. Keep that reading position
         // through lazy content resizing instead of selecting a prepended row.
         const anchor = historyScrollAnchorRef.current;
-        if (!anchor) deps.captureHistoryScrollAnchor();
-        else if (el.scrollTop !== anchor.scrollTop) deps.reconcileHistoryScrollAnchor();
+        if (!anchor || el.scrollTop !== anchor.scrollTop) deps.captureHistoryScrollAnchor();
         if (allowHistoryLoad) deps.maybeLoadEarlierFromScroll();
         if (allowHistoryLoad && distance < HISTORY_PREFETCH_MIN_PX
           && deps.historyWindow?.hasMoreAfter && !deps.navigation?.loading && !deps.navigation?.error) deps.navigation?.newer();
