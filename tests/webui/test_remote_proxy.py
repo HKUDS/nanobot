@@ -7,7 +7,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -113,6 +113,7 @@ async def remote(tmp_path, monkeypatch):
 
     real_spawn = asyncio.create_subprocess_exec
     monkeypatch.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
+    monkeypatch.setattr(remote_ssh.SSHMaster, "arguments", AsyncMock(side_effect=lambda channel: channel))
     bridge = BinaryHTTPBridge(services.handle_body_request)
     async with serve(messages, "127.0.0.1", 0, process_request=process,
                      create_connection=bridge.connection_factory, max_size=64 * 1024 * 1024) as server:
