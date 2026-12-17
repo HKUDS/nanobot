@@ -20,7 +20,7 @@ import {
   AppsDialogHeader,
   AppsDialogTabBadge,
 } from "@/components/settings/system/apps-dialog-primitives";
-import { hasActionKey } from "@/components/settings/system/useSystemSettingsState";
+import { hasActionKey } from "@/components/settings/system/systemSettingsHelpers";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
 import {
@@ -441,7 +441,7 @@ export function McpManagementDialog({
               onAction("remove", preset.name);
             }}
           >
-            {tx("settings.mcp.dangerZone", "Remove connection")}
+            {tx("settings.mcp.remove", "Remove")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -1017,11 +1017,11 @@ function ConnectionPanel({
                       <span className="font-normal text-emerald-600 dark:text-emerald-300">
                         {tx("settings.mcp.configured", "Configured")}
                       </span>
-                    ) : field.required ? (
+                    ) : (
                       <span className="font-normal text-muted-foreground/80">
                         {tx("settings.values.notConfigured", "Not configured")}
                       </span>
-                    ) : null}
+                    )}
                   </label>
                   <div className="relative">
                     <Input

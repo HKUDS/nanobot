@@ -4,7 +4,8 @@ import type { TFunction } from "i18next";
 import type { AutomationAction } from "@/components/settings/system/AutomationsSettings";
 import { DEFAULT_CUSTOM_MCP_FORM } from "@/components/settings/system/AppsSettings";
 import { catalogRequestErrorMessage } from "@/components/settings/system/catalog-request-error";
-import { setNanobotFeatureErrorOwner, type SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
+import { setNanobotFeatureErrorOwner } from "@/components/settings/system/systemSettingsHelpers";
+import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
 import {
   cancelMcpOAuth,
   changeAutomationChat,

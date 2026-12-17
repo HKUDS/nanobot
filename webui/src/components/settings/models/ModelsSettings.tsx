@@ -56,7 +56,7 @@ import { cn } from "@/lib/utils";
 import type { CodexFastMode, ModelAPIConfig, SettingsPayload } from "@/lib/types";
 import { ProviderParameterFields, type RequestParameterDraft } from "@/components/settings/models/ProviderParameterFields";
 import { parseProviderObject, providerJsonValue } from "@/components/settings/models/providerForm";
-import { validatePresetName } from "@/components/settings/models/useModelSettingsActions";
+import { validatePresetName } from "@/components/settings/models/presetValidation";
 import { suggestedPresetName } from "../../../../../packages/client-events/provider-catalog";
 
 export interface AgentSettingsDraft {

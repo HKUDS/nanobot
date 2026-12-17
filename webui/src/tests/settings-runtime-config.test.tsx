@@ -214,8 +214,8 @@ describe("Runtime configuration settings", () => {
     renderSettingsView({ initialSection: "advanced", initialSettings: runtimeSettings() });
     const invalidField = screen.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
     fireEvent.change(invalidField, { target: { value: "-1" } });
-    await waitFor(() => expect(invalidField).toHaveFocus());
-    expect(invalidField).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(invalidField).toHaveAttribute("aria-invalid", "true"));
+    expect(screen.getByRole("alert")).toHaveTextContent("1 to 86,400");
     expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.change(invalidField, { target: { value: "17" } });
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save settings");

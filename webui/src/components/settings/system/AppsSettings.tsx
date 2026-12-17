@@ -56,7 +56,7 @@ import {
   hasActionKey,
   hasActionPrefix,
   retryActiveAppsCatalog,
-} from "@/components/settings/system/useSystemSettingsState";
+} from "@/components/settings/system/systemSettingsHelpers";
 import {
   AlertDialog,
   AlertDialogAction,

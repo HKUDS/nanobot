@@ -7,10 +7,8 @@ import {
   CLI_APPS_REFRESH_RETRY_MS,
 } from "@/components/settings/system/AppsSettings";
 import { catalogRequestErrorMessage } from "@/components/settings/system/catalog-request-error";
-import {
-  registerAppsCatalogRetry,
-  type SystemSettingsState,
-} from "@/components/settings/system/useSystemSettingsState";
+import { registerAppsCatalogRetry } from "@/components/settings/system/systemSettingsHelpers";
+import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
 import {
   fetchAutomations,
   fetchNanobotFeatures,

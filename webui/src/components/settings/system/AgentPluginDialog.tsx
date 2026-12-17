@@ -15,7 +15,7 @@ import {
   AppsDialogHeader,
   AppsDialogTabBadge,
 } from "@/components/settings/system/apps-dialog-primitives";
-import { hasActionKey } from "@/components/settings/system/useSystemSettingsState";
+import { hasActionKey } from "@/components/settings/system/systemSettingsHelpers";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { LoadingRing } from "@/components/ui/loading-ring";

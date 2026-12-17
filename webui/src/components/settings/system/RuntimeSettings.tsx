@@ -13,7 +13,7 @@ import {
 } from "@/components/settings/shared/SettingsControls";
 import type { RuntimeConfigController } from "@/components/settings/system/RuntimeConfigSettings";
 import { LANGFUSE_TRACING_FIELD } from "@/components/settings/system/runtime-config-fields";
-import { getNanobotFeatureErrorOwner } from "@/components/settings/system/useSystemSettingsState";
+import { getNanobotFeatureErrorOwner } from "@/components/settings/system/systemSettingsHelpers";
 import { Button } from "@/components/ui/button";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import { LocalToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
