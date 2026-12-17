@@ -399,7 +399,15 @@
       "noMatch": "沒有待處理請求符合此配對碼。",
       "deny": "拒絕",
       "snooze": "稍後處理",
-      "pendingBadge": "待配對 ({{count}})"
+      "pendingBadge": "待配對 ({{count}})",
+      "expiresSoon": "很快",
+      "codeExpired": "配對碼已過期。",
+      "expiresSeconds": "{{count}} 秒後",
+      "expiresMinutes": "{{count}} 分鐘後",
+      "previousRequest": "上一筆配對請求",
+      "nextRequest": "下一筆配對請求",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "確認拒絕"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "臨時聊天",
     "closeAction": "關閉臨時聊天：{{title}}",
     "disconnectedToast": "連線已中斷，目前臨時對話已保留為唯讀狀態，方便複製內容。",
-    "disconnectedPlaceholder": "連線已中斷，可複製所需內容，或關閉此臨時對話。"
+    "disconnectedPlaceholder": "連線已中斷，可複製所需內容，或關閉此臨時對話。",
+    "closingToast": "臨時對話即將關閉"
   },
   "sidebar": {
     "newChat": "新增話題",
@@ -423,7 +432,9 @@
       "ariaLabel": "切換語言"
     },
     "apps": "應用程式",
-    "automations": "任務"
+    "automations": "任務",
+    "searchFilterPlaceholder": "in:專案 is:已封存 is:進行中 @使用者",
+    "includeArchived": "包含已封存對話"
   },
   "settings": {
     "timezoneNoMatches": "沒有符合的時區",
@@ -1810,7 +1821,9 @@
       "project": "專案",
       "clearFilters": "清除篩選",
       "filteredEmpty": "沒有符合條件的活躍話題",
-      "backToGroups": "返回分組"
+      "backToGroups": "返回分組",
+      "expandGroup": "展開 {{title}}",
+      "collapseGroup": "收合 {{title}}"
     },
     "activity": {
       "waiting": "待確認",
@@ -1860,7 +1873,10 @@
     "removeFromGroup": "移出群組",
     "removeFromGroupNamed": "移出群組：{{title}}",
     "group": "分組",
-    "groupNamed": "分組：{{title}}"
+    "groupNamed": "分組：{{title}}",
+    "select": "選取",
+    "deselect": "取消選取",
+    "batchCheckFailed": "無法檢查關聯的自動化。"
   },
   "connection": {
     "idle": "閒置",
@@ -2551,7 +2567,8 @@
       "rows": "上下排列",
       "grid": "網格",
       "bsp": "BSP",
-      "main-stack": "主次排列"
+      "main-stack": "主次排列",
+      "columnsConstrained": "需要更寬視窗"
     }
   },
   "toast": {
@@ -2570,7 +2587,9 @@
     "automationCount": "{{count}} 個任務",
     "excludeSession": "保留",
     "excludeSessionAria": "從本次刪除中移除「{{title}}」",
-    "triggerCreated": "已建立觸發器：{{name}}"
+    "triggerCreated": "已建立觸發器：{{name}}",
+    "deleteFailedMany": "無法刪除 {{count}} 個話題",
+    "confirmDeleteAutomationsMany": "刪除 {{count}} 個話題及關聯的自動化？"
   },
   "common": {
     "copyCommand": "複製指令",

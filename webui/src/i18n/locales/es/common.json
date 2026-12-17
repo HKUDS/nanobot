@@ -399,7 +399,15 @@
       "noMatch": "No hay ninguna solicitud pendiente que coincida con este código.",
       "deny": "Rechazar",
       "snooze": "Atender más tarde",
-      "pendingBadge": "Emparejamiento pendiente ({{count}})"
+      "pendingBadge": "Emparejamiento pendiente ({{count}})",
+      "expiresSoon": "pronto",
+      "codeExpired": "El código de vinculación caducó.",
+      "expiresSeconds": "en {{count}} s",
+      "expiresMinutes": "en {{count}} min",
+      "previousRequest": "Solicitud de vinculación anterior",
+      "nextRequest": "Siguiente solicitud de vinculación",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Confirmar rechazo"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "Chats temporales",
     "closeAction": "Cerrar chat temporal: {{title}}",
     "disconnectedToast": "Conexión interrumpida. El chat temporal se mantiene en modo de solo lectura para que puedas copiar el contenido.",
-    "disconnectedPlaceholder": "Conexión interrumpida. Copia el contenido que necesites o cierra este chat temporal."
+    "disconnectedPlaceholder": "Conexión interrumpida. Copia el contenido que necesites o cierra este chat temporal.",
+    "closingToast": "El chat temporal se cerrará"
   },
   "sidebar": {
     "newChat": "Nuevo tema",
@@ -423,7 +432,9 @@
       "ariaLabel": "Cambiar idioma"
     },
     "apps": "Aplicaciones",
-    "automations": "Automatizaciones"
+    "automations": "Automatizaciones",
+    "searchFilterPlaceholder": "in:proyecto is:archivado is:activo @usuario",
+    "includeArchived": "Incluir archivados"
   },
   "settings": {
     "timezoneNoMatches": "No hay zonas horarias que coincidan",
@@ -1810,7 +1821,9 @@
       "project": "Proyecto",
       "clearFilters": "Limpiar filtros",
       "filteredEmpty": "No hay temas activos que coincidan",
-      "backToGroups": "Volver a los grupos"
+      "backToGroups": "Volver a los grupos",
+      "expandGroup": "Expandir {{title}}",
+      "collapseGroup": "Contraer {{title}}"
     },
     "activity": {
       "waiting": "En espera",
@@ -1860,7 +1873,10 @@
     "removeFromGroup": "Quitar del grupo",
     "removeFromGroupNamed": "Quitar del grupo: {{title}}",
     "group": "Agrupar",
-    "groupNamed": "Agrupar: {{title}}"
+    "groupNamed": "Agrupar: {{title}}",
+    "select": "Seleccionar",
+    "deselect": "Anular selección",
+    "batchCheckFailed": "No se pudieron comprobar las automatizaciones vinculadas."
   },
   "connection": {
     "idle": "Inactivo",
@@ -2551,7 +2567,8 @@
       "rows": "Filas",
       "grid": "Cuadrícula",
       "bsp": "BSP",
-      "main-stack": "Principal y pila"
+      "main-stack": "Principal y pila",
+      "columnsConstrained": "Requiere una ventana más ancha"
     }
   },
   "toast": {
@@ -2570,7 +2587,9 @@
     "automationCount": "{{count}} automatizaciones",
     "excludeSession": "Conservar",
     "excludeSessionAria": "Quitar {{title}} de esta eliminación",
-    "triggerCreated": "Activador creado: {{name}}"
+    "triggerCreated": "Activador creado: {{name}}",
+    "deleteFailedMany": "No se pudieron eliminar {{count}} temas",
+    "confirmDeleteAutomationsMany": "¿Eliminar {{count}} temas y sus automatizaciones vinculadas?"
   },
   "common": {
     "copyCommand": "Copiar comando",

@@ -399,7 +399,15 @@
       "noMatch": "没有待处理请求与此配对码匹配。",
       "deny": "拒绝",
       "snooze": "稍后处理",
-      "pendingBadge": "待配对 ({{count}})"
+      "pendingBadge": "待配对 ({{count}})",
+      "expiresSoon": "很快",
+      "codeExpired": "配对码已过期。",
+      "expiresSeconds": "{{count}} 秒后",
+      "expiresMinutes": "{{count}} 分钟后",
+      "previousRequest": "上一条配对请求",
+      "nextRequest": "下一条配对请求",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "确认拒绝"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "临时聊天",
     "closeAction": "关闭临时聊天：{{title}}",
     "disconnectedToast": "连接已中断，当前临时聊天已保留为只读态，便于复制内容。",
-    "disconnectedPlaceholder": "连接已中断，可复制所需内容，或关闭此临时聊天。"
+    "disconnectedPlaceholder": "连接已中断，可复制所需内容，或关闭此临时聊天。",
+    "closingToast": "临时对话即将关闭"
   },
   "sidebar": {
     "newChat": "新建话题",
@@ -423,7 +432,9 @@
       "ariaLabel": "切换语言"
     },
     "apps": "应用",
-    "automations": "任务"
+    "automations": "任务",
+    "searchFilterPlaceholder": "in:项目 is:已归档 is:进行中 @用户名",
+    "includeArchived": "包含已归档会话"
   },
   "settings": {
     "timezoneNoMatches": "没有匹配的时区",
@@ -1810,7 +1821,9 @@
       "project": "项目",
       "clearFilters": "清除筛选",
       "filteredEmpty": "没有符合条件的活跃话题",
-      "backToGroups": "返回分组"
+      "backToGroups": "返回分组",
+      "expandGroup": "展开 {{title}}",
+      "collapseGroup": "收起 {{title}}"
     },
     "activity": {
       "waiting": "待确认",
@@ -1860,7 +1873,10 @@
     "removeFromGroup": "移出分组",
     "removeFromGroupNamed": "移出分组：{{title}}",
     "group": "分组",
-    "groupNamed": "分组：{{title}}"
+    "groupNamed": "分组：{{title}}",
+    "select": "选择",
+    "deselect": "取消选择",
+    "batchCheckFailed": "无法检查关联的自动化。"
   },
   "connection": {
     "idle": "空闲",
@@ -2551,7 +2567,8 @@
       "rows": "上下排列",
       "grid": "网格",
       "bsp": "二分平铺",
-      "main-stack": "主次排列"
+      "main-stack": "主次排列",
+      "columnsConstrained": "需要更宽窗口"
     }
   },
   "toast": {
@@ -2570,7 +2587,9 @@
     "automationCount": "{{count}} 个任务",
     "excludeSession": "保留",
     "excludeSessionAria": "从本次删除中移除「{{title}}」",
-    "triggerCreated": "已创建触发器：{{name}}"
+    "triggerCreated": "已创建触发器：{{name}}",
+    "deleteFailedMany": "无法删除 {{count}} 个话题",
+    "confirmDeleteAutomationsMany": "删除 {{count}} 个话题及关联的自动化？"
   },
   "common": {
     "copyCommand": "复制命令",

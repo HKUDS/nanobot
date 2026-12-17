@@ -399,7 +399,15 @@
       "noMatch": "Aucune demande en attente ne correspond à ce code.",
       "deny": "Refuser",
       "snooze": "Traiter plus tard",
-      "pendingBadge": "Appairage en attente ({{count}})"
+      "pendingBadge": "Appairage en attente ({{count}})",
+      "expiresSoon": "bientôt",
+      "codeExpired": "Le code d’appairage a expiré.",
+      "expiresSeconds": "dans {{count}} s",
+      "expiresMinutes": "dans {{count}} min",
+      "previousRequest": "Demande d’appairage précédente",
+      "nextRequest": "Demande d’appairage suivante",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Confirmer le refus"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "Discussions temporaires",
     "closeAction": "Fermer la discussion temporaire : {{title}}",
     "disconnectedToast": "Connexion interrompue. La discussion temporaire reste en lecture seule afin que vous puissiez copier son contenu.",
-    "disconnectedPlaceholder": "Connexion interrompue. Copiez le contenu souhaité ou fermez cette discussion temporaire."
+    "disconnectedPlaceholder": "Connexion interrompue. Copiez le contenu souhaité ou fermez cette discussion temporaire.",
+    "closingToast": "La discussion temporaire va être fermée"
   },
   "sidebar": {
     "newChat": "Nouveau sujet",
@@ -423,7 +432,9 @@
       "ariaLabel": "Changer de langue"
     },
     "apps": "Applications",
-    "automations": "Automatisations"
+    "automations": "Automatisations",
+    "searchFilterPlaceholder": "in:projet is:archivé is:actif @identifiant",
+    "includeArchived": "Inclure les archives"
   },
   "settings": {
     "timezoneNoMatches": "Aucun fuseau horaire correspondant",
@@ -1810,7 +1821,9 @@
       "project": "Projet",
       "clearFilters": "Effacer les filtres",
       "filteredEmpty": "Aucun sujet actif correspondant",
-      "backToGroups": "Retour aux groupes"
+      "backToGroups": "Retour aux groupes",
+      "expandGroup": "Déplier {{title}}",
+      "collapseGroup": "Replier {{title}}"
     },
     "activity": {
       "waiting": "En attente",
@@ -1860,7 +1873,10 @@
     "removeFromGroup": "Retirer du groupe",
     "removeFromGroupNamed": "Retirer du groupe : {{title}}",
     "group": "Grouper",
-    "groupNamed": "Grouper : {{title}}"
+    "groupNamed": "Grouper : {{title}}",
+    "select": "Sélectionner",
+    "deselect": "Désélectionner",
+    "batchCheckFailed": "Impossible de vérifier les automatisations liées."
   },
   "connection": {
     "idle": "Inactif",
@@ -2551,7 +2567,8 @@
       "rows": "Lignes",
       "grid": "Grille",
       "bsp": "BSP",
-      "main-stack": "Principal et pile"
+      "main-stack": "Principal et pile",
+      "columnsConstrained": "Fenêtre plus large requise"
     }
   },
   "toast": {
@@ -2570,7 +2587,9 @@
     "automationCount": "{{count}} automatisations",
     "excludeSession": "Conserver",
     "excludeSessionAria": "Retirer {{title}} de cette suppression",
-    "triggerCreated": "Déclencheur créé : {{name}}"
+    "triggerCreated": "Déclencheur créé : {{name}}",
+    "deleteFailedMany": "Impossible de supprimer {{count}} sujets",
+    "confirmDeleteAutomationsMany": "Supprimer {{count}} sujets et leurs automatisations liées ?"
   },
   "common": {
     "copyCommand": "Copier la commande",

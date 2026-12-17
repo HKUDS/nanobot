@@ -399,7 +399,15 @@
       "noMatch": "אין בקשה ממתינה שתואמת את הקוד הזה.",
       "deny": "דחייה",
       "snooze": "טיפול מאוחר יותר",
-      "pendingBadge": "צימוד ממתין ({{count}})"
+      "pendingBadge": "צימוד ממתין ({{count}})",
+      "expiresSoon": "בקרוב",
+      "codeExpired": "פג תוקף קוד השיוך.",
+      "expiresSeconds": "בעוד {{count}} שנ׳",
+      "expiresMinutes": "בעוד {{count}} דק׳",
+      "previousRequest": "בקשת השיוך הקודמת",
+      "nextRequest": "בקשת השיוך הבאה",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "אשר דחייה"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "שיחות זמניות",
     "closeAction": "סגירת שיחה זמנית: {{title}}",
     "disconnectedToast": "החיבור נותק. הצ'אט הזמני נשמר לקריאה בלבד כדי שתוכל להעתיק תוכן.",
-    "disconnectedPlaceholder": "החיבור נותק. העתק את התוכן הדרוש או סגור את הצ'אט הזמני הזה."
+    "disconnectedPlaceholder": "החיבור נותק. העתק את התוכן הדרוש או סגור את הצ'אט הזמני הזה.",
+    "closingToast": "השיחה הזמנית תיסגר"
   },
   "sidebar": {
     "newChat": "נושא חדש",
@@ -423,7 +432,9 @@
       "ariaLabel": "שינוי שפה"
     },
     "apps": "יישומים",
-    "automations": "אוטומציות"
+    "automations": "אוטומציות",
+    "searchFilterPlaceholder": "in:פרויקט is:ארכיון is:פעיל @משתמש",
+    "includeArchived": "כלול שיחות בארכיון"
   },
   "settings": {
     "timezoneNoMatches": "לא נמצאו אזורי זמן תואמים",
@@ -1810,7 +1821,9 @@
       "project": "פרויקט",
       "clearFilters": "ניקוי מסננים",
       "filteredEmpty": "אין נושאים פעילים תואמים",
-      "backToGroups": "חזרה לקבוצות"
+      "backToGroups": "חזרה לקבוצות",
+      "expandGroup": "הרחב {{title}}",
+      "collapseGroup": "כווץ {{title}}"
     },
     "activity": {
       "waiting": "בהמתנה",
@@ -1861,7 +1874,10 @@
     "removeFromGroup": "הסרה מהקבוצה",
     "removeFromGroupNamed": "הסרה מהקבוצה: {{title}}",
     "group": "קיבוץ",
-    "groupNamed": "קיבוץ: {{title}}"
+    "groupNamed": "קיבוץ: {{title}}",
+    "select": "בחר",
+    "deselect": "בטל בחירה",
+    "batchCheckFailed": "לא ניתן לבדוק אוטומציות מקושרות."
   },
   "connection": {
     "idle": "לא פעיל",
@@ -2561,7 +2577,8 @@
       "rows": "שורות",
       "grid": "רשת",
       "bsp": "BSP",
-      "main-stack": "ראשי וערימה"
+      "main-stack": "ראשי וערימה",
+      "columnsConstrained": "נדרש חלון רחב יותר"
     }
   },
   "toast": {
@@ -2580,7 +2597,9 @@
     "automationCount": "{{count}} אוטומציות",
     "excludeSession": "השארה",
     "excludeSessionAria": "השארת {{title}} מחוץ למחיקה",
-    "triggerCreated": "הטריגר נוצר: {{name}}"
+    "triggerCreated": "הטריגר נוצר: {{name}}",
+    "deleteFailedMany": "לא ניתן למחוק {{count}} נושאים",
+    "confirmDeleteAutomationsMany": "למחוק {{count}} נושאים ואוטומציות מקושרות?"
   },
   "common": {
     "copyCommand": "העתקת הפקודה",

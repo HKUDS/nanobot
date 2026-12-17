@@ -12,6 +12,7 @@ vi.mock("@/components/thread/lazy-thread-shell", () => ({ preloadThreadShellOnIn
 import { preloadThreadShellOnIntent } from "@/components/thread/lazy-thread-shell";
 import { MissionControlView, type MissionControlViewProps } from "@/components/session/MissionControlView";
 import { WorkspaceTopBar, type WorkspaceTopBarProps } from "@/components/session/WorkspaceTopBar";
+import { ToastProvider } from "@/components/ui/toast";
 import i18n from "@/i18n";
 import { buildSessionIntelligence, type SessionIntelligenceOptions } from "@/lib/session-intelligence";
 import type { ChatSummary } from "@/lib/types";
@@ -401,7 +402,11 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "Private draft" })).toHaveFocus();
     await user.keyboard("{ArrowDown}");
-    expect(screen.getByRole("menuitem", { name: "Close temporary chat: Private draft" })).toHaveFocus();
+    expect(screen.getByRole("menuitem", { name: /Fix arm64 cache/ })).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("menuitem", { name: "Private draft" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("button", { name: "Close temporary chat: Private draft" })).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(onCloseTemporaryChat).toHaveBeenCalledWith(tempSession.key);
     expect(onSelectTemp).not.toHaveBeenCalled();
@@ -578,5 +583,80 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       localStorage.removeItem("nanobot-webui.active-dialogues-panel");
       vi.unstubAllGlobals();
     }
+  });
+
+  it("surfaces stale batch count errors via Toast, exposes touch Select/split actions, handles Escape from batch controls, and commits/restores inline rename", async () => {
+    const user = userEvent.setup();
+    const intelligence = buildFixture([], {
+      paneGroups: {
+        "tab:group-1": {
+          explicit: true,
+          title: "Split pair",
+          paneKeys: ["websocket:alpha-run", "websocket:alpha-ready"],
+          layoutPaneKeys: ["websocket:alpha-run", "websocket:alpha-ready"],
+          layout: "columns",
+        },
+      },
+    });
+    const refreshAutomationCounts = vi.fn<() => Promise<ReadonlyMap<string, number> | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(new Map([["websocket:alpha-stale", 0]]));
+    const onArchiveMany = vi.fn();
+    const onAttachPanesToTab = vi.fn();
+    const onDetachPaneFromTab = vi.fn();
+    const onRequestRename = vi.fn(async () => {});
+
+    render(
+      <ToastProvider>
+        <MissionControlView
+          {...missionProps()}
+          intelligence={intelligence}
+          refreshAutomationCounts={refreshAutomationCounts}
+          onArchiveMany={onArchiveMany}
+          onAttachPanesToTab={onAttachPanesToTab}
+          onDetachPaneFromTab={onDetachPaneFromTab}
+          onRequestRename={onRequestRename}
+        />
+      </ToastProvider>,
+    );
+
+    // NAN-813: Stale count failure surfaces error Toast with Retry instead of silent failure.
+    await user.click(screen.getByTestId("mission-control-more-menu"));
+    await user.click(screen.getByRole("menuitem", { name: "Select stale 7d" }));
+    const bar = within(screen.getByTestId("mission-control-batch-bar"));
+    await user.click(bar.getByRole("button", { name: "Archive" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not check linked automations.");
+    expect(onArchiveMany).not.toHaveBeenCalled();
+
+    // NAN-817: Escape exits batch selection even when a batch bar button has focus.
+    const clearBtn = bar.getByRole("button", { name: "Clear selection" });
+    clearBtn.focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("mission-control-batch-bar")).toBeNull();
+
+    // NAN-817: Row overflow menu exposes Select and Remove from group actions.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Topic actions for Fix arm64 cache" }), { button: 0 });
+    expect(await screen.findByRole("menuitem", { name: "Remove from group" })).toBeVisible();
+    await user.click(screen.getByRole("menuitem", { name: "Select" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(screen.getByTestId("mission-control-batch-bar")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("mission-control-batch-bar")).toBeNull();
+
+    // NAN-823: F2 opens inline rename, outside click dismisses, Escape restores row focus.
+    const row = screen.getByRole("button", { name: /One-off DNS lookup/ });
+    row.focus();
+    await user.keyboard("{F2}");
+    const renameInput = screen.getByRole("textbox", { name: "Topic name" });
+    expect(renameInput).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: "Topic name" })).toBeNull();
+    expect(screen.getByRole("button", { name: /One-off DNS lookup/ })).toHaveFocus();
+
+    await user.keyboard("{F2}");
+    const secondInput = screen.getByRole("textbox", { name: "Topic name" });
+    fireEvent.pointerDown(document.body);
+    expect(secondInput).not.toBeInTheDocument();
   });
 });

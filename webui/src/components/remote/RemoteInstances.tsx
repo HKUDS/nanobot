@@ -19,6 +19,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const hosts = useHostSessions();
   const [managing, setManaging] = useState(false);
+  const [switchFailure, setSwitchFailure] = useState<{ id: string; attempt: number } | null>(null);
   const [versionOpen, setVersionOpen] = useState(false);
   const managementOpen = useRef(false);
   const managementConnect = useRef(false);
@@ -104,23 +105,31 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
       : hosts.directoryError || frame?.offline || hosts.errorId === profile.id || (profile.connection_error && profile.connection_error !== "disconnected") ? "error"
       : profile.connected || (frame?.loaded && !frame.offline) ? "open" : "closed";
   }
-  const switchHost = (id: string) => {
-    // The session module owns attempt-scoped errors, including cancelled work.
-    void hosts.connect(id).catch(() => {});
+  const clearError = () => {
+    setSwitchFailure(null);
+    hosts.clearError();
   };
+  const switchHost = (id: string) => {
+    setSwitchFailure(null);
+    // The session module owns attempt-scoped errors, including cancelled work.
+    void hosts.connect(id).catch(() => {
+      setSwitchFailure((current) => ({ id, attempt: (current?.attempt ?? 0) + 1 }));
+    });
+  };
+  const activeSwitchFailure = switchFailure && error && hosts.errorId === switchFailure.id ? switchFailure : null;
   const picker: HostPicker = {
     kind: "shell", name: selected?.name || t("remote.localShort"), hostname: selected?.hostname || directory?.machine_name || "nanobot",
     localName: directory?.machine_name || "nanobot", currentId: selected?.id || null, recentIds: hosts.recentIds,
     profiles: groupRemoteProfiles(directory?.profiles || [], selected?.id || null)
       .map(({ profile: { id, name, host } }) => ({ id, name, host, state: hostStates[id] })),
-    pending, error: message, offline: !!offline, offlineLabel: compatibilityFailure ? t(recoveryTitle) : undefined,
+    pending, error: message, errorId: hosts.errorId, switchFailure: activeSwitchFailure, managing, offline: !!offline, offlineLabel: compatibilityFailure ? t(recoveryTitle) : undefined,
     select: (id) => {
       if (!id) selectLocal();
       else if (managing) void connect(id).catch(() => {});
       else switchHost(id);
     },
     manage, watchDirectory: hosts.watchDirectory,
-    cancel: hosts.cancel, clearError: hosts.clearError, restoreFocus: () => { if (!managementOpen.current) restoreFocus(); },
+    cancel: hosts.cancel, clearError, restoreFocus: () => { if (!managementOpen.current) restoreFocus(); },
   };
   useEffect(() => { if (selected) document.title = selected.name; }, [selected]);
   useEffect(() => {
@@ -175,7 +184,7 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
             className="absolute bottom-0 right-0 flex min-h-0 flex-col bg-background"
             style={{ left: offline ? 0 : Math.min(bridge.surface?.left || 0, Math.max(0, window.innerWidth - 280)), top: offline ? 0 : Math.min(bridge.surface?.top || 0, Math.max(0, window.innerHeight - 280)) }}>
             <ThemeProvider theme={bridge.surface?.theme || "light"}>
-              <LazyRemoteConnectionsPage onBackToChat={() => changeManagement(false)} />
+              <LazyRemoteConnectionsPage onBackToChat={() => changeManagement(false)} showBackButton={offline} />
             </ThemeProvider>
           </main>}
           {!managing && selected && (offline || !activeFrame?.loaded) && <div role="region" aria-label={t(offline ? recoveryTitle : "remote.opening")} className="absolute inset-0 overflow-y-auto bg-background p-6 text-center"><div className="flex min-h-full flex-col items-center justify-center gap-3">

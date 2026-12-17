@@ -519,7 +519,10 @@ function Shell({
     }
   }, []);
   const [temporarySessions, setTemporarySessions] = useState<Record<string, ChatSummary>>({});
+  const pendingTemporaryDiscardsRef = useRef(new Map<string, { session: ChatSummary; wasDisconnected: boolean }>());
   const [disconnectedTemporaryKeys, setDisconnectedTemporaryKeys] = useState<Set<string>>(() => new Set());
+  const disconnectedTemporaryKeysRef = useRef(disconnectedTemporaryKeys);
+  disconnectedTemporaryKeysRef.current = disconnectedTemporaryKeys;
   const disconnectedTemporaryToastRef = useRef<ToastController | null>(null);
   const [temporaryChatEnabled, setTemporaryChatEnabled] = useState(false);
   const [settingsInitialSection, setSettingsInitialSection] =
@@ -561,10 +564,14 @@ function Shell({
     key: string;
     label: string;
   } | null>(null);
+  const lastTabRenameRef = useRef<{ key: string; label: string } | null>(null);
+  if (pendingTabRename) lastTabRenameRef.current = pendingTabRename;
   const [pendingProjectRename, setPendingProjectRename] = useState<{
     key: string;
     label: string;
   } | null>(null);
+  const lastProjectRenameRef = useRef<{ key: string; label: string } | null>(null);
+  if (pendingProjectRename) lastProjectRenameRef.current = pendingProjectRename;
   const restartSawDisconnectRef = useRef(false);
   const restartStartedAtRef = useRef(0);
   const [isRestarting, setIsRestarting] = useState(false);
@@ -648,7 +655,10 @@ function Shell({
     (key) => retainedTemporaryChatIdsRef.current.has(key),
   ));
   useEffect(() => {
-    const retained = new Set(temporaryChatIds);
+    const retained = new Set([
+      ...temporaryChatIds,
+      ...[...pendingTemporaryDiscardsRef.current.values()].map((entry) => entry.session.chatId),
+    ]);
     for (const chatId of retainedTemporaryChatIdsRef.current) {
       if (!retained.has(chatId)) {
         threadMessageCache.delete(chatId);
@@ -774,7 +784,8 @@ function Shell({
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      const hasActiveTemporary = Object.keys(temporarySessionsRef.current).length > 0;
+      const hasActiveTemporary = Object.keys(temporarySessionsRef.current).length > 0
+        || pendingTemporaryDiscardsRef.current.size > 0;
       const tempDraft = draftStore.get("new:temporary");
       const hasTemporaryDraft = Boolean(
         tempDraft
@@ -792,6 +803,10 @@ function Shell({
     for (const session of Object.values(temporarySessionsRef.current)) {
       client.discardTemporaryChat(session.chatId);
     }
+    for (const { session } of pendingTemporaryDiscardsRef.current.values()) {
+      client.discardTemporaryChat(session.chatId);
+    }
+    pendingTemporaryDiscardsRef.current.clear();
   }, [client]);
 
   useEffect(() => {
@@ -1308,6 +1323,24 @@ function Shell({
   const onCloseTemporaryChat = useCallback((key: string) => {
     const session = temporarySessionsRef.current[key];
     if (!session) return;
+    const hasMessages = threadMessageCache.readLoadedMessages(key).some((group) => group.length > 0)
+      || threadMessageCache.readLoadedMessages(session.chatId).some((group) => group.length > 0)
+      || session.preview.trim().length > 0
+      || runningChatIds.has(session.chatId);
+    const draft = draftStore.get(key);
+    const hasDraft = Boolean(
+      draft && (draft.text.trim().length > 0 || draft.attachments.length > 0 || draft.quotedContext),
+    );
+    const needsUndo = hasMessages || hasDraft;
+    const wasDisconnected = disconnectedTemporaryKeysRef.current.has(key);
+    const wasActive = activeKey === key;
+    const previousRoute = wasActive ? readShellRoute() : null;
+
+    if (needsUndo) {
+      pendingTemporaryDiscardsRef.current.set(key, { session, wasDisconnected });
+      retainedTemporaryChatIdsRef.current.add(session.chatId);
+    }
+
     const remaining = temporarySessionList.filter((item) => item.key !== key);
     const nextSessions = Object.fromEntries(remaining.map((item) => [item.key, item]));
     temporarySessionsRef.current = nextSessions;
@@ -1322,8 +1355,12 @@ function Shell({
       }
       return next;
     });
-    client.discardTemporaryChat(session.chatId);
-    if (activeKey === key) {
+
+    if (!needsUndo) {
+      client.discardTemporaryChat(session.chatId);
+    }
+    let fallbackHash: string | null = null;
+    if (wasActive) {
       setWorkspaceError(null);
       // Closing invalidates the source session immediately. Commit its replacement
       // in the same batch rather than leaving cleanup an invalid active route
@@ -1334,8 +1371,46 @@ function Shell({
         settingsSection: "overview",
         ...(remaining[0] ? { temporary: true } : {}),
       }, { replace: true, animate: false });
+      fallbackHash = window.location.hash;
     }
-  }, [activeKey, client, navigate, temporarySessionList]);
+
+    if (needsUndo) {
+      const title = deriveTemporaryChatTitle(session.preview, t("temporaryChat.title"));
+      showToast({
+        message: t("temporaryChat.closingToast"),
+        detail: title,
+        tone: "pending",
+        action: {
+          label: t("toast.undo"),
+          run: () => {
+            const entry = pendingTemporaryDiscardsRef.current.get(key);
+            if (!entry) return;
+            pendingTemporaryDiscardsRef.current.delete(key);
+            const restored = { ...temporarySessionsRef.current, [key]: entry.session };
+            temporarySessionsRef.current = restored;
+            setTemporarySessions(restored);
+            if (entry.wasDisconnected) {
+              setDisconnectedTemporaryKeys((current) => new Set([...current, key]));
+            }
+            if (previousRoute && fallbackHash !== null && window.location.hash === fallbackHash) {
+              navigate(previousRoute, { replace: true, animate: false });
+            }
+          },
+        },
+        onExpire: () => {
+          const entry = pendingTemporaryDiscardsRef.current.get(key);
+          if (!entry) return;
+          pendingTemporaryDiscardsRef.current.delete(key);
+          retainedTemporaryChatIdsRef.current.delete(entry.session.chatId);
+          client.discardTemporaryChat(entry.session.chatId);
+          threadMessageCache.delete(entry.session.chatId);
+          threadMessageCache.delete(entry.session.key);
+          filePreviewStore.delete(entry.session.key);
+          draftStore.delete(entry.session.key);
+        },
+      });
+    }
+  }, [activeKey, client, draftStore, filePreviewStore, navigate, runningChatIds, showToast, t, temporarySessionList, threadMessageCache]);
 
   const onTogglePin = useCallback((key: string) => {
     updateSidebarState(current => ({ ...current, pinned_keys: current.pinned_keys.includes(key)
@@ -1837,17 +1912,25 @@ function Shell({
       });
     }
 
-    function stage(items: SessionDeleteItem[], confirmedAutomationIds?: string[]): ToastNotice {
+    function stage(items: SessionDeleteItem[], confirmedByKey?: ReadonlyMap<string, string[]>): ToastNotice {
       const keys = new Set(items.map(item => item.key));
       setDeletingKeys(current => new Set([...current, ...keys]));
       const { topicSessions: listed, activeKey: active, activeTabState: tab, view } = deleteContext.current;
+      let rollbackNavigation: (() => void) | undefined;
       if (view === "chat" && active && keys.has(active)) {
+        const previousRoute = readShellRoute();
         const index = listed.findIndex(session => session.key === active);
         const available = new Set(listed.filter(session => !keys.has(session.key)).map(session => session.key));
         const fallback = tab?.paneKeys.find(key => available.has(key))
           ?? listed.slice(index + 1).find(session => available.has(session.key))?.key
           ?? listed.slice(0, index).reverse().find(session => available.has(session.key))?.key ?? null;
         navigate({ view: "chat", activeKey: fallback, settingsSection: "overview" }, { replace: true });
+        const fallbackHash = window.location.hash;
+        rollbackNavigation = () => {
+          if (window.location.hash === fallbackHash) {
+            navigate(previousRoute, { replace: true, animate: false });
+          }
+        };
       }
       return {
         message: t(items.length === 1 ? "toast.pendingDeleteSingle" : "toast.pendingDelete", { count: items.length }),
@@ -1856,45 +1939,131 @@ function Shell({
         action: { label: t("toast.undo"), run: () => {
           for (const item of items) pending.delete(item.key);
           reveal(items);
+          rollbackNavigation?.();
         } },
-        onExpire: () => { for (const item of items) void commit(item, confirmedAutomationIds); },
+        onExpire: () => { commitBatch(items, confirmedByKey); },
       };
     }
 
-    async function commit(item: SessionDeleteItem, confirmedAutomationIds?: string[]) {
-      try {
-        const result = confirmedAutomationIds
-          ? await deleteChat(item.key, { confirmedAutomationIds }) : await deleteChat(item.key);
-        if (result.deleted) {
-          filePreviewStore.delete(item.key);
-          draftStore.delete(item.key);
-        } else if (result.blocked_by_automations && result.automations?.length) {
-          reveal([item]);
-          showToast(confirm(item, result.automations));
-          return;
-        } else {
-          showToast({ message: t("toast.deleteFailedSingle"), tone: "error" });
-        }
-      } catch {
-        showToast({ message: t("toast.deleteFailedSingle"), tone: "error" });
+    function commitBatch(items: SessionDeleteItem[], confirmedByKey?: ReadonlyMap<string, string[]>) {
+      const batchId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const blockedDedupeKey = `delete-blocked-${batchId}`;
+      const failedDedupeKey = `delete-failed-${batchId}`;
+      const blockedGroups: Array<{ item: SessionDeleteItem; jobs: SessionAutomationJob[] }> = [];
+      const failedItems: SessionDeleteItem[] = [];
+
+      function buildBlockedNotice(): ToastNotice {
+        const snapshot = [...blockedGroups];
+        const totalJobs = snapshot.reduce((sum, group) => sum + group.jobs.length, 0);
+        const cancelAll = () => {
+          for (const group of blockedGroups) pending.delete(group.item.key);
+          blockedGroups.length = 0;
+        };
+        return {
+          message: snapshot.length === 1
+            ? t("toast.confirmDeleteAutomationsSingle")
+            : t("toast.confirmDeleteAutomationsMany", { count: snapshot.length }),
+          tone: "pending",
+          persistent: true,
+          dedupeKey: blockedDedupeKey,
+          details: {
+            label: totalJobs === 1 ? t("toast.automationCountSingle") : t("toast.automationCount", { count: totalJobs }),
+            render: controller => (
+              <AutomationDeleteToastDetails
+                groups={snapshot}
+                onExcludeSession={(key) => {
+                  pending.delete(key);
+                  const idx = blockedGroups.findIndex((group) => group.item.key === key);
+                  if (idx >= 0) blockedGroups.splice(idx, 1);
+                  if (!blockedGroups.length) controller.dismiss();
+                  else controller.update(buildBlockedNotice());
+                }}
+              />
+            ),
+          },
+          secondaryAction: { label: t("common.cancel"), run: cancelAll },
+          action: {
+            label: t("chat.delete"),
+            tone: "destructive",
+            run: () => {
+              const confirmedItems = [...blockedGroups];
+              blockedGroups.length = 0;
+              const nextConfirmed = new Map(confirmedItems.map((group) => [
+                group.item.key,
+                group.jobs.map((job) => job.id),
+              ]));
+              return stage(confirmedItems.map((group) => group.item), nextConfirmed);
+            },
+          },
+        };
       }
-      pending.delete(item.key);
-      reveal([item]);
-    }
 
-    function confirm(item: SessionDeleteItem, jobs: SessionAutomationJob[]): ToastNotice {
-      const cancel = () => { pending.delete(item.key); };
-      return {
-        message: t("toast.confirmDeleteAutomationsSingle"),
-        tone: "pending", persistent: true,
-        details: {
-          label: jobs.length === 1 ? t("toast.automationCountSingle") : t("toast.automationCount", { count: jobs.length }),
-          render: controller => <AutomationDeleteToastDetails groups={[{ item, jobs }]}
-            onExcludeSession={() => { cancel(); controller.dismiss(); }} />,
-        },
-        secondaryAction: { label: t("common.cancel"), run: cancel },
-        action: { label: t("chat.delete"), tone: "destructive", run: () => stage([item], jobs.map(job => job.id)) },
-      };
+      function reportFailed(item: SessionDeleteItem) {
+        if (!failedItems.some((entry) => entry.key === item.key)) {
+          failedItems.push(item);
+        }
+        const snapshot = [...failedItems];
+        const detail = snapshot.map((entry) => entry.label).join(", ");
+        showToast({
+          message: snapshot.length === 1
+            ? t("toast.deleteFailedSingle")
+            : t("toast.deleteFailedMany", { count: snapshot.length }),
+          detail,
+          tone: "error",
+          dedupeKey: failedDedupeKey,
+          action: {
+            label: t("common.retry"),
+            run: () => {
+              const retryItems = [...failedItems];
+              failedItems.length = 0;
+              const retryLive = new Set(deleteContext.current.topicSessions
+                .filter(session => session.kind !== "channel").map(session => session.key));
+              const eligible = retryItems.filter((entry) => {
+                if (!retryLive.has(entry.key) || pending.has(entry.key)) return false;
+                pending.add(entry.key);
+                return true;
+              });
+              if (!eligible.length) return;
+              setDeletingKeys(current => new Set([...current, ...eligible.map(entry => entry.key)]));
+              commitBatch(eligible, confirmedByKey);
+            },
+          },
+        });
+      }
+
+      for (const item of items) {
+        const confirmedAutomationIds = confirmedByKey?.get(item.key);
+        void (async () => {
+          try {
+            const result = confirmedAutomationIds
+              ? await deleteChat(item.key, { confirmedAutomationIds })
+              : await deleteChat(item.key);
+            if (result.deleted) {
+              filePreviewStore.delete(item.key);
+              draftStore.delete(item.key);
+            } else if (result.blocked_by_automations && result.automations?.length) {
+              reveal([item]);
+              const existingIdx = blockedGroups.findIndex((group) => group.item.key === item.key);
+              if (existingIdx >= 0) blockedGroups[existingIdx] = { item, jobs: result.automations };
+              else blockedGroups.push({ item, jobs: result.automations });
+              showToast(buildBlockedNotice());
+              return;
+            } else {
+              pending.delete(item.key);
+              reveal([item]);
+              reportFailed(item);
+              return;
+            }
+          } catch {
+            pending.delete(item.key);
+            reveal([item]);
+            reportFailed(item);
+            return;
+          }
+          pending.delete(item.key);
+          reveal([item]);
+        })();
+      }
     }
 
     showToast(stage(unique));
@@ -2143,6 +2312,7 @@ function Shell({
   const activeDialogues = useActiveDialogues(client, {
     catalog: sessionIntelligence.byKey, temporary: temporaryDialogues, feed: dialogueFeed,
     deleting: deletingKeys, archived: archivedPaneKeys, updatedChatIds, visible: visibleSessionKeys,
+    fallbackTitle: t("chat.newChat"),
   });
 
   function navigateForArchive(keys: string[]) {
@@ -2538,11 +2708,11 @@ function Shell({
           </main>
         </div>
 
-        {pendingTabRename ? (
+        {lastTabRenameRef.current ? (
           <Suspense fallback={null}>
             <RenameDialog
-              open
-              title={pendingTabRename.label}
+              open={Boolean(pendingTabRename)}
+              title={(pendingTabRename ?? lastTabRenameRef.current).label}
               dialogTitle={t("workbench.renameGroupTitle")}
               description={t("workbench.renameGroupDescription")}
               placeholder={t("workbench.renameGroupPlaceholder")}
@@ -2551,14 +2721,15 @@ function Shell({
             />
           </Suspense>
         ) : null}
-        {pendingProjectRename ? (
+        {lastProjectRenameRef.current ? (
           <Suspense fallback={null}>
             <RenameDialog
-              open
-              title={pendingProjectRename.label}
+              open={Boolean(pendingProjectRename)}
+              title={(pendingProjectRename ?? lastProjectRenameRef.current).label}
               dialogTitle={t("chat.renameProjectTitle")}
               description={t("chat.renameProjectDescription")}
               placeholder={t("chat.renameProjectPlaceholder")}
+              allowEmpty
               onCancel={() => setPendingProjectRename(null)}
               onConfirm={onConfirmProjectRename}
             />

@@ -1202,18 +1202,26 @@ describe("App layout", () => {
           expect(window.location.hash).toBe(firstHash);
           expect(captures).toHaveLength(1);
         }
-        fireEvent.click(within(topBar).getByRole("button", {
-          name: "Close temporary chat: first private message",
-        }));
-        await completeCaptures();
-        await waitFor(() => expect(window.location.hash).toBe(secondHash));
-        expect(within(topBar).getAllByText("second private message").length).toBeGreaterThan(0);
-        expect(within(topBar).queryByRole("button", { name: "Switch session" })).not.toBeInTheDocument();
-        expect(within(topBar).getByRole("button", { name: "Close temporary chat: second private message" })).toBeInTheDocument();
-        expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(1);
+        vi.useFakeTimers();
+        try {
+          fireEvent.click(within(topBar).getByRole("button", {
+            name: "Close temporary chat: first private message",
+          }));
+          await completeCaptures();
+          expect(window.location.hash).toBe(secondHash);
+          expect(within(topBar).getAllByText("second private message").length).toBeGreaterThan(0);
+          expect(within(topBar).queryByRole("button", { name: "Switch session" })).not.toBeInTheDocument();
+          expect(within(topBar).getByRole("button", { name: "Close temporary chat: second private message" })).toBeInTheDocument();
+          expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+          expect(discardTemporaryChatSpy).not.toHaveBeenCalled();
+          await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+          expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(1);
 
-        unmount();
-        await waitFor(() => expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(2));
+          unmount();
+          expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(2);
+        } finally {
+          vi.useRealTimers();
+        }
         const discardedChatIds = discardTemporaryChatSpy.mock.calls.map(([chatId]) => chatId);
         expect(new Set(discardedChatIds).size).toBe(2);
         expect(discardedChatIds).toEqual([
@@ -5347,6 +5355,8 @@ describe("App layout", () => {
       const reopened = await screen.findByRole("dialog", { name: "Pair account" });
       expect(within(reopened).getByText("Feishu: alice-42")).toBeVisible();
       fireEvent.click(within(reopened).getByRole("button", { name: "Deny" }));
+      expect(requestMutationSpy).not.toHaveBeenCalled();
+      fireEvent.click(within(reopened).getByRole("button", { name: "Confirm deny" }));
 
       await waitFor(() => expect(requestMutationSpy).toHaveBeenCalledWith(
         "settings.pairing.deny",
@@ -5467,6 +5477,139 @@ describe("App layout", () => {
         } else {
           Reflect.deleteProperty(document, "visibilityState");
         }
+      }
+    }
+  }, 30_000);
+
+  it("handles mixed sent+unsent batch archive, batch automation aggregation, empty project rename reset, and pairing queue/Escape isolation", async () => {
+    // 1. NAN-813: Archiving mixed unsent + sent sessions keeps sent session visible in Archived and restores active route on Undo.
+    {
+      mockSessions = [
+        {
+          key: "websocket:chat-unsent", channel: "websocket", chatId: "chat-unsent",
+          title: "Unsent topic", preview: "", createdAt: null, updatedAt: null, projectLocked: false,
+        },
+        {
+          key: "websocket:chat-sent", channel: "websocket", chatId: "chat-sent",
+          title: "Sent topic", preview: "Hello", createdAt: null, updatedAt: null, projectLocked: true,
+        },
+      ];
+      render(<App />);
+      await screen.findByTestId("workspace-top-bar");
+      const drawer = await openOverview();
+      fireEvent.click(await within(drawer).findByRole("button", { name: "Select: Unsent topic" }));
+      fireEvent.click(within(drawer).getByRole("button", { name: "Select: Sent topic" }));
+      const bar = within(screen.getByTestId("mission-control-batch-bar"));
+      fireEvent.click(bar.getByRole("button", { name: "Archive" }));
+      expect(queryDrawerButton(drawer, "Unsent topic")).not.toBeInTheDocument();
+      expect(queryDrawerButton(drawer, "Sent topic")).not.toBeInTheDocument();
+      // Open Archived tab — Sent topic must appear, Unsent topic must stay hidden.
+      fireEvent.pointerDown(within(drawer).getByTestId("mission-control-more-menu"), { button: 0 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Archived" }));
+      expect(await within(drawer).findByText("Sent topic")).toBeVisible();
+      expect(within(drawer).queryByText("Unsent topic")).not.toBeInTheDocument();
+      // Undo restores both back into Open.
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      fireEvent.click(within(drawer).getByRole("button", { name: "Back" }));
+      expect(getDrawerButton(drawer, "Unsent topic")).toBeVisible();
+      expect(getDrawerButton(drawer, "Sent topic")).toBeVisible();
+    }
+
+    // 2. NAN-813: Batch deleting multiple sessions blocked by automations aggregates into ONE persistent Toast.
+    await resetAppScenario();
+    {
+      mockSessions = ["a", "b"].map((id) => ({
+        key: `websocket:chat-${id}`, channel: "websocket", chatId: `chat-${id}`,
+        title: `Topic ${id}`, preview: "", createdAt: null, updatedAt: null,
+      }));
+      deleteChatSpy.mockImplementation(async (key: string) => ({
+        deleted: false,
+        blocked_by_automations: true,
+        automations: [{
+          id: `job-${key}`, name: `Job for ${key}`, enabled: true,
+          schedule: { kind: "every", every_ms: 86_400_000 }, payload: { message: "Ping" }, state: {},
+        }],
+      }));
+      render(<App />);
+      await screen.findByTestId("workspace-top-bar");
+      const drawer = await openOverview();
+      fireEvent.click(await within(drawer).findByRole("button", { name: "Select: Topic a" }));
+      fireEvent.click(within(drawer).getByRole("button", { name: "Select: Topic b" }));
+      const bar = within(screen.getByTestId("mission-control-batch-bar"));
+      vi.useFakeTimers();
+      try {
+        fireEvent.click(bar.getByRole("button", { name: "Delete" }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+        expect(document.querySelectorAll("[data-toast-tone]")).toHaveLength(1);
+        expect(screen.getByText("Delete 2 topics and linked automations?")).toBeVisible();
+        expect(screen.getByRole("button", { name: "2 automations" })).toBeVisible();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    // 3. NAN-823: Project rename dialog allows clearing custom name to reset override.
+    await resetAppScenario();
+    {
+      const persisted: { state?: SidebarStatePayload } = {
+        state: { project_name_overrides: { "/code/demo": "Custom Demo" } } as unknown as SidebarStatePayload,
+      };
+      mockFetchRoutes({ "/api/webui/sidebar-state": () => persisted.state ?? {} });
+      setSidebarStateSpy.mockImplementation(async (state: SidebarStatePayload) => {
+        persisted.state = state;
+        return state;
+      });
+      mockSessions = [{
+        key: "websocket:chat-demo", channel: "websocket", chatId: "chat-demo",
+        title: "Demo topic", preview: "", createdAt: null, updatedAt: null,
+        workspaceScope: { project_path: "/code/demo", project_name: "demo", access_mode: "restricted" },
+      }];
+      render(<App />);
+      await screen.findByTestId("workspace-top-bar");
+      const drawer = await openOverview();
+      const projectSection = within(drawer).getByRole("region", { name: "Custom Demo" });
+      fireEvent.pointerDown(within(projectSection).getByRole("button", { name: "Topic actions for Custom Demo" }), { button: 0 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      const dialog = await screen.findByRole("dialog", { name: "Rename project" });
+      const field = within(dialog).getByRole("textbox", { name: "Project name" });
+      fireEvent.change(field, { target: { value: "" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(persisted.state?.project_name_overrides["/code/demo"]).toBeUndefined());
+    }
+
+    // 4. NAN-828: Pairing popup supports multi-request prev/next, clears errors on snooze, localizes expiry, and does not block unfocused Escape.
+    await resetAppScenario();
+    {
+      await i18n.changeLanguage("zh-CN");
+      try {
+        mockFetchRoutes({
+          "/api/settings/pairing": {
+            requests: [
+              { code: "ABCD-EFGH", channel: "feishu", sender_id: "alice", delivery_status: "sent", expires_in_seconds: 240 },
+              { code: "IJKL-MNOP", channel: "telegram", sender_id: "bob", delivery_status: "sent", expires_in_seconds: 30 },
+            ],
+          },
+        });
+        requestMutationSpy.mockRejectedValueOnce(new Error("Approval unavailable"));
+        render(<App />);
+        const popup = await screen.findByRole("dialog", { name: "账号配对" });
+        expect(popup).toHaveTextContent("4 分钟后");
+        expect(within(popup).getByText("1 / 2")).toBeVisible();
+        fireEvent.click(within(popup).getByRole("button", { name: "下一条配对请求" }));
+        expect(within(popup).getByText("2 / 2")).toBeVisible();
+        expect(popup).toHaveTextContent("30 秒后");
+        fireEvent.click(within(popup).getByRole("button", { name: "上一条配对请求" }));
+        expect(within(popup).getByText("1 / 2")).toBeVisible();
+        // Trigger an error, snooze request 1 — request 2 stays visible with error cleared.
+        fireEvent.change(within(popup).getByRole("textbox", { name: "配对码" }), { target: { value: "ABCD-EFGH" } });
+        expect(await within(popup).findByRole("alert")).toHaveTextContent("Approval unavailable");
+        fireEvent.click(within(popup).getByRole("button", { name: "稍后处理" }));
+        expect(within(popup).queryByRole("alert")).not.toBeInTheDocument();
+        expect(popup).toHaveTextContent("30 秒后");
+        fireEvent.click(within(popup).getByRole("button", { name: "稍后处理" }));
+        expect(screen.queryByRole("dialog", { name: "账号配对" })).not.toBeInTheDocument();
+      } finally {
+        await i18n.changeLanguage("en");
       }
     }
   }, 30_000);

@@ -6,6 +6,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescripti
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { UpdateGuide } from "@/components/UpdateGuide";
+import { useOptionalVersionCheck } from "@/providers/VersionCheckProvider";
 import { ApiError, createUpdateReview, readUpdateReview, readUpdateJob, prepareUpdate, executeUpdate, settleUpdate,
   type UpdateReviewResponse, type UpdateJob } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
@@ -29,6 +30,7 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
   client: NanobotClient; token: string; enabled: boolean; canSettleHandoff?: boolean; children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const versionCheck = useOptionalVersionCheck();
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState<UpdateReviewResponse | null>(null);
   const [job, setJob] = useState<UpdateJob | null>(null);
@@ -289,6 +291,18 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
     } else void confirm();
   };
   const close = () => { setOpen(false); if (done) { remember(null); setPendingId(null); window.location.reload(); } };
+  const canDismissNotice = Boolean(
+    versionCheck
+    && versionCheck.result?.type === "update"
+    && versionCheck.dismissedVersion !== versionCheck.result.latestVersion
+    && !done
+    && !busy
+    && !pendingId,
+  );
+  const dismissNotice = () => {
+    versionCheck?.dismiss();
+    setOpen(false);
+  };
   const docsHref = "https://github.com/HKUDS/nanobot/blob/main/docs/updating.md#installation-owners";
   const ownerInstructions = <a className="mt-3 inline-flex items-center gap-1 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={docsHref}
     target="_blank" rel="noreferrer">{t("updates.ownerGuide")}</a>;
@@ -331,6 +345,7 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
               targetVersion={review.plan.target_version}
               docsHref={docsHref}
               onClose={close}
+              onDismissNotice={canDismissNotice ? dismissNotice : undefined}
             />
           </div>
         ) : <>
@@ -344,6 +359,15 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
               {t(blocked ? "updates.close" : done ? "updates.return" : error ? "updates.checkAgain" : reviewAgain ? "updates.reviewAgain" : failed ? "updates.checkAgain" : "updates.apply")}
             </Button>}
           </div>
+          {canDismissNotice && (
+            <button
+              type="button"
+              onClick={dismissNotice}
+              className="mt-2.5 inline-flex w-full items-center justify-center rounded-full py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t("settings.about.dismissUpdate")}
+            </button>
+          )}
         </>}
       </AlertDialogContent>
     </AlertDialog>

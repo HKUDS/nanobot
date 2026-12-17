@@ -210,9 +210,11 @@ test.describe("mobile overflow menu", () => {
     const more = page.getByTestId("topbar-global-menu");
     await more.click();
     await expect(page.getByRole("menuitem", { name: "Message navigation" })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Automations" }).first()).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Automations for this chat" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Automations", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Search" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /Switch host/ })).toBeVisible();
+    await expect(page.getByRole("menu").locator("kbd")).toHaveCount(0);
 
     const dismissDialog = async (name: string) => {
       const dialog = page.getByRole("dialog", { name, exact: true });
@@ -225,7 +227,7 @@ test.describe("mobile overflow menu", () => {
     await dismissDialog("My messages");
 
     await more.click();
-    await page.getByRole("menuitem", { name: "Automations" }).first().click();
+    await page.getByRole("menuitem", { name: "Automations for this chat" }).click();
     await dismissDialog("Automations");
 
     await more.click();

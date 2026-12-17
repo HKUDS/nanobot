@@ -399,7 +399,15 @@
       "noMatch": "Không có yêu cầu đang chờ nào khớp với mã này.",
       "deny": "Từ chối",
       "snooze": "Xử lý sau",
-      "pendingBadge": "Chờ ghép nối ({{count}})"
+      "pendingBadge": "Chờ ghép nối ({{count}})",
+      "expiresSoon": "sớm",
+      "codeExpired": "Mã ghép nối đã hết hạn.",
+      "expiresSeconds": "sau {{count}} giây",
+      "expiresMinutes": "sau {{count}} phút",
+      "previousRequest": "Yêu cầu ghép nối trước",
+      "nextRequest": "Yêu cầu ghép nối tiếp theo",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Xác nhận từ chối"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "Trò chuyện tạm thời",
     "closeAction": "Đóng trò chuyện tạm thời: {{title}}",
     "disconnectedToast": "Kết nối bị gián đoạn. Cuộc trò chuyện tạm thời được giữ ở chế độ chỉ đọc để bạn sao chép nội dung.",
-    "disconnectedPlaceholder": "Kết nối bị gián đoạn. Hãy sao chép nội dung cần thiết hoặc đóng cuộc trò chuyện tạm thời này."
+    "disconnectedPlaceholder": "Kết nối bị gián đoạn. Hãy sao chép nội dung cần thiết hoặc đóng cuộc trò chuyện tạm thời này.",
+    "closingToast": "Cuộc trò chuyện tạm thời sẽ được đóng"
   },
   "sidebar": {
     "newChat": "Chủ đề mới",
@@ -423,7 +432,9 @@
       "ariaLabel": "Đổi ngôn ngữ"
     },
     "apps": "Ứng dụng",
-    "automations": "Tự động hóa"
+    "automations": "Tự động hóa",
+    "searchFilterPlaceholder": "in:dự-án is:lưu-trữ is:đang-mở @tài-khoản",
+    "includeArchived": "Bao gồm đã lưu trữ"
   },
   "settings": {
     "timezoneNoMatches": "Không tìm thấy múi giờ phù hợp",
@@ -1810,7 +1821,9 @@
       "project": "Dự án",
       "clearFilters": "Xóa bộ lọc",
       "filteredEmpty": "Không có chủ đề đang hoạt động nào phù hợp",
-      "backToGroups": "Quay lại các nhóm"
+      "backToGroups": "Quay lại các nhóm",
+      "expandGroup": "Mở rộng {{title}}",
+      "collapseGroup": "Thu gọn {{title}}"
     },
     "activity": {
       "waiting": "Chờ xác nhận",
@@ -1860,7 +1873,10 @@
     "removeFromGroup": "Gỡ khỏi nhóm",
     "removeFromGroupNamed": "Gỡ khỏi nhóm: {{title}}",
     "group": "Tạo nhóm",
-    "groupNamed": "Tạo nhóm: {{title}}"
+    "groupNamed": "Tạo nhóm: {{title}}",
+    "select": "Chọn",
+    "deselect": "Bỏ chọn",
+    "batchCheckFailed": "Không thể kiểm tra các tự động hóa liên kết."
   },
   "connection": {
     "idle": "Rảnh",
@@ -2551,7 +2567,8 @@
       "rows": "Xếp dọc",
       "grid": "Lưới",
       "bsp": "BSP",
-      "main-stack": "Chính và phụ"
+      "main-stack": "Chính và phụ",
+      "columnsConstrained": "Cần cửa sổ rộng hơn"
     }
   },
   "toast": {
@@ -2570,7 +2587,9 @@
     "automationCount": "{{count}} tác vụ",
     "excludeSession": "Giữ lại",
     "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này",
-    "triggerCreated": "Đã tạo trình kích hoạt: {{name}}"
+    "triggerCreated": "Đã tạo trình kích hoạt: {{name}}",
+    "deleteFailedMany": "Không thể xóa {{count}} chủ đề",
+    "confirmDeleteAutomationsMany": "Xóa {{count}} chủ đề và các tự động hóa liên kết?"
   },
   "common": {
     "copyCommand": "Sao chép lệnh",

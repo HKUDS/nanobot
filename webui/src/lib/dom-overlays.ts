@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type ForwardedRef, type RefCallback } from "react";
 import { attachLiquidGlass } from "@/lib/liquid-glass";
 
-type OverlayKind = "dialog" | "overlay";
+type OverlayKind = "dialog" | "overlay" | "popup";
 const surfaces = new Map<HTMLElement, OverlayKind>();
 
 // Track the content node's presence, not the owner's open prop: Radix can keep
@@ -59,8 +59,11 @@ export function hasOpenDialogSurface(): boolean {
 }
 
 export function hasAnyOverlayMounted(): boolean {
-  for (const node of surfaces.keys()) {
-    if (node.isConnected) return true;
+  const active = typeof document !== "undefined" ? document.activeElement : null;
+  for (const [node, kind] of surfaces) {
+    if (!node.isConnected) continue;
+    if (kind === "popup" && !(active instanceof Node && node.contains(active))) continue;
+    return true;
   }
   return false;
 }
