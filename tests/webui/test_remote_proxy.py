@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import ClientConnection, connect
 from websockets.asyncio.server import serve
 from websockets.datastructures import Headers
 from websockets.exceptions import InvalidStatus
@@ -593,6 +593,29 @@ async def test_token_expiry_pause_resume_and_restarts_lifecycle(remote):
         assert urlsplit(restarted["ws_url"]).path != urlsplit(resumed["ws_url"]).path
     finally:
         await remote.proxy.close()
+
+
+async def test_disconnect_during_websocket_close_releases_transport_before_reconnect(remote, monkeypatch):
+    issued = await bootstrap(remote)
+    closing = asyncio.get_running_loop().create_future()
+    close = ClientConnection.close
+
+    async def delay_upstream_close(ws, *args, **kwargs):
+        if ws.remote_address == ("127.0.0.1", remote.tunnel.port):
+            closing.set_result(ws)
+            await asyncio.Future()  # Disconnect while the upstream close handshake is pending.
+        await close(ws, *args, **kwargs)
+
+    monkeypatch.setattr(ClientConnection, "close", delay_upstream_close)
+    async with connect(issued["ws_url"] + "?token=" + issued["token"], proxy=None) as browser:
+        assert json.loads(await browser.recv())["ready"]
+    upstream = await asyncio.wait_for(closing, 3)
+    await remote.proxy.pause()
+    assert upstream.transport.is_closing()
+    await asyncio.wait_for(upstream.wait_closed(), 3)
+    remote.tunnel.resume(remote.profile, remote.port, None)
+    remote.proxy.resume(ROOT, remote.services.tokens.instance_id)
+    await bootstrap(remote)
 
 
 async def test_shutdown_cancels_inflight_proxy_requests_before_closing_private_origin(remote):

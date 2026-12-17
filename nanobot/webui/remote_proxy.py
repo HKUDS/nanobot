@@ -419,6 +419,7 @@ class RemoteProxy:
         # redirects. Its HTTP authority still matches the browser's origin.
         upstream_socket = socket.socket()
         upstream_socket.setblocking(False)
+        upstream = None
         try:
             await asyncio.wait_for(asyncio.get_running_loop().sock_connect(
                 upstream_socket, ("127.0.0.1", self.tunnel.port),
@@ -472,7 +473,10 @@ class RemoteProxy:
                     await browser.close()
                 return browser
         finally:
-            # connect owns the socket after handoff; close is also safe if
-            # cancellation occurred before the protocol took ownership.
-            with contextlib.suppress(OSError):
-                upstream_socket.close()
+            if upstream is None:
+                with contextlib.suppress(OSError):
+                    upstream_socket.close()
+            elif not upstream.transport.is_closing():
+                # Disconnect interrupted the close handshake. Closing the raw socket
+                # would leave its descriptor registered with the event loop.
+                upstream.transport.abort()
