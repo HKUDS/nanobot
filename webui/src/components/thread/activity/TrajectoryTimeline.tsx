@@ -804,6 +804,7 @@ function TrajectoryReasoningRow({
         className="pointer-events-none absolute start-0 top-0 h-[26px] w-0"
       />
       <div
+        data-thread-disclosure={canExpand ? "" : undefined}
         onClick={canExpand && inlineMounted ? handleRowClick : undefined}
         className={cn(
           "trajectory-row-line group/thought flex min-h-[26px] min-w-0 gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5",
@@ -815,7 +816,6 @@ function TrajectoryReasoningRow({
           <button
             type="button"
             data-testid="trajectory-reasoning-row"
-            data-thread-disclosure=""
             aria-expanded={open}
             aria-controls={id}
             aria-label={inlineMounted ? t("message.collapseActivity") : undefined}
@@ -1330,6 +1330,7 @@ function TrajectoryMiniTerminalRow({
         data-trajectory-anchor={anchorIndex >= 0 ? anchorIndex : undefined}
         data-testid="activity-line"
         data-trajectory-command=""
+        data-thread-disclosure={canExpand ? "" : undefined}
         onClick={canExpand ? (event) => {
           if ((event.target as Element | null)?.closest("button")) return;
           toggle();
@@ -1343,7 +1344,6 @@ function TrajectoryMiniTerminalRow({
         {canExpand ? (
           <button
             type="button"
-            data-thread-disclosure=""
             aria-expanded={open}
             aria-controls={id}
             onClick={toggle}
@@ -1744,6 +1744,7 @@ function TrajectoryFileEditRow({
     <div className="min-w-0">
       <div
         data-trajectory-anchor={anchorIndex}
+        data-thread-disclosure={available ? "" : undefined}
         onClick={available ? (event) => {
           if ((event.target as Element | null)?.closest("button")) return;
           toggle();
@@ -1766,7 +1767,6 @@ function TrajectoryFileEditRow({
             <button
               type="button"
               data-testid="file-edit-diff-toggle"
-              data-thread-disclosure=""
               aria-expanded={open}
               aria-controls={id}
               onClick={toggle}
