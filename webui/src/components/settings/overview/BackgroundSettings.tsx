@@ -6,19 +6,38 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { AnimatedPresencePanel, BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
 import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
-import { useBackground } from "@/providers/BackgroundProvider";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { TILE_WIDTH, useBackground } from "@/providers/BackgroundProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 
 const LOW_FADE_WARNING_THRESHOLD = 50;
+
+function BackgroundSlider({ label, value, min = 0, max, unit = " px", onChange }: {
+  label: string; value: number; min?: number; max: number; unit?: string; onChange: (value: number) => void;
+}) {
+  const id = useId();
+  return <div className="background-blur-control">
+    <div className="flex items-center justify-between gap-3">
+      <label htmlFor={id} className="text-control-label">{label}</label>
+      <output htmlFor={id} className="text-xs tabular-nums text-muted-foreground">
+        <RollingNumber value={`${value}${unit}`} numericValue={value} />
+      </output>
+    </div>
+    <input id={id} type="range" min={min} max={max} value={value} aria-valuetext={`${value}${unit}`}
+      style={{ "--slider-progress": `${(value - min) * 100 / (max - min)}%` } as CSSProperties}
+      onChange={event => onChange(Number(event.currentTarget.value))} />
+  </div>;
+}
 
 export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
   const { t } = useTranslation();
   const background = useBackground();
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const blurId = useId();
   const veilId = useId();
   const fadeWarningId = useId();
+  const [tiled, setTiled] = useState(false);
+  const [tileWidth, setTileWidth] = useState(TILE_WIDTH.initial);
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [removed, setRemoved] = useState(false);
@@ -32,7 +51,9 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
   if (!background) return null;
   const hasPreview = !!file || (background.hasBackground && !removed);
   const lowFadeWarning = hasPreview && selectedVeil < LOW_FADE_WARNING_THRESHOLD;
-  const styleDirty = selectedBlur !== background.blur || selectedVeil !== background.veil;
+  const selectedWidth = tiled ? tileWidth : undefined;
+  const styleDirty = hasPreview && (selectedWidth !== background.tileWidth
+    || selectedBlur !== background.blur || selectedVeil !== background.veil);
   const dirty = !!file || (removed && background.hasBackground) || styleDirty;
   const setDialogOpen = (next: boolean) => {
     if (background.busy) return;
@@ -41,6 +62,8 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
     setRemoved(false);
     setFileError(false);
     setImageSaved(false);
+    setTiled(background.tileWidth !== undefined);
+    setTileWidth(background.tileWidth ?? TILE_WIDTH.initial);
     setSelectedBlur(background.blur);
     setSelectedVeil(background.veil);
     background.clearError();
@@ -54,7 +77,7 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
       setRemoved(false);
       setImageSaved(true);
     }
-    const styleSaved = styleDirty ? await background.setStyle(selectedBlur, selectedVeil) : true;
+    const styleSaved = !styleDirty || await background.setStyle({ blur: selectedBlur, veil: selectedVeil, tileWidth: selectedWidth });
     if (styleSaved) {
       if (hasPreview) onApply?.();
       setDialogOpen(false);
@@ -93,7 +116,8 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
           aria-label={t(hasPreview ? "settings.appearance.backgroundReplace" : "settings.appearance.backgroundChoose")}
           style={{
             ...(preview ? { backgroundImage: `url("${preview}")` } : {}),
-            "--custom-background-blur": `${selectedBlur}px`,
+            backgroundSize: tiled ? `${tileWidth}px auto` : "cover",
+            "--custom-background-blur": tiled ? "0px" : `${selectedBlur}px`,
             "--custom-background-tint": `${selectedVeil / 100}`,
           } as CSSProperties}>
           <BlurMorph contentKey={hasPreview ? "has-image" : "empty"} variant="block" className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center">
@@ -126,18 +150,19 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
             setFile(next); setRemoved(false); setFileError(false); setImageSaved(false); background.clearError();
           }
         }} />
-        <AnimatedPresencePanel open={hasPreview} innerClassName="grid gap-4">
-          <div className="background-blur-control">
-            <div className="flex items-center justify-between gap-3">
-              <label htmlFor={blurId} className="text-control-label">{t("settings.appearance.backgroundBlur")}</label>
-              <output htmlFor={blurId} className="text-xs tabular-nums text-muted-foreground">
-                <RollingNumber value={`${selectedBlur} px`} numericValue={selectedBlur} />
-              </output>
+        <AnimatedPresencePanel open={hasPreview}>
+          <fieldset className="grid min-w-0 gap-4" disabled={background.busy}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-control-label">{t("settings.appearance.backgroundLayout")}</span>
+              <SegmentedControl mode="radio" ariaLabel={t("settings.appearance.backgroundLayout")}
+                value={tiled ? "tile" : "cover"} onChange={layout => setTiled(layout === "tile")}
+                options={[{ value: "cover", label: t("settings.appearance.backgroundCover") },
+                  { value: "tile", label: t("settings.appearance.backgroundTile") }]} />
             </div>
-            <input id={blurId} type="range" min={0} max={20} step={1} value={selectedBlur} disabled={background.busy}
-              style={{ "--slider-progress": `${selectedBlur * 5}%` } as CSSProperties}
-              onChange={event => setSelectedBlur(Number(event.currentTarget.value))} />
-          </div>
+            {tiled ? <BackgroundSlider label={t("settings.appearance.tileWidth")} value={tileWidth}
+              min={TILE_WIDTH.min} max={TILE_WIDTH.max} onChange={setTileWidth} />
+              : <BackgroundSlider label={t("settings.appearance.backgroundBlur")} value={selectedBlur}
+                max={20} onChange={setSelectedBlur} />}
           <div className="background-blur-control">
             <div className="flex items-center justify-between gap-3">
               <label htmlFor={veilId} className="text-control-label">{t("settings.appearance.backgroundFade")}</label>
@@ -157,6 +182,7 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
               </p>
             ) : null}
           </div>
+          </fieldset>
         </AnimatedPresencePanel>
         {background.error ? (
           <LocalToastViewport surface="catalog">

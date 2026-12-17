@@ -53,6 +53,10 @@ def _valid_veil(veil: object) -> TypeGuard[int]:
     return type(veil) is int and 0 <= veil <= 100
 
 
+def _valid_tile_width(width: object) -> TypeGuard[int]:
+    return type(width) is int and 16 <= width <= 512
+
+
 def load_background_style(directory: Path) -> dict[str, int]:
     """Read current or legacy instance style, defaulting invalid fields."""
     default = {"blur": 5, "veil": 88}
@@ -63,18 +67,24 @@ def load_background_style(directory: Path) -> dict[str, int]:
     if not isinstance(value, dict):
         return default
     style = cast(dict[str, object], value)
-    blur, veil = style.get("blur"), style.get("veil")
+    blur, veil, width = style.get("blur"), style.get("veil"), style.get("tileWidth")
     return {
         "blur": blur if _valid_blur(blur) else default["blur"],
         "veil": veil if _valid_veil(veil) else default["veil"],
+        **({"tileWidth": width} if _valid_tile_width(width) else {}),
     }
 
 
-def save_background_style(directory: Path, blur: object, veil: object) -> None:
-    """Validate both values before atomically replacing the instance setting."""
+def save_background_style(directory: Path, blur: object, veil: object, tile_width: object = None) -> None:
+    """A tile width repeats the image; omitting it restores the cover layout."""
     if not _valid_blur(blur) or not _valid_veil(veil):
         raise ValueError("Invalid background style")
-    data = json.dumps({"blur": blur, "veil": veil}, separators=(",", ":")).encode("ascii")
+    style = {"blur": blur, "veil": veil}
+    if tile_width is not None:
+        if not _valid_tile_width(tile_width):
+            raise ValueError("Invalid tile width")
+        style["tileWidth"] = tile_width
+    data = json.dumps(style, separators=(",", ":")).encode("ascii")
     directory.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix=".background-style-", dir=directory)
     try:

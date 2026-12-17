@@ -6,7 +6,9 @@ const background = vi.hoisted(() => ({
   hasBackground: true, image: null as Blob | null, blur: 5, veil: 88, busy: false, ready: true, loadError: false, error: false,
   upload: vi.fn(), remove: vi.fn(), setStyle: vi.fn(), retry: vi.fn(), clearError: vi.fn(),
 }));
-vi.mock("@/providers/BackgroundProvider", () => ({ useBackground: () => background }));
+vi.mock("@/providers/BackgroundProvider", async importOriginal => ({
+  ...await importOriginal<typeof import("@/providers/BackgroundProvider")>(), useBackground: () => background,
+}));
 vi.mock("@/hooks/useObjectUrl", () => ({ useObjectUrl: (image: Blob | null) => image ? "blob:preview" : null }));
 
 beforeEach(() => {
@@ -89,7 +91,30 @@ it("previews blur and saves only after confirmation", async () => {
   expect(screen.getByRole("slider", { name: "Blur" })).toHaveProperty("value", "5");
   fireEvent.change(screen.getByRole("slider", { name: "Blur" }), { target: { value: "0" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith(0, 88));
+  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith({ blur: 0, veil: 88 }));
+});
+
+it("previews a tile at the selected width without losing cover blur or re-uploading", async () => {
+  render(<BackgroundSettings />);
+  const open = () => fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  open();
+  fireEvent.click(screen.getByRole("radio", { name: "Tile" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  open();
+  expect(screen.getByRole("radio", { name: "Cover" })).toHaveAttribute("aria-checked", "true");
+  expect(background.setStyle).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("radio", { name: "Tile" }));
+  fireEvent.change(screen.getByRole("slider", { name: "Tile width" }), { target: { value: "72" } });
+  const preview = screen.getByRole("button", { name: "Change image" });
+  expect(preview.style.backgroundSize).toBe("72px auto");
+  expect(preview.style.getPropertyValue("--custom-background-blur")).toBe("0px");
+  fireEvent.click(screen.getByRole("radio", { name: "Cover" }));
+  expect(preview.style.backgroundSize).toBe("cover");
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "Tile" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith({ blur: 5, veil: 88, tileWidth: 72 }));
+  expect(background.upload).not.toHaveBeenCalled();
 });
 
 it("shows a useful error for oversized files before saving", () => {
@@ -112,7 +137,7 @@ it("previews background fade and saves it with the blur", async () => {
     .toContain("--custom-background-tint: 0.4");
   expect(background.setStyle).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith(5, 40));
+  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith({ blur: 5, veil: 40 }));
 });
 
 it("selects an image from the preview without saving before confirmation", () => {

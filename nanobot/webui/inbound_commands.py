@@ -1404,7 +1404,10 @@ class WebUICommandRouter:
                                     await asyncio.to_thread((directory / "background.png").unlink, missing_ok=True)
                                 elif action == "background.style":
                                     try:
-                                        await asyncio.to_thread(save_background_style, directory, payload.get("blur"), payload.get("veil"))
+                                        await asyncio.to_thread(
+                                            save_background_style, directory, payload.get("blur"),
+                                            payload.get("veil"), payload.get("tileWidth"),
+                                        )
                                     except ValueError as exc:
                                         return WebUIRequestResult(status=400, message=str(exc))
                                 else:

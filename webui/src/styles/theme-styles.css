@@ -22,6 +22,10 @@
 @media (forced-colors: none) {
   html[data-theme-style="paper"] { --style-art: var(--style-paper); }
   html[data-theme-style="sunset"] { --style-art: var(--style-sunset); }
+  html[data-theme-style="texture"] {
+    --style-art: var(--custom-background-image) center / var(--custom-tile-width) auto repeat;
+    --style-opacity: calc(1 - var(--custom-background-tint));
+  }
 
   html[data-theme-style] {
     --background: 36 33% 98%;
@@ -49,19 +53,19 @@
     inset: 0;
     pointer-events: none;
     background: var(--style-art);
-    opacity: 0.3;
+    opacity: calc(0.3 * var(--style-opacity, 1));
     --art-margin: max(0px, (100% - var(--content-column-width)) / 2);
     mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
   }
 
   html[data-theme-style] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
     mask-image: none;
-    opacity: 1;
+    opacity: var(--style-opacity, 1);
   }
 
   /* The mobile workspace and permission controls sit below the glass composer. */
   @media (max-width: 639px) {
-    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+    html:is([data-theme-style="sunset"], [data-theme-style="texture"]) .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
       mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
     }
   }

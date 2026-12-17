@@ -23,7 +23,7 @@ function Probe({ name = "current" }: { name?: string }) {
     <span data-testid="state">{background.ready ? "ready" : background.loadError ? "error" : "loading"}</span>
     <button onClick={background.retry}>Retry</button>
     <button disabled={!background.ready} onClick={() => void background.upload(new File(["image"], "image.png", { type: "image/png" }))}>Upload</button>
-    <button disabled={!background.ready} onClick={() => void background.setStyle(10, 50)}>Save</button>
+    <button disabled={!background.ready} onClick={() => void background.setStyle({ blur: 10, veil: 50, tileWidth: 72 })}>Save</button>
     <button disabled={!background.ready} onClick={() => void background.remove()}>Remove</button>
   </div>;
 }
@@ -130,6 +130,8 @@ it("previews the new background style while saving and restores the previous one
   await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("ready"));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(screen.getByTestId("style")).toHaveTextContent("10/50");
+  expect(document.documentElement.style.getPropertyValue("--custom-tile-width")).toBe("72px");
   await act(async () => reject(new Error("offline")));
   expect(screen.getByTestId("style")).toHaveTextContent("3/20");
+  expect(document.documentElement.style.getPropertyValue("--custom-tile-width")).toBe("");
 });

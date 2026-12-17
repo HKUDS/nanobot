@@ -145,6 +145,13 @@ async def test_background_http_upload_and_style_persistence(tmp_path, monkeypatc
     ):
         style_file.write_text(legacy, encoding="ascii")
         assert await get_style() == {"blur": expected, "veil": 88}
+    style_file.write_text('{"blur":7,"veil":42,"tileWidth":-1}', encoding="ascii")
+    assert await get_style() == {"blur": 7, "veil": 42}
+    for width in (16, 96, 512):
+        payload = {"blur": 7, "veil": 42, "tileWidth": width}
+        assert (await router.execute_webui_request("alice", "background.style", payload)).result == {"ok": True}
+        assert await get_style() == payload
+    # Omitting the width switches back to cover without replacing the image.
     for blur, veil in ((0, 0), (20, 100), (7, 42)):
         assert (await router.execute_webui_request(
             "alice", "background.style", {"blur": blur, "veil": veil}
@@ -155,6 +162,7 @@ async def test_background_http_upload_and_style_persistence(tmp_path, monkeypatc
     for field, invalid_values in (
         ("blur", (None, True, False, -1, 21, 1.0, "5", [], {})),
         ("veil", (None, True, False, -1, 101, 1.0, "88", [], {})),
+        ("tileWidth", (True, False, 0, 15, 513, 96.5, "96", [], {})),
     ):
         for invalid in invalid_values:
             payload = {"blur": 7, "veil": 42, field: invalid}

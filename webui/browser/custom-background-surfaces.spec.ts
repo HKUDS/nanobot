@@ -32,6 +32,7 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   }));
 
   let hasCustomBackground = true;
+  const backgroundStyle = { blur: 5, veil: 88, tileWidth: undefined as number | undefined };
   await page.route("**/webui/bootstrap*", (route) => route.fulfill({
     json: {
       token: "fixture",
@@ -50,7 +51,7 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
         : route.fulfill({ status: 404, body: "" });
     }
     if (url.pathname === "/api/settings/background-style") {
-      return route.fulfill({ json: { blur: 5, veil: 88 } });
+      return route.fulfill({ json: backgroundStyle });
     }
     if (url.pathname === "/api/sessions") {
       return route.fulfill({
@@ -140,7 +141,8 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   await page.goto("/#/new");
   const artwork = () => page.locator(".thread-viewport").evaluate(node => {
     const style = getComputedStyle(node, "::before");
-    return { image: style.backgroundImage, mask: style.maskImage };
+    return { image: style.backgroundImage, mask: style.maskImage, size: style.backgroundSize,
+      repeat: style.backgroundRepeat, opacity: Number(style.opacity) };
   });
   await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("sunset-light"), mask: "none" });
   await page.emulateMedia({ colorScheme: "dark" });
@@ -157,9 +159,30 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   await expect(root).not.toHaveAttribute("data-theme-style");
   await expect(root).toHaveAttribute("data-custom-background", "");
 
-  // Without a custom background, standard opaque surfaces and top-bar gradient remain intact.
+  // A shared tile width changes the same upload into per-pane artwork, not a full-window wallpaper.
+  backgroundStyle.tileWidth = 72;
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme-style", "texture");
+  await expect(root).not.toHaveAttribute("data-custom-background");
+  await page.getByRole("radio", { name: "Paper" }).check();
+  await expect(root).toHaveAttribute("data-theme-style", "paper");
+  await custom.check();
+  await page.goto("/#/new");
+  await expect.poll(artwork).toMatchObject({
+    image: expect.stringContaining("blob:"), size: "72px auto", repeat: "repeat", mask: "none", opacity: 0.12,
+  });
+  await page.goto("/#/chat/websocket%3Atopic-1");
+  await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+  await expect.poll(artwork).toMatchObject({ mask: expect.stringContaining("linear-gradient"), opacity: 0.036 });
+
+  // A saved tile width without an image must not activate either background.
   hasCustomBackground = false;
-  await page.evaluate(() => { delete document.documentElement.dataset.customBackground; });
+  await page.goto("/#/settings?section=appearance");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Background", exact: true })).toBeEnabled();
+  await expect(page.getByRole("radio", { name: "Default", exact: true })).toBeChecked();
+  await expect(root).not.toHaveAttribute("data-theme-style");
+  await expect(root).not.toHaveAttribute("data-custom-background");
   await expect(topBar).not.toHaveCSS("background-image", "none");
   await page.getByTestId("topbar-overview-button").click();
   await expect(overview).toBeVisible();
