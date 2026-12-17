@@ -209,9 +209,6 @@ it.each(["temporary", "unsupported"])("hides and omits options for %s chats", (m
 
 it("exposes effortsFailed and onRetryEfforts when the catalog request fails and recovers on retry", async () => {
   const initial = props();
-  initial.settings.model_presets[0].model_options = {
-    reasoning_effort: { default: null },
-  };
   vi.mocked(api.fetchProviderModels)
     .mockRejectedValueOnce(new Error("catalog down"))
     .mockResolvedValueOnce(payload);
@@ -221,7 +218,7 @@ it("exposes effortsFailed and onRetryEfforts when the catalog request fails and 
   });
   await waitFor(() => expect(view.result.current.data?.effortsFailed).toBe(true));
   expect(view.result.current.data?.effortsPending).toBe(false);
-  expect(view.result.current.data?.efforts).toEqual([]);
+  expect(view.result.current.data?.efforts).toEqual(["low", "high"]);
   act(() => { view.result.current.data?.onRetryEfforts?.(); });
   await waitFor(() => expect(view.result.current.data?.efforts).toEqual(reasoningEffortValues(payload, initial.settings.agent.model)));
   expect(view.result.current.data?.effortsFailed).toBeUndefined();

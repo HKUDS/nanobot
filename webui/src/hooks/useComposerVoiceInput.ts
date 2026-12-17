@@ -73,9 +73,15 @@ function isActiveVoiceShortcutTarget(host: HTMLElement | null): boolean {
     }
   }
   const activeEl = doc.activeElement;
-  if (activeEl instanceof Element) {
+  if (activeEl instanceof Element && activeEl.isConnected) {
     const focusedComposer = activeEl.closest<HTMLElement>(".thread-composer-form");
-    if (focusedComposer) return focusedComposer === host;
+    if (
+      focusedComposer
+      && focusedComposer.isConnected
+      && !focusedComposer.closest('[hidden], [aria-hidden="true"], [inert], .hidden')
+    ) {
+      return focusedComposer === host;
+    }
   }
   if (host.closest('[data-active-composer="true"]')) return true;
   const activePaneComposer = doc.querySelector<HTMLElement>('[data-active-composer="true"] .thread-composer-form');

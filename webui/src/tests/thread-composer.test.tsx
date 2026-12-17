@@ -3156,6 +3156,7 @@ describe("session composer drafts", () => {
     expect(getUserMedia).not.toHaveBeenCalled();
 
     resetComposerTest();
+    mockVoiceRecorder();
     const pendingStop = vi.fn();
     let resolveMedia!: (stream: MediaStream) => void;
     Object.defineProperty(navigator, "mediaDevices", {

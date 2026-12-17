@@ -430,14 +430,12 @@ describe("waiting-message execution authorization", () => {
       />,
     );
     const input = screen.getByLabelText("Message input");
-    fireEvent.change(input, { target: { value: "@gim", selectionStart: 4 } });
+    fireEvent.change(input, { target: { value: "@gim crop logo", selectionStart: 4 } });
     fireEvent.keyDown(input, { key: "Tab" });
-    fireEvent.change(input, { target: { value: `${(input as HTMLTextAreaElement).value}crop logo` } });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    fireEvent.change(input, { target: { value: "@bro", selectionStart: 4 } });
+    fireEvent.change(input, { target: { value: "@bro verify page", selectionStart: 4 } });
     fireEvent.keyDown(input, { key: "Tab" });
-    fireEvent.change(input, { target: { value: `${(input as HTMLTextAreaElement).value}verify page` } });
     fireEvent.keyDown(input, { key: "Enter" });
 
     // Unmount and remount without catalogs loaded yet to ensure persisted metadata is sent directly.

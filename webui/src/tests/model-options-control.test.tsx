@@ -110,7 +110,7 @@ it("keeps the popover open with a loading ring while efforts are pending and exp
           value: baseValue,
           efforts: [],
           effortsPending: true,
-          capability: { reasoning_effort: { default: "high" } },
+          capability: { reasoning_effort: { default: "high", values: [] } },
         },
         onChange: vi.fn(),
       }}
@@ -136,7 +136,7 @@ it("keeps the popover open with a loading ring while efforts are pending and exp
           effortsPending: false,
           effortsFailed: true,
           onRetryEfforts,
-          capability: { reasoning_effort: { default: "high" } },
+          capability: { reasoning_effort: { default: "high", values: [] } },
         },
         onChange: vi.fn(),
       }}

@@ -2369,7 +2369,6 @@ export const ThreadComposer = memo(function ThreadComposer({
             ) : inspectingPath && !mobileWorkspaceControls ? (
               <span
                 data-testid="composer-path-inspecting"
-                role="status"
                 className="inline-flex min-w-0 items-center gap-1.5 px-1 text-[11.5px] text-muted-foreground"
               >
                 <LoadingRing className="h-3 w-3 shrink-0" />
