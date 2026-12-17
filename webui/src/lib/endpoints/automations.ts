@@ -1,0 +1,67 @@
+import type {
+  AutomationChatsPayload, AutomationChatUpdate, AutomationsPayload, AutomationUpdatePayload,
+  SessionAutomationsPayload,
+} from "../types";
+import { request, readEndpoint, type WebUIMutationTransport, mutation } from "./transport";
+
+export async function fetchSessionAutomations(
+  token: string,
+  key: string,
+  base: string = "",
+): Promise<SessionAutomationsPayload> {
+  return request(`${base}/api/sessions/${encodeURIComponent(key)}/automations`, token);
+}
+
+export const fetchAutomations = readEndpoint<AutomationsPayload>("/api/webui/automations");
+
+export async function fetchSessionAutomationCounts(token: string, signal: AbortSignal): Promise<ReadonlyMap<string, number>> {
+  const { counts } = await request<{ counts: Record<string, number> }>(
+    "/api/webui/automations/counts", token, { signal, cache: "no-store" },
+  );
+  return new Map(Object.entries(counts));
+}
+
+export const AUTOMATION_BINDINGS_CHANGED = "nanobot:automation-bindings-changed";
+
+export function notifyAutomationBindingsChanged() {
+  window.dispatchEvent(new Event(AUTOMATION_BINDINGS_CHANGED));
+}
+
+export async function fetchAutomationChats(token: string, id: string, signal?: AbortSignal): Promise<AutomationChatsPayload> {
+  return request(`/api/webui/automations/chats?id=${encodeURIComponent(id)}`, token, { signal });
+}
+
+export async function changeAutomationChat(transport: WebUIMutationTransport, id: string, values: AutomationChatUpdate): Promise<AutomationsPayload> {
+  const result = await mutation<AutomationsPayload>(transport, "automation.change_chat", { id, values });
+  notifyAutomationBindingsChanged();
+  return result;
+}
+
+export async function fetchAutomationRunResult(
+  token: string,
+  id: string,
+  runAtMs: number,
+  kind: "cron" | "local_trigger",
+  signal?: AbortSignal,
+): Promise<{ response: string | null }> {
+  const query = new URLSearchParams({ id, run_at_ms: String(runAtMs), kind });
+  return request(`/api/webui/automations/result?${query}`, token, { signal });
+}
+
+export async function runAutomationAction(
+  transport: WebUIMutationTransport,
+  action: "enable" | "disable" | "delete" | "run",
+  id: string,
+): Promise<AutomationsPayload> {
+  const result = await mutation<AutomationsPayload>(transport, `automation.${action}`, { id });
+  if (action === "delete") notifyAutomationBindingsChanged();
+  return result;
+}
+
+export async function updateAutomation(
+  transport: WebUIMutationTransport,
+  id: string,
+  values: AutomationUpdatePayload,
+): Promise<AutomationsPayload> {
+  return mutation<AutomationsPayload>(transport, "automation.update", { id, values });
+}

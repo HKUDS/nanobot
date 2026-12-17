@@ -39,6 +39,7 @@ For channels without a brand mark, set `presentation.icon` to an icon from `src/
 | --- | --- | --- |
 | `src/components/ui/` | Foundation controls and small presentation primitives shared across features | `Button`, `Input`, `ToggleButton`, dialog/menu/tooltip primitives, `StreamingLabelSheen` |
 | `src/components/` | Shared content renderers and application-shell compositions | `MarkdownText`, `CodeBlock`, `ImageGallery`, `MessageBubble`, `UpdateNotice` |
+| `src/components/shell/` | Application-wide navigation and session actions | Sign-in, routing, temporary chats, restart, rename and deletion |
 | `src/components/thread/` | Conversation UI and its display models | Composer, viewport, prompt navigation, activity rows |
 | `src/components/settings/shared/` | Reusable settings-specific compositions | Settings rows/groups, feature editors, provider controls |
 | `src/components/settings/` | Settings feature screens and their controllers | Models, capabilities, channels, automations |
