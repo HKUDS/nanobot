@@ -1760,6 +1760,9 @@ function ThreadShellContent({
       sidebarHost={contextSidebarHost}
       forceDrawer={multiplePanes}
       dismissToken={subagentDismissToken}
+      cliApps={cliApps}
+      mcpPresets={mcpPresets}
+      onOpenFilePreview={previewSessionKey ? openFilePreview : undefined}
       onDetailOpenChange={handleSubagentSidebarOpenChange}
       onOpenPromotedChat={!temporary ? onOpenSubagentChat : undefined}
       renderComposer={!temporary ? renderSubagentComposer : undefined}

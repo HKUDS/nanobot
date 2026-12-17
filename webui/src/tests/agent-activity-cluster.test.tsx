@@ -1,14 +1,21 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { memo, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
+import { TrajectoryScrollRail } from "@/components/thread/activity/TrajectoryScrollRail";
+import { SubagentTasksContext, type SubagentTasksContextValue } from "@/components/thread/subagent-tasks-context";
 import { preloadMarkdownText } from "@/components/MarkdownText";
+import { ThreadToastViewport, ToastProvider } from "@/components/ui/toast";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { McpCatalogContext } from "@/hooks/useMcpPresetCatalog";
+import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { getToolsCatalog } from "@/lib/tools-catalog-cache";
 import { setAppLanguage } from "@/i18n";
 import { DEFAULT_LOCAL_PREFS, LOCAL_PREFS_STORAGE_KEY, writeLocalPreferences } from "@/lib/local-preferences";
+import type { ObservedSubagentTask } from "@/lib/subagent-tasks";
 import type { CliAppInfo, McpPresetInfo, UIMessage } from "@/lib/types";
 
 function getActivityDisclosure() {
@@ -1260,7 +1267,7 @@ describe("AgentActivityCluster", () => {
           (node) => !node.closest('[aria-hidden="true"], [inert]'),
         );
         const visibleDiffToggles = () => screen.getAllByTestId("file-edit-diff-toggle")
-          .map((icon) => icon.closest<HTMLElement>('[role="button"]'))
+          .map((icon) => icon.closest<HTMLElement>('button, [role="button"]'))
           .filter((row): row is HTMLElement => row !== null && !row.closest('[aria-hidden="true"], [inert]'));
         // Collapsed (before ever expanding): only the pinned rail below is mounted
         if (fileEditDisplayMode === "collapsed_diff") {
@@ -1478,7 +1485,7 @@ describe("AgentActivityCluster", () => {
         />,
       );
 
-      const toggleRow = screen.getByTestId("file-edit-diff-toggle").closest('[role="button"]')!;
+      const toggleRow = screen.getByTestId("file-edit-diff-toggle").closest('button, [role="button"]')!;
       expect(toggleRow).toHaveAttribute("aria-expanded", "false");
       expect(screen.queryByTestId("file-edit-diff")).not.toBeInTheDocument();
       expect(screen.queryByText("line-1")).not.toBeInTheDocument();
@@ -1564,7 +1571,7 @@ describe("AgentActivityCluster", () => {
         />,
       );
 
-      const toggleRow = screen.getByTestId("file-edit-diff-toggle").closest('[role="button"]')!;
+      const toggleRow = screen.getByTestId("file-edit-diff-toggle").closest('button, [role="button"]')!;
       expect(toggleRow).toHaveAttribute("aria-expanded", "false");
       expect(screen.queryByTestId("file-edit-diff-truncated")).not.toBeInTheDocument();
 
@@ -3040,5 +3047,477 @@ describe("AgentActivityCluster", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps embedded action buttons and expanded thought links outside row disclosure buttons so Enter/Space never collapses the row", async () => {
+    const user = userEvent.setup();
+    const onOpenFilePreview = vi.fn();
+    await act(async () => {
+      await preloadMarkdownText();
+    });
+    localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify({ fileEditDisplayMode: "diff" }));
+
+    render(
+      <TooltipProvider>
+        <AgentActivityCluster
+          messages={[
+            {
+              id: "r-link-thought",
+              role: "assistant",
+              content: "",
+              reasoning: "Inspecting [gateway docs](https://example.com/docs) before applying the patch across the activity timeline.",
+              reasoningStreaming: false,
+              createdAt: 1,
+            },
+            {
+              id: "t-actions",
+              role: "tool",
+              kind: "trace",
+              content: 'exec({"command":"pytest tests/test_auth.py"})',
+              traces: ['exec({"command":"pytest tests/test_auth.py"})', "edit_file()"],
+              toolEvents: [{
+                call_id: "exec-1",
+                name: "exec",
+                arguments: { command: "pytest tests/test_auth.py" },
+                phase: "end",
+                result: "1 passed in 0.2s",
+              }],
+              fileEdits: [{
+                call_id: "edit-1",
+                tool: "edit_file",
+                path: "src/auth.py",
+                absolute_path: "/repo/src/auth.py",
+                phase: "end",
+                added: 2,
+                deleted: 1,
+                approximate: false,
+                status: "done",
+                diff: unifiedFileDiff([
+                  "--- a/src/auth.py",
+                  "+++ b/src/auth.py",
+                  "@@ -1 +1,2 @@",
+                  "-ok = False",
+                  "+ok = True",
+                  "+ready = True",
+                ]),
+              }],
+              createdAt: 2,
+            },
+          ]}
+          isTurnStreaming={false}
+          hasBodyBelow={false}
+          expanded
+          onExpandedChange={() => {}}
+          onOpenFilePreview={onOpenFilePreview}
+        />
+      </TooltipProvider>,
+    );
+
+    // 1. Thought row: expanded Markdown link sits outside the disclosure button and Enter/Space does not collapse.
+    const thoughtToggle = screen.getByTestId("trajectory-reasoning-row");
+    expect(thoughtToggle.tagName).toBe("BUTTON");
+    await user.click(thoughtToggle);
+    const thoughtDrawer = screen.getByTestId("trajectory-thought-drawer");
+    expect(thoughtToggle.contains(thoughtDrawer)).toBe(false);
+    expect(thoughtDrawer).toHaveClass("scrollbar-thin");
+    const thoughtLink = await within(thoughtDrawer).findByRole("link", { name: /gateway docs/i });
+    thoughtLink.focus();
+    fireEvent.keyDown(thoughtLink, { key: "Enter" });
+    fireEvent.keyDown(thoughtLink, { key: " " });
+    expect(screen.getByTestId("trajectory-thought-drawer")).toBeInTheDocument();
+
+    // 2. Mini-terminal row: Copy command button is a sibling outside disclosure and Enter/Space does not collapse.
+    const cmdRow = document.querySelector<HTMLElement>("[data-trajectory-command]")!;
+    fireEvent.click(cmdRow);
+    const terminalDrawer = screen.getByTestId("trajectory-terminal-drawer");
+    expect(terminalDrawer.querySelector("pre")).toHaveClass("scrollbar-thin");
+    const copyButton = screen.getByRole("button", { name: "Copy command" });
+    expect(copyButton.closest('[role="button"]')).toBeNull();
+    expect(copyButton.parentElement?.closest("button")).toBeNull();
+    copyButton.focus();
+    fireEvent.keyDown(copyButton, { key: "Enter" });
+    fireEvent.keyDown(copyButton, { key: " " });
+    expect(screen.getByTestId("trajectory-terminal-drawer")).toBeInTheDocument();
+
+    // 3. File edit row: Open file button is a sibling outside disclosure and activating it does not collapse diff.
+    const diffToggle = screen.getByTestId("file-edit-diff-toggle");
+    expect(diffToggle.tagName).toBe("BUTTON");
+    expect(screen.getByTestId("file-edit-diff")).toBeInTheDocument();
+    const openFileButton = screen.getByRole("button", { name: /Open file src\/auth\.py/ });
+    expect(diffToggle.contains(openFileButton)).toBe(false);
+    openFileButton.focus();
+    await user.keyboard("{Enter}");
+    expect(onOpenFilePreview).toHaveBeenCalledWith("/repo/src/auth.py");
+    expect(screen.getByTestId("file-edit-diff")).toBeInTheDocument();
+  });
+
+  it("keeps +N file-read chip outside overflow-hidden, preserves popover on keyboard focus, expands clipped short commands, and makes CommitRowLine keyboard focusable", () => {
+    vi.useFakeTimers();
+    try {
+      const readPaths = [
+        "src/GatewayMiddlewareRouterController.ts",
+        "src/bravo.ts",
+        "src/charlie.ts",
+        "src/delta.ts",
+        "src/echo.ts",
+        "src/foxtrot.ts",
+      ];
+      render(
+        <TooltipProvider>
+          <AgentActivityCluster
+            messages={[{
+              id: "narrow-checks",
+              role: "tool",
+              kind: "trace",
+              content: 'grep({"pattern":"very-long-search-pattern"})',
+              traces: [
+                ...readPaths.map((path) => `read_file(${JSON.stringify({ path })})`),
+                'exec({"command":"pytest tests/gateway/test_session_persistence.py"})',
+                'grep({"pattern":"very-long-search-pattern"})',
+              ],
+              toolEvents: [
+                ...readPaths.map((path, i) => ({
+                  call_id: `r-${i}`,
+                  name: "read_file",
+                  arguments: { path },
+                  phase: "end" as const,
+                })),
+                {
+                  call_id: "short-cmd",
+                  name: "exec",
+                  arguments: { command: "pytest tests/gateway/test_session_persistence.py" },
+                  phase: "end" as const,
+                },
+                {
+                  call_id: "grep-1",
+                  name: "grep",
+                  arguments: { pattern: "very-long-search-pattern" },
+                  phase: "end" as const,
+                },
+              ],
+              createdAt: 1,
+            }]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+            expanded
+            onExpandedChange={() => {}}
+            onOpenFilePreview={vi.fn()}
+          />
+        </TooltipProvider>,
+      );
+
+      // +N chip sits outside the overflow-hidden chip wrapper so narrow mobile cannot clip it.
+      const overflowBtn = screen.getByTestId("trajectory-multifile-overflow");
+      expect(overflowBtn.parentElement).not.toHaveClass("overflow-hidden");
+      expect(overflowBtn).toHaveClass("shrink-0");
+
+      // Focusing +N opens popover, and Tabbing into PopoverContent cancels the 140ms auto-close timer.
+      fireEvent.focus(overflowBtn);
+      const popover = screen.getByTestId("trajectory-multifile-popover");
+      const firstPopoverItem = within(popover).getAllByRole("button")[0];
+      fireEvent.blur(overflowBtn, { relatedTarget: firstPopoverItem });
+      fireEvent.focus(firstPopoverItem);
+      act(() => { vi.advanceTimersByTime(300); });
+      expect(screen.getByTestId("trajectory-multifile-popover")).toBeInTheDocument();
+
+      // CommitRowLine is keyboard-focusable with tabIndex={0} and aria-label for truncated tooltip access.
+      const grepRow = screen.getByText(/very-long-search-pattern/).closest<HTMLElement>('[data-testid="activity-line"]')!;
+      expect(grepRow).toHaveAttribute("tabindex", "0");
+      expect(grepRow).toHaveAttribute("aria-label");
+
+      // Short single-line command without output becomes expandable when visually clipped (scrollWidth > clientWidth).
+      resetSubScenario();
+      const origScrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+      const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+      Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+        configurable: true,
+        get() { return this.textContent === "pytest tests/gateway/test_session_persistence.py" ? 380 : 0; },
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+        configurable: true,
+        get() { return this.textContent === "pytest tests/gateway/test_session_persistence.py" ? 180 : 0; },
+      });
+      try {
+        render(
+          <AgentActivityCluster
+            messages={[{
+              id: "clipped-short-cmd",
+              role: "tool",
+              kind: "trace",
+              content: 'exec({"command":"pytest tests/gateway/test_session_persistence.py"})',
+              traces: ['exec({"command":"pytest tests/gateway/test_session_persistence.py"})'],
+              toolEvents: [{
+                call_id: "clipped-cmd",
+                name: "exec",
+                arguments: { command: "pytest tests/gateway/test_session_persistence.py" },
+                phase: "end",
+              }],
+              createdAt: 1,
+            }]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+            expanded
+            onExpandedChange={() => {}}
+          />,
+        );
+        expect(screen.getByTestId("trajectory-terminal-toggle")).toBeInTheDocument();
+        fireEvent.click(document.querySelector<HTMLElement>("[data-trajectory-command]")!);
+        expect(screen.getByTestId("trajectory-terminal-drawer")).toHaveTextContent(
+          "pytest tests/gateway/test_session_persistence.py",
+        );
+      } finally {
+        if (origScrollWidth) Object.defineProperty(HTMLElement.prototype, "scrollWidth", origScrollWidth);
+        else delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+        if (origClientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", origClientWidth);
+        else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a compact loading cue for pending deferred traces and reports failures via shared Toast with Retry", async () => {
+    let rejectFirst!: (reason?: unknown) => void;
+    let resolveRetry!: () => void;
+    let attempt = 0;
+    const onLoadTraceDetails = vi.fn(() => {
+      attempt += 1;
+      if (attempt === 1) {
+        return new Promise<void>((_resolve, reject) => { rejectFirst = reject; });
+      }
+      return new Promise<void>((resolve) => { resolveRetry = resolve; });
+    });
+
+    render(
+      <ToastProvider scopeKey="websocket:trace-toast">
+        <ThreadVisibilityContext.Provider value={true}>
+          <ThreadToastViewport />
+          <AgentActivityCluster
+            messages={[{
+              id: "t-deferred-toast",
+              role: "tool",
+              kind: "trace",
+              content: "",
+              traces: [],
+              traceDetail: { ref: "12.tr-abcdef", bytes: 42_000, traceCount: 2 },
+              createdAt: 1,
+            }]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+            traceDetailScope="websocket:trace-toast"
+            onLoadTraceDetails={onLoadTraceDetails}
+          />
+        </ThreadVisibilityContext.Provider>
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
+    expect(screen.getByTestId("trajectory-trace-loading")).toBeInTheDocument();
+
+    await act(async () => { rejectFirst(new Error("Network error")); });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("trajectory-trace-loading")).not.toBeInTheDocument();
+      expect(screen.getByText("Could not load details")).toBeInTheDocument();
+    });
+    // Error is presented through the shared Toast viewport, never an inline alert inside activity content.
+    expect(within(screen.getByTestId("agent-activity-content")).queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onLoadTraceDetails).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("trajectory-trace-loading")).toBeInTheDocument();
+
+    await act(async () => { resolveRetry(); });
+    await waitFor(() => expect(screen.queryByTestId("trajectory-trace-loading")).not.toBeInTheDocument());
+  });
+
+  it("reflects failed/cancelled subagents on collapsed activity headers and renders state chips in TrajectorySubagentRow", () => {
+    const failedTask: ObservedSubagentTask = {
+      task_id: "sub-err-1",
+      session_key: "websocket:sub-err-1",
+      parent_session_key: "websocket:parent-1",
+      title: "Migrate auth keys",
+      task_description: "Migrate legacy auth keys",
+      model_preset: null,
+      state: "error",
+      promoted: false,
+      revision: 2,
+      origin_turn_id: "turn-sub",
+      origin_message_id: null,
+      created_at: 100,
+      completed_at: 112,
+      elapsed_seconds: 12,
+      result: null,
+      stop_reason: null,
+      error: "Connection refused",
+      observedAtMs: 112_000,
+    };
+    const cancelledTask: ObservedSubagentTask = {
+      ...failedTask,
+      task_id: "sub-cancel-1",
+      session_key: "websocket:sub-cancel-1",
+      title: "Drain staging queue",
+      task_description: "Drain staging queue",
+      state: "cancelled",
+      error: null,
+    };
+    const ctxValue = (tasks: ObservedSubagentTask[]): SubagentTasksContextValue => ({
+      sessionKey: "websocket:parent-1",
+      available: true,
+      detailOpen: false,
+      tasks,
+      stoppingId: null,
+      open: vi.fn(),
+      stop: vi.fn(async () => {}),
+      register: vi.fn(),
+    });
+    const makeSubagentTrace = (task: ObservedSubagentTask): UIMessage => ({
+      id: `trace-${task.task_id}`,
+      role: "tool",
+      kind: "trace",
+      turnId: "turn-sub",
+      content: `subagent(${JSON.stringify({ action: "create", label: task.title, task: task.task_description })})`,
+      traces: [`subagent(${JSON.stringify({ action: "create", label: task.title, task: task.task_description })})`],
+      toolEvents: [{
+        call_id: `call-${task.task_id}`,
+        name: "subagent",
+        arguments: { action: "create", label: task.title, task: task.task_description },
+        phase: "end",
+        result: `Started subagent (id: ${task.task_id})`,
+      }],
+      createdAt: 1,
+    });
+
+    const { container } = render(
+      <TooltipProvider>
+        <SubagentTasksContext.Provider value={ctxValue([failedTask, cancelledTask])}>
+          <AgentActivityCluster
+            messages={[makeSubagentTrace(failedTask), makeSubagentTrace(cancelledTask)]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+          />
+        </SubagentTasksContext.Provider>
+      </TooltipProvider>,
+    );
+
+    // Collapsed header clearly indicates the failed subagent instead of staying neutral.
+    expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+    expect(screen.getByTestId("activity-subagent-status")).toHaveTextContent("Review needed: 1");
+
+    // Expanded trajectory rows display explicit state chips for non-done statuses and use surface="trajectory".
+    fireEvent.click(getActivityDisclosure());
+    const stateChips = screen.getAllByTestId("trajectory-subagent-state");
+    expect(stateChips.map((el) => el.textContent)).toEqual(["Failed", "Cancelled"]);
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[data-subagent-surface="trajectory"]');
+    expect(buttons).toHaveLength(2);
+  });
+
+  it("surfaces turn-matched subagent count and attention pill on collapsed deferred traces before detail load", () => {
+    const failedTask: ObservedSubagentTask = {
+      task_id: "sub-def-err",
+      session_key: "websocket:sub-def-err",
+      parent_session_key: "websocket:parent-1",
+      title: "Audit shards",
+      task_description: "Audit shards",
+      model_preset: null,
+      state: "error",
+      promoted: false,
+      revision: 2,
+      origin_turn_id: "turn-deferred-sub",
+      origin_message_id: null,
+      created_at: 100,
+      completed_at: 112,
+      elapsed_seconds: 12,
+      result: null,
+      stop_reason: null,
+      error: "Shard timeout",
+      observedAtMs: 112_000,
+    };
+    const doneTask: ObservedSubagentTask = {
+      ...failedTask,
+      task_id: "sub-def-done",
+      session_key: "websocket:sub-def-done",
+      title: "Verify metrics",
+      state: "done",
+      error: null,
+    };
+    const otherTurnTask: ObservedSubagentTask = {
+      ...failedTask,
+      task_id: "sub-other-turn",
+      session_key: "websocket:sub-other-turn",
+      origin_turn_id: "turn-unrelated",
+      state: "error",
+    };
+    const ctxValue: SubagentTasksContextValue = {
+      sessionKey: "websocket:parent-1",
+      available: true,
+      detailOpen: false,
+      tasks: [failedTask, doneTask, otherTurnTask],
+      stoppingId: null,
+      open: vi.fn(),
+      stop: vi.fn(async () => {}),
+      register: vi.fn(),
+    };
+
+    const { container } = render(
+      <TooltipProvider>
+        <SubagentTasksContext.Provider value={ctxValue}>
+          <AgentActivityCluster
+            messages={[{
+              id: "t-deferred-sub",
+              role: "tool",
+              kind: "trace",
+              turnId: "turn-deferred-sub",
+              content: "",
+              traces: [],
+              traceDetail: { ref: "14.tr-deferred", bytes: 42_000, traceCount: 2 },
+              createdAt: 1,
+            }]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+          />
+        </SubagentTasksContext.Provider>
+      </TooltipProvider>,
+    );
+
+    expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+    expect(screen.getByTestId("activity-subagent-status")).toHaveTextContent("Review needed: 1");
+    expect(screen.getByText("2 subtasks")).toBeInTheDocument();
+  });
+
+  it("positions TrajectoryScrollRail pips from measured ratios, centers with left-1/2 for RTL, and notifies onUserScroll on interaction", () => {
+    const scrollNode = document.createElement("div");
+    scrollNode.scrollTo = vi.fn();
+    const onUserScroll = vi.fn();
+    const onDraggingChange = vi.fn();
+
+    const { container } = render(
+      <TrajectoryScrollRail
+        scrollNode={scrollNode}
+        scrollTop={0}
+        scrollHeight={1000}
+        clientHeight={250}
+        markers={[
+          { id: "a", tone: "trunk", ratio: 0.1 },
+          { id: "b", tone: "edit", prominent: true, ratio: 0.85 },
+        ]}
+        onUserScroll={onUserScroll}
+        onDraggingChange={onDraggingChange}
+      />,
+    );
+
+    const rail = screen.getByTestId("trajectory-scroll-rail");
+    expect(rail.innerHTML).not.toContain("start-1/2");
+    expect(container.querySelectorAll(".left-1\\/2").length).toBeGreaterThanOrEqual(4);
+    const pips = rail.querySelectorAll<HTMLSpanElement>("span");
+    expect(pips[0].style.top).toBe("10%");
+    expect(pips[1].style.top).toBe("85%");
+
+    const lens = container.querySelector<HTMLElement>(".trajectory-scroll-lens")!;
+    fireEvent.pointerDown(lens, { button: 0, pointerId: 1, clientY: 10 });
+    expect(onUserScroll).toHaveBeenCalledTimes(1);
+    expect(onDraggingChange).toHaveBeenCalledWith(true);
+    fireEvent.pointerUp(lens, { button: 0, pointerId: 1, clientY: 30 });
+    expect(onDraggingChange).toHaveBeenCalledWith(false);
   });
 });
