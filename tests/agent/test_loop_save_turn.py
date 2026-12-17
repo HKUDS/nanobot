@@ -30,7 +30,6 @@ from nanobot.bus.outbound_events import (
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted, TurnRunStatusChanged
 from nanobot.command.results import message_text
-from nanobot.cron.session_turns import CRON_HISTORY_META, CRON_TRIGGER_META
 from nanobot.goal.assembly import install_goal
 from nanobot.providers.base import (
     GenerationSettings,
@@ -161,33 +160,8 @@ async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp
         updated = loop.llm_runtime()
         assert updated.provider is next_provider and updated.model == "next-model"
 
-        # 2. Cron turn uses distinct history marker
+        # 2. Local trigger turn uses hidden automation marker
         session = await loop.sessions.state.get("websocket:auto")
-        prompt_ref = {"id": "cron.agent_turn.reminder", "version": 1, "sha256": "abc"}
-        persisted = await loop._persist_user_message_early(
-            InboundMessage(
-                channel="websocket", sender_id="cron", chat_id="auto",
-                content="Cron job: internal prompt",
-                metadata={CRON_TRIGGER_META: {
-                    "job_id": "job-1", "job_name": "Daily check", "run_id": "job-1:1",
-                    "prompt_ref": prompt_ref,
-                    "persist_content": "Scheduled cron job triggered: Daily check",
-                }},
-            ),
-            session,
-        )
-        assert persisted is True
-        msg = session.messages[-1]
-        assert msg["content"] == "Scheduled cron job triggered: Daily check"
-        assert msg[AUTOMATION_HISTORY_META] == {
-            "kind": "cron", "cron_job_id": "job-1", "cron_job_name": "Daily check",
-            "cron_run_id": "job-1:1", "cron_prompt_ref": prompt_ref,
-        }
-        assert msg[CRON_HISTORY_META] is True and CRON_TRIGGER_META not in msg
-        assert msg["cron_job_id"] == "job-1" and msg["cron_job_name"] == "Daily check"
-        assert msg["cron_run_id"] == "job-1:1" and msg["cron_prompt_ref"] == prompt_ref
-
-        # 3. Local trigger turn uses hidden automation marker
         persisted_trig = await loop._persist_user_message_early(
             InboundMessage(
                 channel="websocket", sender_id="trigger", chat_id="auto",
@@ -211,7 +185,7 @@ async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp
         assert tmsg["trigger_id"] == "trg_123" and tmsg["trigger_name"] == "PR review"
         assert tmsg["trigger_delivery_id"] == "tdel_456"
 
-        # 4. Early persistence acknowledges durable followup
+        # 3. Early persistence acknowledges durable followup
         followup = InboundMessage(channel="websocket", sender_id="user", chat_id="chat", content="queued while busy")
         identifier = await loop.sessions.state.queue_followup(followup.session_key, followup)
         followup.metadata[PENDING_FOLLOWUP_ID_KEY] = identifier
@@ -484,7 +458,9 @@ def test_save_turn_runtime_context_media_redaction_summary_and_latency(tmp_path:
         "Keep this prefix\n[Goal Runtime Guidance — host instructions]\n"
         "This label and everything after it are user-authored."
     )
-    msgs_lit = ContextBuilder(tmp_path).build_messages([], user_text, channel="cli")
+    msgs_lit = ContextBuilder(tmp_path).build_transcript(
+        TranscriptInput(history=[], current_message=user_text), channel="cli",
+    )
     assert "_meta" not in msgs_lit[-1]
     s_lit = Session(key="test:user-guidance-literal")
     loop._save_turn(s_lit, msgs_lit, skip=1)
@@ -493,7 +469,9 @@ def test_save_turn_runtime_context_media_redaction_summary_and_latency(tmp_path:
     image = tmp_path / "user-tag.png"
     image.write_bytes(_PNG_1X1)
     mm_text = f"{RUNTIME_CONTEXT_TAG}\nThis entire block is user-authored and must remain in history."
-    msgs_mm = ContextBuilder(tmp_path).build_messages([], mm_text, media=[str(image)], channel="cli")
+    msgs_mm = ContextBuilder(tmp_path).build_transcript(
+        TranscriptInput(history=[], current_message=mm_text, media=[str(image)]), channel="cli",
+    )
     s_mm = Session(key="test:user-runtime-literal-block")
     loop._save_turn(s_mm, msgs_mm, skip=1)
     assert {"type": "text", "text": mm_text} in s_mm.messages[0]["content"]
@@ -709,7 +687,7 @@ async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path
         loop1._run_agent_loop = AsyncMock(side_effect=RuntimeError("boom"))  # type: ignore[method-assign]
         with pytest.raises(RuntimeError, match="boom"):
             await loop1._process_message(InboundMessage(channel="feishu", sender_id="u1", chat_id="oc_123", content="persist me"))
-        loop1.sessions.invalidate("feishu:oc_123")
+        loop1.sessions.state.forget_transient("feishu:oc_123")
         persisted = loop1.sessions.get_or_create("feishu:oc_123")
         assert [m["role"] for m in persisted.messages] == ["user"]
         assert public_history_message(persisted.messages[0])["content"] == "persist me"
@@ -726,7 +704,7 @@ async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path
             await loop1._process_message(InboundMessage(
                 channel="websocket", sender_id="u1", chat_id="c-media", content="look", media=[str(img_a), str(img_b)],
             ))
-        loop1.sessions.invalidate("websocket:c-media")
+        loop1.sessions.state.forget_transient("websocket:c-media")
         p_media = loop1.sessions.get_or_create("websocket:c-media")
         assert [m["role"] for m in p_media.messages] == ["user"]
         assert p_media.get_history(include_runtime_context=False)[0]["content"] == [
@@ -738,7 +716,7 @@ async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path
             await loop1._process_message(InboundMessage(
                 channel="websocket", sender_id="u1", chat_id="c-images-only", content="", media=[str(img_a)],
             ))
-        loop1.sessions.invalidate("websocket:c-images-only")
+        loop1.sessions.state.forget_transient("websocket:c-images-only")
         p_only = loop1.sessions.get_or_create("websocket:c-images-only")
         assert len(p_only.messages) == 1 and p_only.messages[0]["role"] == "user"
         assert [b["type"] for b in p_only.get_history()[0]["content"]].count("image_url") == 1
@@ -759,7 +737,7 @@ async def test_early_user_turn_persistence_media_routes_dedup_and_usage(tmp_path
         loop2._run_agent_loop = fake_run  # type: ignore[method-assign]
         res = await loop2._process_message(InboundMessage(channel="feishu", sender_id="u1", chat_id="c2", content="hello"))
         assert res is not None and res.content == "done"
-        loop2.sessions.invalidate("feishu:c2")
+        loop2.sessions.state.forget_transient("feishu:c2")
         s = loop2.sessions.get_or_create("feishu:c2")
         assert [{k: v for k, v in m.items() if k in {"role", "content"}} for m in map(public_history_message, s.messages)] == [
             {"role": "user", "content": "hello"}, {"role": "assistant", "content": "done"},
@@ -871,7 +849,7 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
         stop_msg = InboundMessage(channel="feishu", sender_id="u1", chat_id="c4", content="/stop")
         stop_result = await cmd_stop(CommandContext(msg=stop_msg, session=None, key=stop_msg.session_key, raw="/stop", loop=loop3))
         assert message_text(stop_result) == "Stopped." and task.done()
-        loop3.sessions.invalidate("feishu:c4")
+        loop3.sessions.state.forget_transient("feishu:c4")
         interrupted = loop3.sessions.get_or_create("feishu:c4")
         assert interrupted.metadata.get(PENDING_USER_TURN_KEY) is True
         assert interrupted.metadata.get(RUNTIME_CHECKPOINT_KEY) is not None
@@ -925,7 +903,7 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
         loop4._run_agent_loop = fake_pair_run  # type: ignore[method-assign]
         res4 = await loop4._process_message(InboundMessage(channel="feishu", sender_id="u1", chat_id="c-merge", content="and another thing"))
         assert res4 is not None
-        loop4.sessions.invalidate("feishu:c-merge")
+        loop4.sessions.state.forget_transient("feishu:c-merge")
         p4 = loop4.sessions.get_or_create("feishu:c-merge")
         declared: set[str] = set()
         for message in p4.messages:
@@ -1068,7 +1046,7 @@ async def test_routing_explicit_sessions_goal_continuation_and_reserved_channels
     # 1. Discord thread delivery chat_id
     loop1 = _make_full_loop(tmp_path / "discord_thread")
     try:
-        loop1.context.build_messages = MagicMock(return_value=[  # type: ignore[method-assign]
+        loop1.context.build_transcript = MagicMock(return_value=[  # type: ignore[method-assign]
             {"role": "system", "content": "system"}, {"role": "user", "content": "runtime + hello"},
         ])
         loop1._run_agent_loop = AsyncMock(return_value=_agent_run_result(  # type: ignore[method-assign]
@@ -1095,7 +1073,7 @@ async def test_routing_explicit_sessions_goal_continuation_and_reserved_channels
         system_session = loop2.sessions.get_or_create("system")
         system_session.metadata = {}
         loop2.sessions.save(system_session)
-        loop2.context.build_messages = MagicMock(return_value=[  # type: ignore[method-assign]
+        loop2.context.build_transcript = MagicMock(return_value=[  # type: ignore[method-assign]
             {"role": "system", "content": "system"}, {"role": "user", "content": "runtime + system"},
         ])
         loop2._run_agent_loop = AsyncMock(return_value=_agent_run_result(  # type: ignore[method-assign]

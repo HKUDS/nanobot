@@ -1,32 +1,130 @@
-import { useEffect, useId, useRef, type PointerEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, type MutableRefObject, type PointerEvent, type ReactNode, type Ref } from "react";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
 import { PanelRightClose, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { FileReferenceIcon, fileKindForPath, splitFilePath } from "@/components/FileReferenceChip";
 import { FileActions } from "@/components/FileActions";
 import { SidebarSelectionHighlight, SIDEBAR_SELECTION_ITEM_CLASS } from "@/components/SidebarSelectionHighlight";
+import {
+  FILE_PREVIEW_MAX_WIDTH,
+  FILE_PREVIEW_MIN_WIDTH,
+  getFilePreviewResizeController,
+} from "@/hooks/useFilePreviewResize";
 import type { PreviewTab } from "@/hooks/useFilePreviewState";
 import { cn } from "@/lib/utils";
 import { sidePanelSurfaceClassName } from "@/components/ui/floating-surface";
 
+const NARROW_OVERLAY_BREAKPOINT_PX = 780;
+const KEYBOARD_RESIZE_STEP_PX = 24;
+const KEYBOARD_RESIZE_LARGE_STEP_PX = 80;
+
 /** One stable sidebar shell: switching targets never replays its opening animation. */
-export function PreviewPane({ tabs, activeId, width, isClosing, onSelect, onCloseTab, onClose, panelRef, onResizeStart, children }: {
+export function PreviewPane({
+  tabs,
+  activeId,
+  width,
+  minWidth,
+  maxWidth,
+  isClosing,
+  onSelect,
+  onCloseTab,
+  onClose,
+  panelRef,
+  onResizeStart,
+  onResizeWidth,
+  children,
+}: {
   tabs: PreviewTab[];
   activeId: string;
   width: number;
+  minWidth?: number;
+  maxWidth?: number;
   isClosing: boolean;
   onSelect: (id: string) => void;
   onCloseTab: (id: string) => void;
   onClose: () => void;
   panelRef?: Ref<HTMLElement>;
   onResizeStart: (event: PointerEvent<HTMLButtonElement>) => void;
+  onResizeWidth?: (width: number) => void;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   const id = useId();
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const tabList = useRef<HTMLDivElement>(null);
+  const panelBodyRef = useRef<HTMLDivElement>(null);
+  const localPanelRef = useRef<HTMLElement | null>(null);
   const pendingFocus = useRef<string | null>(null);
+  const openerRef = useRef<HTMLElement | null | undefined>(undefined);
+  if (openerRef.current === undefined) {
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  }
+  const restoredFocusRef = useRef(false);
+  const prevIsClosingRef = useRef(isClosing);
+
+  const setPanelRef = useCallback((node: HTMLElement | null) => {
+    localPanelRef.current = node;
+    if (typeof panelRef === "function") panelRef(node);
+    else if (panelRef) (panelRef as MutableRefObject<HTMLElement | null>).current = node;
+  }, [panelRef]);
+
+  const restoreOpenerFocus = useCallback(() => {
+    if (restoredFocusRef.current) return;
+    const opener = openerRef.current;
+    if (!opener || !opener.isConnected) return;
+    if (typeof getComputedStyle === "function" && getComputedStyle(opener).visibility === "hidden") return;
+    const active = document.activeElement;
+    const focusInsideOrLost = !active || active === document.body || Boolean(localPanelRef.current?.contains(active));
+    if (!focusInsideOrLost) return;
+    opener.focus({ preventScroll: true });
+    if (document.activeElement === opener) {
+      restoredFocusRef.current = true;
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    const wasClosing = prevIsClosingRef.current;
+    prevIsClosingRef.current = isClosing;
+    if (isClosing) {
+      restoreOpenerFocus();
+    } else {
+      if (wasClosing) {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && active !== document.body && !localPanelRef.current?.contains(active)) {
+          openerRef.current = active;
+        }
+      }
+      restoredFocusRef.current = false;
+    }
+  }, [isClosing, restoreOpenerFocus]);
+
+  useEffect(() => () => {
+    restoreOpenerFocus();
+  }, [restoreOpenerFocus]);
+
+  useEffect(() => {
+    if (isClosing) return;
+    const pane = localPanelRef.current;
+    const parentWidth = pane?.parentElement?.getBoundingClientRect().width ?? 0;
+    const layoutWidth = parentWidth > 0 ? parentWidth : window.innerWidth;
+    const opener = openerRef.current;
+    const openerHidden = Boolean(
+      opener
+      && typeof getComputedStyle === "function"
+      && getComputedStyle(opener).visibility === "hidden",
+    );
+    const isNarrowOverlay = (layoutWidth > 0 && layoutWidth < NARROW_OVERLAY_BREAKPOINT_PX) || openerHidden;
+    if (!isNarrowOverlay) return;
+    if (pane?.contains(document.activeElement)) return;
+    const focusTarget = buttons.current.get(activeId) ?? panelBodyRef.current;
+    focusTarget?.focus({ preventScroll: true });
+  }, [activeId, isClosing]);
+
+  const resizeController = getFilePreviewResizeController(onResizeStart);
+  const resolvedMinWidth = minWidth ?? resizeController?.minWidth ?? FILE_PREVIEW_MIN_WIDTH;
+  const resolvedMaxWidth = maxWidth ?? resizeController?.getMaxWidth() ?? FILE_PREVIEW_MAX_WIDTH;
+  const applyResizeWidth = onResizeWidth ?? resizeController?.setWidth;
   useEffect(() => {
     const revealActiveTab = () => buttons.current.get(activeId)?.parentElement?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     revealActiveTab();
@@ -46,7 +144,7 @@ export function PreviewPane({ tabs, activeId, width, isClosing, onSelect, onClos
     onCloseTab(tab.id);
   };
   const iconButton = "touch-target inline-flex size-8 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-  return <SidebarPanel ref={panelRef} aria-label={t("previewTabs.title")} data-testid="preview-pane" data-file-preview-panel
+  return <SidebarPanel ref={setPanelRef} aria-label={t("previewTabs.title")} data-testid="preview-pane" data-file-preview-panel
     width={width} isClosing={isClosing} contentClassName={sidePanelSurfaceClassName}
     header={<>
         <div ref={tabList} role="tablist" aria-label={t("previewTabs.title")} className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -94,11 +192,33 @@ export function PreviewPane({ tabs, activeId, width, isClosing, onSelect, onClos
           <PanelRightClose className="size-4" aria-hidden />
         </button> : null}
     </>}>
-      <button type="button" aria-label={t("filePreview.resize")} onPointerDown={onResizeStart}
-        className="file-preview-resize group absolute inset-y-0 left-0 z-20 hidden w-2 cursor-col-resize touch-none justify-start focus-visible:outline-none">
+      <button
+        type="button"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("filePreview.resize")}
+        aria-valuemin={resolvedMinWidth}
+        aria-valuemax={resolvedMaxWidth}
+        aria-valuenow={Math.round(width)}
+        aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+        onPointerDown={onResizeStart}
+        onKeyDown={(event) => {
+          if (!applyResizeWidth || event.ctrlKey || event.metaKey || event.altKey) return;
+          const step = event.shiftKey ? KEYBOARD_RESIZE_LARGE_STEP_PX : KEYBOARD_RESIZE_STEP_PX;
+          let nextWidth: number;
+          if (event.key === "ArrowLeft") nextWidth = width + step;
+          else if (event.key === "ArrowRight") nextWidth = width - step;
+          else if (event.key === "Home") nextWidth = resolvedMinWidth;
+          else if (event.key === "End") nextWidth = resolvedMaxWidth;
+          else return;
+          event.preventDefault();
+          applyResizeWidth(Math.min(Math.max(nextWidth, resolvedMinWidth), resolvedMaxWidth));
+        }}
+        className="file-preview-resize group absolute inset-y-0 left-0 z-20 hidden w-2 cursor-col-resize touch-none justify-start focus-visible:outline-none [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-y-0 [@media(pointer:coarse)]:before:-left-5 [@media(pointer:coarse)]:before:w-11 [@media(pointer:coarse)]:before:content-['']"
+      >
         <span aria-hidden className="h-full w-px bg-foreground/25 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
       </button>
-      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${tabs.findIndex((tab) => tab.id === activeId)}`} tabIndex={0}
+      <div ref={panelBodyRef} role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${tabs.findIndex((tab) => tab.id === activeId)}`} tabIndex={0}
         className="relative flex min-h-0 flex-1 flex-col outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
         {children}
       </div>

@@ -207,7 +207,7 @@ test("keeps Apps section controls usable on narrow screens across supported loca
     await cli.locator("..").click();
     await expect(cli).toBeChecked();
     await expect(cli).toBeFocused();
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press(locale === "he" ? "ArrowLeft" : "ArrowRight");
     await expect(types.nth(2)).toBeChecked();
     await expect(types.nth(2)).toBeFocused();
     await page.keyboard.press("Tab");

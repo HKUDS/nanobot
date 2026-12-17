@@ -33,7 +33,7 @@ By default, everything lives under `~/.nanobot/`:
 | Path | What it stores |
 |---|---|
 | `~/.nanobot/config.json` | Settings: providers, model presets, channels, tools, and security options |
-| `~/.nanobot/workspace/` | Agent state: long-term memory, skills, `HEARTBEAT.md`, automations, and generated files |
+| `~/.nanobot/workspace/` | Agent state: long-term memory, skills, automations, and generated files |
 | `~/.nanobot/sessions/` | Saved conversation history (stored separately from the workspace) |
 
 The **config file** controls what nanobot is allowed to use. The **workspace** holds the agent's durable state. You can point commands at a different config or workspace with `--config` and `--workspace` (or `--home`; see [Multiple Instances](./multiple-instances.md)).
@@ -136,11 +136,10 @@ See [Delegated work](./webui.md#delegated-work) for viewing subtasks in the WebU
 
 ## Automations and Background Jobs
 
-While the gateway is running, nanobot can act on its own in three ways:
+While the gateway is running, nanobot can act on its own in two ways:
 
-- **Scheduled automations:** Tasks you ask nanobot to run at a specific time or on a schedule, replying back in the same chat.
+- **Scheduled automations:** Reminders and reports run at a specific time or interval. [Background checks](./automations.md#background-checks) reply in the same chat only when something needs attention.
 - **Local triggers:** Created with `/trigger <name>` so a local script or webhook can wake nanobot in that chat with `nanobot trigger <id> "<message>"`.
-- **Heartbeat:** A quiet periodic check driven by `<workspace>/HEARTBEAT.md` that only messages you when something needs attention.
 
 See [Automations](./automations.md) for the full guide.
 

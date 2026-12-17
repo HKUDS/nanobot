@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostNavigationContext, HostSwitcher, RemoteHostMenu, type HostPicker } from "@/components/remote/HostSwitcher";
+import { ToastProvider } from "@/components/ui/toast";
 import { readRecentRemotes, rememberRecentRemote } from "@/lib/remote-instances";
 
 vi.mock("@/providers/ClientProvider", () => ({ useClient: () => ({ client: {
@@ -304,6 +305,24 @@ describe("host switcher", () => {
       await userEvent.click(screen.getByRole("menuitem", { name: "Cancel switch" }));
       expect(value.cancel).toHaveBeenCalledOnce();
     }
+  });
+
+  it("reports background switch errors via Toast with Retry and Manage connections when ToastProvider is present", async () => {
+    const value = picker(2);
+    value.error = "Can't reach SSH on this server.";
+    value.errorId = value.profiles[0].id;
+    render(
+      <ToastProvider>
+        <HostNavigationContext.Provider value={value}>
+          <HostSwitcher />
+        </HostNavigationContext.Provider>
+      </ToastProvider>,
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Can't reach SSH on this server.");
+    expect(alert).toHaveTextContent("Server 1");
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(value.select).toHaveBeenCalledWith(value.profiles[0].id);
   });
 });
 

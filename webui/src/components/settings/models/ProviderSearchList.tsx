@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, type RefObject } from "react";
 import { motion } from "motion/react";
 import { PlusLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { AnimatedPresencePanel, useMotionAllowed } from "@/components/ui/motion-primitives";
@@ -69,7 +70,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
   });
   const searchLabel = t("settings.providers.searchPlaceholder", { defaultValue: "Search providers" });
   return <>
-    <div className="mb-3 shrink-0 overflow-y-auto px-5 scrollbar-thin scrollbar-track-transparent">
+    <div className="mb-3 shrink-0 px-5">
       <IconSearchField {...inputProps} {...search.inputProps} inputRef={inputRef} value={query} onChange={(event) => onQueryChange(event.target.value)}
         onClear={() => { onQueryChange(""); inputRef.current?.focus(); }}
         placeholder={searchLabel}
@@ -77,7 +78,8 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
     </div>
     <SearchSummary query={search.query} pending={search.pending} count={filtered.length} />
     <div {...listProps} aria-label={searchLabel} ref={listRef} onScroll={(event) => onScroll?.(event.currentTarget.scrollTop)}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-3 scrollbar-thin scrollbar-track-transparent">
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-3">
+      <Scrollbar compact />
       <div className="space-y-4">
         {groups.map((group) => (
           <motion.div
@@ -108,7 +110,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
         </p>
       </AnimatedPresencePanel>
     </div>
-    <div className="shrink-0 overflow-y-auto border-t border-border/50 px-5 py-3 scrollbar-thin scrollbar-track-transparent">
+    <div className="shrink-0 border-t border-border/50 px-5 py-3">
       <button type="button" onClick={onCustom}
         className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm settings-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <PlusLargeIcon className="h-6 w-6 shrink-0 p-0.5 text-muted-foreground" aria-hidden />

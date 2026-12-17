@@ -244,6 +244,27 @@
   gap: 0.25rem;
 }
 
+/* Keep the normal controls in layout so selecting text never moves the input. */
+.thread-composer-meta:has(> [data-selection-follow-up]) {
+  position: relative;
+}
+.thread-composer-meta:has(> [data-selection-follow-up]) > :not([data-selection-follow-up]) {
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-mobile-inline-thread] .thread-composer-meta > :not([data-selection-follow-up]) {
+    transition: opacity 90ms ease-out, visibility 90ms;
+  }
+  .thread-composer-meta > [data-selection-follow-up] {
+    animation: composer-quote-in 150ms ease-out 90ms backwards;
+  }
+}
+@keyframes composer-quote-in {
+  from { opacity: 0; transform: translateY(3px); }
+}
+
 @media (pointer: coarse) {
   .thread-composer-meta .touch-target {
     position: relative;
@@ -273,10 +294,31 @@
   .thread-composer-input:is([data-overflowing], [data-expanded]) {
     margin-block: 0.375rem;
   }
+  .thread-composer-input > [data-scrollbar] {
+    z-index: 11;
+  }
   .thread-composer-input > textarea {
     field-sizing: content;
     max-height: var(--composer-input-limit, 260px);
     overflow-y: auto;
+  }
+  .composer-inline-overlay {
+    scrollbar-color: transparent transparent;
+  }
+  .composer-inline-overlay::-webkit-scrollbar-thumb,
+  .composer-inline-overlay::-webkit-scrollbar-track,
+  .composer-inline-overlay::-webkit-scrollbar-corner {
+    background: transparent;
+    background-color: transparent;
+  }
+  @media (forced-colors: none) {
+    .thread-composer-input:has(> textarea[data-scroll-y]) > .composer-inline-overlay {
+      scrollbar-width: none;
+      scrollbar-gutter: auto;
+    }
+    .thread-composer-input:has(> textarea[data-scroll-y]) > .composer-inline-overlay::-webkit-scrollbar {
+      display: none;
+    }
   }
   /* A wrapped placeholder must not resize the empty composer. */
   .thread-composer-input textarea:placeholder-shown {

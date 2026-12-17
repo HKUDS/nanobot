@@ -1,5 +1,5 @@
 import {
-  isActiveSubagentTask, isSubagentTask, mergeSubagentTasks,
+  isActiveSubagentTask, mergeSubagentTasks,
   type ObservedSubagentTask, type SubagentTaskSnapshot,
 } from "./subagent-tasks";
 
@@ -120,9 +120,15 @@ class Session {
     this.request = request;
     this.dirty = false;
     try {
-      const payload = await this.host.read(token, this.key);
+      const before = new Set(this.snapshot.tasks);
+      const { tasks } = await this.host.read(token, this.key);
       if (this.request !== request) return;
-      this.merge(payload.tasks);
+      // The list is a bounded snapshot. Preserve newer observations made during this read.
+      const ids = new Set(tasks.map(task => task.task_id));
+      const current = this.snapshot.tasks;
+      const retained = current.filter(task => ids.has(task.task_id) || !before.has(task));
+      const base = retained.length === current.length ? current : Object.freeze(retained);
+      this.publish(mergeSubagentTasks(base, tasks, this.host.now));
     } catch {
       // Keep the last snapshot and allow subsequent refreshes to retry.
       if (this.request === request) this.dirty = true;
@@ -143,11 +149,6 @@ export class ClientSubagentTasks {
   private readonly sessions = new Map<string, Session>();
 
   constructor(private readonly host: TaskHost) {}
-
-  observe(key: string, task: unknown) {
-    const session = this.sessions.get(key);
-    if (session && isSubagentTask(task)) session.merge([task]);
-  }
 
   invalidate(key: string) {
     this.sessions.get(key)?.reset();

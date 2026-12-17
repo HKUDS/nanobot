@@ -91,6 +91,13 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
   if (!idRef.current) idRef.current = Symbol("hover-hint");
   const id = idRef.current;
 
+  const childProps = children.props as { disabled?: boolean; className?: string } | null;
+  const isDisabledChild = Boolean(childProps?.disabled);
+  const childClassName = typeof childProps?.className === "string" ? childProps.className : "";
+  const hasDisabledProp = Boolean(childProps && Object.prototype.hasOwnProperty.call(childProps, "disabled"));
+  const wrapDisabledHost = hasDisabledProp && !shouldOpen && !/\babsolute\b/.test(childClassName);
+  const allowTouchToggle = isDisabledChild;
+
   const [open, setOpen] = React.useState(false);
   const [instantOpen, setInstantOpen] = React.useState(false);
   const openRef = React.useRef(false);
@@ -99,6 +106,8 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
   const contentElRef = React.useRef<HTMLDivElement | null>(null);
   const deferNextCloseRef = React.useRef(false);
   const graceCleanupRef = React.useRef<(() => void) | null>(null);
+  const lastPointerTypeRef = React.useRef<string>("");
+  const wasOpenOnTouchDownRef = React.useRef(false);
   const hoverable = !group?.disableHoverableContent;
 
   const syncTriggerAttr = React.useCallback((eligible: boolean) => {
@@ -273,6 +282,69 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
   const visible = enabled && open;
   const stateOverride = visible && instantOpen ? { "data-state": "instant-open" } : null;
 
+  React.useLayoutEffect(() => {
+    if (!wrapDisabledHost) return;
+    const wrapper = triggerElRef.current;
+    const child = wrapper?.firstElementChild;
+    if (!wrapper || !child || child.hasAttribute("aria-haspopup") || child.hasAttribute("aria-expanded")) return;
+    const syncState = () => {
+      const state = wrapper.getAttribute("data-state");
+      if (state === null) child.removeAttribute("data-state");
+      else if (child.getAttribute("data-state") !== state) child.setAttribute("data-state", state);
+    };
+    syncState();
+    const observer = new MutationObserver(syncState);
+    observer.observe(wrapper, { attributeFilter: ["data-state"] });
+    return () => observer.disconnect();
+  }, [wrapDisabledHost, visible, instantOpen, isDisabledChild]);
+
+  React.useEffect(() => {
+    if (!visible || !allowTouchToggle) return;
+    const onDocumentPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (triggerElRef.current?.contains(target) || contentElRef.current?.contains(target)) return;
+      closeNow();
+    };
+    document.addEventListener("pointerdown", onDocumentPointerDown);
+    return () => {
+      document.removeEventListener("pointerdown", onDocumentPointerDown);
+    };
+  }, [visible, allowTouchToggle, closeNow]);
+
+  const handleTriggerPointerDown = React.useCallback((event: React.PointerEvent<HTMLElement>) => {
+    lastPointerTypeRef.current = event.pointerType;
+    if (allowTouchToggle && event.pointerType === "touch") {
+      wasOpenOnTouchDownRef.current = openRef.current;
+    }
+  }, [allowTouchToggle]);
+
+  const handleTriggerClick = React.useCallback((event: React.MouseEvent<HTMLElement>) => {
+    if (!allowTouchToggle || lastPointerTypeRef.current !== "touch") return;
+    event.preventDefault();
+    if (wasOpenOnTouchDownRef.current) {
+      wasOpenOnTouchDownRef.current = false;
+      closeNow();
+      return;
+    }
+    if (!checkCanOpen(true)) return;
+    const active = group?.openHintRef.current;
+    if (active && active.id !== id) active.close();
+    openNow(true);
+  }, [allowTouchToggle, checkCanOpen, closeNow, group, id, openNow]);
+
+  const triggerChild = wrapDisabledHost ? (
+    <span
+      tabIndex={enabled && isDisabledChild ? 0 : undefined}
+      className={cn(
+        "inline-flex max-w-full shrink-0 items-center rounded-control outline-none [&>:disabled]:pointer-events-none",
+        enabled && isDisabledChild && "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        /\bpointer-events-auto\b/.test(childClassName) && "pointer-events-auto",
+      )}
+    >
+      {children}
+    </span>
+  ) : children;
+
   return (
     // Keep Radix hoverable transit disabled so adjacent triggers are never blocked;
     // HoverHint manages its own hoverable grace area and yields immediately to another trigger.
@@ -287,9 +359,11 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
           eligibleRef.current = null;
           syncTriggerAttr(false);
         }}
+        onPointerDown={handleTriggerPointerDown}
+        onClick={handleTriggerClick}
         onPointerEnter={handleTriggerPointerEnter}
         onPointerMove={handleTriggerPointerMove}
-        onPointerLeave={handleTriggerPointerLeave}>{children}</TooltipTrigger>
+        onPointerLeave={handleTriggerPointerLeave}>{triggerChild}</TooltipTrigger>
       {visible ? <TooltipContent ref={contentElRef} side={side} align={align} sideOffset={sideOffset}
         {...stateOverride}
         onPointerLeave={handleContentPointerLeave}

@@ -639,11 +639,6 @@ class GatewayClientLease:
             raise RuntimeError("gateway client lease must be acquired before startup")
         return self.runtime.start_on_demand(options)
 
-    def mark_ephemeral(self) -> None:
-        """Mark a gateway started by a client for last-client shutdown."""
-        with self.transition_lock, self.lifecycle_lock:
-            self._mark_ephemeral_locked()
-
     def _mark_ephemeral_locked(self) -> None:
         with self.lock:
             state = self._live_state()

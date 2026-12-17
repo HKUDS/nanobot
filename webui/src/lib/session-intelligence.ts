@@ -3,7 +3,7 @@ import type { ChatSummary } from "@/lib/types";
 import { normalizeWorkspacePath, projectNameFromPath, sameWorkspacePath } from "@/lib/workspace";
 
 export type SessionAttentionState = "recovery" | "running" | "updated" | "idle";
-export type CleanupReason = "stale" | "quick_chat";
+type CleanupReason = "stale" | "quick_chat";
 
 const STALE_CLEANUP_DAYS = 7;
 const QUICK_CHAT_IDLE_HOURS = 24;
@@ -22,7 +22,7 @@ export function isChannelWorkspace(id: string | null | undefined): boolean {
 }
 export type OverviewScope = "all" | { projectId: string };
 
-export interface ProjectIdentity {
+interface ProjectIdentity {
   id: string;
   channelPlatformEnabled?: boolean;
   key: string | null;

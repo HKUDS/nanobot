@@ -15,6 +15,7 @@ import {
   AppsDialogHeader,
   AppsDialogTabBadge,
 } from "@/components/settings/system/apps-dialog-primitives";
+import { hasActionKey } from "@/components/settings/system/systemSettingsHelpers";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -24,6 +25,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
 import type { AgentPluginSkillInfo, McpPresetInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 type AgentPluginTab = "overview" | "skills";
 
@@ -48,7 +50,7 @@ export function AgentPluginDialog({
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const enabled = Boolean(plugin.enabled);
   const action = enabled ? "disable" : "enable";
-  const busy = actionKey === `${action}:${plugin.name}`;
+  const busy = hasActionKey(actionKey, `${action}:${plugin.name}`);
   const statusLabel = t(enabled ? "settings.values.enabled" : "settings.values.disabled");
   const statusTone = enabled ? "success" : "neutral";
   const description = plugin.description || plugin.note || plugin.display_name;
@@ -138,9 +140,10 @@ export function AgentPluginDialog({
             "min-h-0 flex-1 px-5 sm:px-6",
             skillsPinnedLayout
               ? "flex flex-col overflow-hidden py-4 [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col"
-              : "overflow-y-auto overscroll-contain py-4 inset-scrollbar",
+              : "overflow-y-auto overscroll-contain py-4",
           )}
         >
+          {!skillsPinnedLayout && <Scrollbar />}
           {hasSkillsTab ? (
             <SlideSwap
               contentKey={activeTab}
@@ -442,7 +445,8 @@ function PluginSkillsPanel({
 
         <SearchSummary query={search.query} pending={search.pending} count={filteredSkills.length} />
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain inset-scrollbar">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <Scrollbar compact />
           {filteredSkills.length ? (
             filteredSkills.map((skill) => (
               <div

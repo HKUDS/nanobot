@@ -46,6 +46,9 @@
   .toast-card[data-toast-timed="false"] :is([aria-haspopup], .toast-recovery-actions) {
     margin-inline-start: auto;
   }
+  .toast-card[data-toast-timed="false"] .toast-actions-divider {
+    display: none;
+  }
 }
 
 @media (max-width: 32rem) {
@@ -58,6 +61,16 @@
   }
   .toast-card[data-toast-timed="false"] :is([aria-haspopup], .toast-recovery-actions) {
     margin-inline-start: auto;
+  }
+  .toast-card[data-toast-timed="false"] .toast-actions-divider {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .toast-card button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
   }
 }
 

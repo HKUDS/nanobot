@@ -327,7 +327,7 @@ async def test_codex_error_sanitization_classification_and_http_metadata(monkeyp
             )
 
         def fake_client_429(*, timeout: int, verify: bool, **_kwargs: object) -> httpx.AsyncClient:
-            assert timeout == 90
+            assert timeout == 300
             assert verify is True
             return original_client(transport=httpx.MockTransport(handler_429), timeout=timeout)
 

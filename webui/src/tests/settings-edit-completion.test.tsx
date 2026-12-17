@@ -220,7 +220,7 @@ describe("model editor completion boundaries", () => {
     const payload = settingsPayload();
     const saved = {
       ...payload,
-      model_presets: payload.model_presets.map((preset) => ({ ...preset, name: "Renamed", label: "Renamed" })),
+      model_presets: payload.model_presets.map((preset) => ({ ...preset, name: "Renamed" })),
       model_call_order: ["Renamed"],
     };
     requestMutationMock.mockRejectedValueOnce(new Error("Save failed")).mockResolvedValueOnce(saved);
@@ -290,7 +290,7 @@ describe("model editor completion boundaries", () => {
     fireEvent.blur(revertName);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await act(async () => revertFirst.resolve({
-      ...revertPayload, model_presets: revertPayload.model_presets.map((preset) => ({ ...preset, name: "First", label: "First" })),
+      ...revertPayload, model_presets: revertPayload.model_presets.map((preset) => ({ ...preset, name: "First" })),
       model_call_order: ["First"],
     }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
@@ -306,7 +306,7 @@ describe("model editor completion boundaries", () => {
     const nextFirst = deferred<ReturnType<typeof settingsPayload>>();
     requestMutationMock.mockReturnValueOnce(nextFirst.promise).mockImplementationOnce(async (_action, args) => ({
       ...nextPayload,
-      model_presets: nextPayload.model_presets.map((preset) => ({ ...preset, name: args.new_name, label: args.new_name })),
+      model_presets: nextPayload.model_presets.map((preset) => ({ ...preset, name: args.new_name })),
       model_call_order: [args.new_name],
     }));
     renderSettingsView({ initialSection: "models", initialSettings: nextPayload });
@@ -321,7 +321,7 @@ describe("model editor completion boundaries", () => {
     fireEvent.change(nextName, { target: { value: "Latest" } });
     await act(async () => nextFirst.resolve({
       ...nextPayload,
-      model_presets: nextPayload.model_presets.map((preset) => ({ ...preset, name: "First", label: "First" })),
+      model_presets: nextPayload.model_presets.map((preset) => ({ ...preset, name: "First" })),
       model_call_order: ["First"],
     }));
     await waitFor(() => expect(requestMutationMock).toHaveBeenLastCalledWith(
@@ -368,5 +368,18 @@ describe("model editor completion boundaries", () => {
       "settings.runtime_config.update", { values: { "gateway.port": 18799 } }, 20_000,
     ));
     await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+  });
+
+  it("closes ReasoningEffortPicker on Tab out and labels its listbox", () => {
+    render(<Dialog open><DialogContent aria-describedby={undefined}><DialogTitle>Model</DialogTitle>
+      <ReasoningEffortPicker token="test" provider={undefined} model="test" value="" onChange={() => {}} />
+      <input aria-label="Next field" />
+    </DialogContent></Dialog>);
+    const effort = screen.getByRole("combobox", { name: "Reasoning effort" });
+    effort.focus();
+    fireEvent.click(effort);
+    expect(screen.getByRole("listbox", { name: "Reasoning effort" })).toBeVisible();
+    fireEvent.keyDown(effort, { key: "Tab" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 });

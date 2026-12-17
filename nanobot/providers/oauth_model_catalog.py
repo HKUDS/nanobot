@@ -1,12 +1,6 @@
 from __future__ import annotations
 
 from nanobot.providers.oauth_catalog_cache import (
-    OAuthCatalogAuthRequiredError as OAuthCatalogAuthRequiredError,
-)
-from nanobot.providers.oauth_catalog_cache import (
-    OAuthModelCatalog as OAuthModelCatalog,
-)
-from nanobot.providers.oauth_catalog_cache import (
     OAuthModelCatalogSnapshot as OAuthModelCatalogSnapshot,
 )
 

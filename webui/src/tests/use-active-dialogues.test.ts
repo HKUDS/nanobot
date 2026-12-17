@@ -270,3 +270,13 @@ it("keeps pinned durable topics alive past expiry above temporary chats and emit
   broadcast();
   expect(shell.result.current.rows).toEqual([]);
 });
+
+it("uses localized fallback title instead of raw session key before catalog metadata resolves", () => {
+  const a = host();
+  const shell = mount(a.client, { ...initial, catalog: catalog(), fallbackTitle: "新话题" });
+  broadcastTo(a)(row("unresolved-123", 1, { unread: true }));
+  expect(shell.result.current.rows).toHaveLength(1);
+  expect(shell.result.current.rows[0].key).toBe(key("unresolved-123"));
+  expect(shell.result.current.rows[0].title).toBe("新话题");
+  expect(shell.result.current.rows[0].title).not.toContain("websocket:");
+});

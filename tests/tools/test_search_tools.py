@@ -16,8 +16,8 @@ from agent.session_helpers import make_agent_loop
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result
 from nanobot.agent.tools.search import FindFilesTool, GrepTool
 from nanobot.agent.tools.web import WebSearchTool
+from nanobot.agent.tools.web_config import WebSearchConfig
 from nanobot.bus.queue import MessageBus
-from nanobot.config.schema import WebSearchConfig
 from nanobot.execution import files as file_execution
 from nanobot.execution.files import FileSearch, WorkspaceFiles
 from nanobot.security.workspace_access import (
@@ -25,7 +25,7 @@ from nanobot.security.workspace_access import (
     default_workspace_scope,
     reset_workspace_scope,
 )
-from nanobot.utils.document import extract_text
+from nanobot.utils.document import open_document_line_source
 
 
 def _case_dir(tmp_path: Path, name: str) -> Path:
@@ -981,7 +981,14 @@ async def test_grep_document_formats_and_locators(
                 for name, data in entries.items():
                     archive.writestr(name, data)
 
-            assert extract_text(workbook_path) == "--- Sheet: People ---\nName\tRole\nAda\tEngineer"
+            source = open_document_line_source(workbook_path)
+            assert source is not None
+            try:
+                assert "\n".join(line.text for line in source.lines) == (
+                    "--- Sheet: People ---\nName\tRole\nAda\tEngineer"
+                )
+            finally:
+                source.close()
             result = await GrepTool(workspace=xlsx_dir, allowed_dir=xlsx_dir).execute(
                 pattern="Engineer", path="people.xlsx", fixed_strings=True,
             )
@@ -1002,8 +1009,6 @@ async def test_grep_document_formats_and_locators(
     long_wb.close()
     with monkeypatch.context() as mp:
         mp.setattr(document_utils, "_MAX_TEXT_LENGTH", 50)
-        preview = document_utils.extract_text(long_wb_path)
-        assert preview is not None and "late-needle" not in preview
         long_res = await GrepTool(workspace=long_xlsx_dir, allowed_dir=long_xlsx_dir).execute(
             pattern="late-needle", path="long.xlsx", fixed_strings=True,
         )

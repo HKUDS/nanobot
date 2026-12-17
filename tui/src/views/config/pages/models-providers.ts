@@ -1181,7 +1181,7 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
   })
 
   if (draft.showAdvanced) {
-    if (provider && provider.modelApiConfigurable && provider.requestApis.length > 1) {
+    if (provider && provider.requestApis.length > 1) {
       const cycleApi = () => { draft.api = cycleModelApi(provider.requestApis, draft.api); ctx.rebuildAndRender() }
       rows.push({
         kind: "action",
@@ -1255,14 +1255,10 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           },
         }),
       },
+      ctx.jsonDraftRow("preset-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => { draft.extraHeaders = val }),
+      ctx.jsonDraftRow("preset-query", "Extra query params (JSON)", draft.extraQuery, (val) => { draft.extraQuery = val }),
+      ctx.jsonDraftRow("preset-body", "Extra body fields (JSON)", draft.extraBody, (val) => { draft.extraBody = val }),
     )
-    if (settings.modelRequestOverridesSupported) {
-      rows.push(
-        ctx.jsonDraftRow("preset-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => { draft.extraHeaders = val }),
-        ctx.jsonDraftRow("preset-query", "Extra query params (JSON)", draft.extraQuery, (val) => { draft.extraQuery = val }),
-        ctx.jsonDraftRow("preset-body", "Extra body fields (JSON)", draft.extraBody, (val) => { draft.extraBody = val }),
-      )
-    }
   }
 
   rows.push({ kind: "divider", label: "Save" })

@@ -12,8 +12,8 @@ from nanobot.webui.remote_ssh import Tunnel
 @pytest.mark.asyncio
 @pytest.mark.parametrize("capabilities", [
     ["webui.core.v1"],
-    ["webui.core.v1", "webui.automation-chat.v1"],
-    ["webui.core.v1", "webui.automation-chat.v1", "webui.link-preview.v1"],
+    ["webui.core.v1", "webui.prompt-navigation.v1"],
+    ["webui.core.v1", "webui.prompt-navigation.v1", "webui.link-preview.v1"],
 ])
 async def test_proxy_preserves_independently_declared_host_capabilities(monkeypatch, capabilities):
     tunnel = MagicMock(spec=Tunnel)

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from urllib.parse import quote, urlencode
 
 import pytest
+from agent.session_helpers import append_session_history
 from websockets.datastructures import Headers
 from websockets.http11 import Request
 
@@ -209,7 +210,7 @@ async def test_projection_filters_internal_history_and_preserves_trusted_attribu
     session.add_message("assistant", "web answer", response_input_ids=["user:web-1"])
     sessions.save(session)
     # Old display facts must never mix into the canonical timeline.
-    sessions.append_history(key, [HistoryFact(HistoryKind.INPUT, content={"text": "display-only"})])
+    append_session_history(sessions, key, [HistoryFact(HistoryKind.INPUT, content={"text": "display-only"})])
 
     response = await get(_session_path(key, include_model_requests=1))
     assert response.status_code == 200

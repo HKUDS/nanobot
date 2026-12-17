@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from agent.session_helpers import append_session_history
 
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import RecoveryStateEvent, SessionUpdatedEvent
@@ -78,7 +79,7 @@ async def test_startup_scan_preserves_retired_settled_and_recovered_sessions(
             if key == "discord:pending":
                 session.metadata[PENDING_USER_TURN_KEY] = True
             _persist(sessions, session)
-        sessions.append_history("websocket:idle", [
+        append_session_history(sessions, "websocket:idle", [
             HistoryFact(HistoryKind.FILE_ACTIVITY, {"edits": [{"diff": "-old\n+new\n" * 4096}]}, turn_id="settled"),
             HistoryFact(HistoryKind.ANSWER, turn_id="settled"), HistoryFact(HistoryKind.FORK_BOUNDARY),
         ])
@@ -89,7 +90,7 @@ async def test_startup_scan_preserves_retired_settled_and_recovered_sessions(
         # even when the two candidates are found via different kinds of evidence.
         active = Session(key="websocket:activity", updated_at=pending.updated_at)
         sessions.save(active)
-        sessions.append_history(active.key, [HistoryFact(HistoryKind.REASONING)])
+        append_session_history(sessions, active.key, [HistoryFact(HistoryKind.REASONING)])
 
         coordinator, _, restarted = _coordinator(selective_dir)
         loaded: list[str] = []
@@ -183,7 +184,7 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
     session = sessions.get_or_create("websocket:chat")
     _persist(sessions, session)
     incomplete = HistoryFact(HistoryKind.COMPLETION, {"transcript_incomplete": True}, turn_id="failed-persistence")
-    sessions.append_history(session.key, [incomplete])
+    append_session_history(sessions, session.key, [incomplete])
 
     coordinator, bus, restarted = _coordinator(stale_dir)
     await coordinator.scan()
@@ -211,7 +212,7 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
     _persist(sessions, session)
     # A model request after a saved tool result is not a terminal reply. On
     # restart the last decisive display fact is still the earlier tool activity.
-    sessions.append_history(session.key, [
+    append_session_history(sessions, session.key, [
         HistoryFact(HistoryKind.TOOL_ACTIVITY, {"text": "search"}, turn_id="work", sequence=3),
         HistoryFact(HistoryKind.MODEL_REQUEST, {"request_id": "next"}, turn_id="work", sequence=4),
     ])
@@ -253,7 +254,7 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
             (completed_key, [{"event": "user", "text": "done"}, {"event": "message", "text": "finished"},
                              {"event": "turn_end"}]),
         ):
-            stored.append_history(key, [history_module.fact_from_record(row) for row in records])
+            append_session_history(stored, key, [history_module.fact_from_record(row) for row in records])
         coordinator, bus, sessions = _coordinator(case_root)
 
         await coordinator.scan()
@@ -262,7 +263,7 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
         assert restored.metadata[RECOVERY_METADATA_KEY]["status"] == "awaiting_user", case_id
         assert restored.metadata[RECOVERY_METADATA_KEY]["reason"] == "interrupted_without_checkpoint", case_id
         assert restored.metadata[RECOVERY_METADATA_KEY]["can_continue"] is False, case_id
-        completed = sessions.get_existing(completed_key)
+        completed = sessions.read_session_snapshot(completed_key)
         assert completed is not None and completed.messages == [], case_id
         assert RECOVERY_METADATA_KEY not in completed.metadata, case_id
         event = bus.outbound.get_nowait().event
@@ -303,7 +304,7 @@ async def test_followup_journal_and_restart_requeue(tmp_path: Path) -> None:
         if activity:
             facts.append(HistoryFact(HistoryKind.TOOL_ACTIVITY, {"text": "waiting"}, turn_id=interrupted_turn, phase="activity", sequence=7))
         facts.append(HistoryFact(HistoryKind.INPUT, {"text": "new request"}, turn_id="queued", phase="user"))
-        sessions.append_history(session.key, facts)
+        append_session_history(sessions, session.key, facts)
 
         coordinator, bus, restarted = _coordinator(case)
         await coordinator.scan()

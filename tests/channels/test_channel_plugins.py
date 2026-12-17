@@ -339,14 +339,11 @@ def test_channels_config_extras_and_delivery_defaults():
     defaults = ChannelsConfig()
     assert defaults.send_progress is True
     assert defaults.send_tool_hints is True
-    assert defaults.extract_document_text is True
 
     opted_out = ChannelsConfig.model_validate({
         "sendToolHints": False,
-        "extractDocumentText": False,
     })
     assert opted_out.send_tool_hints is False
-    assert opted_out.extract_document_text is False
 
 
 def test_channels_config_retries_and_transcription_language_validation():
@@ -1905,23 +1902,6 @@ def test_enable_optional_feature_restart_semantics_and_install_failure(
             assert payload["last_action"]["message"] == "Enabled feature 'bedrock'"
             assert payload["requires_restart"] is (not already_installed)
             assert not config_path.exists()
-
-    # Lazy reader feature (documents) never requires restart.
-    with monkeypatch.context() as mp:
-        case_dir = tmp_path / "documents"
-        case_dir.mkdir()
-        config_path = case_dir / "config.json"
-        mp.setattr("nanobot.config.loader._current_config_path", config_path)
-        _stub_channel_registry(mp)
-        mp.setattr(
-            "nanobot.optional_features.optional_dependency_groups",
-            lambda: {"documents": ["pypdf>=5.0.0,<6.0.0"]},
-        )
-        mp.setattr("nanobot.optional_features.extra_installed", lambda _name, _deps: True)
-
-        payload = enable_optional_feature("documents", config_path=config_path)
-        assert payload["requires_restart"] is False
-        assert payload["last_action"]["message"] == "Feature 'documents' is included with nanobot"
 
     # Install failure raises 500 with command output and leaves config untouched.
     with monkeypatch.context() as mp:

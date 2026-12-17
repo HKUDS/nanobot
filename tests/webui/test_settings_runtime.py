@@ -143,7 +143,6 @@ def test_proxy_and_invalid_runtime_patches_are_atomic(tmp_path):
         {"agents.defaults.dream.model_override": "missing"},
         {"agents.defaults.timezone_mode": "manual", "agents.defaults.timezone": "Mars/Olympus"},
         {"gateway.port": 65536},
-        {"gateway.heartbeat.interval_s": 0},
         {"tools.image_generation.save_dir": ""},
         {"tools.image_generation.save_dir": "../outside"},
         {"tools.image_generation.save_dir": "C:/outside"},

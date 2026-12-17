@@ -42,7 +42,7 @@ function setup() {
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 test("shares task snapshots, title updates, and promotion across views", async () => {
-  const { store, open, read, watch, release } = setup();
+  const { open, read, watch, release } = setup();
   const a = open();
   const b = open();
   await flush();
@@ -51,19 +51,19 @@ test("shares task snapshots, title updates, and promotion across views", async (
   const initial = a.getSnapshot();
   expect(initial).toBe(b.getSnapshot());
   expect(initial.tasks[0].observedAtMs).toBe(123);
-  store.observe(key, running);
+  a.observe(running);
   expect(a.getSnapshot()).toBe(initial);
   // Native title rename at same revision still updates both panes.
-  store.observe(key, { ...running, title: "Renamed inspect" });
+  a.observe({ ...running, title: "Renamed inspect" });
   expect(a.getSnapshot().tasks[0].title).toBe("Renamed inspect");
   expect(b.getSnapshot().tasks[0].title).toBe("Renamed inspect");
   a.close();
-  store.observe(key, { ...running, revision: 2 });
+  b.observe({ ...running, revision: 2 });
   expect(a.notify).toHaveBeenCalledTimes(2);
   expect(b.notify).toHaveBeenCalledTimes(3);
+  b.observe(done);
   b.close();
   expect(release).toHaveBeenCalledTimes(1);
-  store.observe(key, done);
   const resumed = open();
   const completed = resumed.getSnapshot();
   await flush();
@@ -74,13 +74,13 @@ test("shares task snapshots, title updates, and promotion across views", async (
   // Promoting a completed task updates the snapshot and rejects stale unpromoted overwrites.
   resumed.observe({ ...done, revision: 4, promoted: true });
   expect(resumed.getSnapshot().tasks[0].promoted).toBe(true);
-  store.observe(key, { ...done, revision: 5, promoted: false });
+  resumed.observe({ ...done, revision: 5, promoted: false });
   expect(resumed.getSnapshot().tasks[0].promoted).toBe(true);
   resumed.close();
 });
 
 test("serializes refreshes and shares a pending cancellation without overwriting a newer result", async () => {
-  const { store, open, read, cancel, watch } = setup();
+  const { open, read, cancel, watch } = setup();
   const pending = Promise.withResolvers();
   read.mockImplementationOnce(() => pending.promise);
   const a = open();
@@ -89,7 +89,7 @@ test("serializes refreshes and shares a pending cancellation without overwriting
   const refresh = watch.mock.calls[0][2];
   refresh();
   refresh();
-  store.observe(key, running);
+  a.observe(running);
   const reply = Promise.withResolvers();
   cancel.mockImplementation(() => reply.promise);
   const stopping = a.stop("one");
@@ -98,7 +98,7 @@ test("serializes refreshes and shares a pending cancellation without overwriting
   a.close();
   expect(cancel).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledTimes(1);
-  store.observe(key, done);
+  b.observe(done);
   pending.resolve({ tasks: [running] });
   reply.resolve({ ...running, state: "stopping", revision: 2 });
   await Promise.all([stopping, duplicate]);
@@ -124,7 +124,7 @@ test("reopening does not wait for a stale read, and replaced history fences both
   read.mockResolvedValue({ tasks: [] });
   store.invalidate(key);
   await flush();
-  store.observe(key, { ...running, title: "New history" });
+  b.observe({ ...running, title: "New history" });
   old.resolve({ tasks: [done] });
   reply.resolve(done);
   await stop;

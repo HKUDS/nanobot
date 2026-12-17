@@ -16,7 +16,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus, ProxyError
 from websockets.protocol import State
 
-from nanobot.providers.base import LLMProvider, LLMResponse, resolve_stream_idle_timeout_s
+from nanobot.providers.base import LLMProvider, LLMResponse
 from nanobot.providers.openai_responses.backend import ResponsesBackend
 from nanobot.providers.openai_responses.errors import (
     COMPACTION_FEATURES,
@@ -135,6 +135,7 @@ class ResponsesWebSocketSession:
         provider: str,
         verify: ssl.SSLContext,
         proxy: str | None,
+        timeout_s: float,
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
@@ -233,7 +234,7 @@ class ResponsesWebSocketSession:
                     try:
                         await self._connection.send(payload_json)
                         result = await ResponsesBackend.consume(
-                            self._events(self._connection), provider=provider, body=body,
+                            self._events(self._connection, timeout_s), provider=provider, body=body,
                             on_content_delta=on_content_delta,
                             on_tool_call_delta=on_tool_call_delta,
                             on_thinking_delta=on_thinking_delta,
@@ -292,9 +293,11 @@ class ResponsesWebSocketSession:
                 raise
         raise ConnectionError("Responses WebSocket continuation could not be recovered")
 
-    async def _events(self, connection: ClientConnection) -> AsyncIterator[dict[str, Any]]:
+    async def _events(
+        self, connection: ClientConnection, timeout_s: float,
+    ) -> AsyncIterator[dict[str, Any]]:
         while True:
-            data = await asyncio.wait_for(connection.recv(), resolve_stream_idle_timeout_s())
+            data = await asyncio.wait_for(connection.recv(), timeout_s)
             try:
                 raw: object = json.loads(data)
             except ValueError:

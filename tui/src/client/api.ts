@@ -463,7 +463,7 @@ export async function fetchSessionCatalog(
     try {
       sidebarState = parseSidebarState(await sidebarResponse.json())
     } catch {
-      // Session navigation remains available against older or damaged sidebar state.
+      // Session navigation remains available if sidebar state is damaged.
     }
   }
   const baseTitles = new Map<string, string>()
@@ -681,7 +681,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
           adapterRequestApis: asStringArray(raw.adapter_request_apis),
           api: decodeModelApiConfig(raw.api),
           providerApiConfigurable: raw.provider_api_configurable === true,
-          modelApiConfigurable: raw.model_api_configurable === true,
           codexFastModeSupported: raw.codex_fast_mode_supported === true,
           codexUltrafastModels: asStringArray(raw.codex_ultrafast_models),
           advancedFields: asStringArray(raw.advanced_fields),
@@ -751,7 +750,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
     modelCallOrder: asStringArray(payload.model_call_order),
     modelCallOrderEditable: payload.model_call_order_editable === true,
     modelConfigurationMigratable: payload.model_configuration_migratable === true,
-    modelRequestOverridesSupported: payload.model_request_overrides_supported === true,
     requiresRestart: payload.requires_restart === true,
     webSearch: {
       provider: asString(webSearch.provider, "duckduckgo"),

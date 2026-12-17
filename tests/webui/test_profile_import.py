@@ -131,11 +131,13 @@ async def test_cli_chat_opens_in_desktop_after_restart_and_keeps_its_summary(tmp
         await reopened.state.aclose()
 
 
-async def test_display_only_chat_requires_a_fresh_preview(tmp_path, dst, profiles):
-    src = manager(tmp_path / "source")
-    src.append_history("websocket:one", [HistoryFact(HistoryKind.INPUT, {"text": "Question"})])
+async def test_display_only_chat_requires_a_fresh_preview(src, dst, profiles):
+    chat = await src.state.get("websocket:one")
+    await src.state.append_history(chat.key, [HistoryFact(HistoryKind.INPUT, {"text": "Question"})],
+                                   expected_generation=chat.generation)
     [item] = profiles.preview(str(src.workspace.parent))
-    src.append_history("websocket:one", [HistoryFact(HistoryKind.ANSWER, {"text": "Answer"})])
+    await src.state.append_history(chat.key, [HistoryFact(HistoryKind.ANSWER, {"text": "Answer"})],
+                                   expected_generation=chat.generation)
     with pytest.raises(ValueError, match="Preview changed"):
         await profiles.apply({"id": item["id"], "parts": ["chats"]})
     assert not await dst.state.list_metadata()

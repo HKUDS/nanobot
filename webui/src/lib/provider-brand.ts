@@ -3,10 +3,10 @@ import deepseekLogo from "@/assets/providers/deepseek-color.svg";
 import geminiLogo from "@/assets/providers/gemini-color.svg";
 import openaiLogo from "@/assets/providers/openai.svg";
 
-export type ProviderLogoLayout = "tile" | "monochrome" | "mark";
-export type ProviderLogoSurface = ProviderLogoLayout | "plate";
+type ProviderLogoLayout = "tile" | "monochrome" | "mark";
+type ProviderLogoSurface = ProviderLogoLayout | "plate";
 
-export interface ProviderBrand {
+interface ProviderBrand {
   logoUrl: string;
   logoUrls: string[];
   color: string;

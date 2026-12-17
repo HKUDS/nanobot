@@ -1,6 +1,8 @@
+import { useRef, useState } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PreviewPane } from "@/components/PreviewPane";
+import { useFilePreviewResize } from "@/hooks/useFilePreviewResize";
 import { FilePreviewStore, useFilePreviewState } from "@/hooks/useFilePreviewState";
 
 describe("preview tabs", () => {
@@ -124,5 +126,160 @@ describe("preview tabs", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("moves focus into narrow overlay previews and restores opener focus on close", () => {
+    const originalInnerWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 640, configurable: true });
+    try {
+      const store = new FilePreviewStore();
+      function Harness() {
+        const { state, openFile, selectTab, closeTab, close } = useFilePreviewState("a", store);
+        return (
+          <div>
+            <button type="button" onClick={() => openFile("notes.md")}>Open notes.md</button>
+            {state.activeId ? (
+              <PreviewPane
+                tabs={state.tabs}
+                activeId={state.activeId}
+                width={544}
+                isClosing={false}
+                onSelect={selectTab}
+                onCloseTab={closeTab}
+                onClose={close}
+                onResizeStart={() => {}}
+              >
+                <p>Preview body</p>
+              </PreviewPane>
+            ) : null}
+          </div>
+        );
+      }
+
+      render(<Harness />);
+      const trigger = screen.getByRole("button", { name: "Open notes.md" });
+      trigger.focus();
+      fireEvent.click(trigger);
+
+      expect(screen.getByRole("tab", { name: "notes.md" })).toHaveFocus();
+
+      fireEvent.click(screen.getByRole("button", { name: "Close notes.md" }));
+      expect(screen.queryByTestId("preview-pane")).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: originalInnerWidth, configurable: true });
+    }
+  });
+
+  it("defers focus restoration until narrow overlay close animation ends and opener becomes visible again", () => {
+    const originalInnerWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 640, configurable: true });
+    try {
+      function NarrowAnimatedHarness({ phase }: { phase: "closed" | "open" | "closing" }) {
+        const covered = phase !== "closed";
+        return (
+          <div>
+            <div style={{ visibility: covered ? "hidden" : "visible" }}>
+              <button type="button">Open report.md</button>
+            </div>
+            {covered ? (
+              <PreviewPane
+                tabs={[{ id: "file:report.md", value: "report.md" }]}
+                activeId="file:report.md"
+                width={544}
+                isClosing={phase === "closing"}
+                onSelect={() => {}}
+                onCloseTab={() => {}}
+                onClose={() => {}}
+                onResizeStart={() => {}}
+              >
+                <p>Report body</p>
+              </PreviewPane>
+            ) : null}
+          </div>
+        );
+      }
+
+      const { rerender } = render(<NarrowAnimatedHarness phase="closed" />);
+      const trigger = screen.getByRole("button", { name: "Open report.md" });
+      trigger.focus();
+      expect(trigger).toHaveFocus();
+
+      rerender(<NarrowAnimatedHarness phase="open" />);
+      expect(screen.getByRole("tab", { name: "report.md" })).toHaveFocus();
+
+      // During the close animation, the underlying conversation stays visibility: hidden.
+      rerender(<NarrowAnimatedHarness phase="closing" />);
+      expect(trigger).not.toHaveFocus();
+
+      // Once the pane unmounts and the conversation becomes visible again, focus returns to the opener.
+      rerender(<NarrowAnimatedHarness phase="closed" />);
+      expect(screen.queryByTestId("preview-pane")).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: originalInnerWidth, configurable: true });
+    }
+  });
+
+  it("supports WAI-ARIA keyboard resizing and ignores non-primary or mismatched pointers", () => {
+    function ResizableHarness() {
+      const shellRef = useRef<HTMLDivElement>(null);
+      const [storedWidth, setStoredWidth] = useState(500);
+      const { width, panelRef, startResize } = useFilePreviewResize(shellRef, true, storedWidth, setStoredWidth);
+      return (
+        <div ref={shellRef} data-testid="shell">
+          <PreviewPane
+            tabs={[{ id: "file:app.ts", value: "app.ts" }]}
+            activeId="file:app.ts"
+            width={width}
+            isClosing={false}
+            onSelect={() => {}}
+            onCloseTab={() => {}}
+            onClose={() => {}}
+            panelRef={panelRef}
+            onResizeStart={startResize}
+          >
+            <p>Code</p>
+          </PreviewPane>
+        </div>
+      );
+    }
+
+    render(<ResizableHarness />);
+    const shell = screen.getByTestId("shell");
+    shell.getBoundingClientRect = () => new DOMRect(0, 0, 1280, 800);
+    fireEvent(window, new Event("resize"));
+
+    const separator = screen.getByRole("separator", { name: "Resize file preview" });
+    expect(separator).toHaveAttribute("aria-orientation", "vertical");
+    expect(separator).toHaveAttribute("aria-valuemin", "360");
+    expect(separator).toHaveAttribute("aria-valuemax", "860");
+    expect(separator).toHaveAttribute("aria-valuenow", "500");
+
+    fireEvent.keyDown(separator, { key: "ArrowLeft" });
+    expect(separator).toHaveAttribute("aria-valuenow", "524");
+    fireEvent.keyDown(separator, { key: "ArrowRight" });
+    expect(separator).toHaveAttribute("aria-valuenow", "500");
+    fireEvent.keyDown(separator, { key: "Home" });
+    expect(separator).toHaveAttribute("aria-valuenow", "360");
+    fireEvent.keyDown(separator, { key: "End" });
+    expect(separator).toHaveAttribute("aria-valuenow", "860");
+
+    // Right-click must not enter resize mode or change the body cursor.
+    fireEvent.pointerDown(separator, { button: 2, pointerId: 10, clientX: 700 });
+    expect(document.body.style.cursor).not.toBe("col-resize");
+    fireEvent.pointerMove(window, { pointerId: 10, clientX: 600 });
+    expect(separator).toHaveAttribute("aria-valuenow", "860");
+
+    // Primary-button drag ignores other pointer IDs and commits on matching pointerup.
+    fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 780 });
+    expect(document.body.style.cursor).toBe("col-resize");
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 500 });
+    fireEvent.pointerUp(window, { pointerId: 2, clientX: 500 });
+    expect(document.body.style.cursor).toBe("col-resize");
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 680 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 680 });
+    expect(document.body.style.cursor).toBe("");
+    expect(separator).toHaveAttribute("aria-valuenow", "600");
   });
 });

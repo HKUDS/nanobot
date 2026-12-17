@@ -41,10 +41,13 @@ import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { UserMessageText } from "@/components/UserMessageText";
+import { isAnswerClosed } from "@/lib/activity-timeline";
 import { linkMessageAttachments, type LinkedAttachment } from "@/lib/inline-attachments";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HoverHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
+import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
 import { fmtDateTime, formatMessageEndTime, formatMessageHoverTime } from "@/lib/format-time";
 import { toMediaAttachment } from "@/lib/media";
 import { matchingSlashCommand } from "@/lib/slash-command";
@@ -246,6 +249,8 @@ function UserDeliveryStatus({
   errorDetail?: string;
 }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const escapeFocus = useOverlayEscapeFocus();
   if (status !== "failed") return null;
 
   if (errorDetail === "temporary_chat_command_rejected") {
@@ -254,31 +259,50 @@ function UserDeliveryStatus({
 
   const label = t("message.delivery.failed");
   const { title, body } = deliveryErrorCopy(errorKind, t);
+  const details = (
+    <>
+      <p className="font-medium text-popover-foreground">{title}</p>
+      <p className="mt-1 leading-relaxed text-muted-foreground">{body}</p>
+    </>
+  );
   return (
     <>
-      <HoverHint
-        side="top"
-        align="end"
-        contentClassName="max-w-72 px-3 py-2.5 text-left"
-        content={<>
-          <p className="font-medium text-popover-foreground">{title}</p>
-          <p className="mt-1 leading-relaxed text-muted-foreground">{body}</p>
-        </>}
-      >
-          <button
-            type="button"
-            aria-label={`${label}: ${title}`}
-            className={cn(
-              "inline-flex items-center gap-1 rounded-sm text-[12px] leading-none",
-              "text-destructive/80 transition-colors hover:text-destructive",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              "dark:text-red-400/80 dark:hover:text-red-400",
-            )}
-          >
-            <CircleAlert className="h-3.5 w-3.5" aria-hidden />
-            {label}
-          </button>
-      </HoverHint>
+      <Popover open={open} onOpenChange={setOpen}>
+        <HoverHint
+          enabled={!open}
+          side="top"
+          align="end"
+          contentClassName="max-w-72 px-3 py-2.5 text-left"
+          content={details}
+        >
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              {...escapeFocus.triggerProps}
+              aria-label={`${label}: ${title}`}
+              className={cn(
+                "touch-target inline-flex items-center gap-1 rounded-sm text-[12px] leading-none",
+                "text-destructive/80 transition-colors hover:text-destructive",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "dark:text-red-400/80 dark:hover:text-red-400",
+              )}
+            >
+              <CircleAlert className="h-3.5 w-3.5" aria-hidden />
+              {label}
+            </button>
+          </PopoverTrigger>
+        </HoverHint>
+        <PopoverContent
+          side="top"
+          align="end"
+          aria-label={title}
+          {...escapeFocus.contentProps}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="max-w-72 rounded-control px-3 py-2.5 text-left text-xs"
+        >
+          {details}
+        </PopoverContent>
+      </Popover>
       <span role="alert" aria-live="assertive" className="sr-only">
         {title}. {body}
       </span>
@@ -520,7 +544,7 @@ function AssistantMessageBody({
         <ThinkingState />
       ) : empty && message.isStreaming ? null : (
         <InlineImageProvider>
-          <div data-assistant-selectable={message.isStreaming ? undefined : "true"}>
+          <div data-assistant-selectable={isAnswerClosed(message) ? "true" : undefined}>
             {message.renderAs === "text" ? (
               <CodeBlock
                 language="text"

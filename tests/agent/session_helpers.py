@@ -4,7 +4,7 @@ import asyncio
 import faulthandler
 from collections.abc import Callable
 from pathlib import Path
-from typing import TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 
 from nanobot.agent.context import ContextBuilder
 from nanobot.agent.execution_policy import ExecutionPolicy
@@ -30,6 +30,11 @@ from nanobot.runtime_context import (
 from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import RecoveryAdmission
 from nanobot.triggers.local_store import LocalTriggerStore
+
+if TYPE_CHECKING:
+    from nanobot.session.display_history import HistoryFact
+    from nanobot.session.manager import Session, SessionPolicy
+    from nanobot.session.state import SessionState
 
 
 class _LoopServices(TypedDict, total=False):
@@ -126,5 +131,78 @@ def mock_session_manager(*_args, **_kwargs):
     manager.state.read_header = AsyncMock(return_value=None)
     manager.state.read_metadata = AsyncMock(return_value=None)
     manager.state.list_session_activity = AsyncMock(return_value=[])
-    manager.state.peek.return_value = None
     return manager
+
+
+def append_session_history(sessions: SessionManager, key: str, facts: list[HistoryFact]) -> None:
+    """Append offline fixture/test facts with the current admitted generation."""
+    sessions._require_offline_mutation()
+
+    def append() -> None:
+        session = sessions._store.load(key, history=False)
+        if session is None:
+            session = sessions.get_or_create(key)
+            sessions._store.save(session)
+        sessions._store.append_history(key, facts, expected_generation=session.generation)
+
+    sessions._store.run_write(append)
+
+
+def append_transcript_object(
+    session_key: str, obj: dict[str, Any], *, sessions: SessionManager,
+) -> None:
+    """Offline test fixture helper; runtime writes through the async recorder."""
+    from nanobot.webui.history import fact_from_record
+    from nanobot.webui.transcript import _record_for_append
+
+    append_session_history(sessions, session_key, [fact_from_record(_record_for_append(obj))])
+
+
+async def run_cron_job(service: CronService, job_id: str, force: bool = False) -> bool:
+    """Manually run a cron job in tests without disturbing the service's running state."""
+    with service.admission.activity():
+        if service.is_running(job_id):
+            return False
+        reload_store = service._active_executions == 0
+        service._inline_jobs.add(job_id)
+        try:
+            if service._store_dirty:
+                service._save_store()
+            store = service._load_store(reload_during_execution=reload_store)
+            job = next((j for j in store.jobs if j.id == job_id), None)
+            if job is None:
+                return False
+            if service._is_unbound_agent_job(job):
+                service._enforce_agent_binding(job)
+                service._save_store()
+                return False
+            if not service._enabled(job, force=force):
+                return False
+            await service._execute_job(job)
+            service._save_store()
+            return True
+        finally:
+            service._inline_jobs.remove(job_id)
+            if service._running:
+                service._arm_timer()
+
+
+async def set_session_policy(state: SessionState, key: str, policy: SessionPolicy) -> None:
+    """Configure runtime policy on a durable session in tests."""
+    def configure() -> None:
+        session = state._load(key)
+        assert session is not None and session.policy.persist
+        with state._cache_lock:
+            state._policies[key] = policy
+        session.policy = policy
+        state._publish(session)
+
+    await state._execute(key, configure)
+
+
+def peek_session(state: SessionState, key: str) -> Session | None:
+    """Inspect a detached full cached session view in tests without storage I/O."""
+    session = state._cached_view(key)
+    if session is None or session.message_offset > 0:
+        return None
+    return state._draft(session)

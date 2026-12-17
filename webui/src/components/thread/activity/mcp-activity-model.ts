@@ -3,9 +3,9 @@ import type { TFunction } from "i18next";
 import { safeActivityDetail } from "./activity-text";
 import { formatCompactWebUrl, parseSafeActivityHttpUrl } from "./web-url";
 
-export type McpActivityStatus = "running" | "done" | "error";
+type McpActivityStatus = "running" | "done" | "error";
 
-export interface McpActivityDescription {
+interface McpActivityDescription {
   action: string;
   target?: string;
 }

@@ -1,6 +1,22 @@
 .appearance-page { --settings-module-gap: 28px; --appearance-preset-size: 36px; --appearance-control-height: calc(var(--appearance-preset-size) + 4px); container: appearance / inline-size; }
 .appearance-page > section { min-width: 0; }
-.appearance-theme-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.appearance-theme-grid, .appearance-style-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.appearance-style-grid { min-width: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container appearance (max-width: 465px) {
+  .appearance-style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.appearance-style-grid button[aria-pressed="true"], .appearance-style-grid input:checked + .appearance-theme-card { background: hsl(var(--foreground) / 0.07); }
+.appearance-style-grid .appearance-theme-label { overflow-wrap: anywhere; }
+.appearance-style-sample { display: block; height: 64px; border-radius: calc(var(--radius-panel) - var(--appearance-theme-inset) - 1px); box-shadow: inset 0 0 0 1px hsl(var(--foreground) / 0.06); }
+.appearance-style-sample[data-style="plain"] { background: white; }
+.dark .appearance-style-sample[data-style="plain"] { background-color: var(--sample-night); }
+.appearance-style-sample[data-style="wallpaper"] { background: var(--custom-background-image, none) center / cover; }
+.appearance-style-sample[data-style="paper"] { background: var(--style-paper); }
+.appearance-style-sample[data-style="sunset"] { background: var(--style-sunset); }
+.appearance-style-sample[data-style="texture"] { background: var(--style-custom); }
+.appearance-style-sample:not([data-style]) { display: grid; place-items: center; background: hsl(var(--background) / 0.65); }
+.artwork-preview { display: grid; grid-template-rows: minmax(0, 1fr); width: 100%; aspect-ratio: 3 / 2; place-items: center; overflow: hidden; border-radius: var(--radius-control); background: hsl(var(--foreground) / 0.05); color: hsl(var(--muted-foreground)); }
+.artwork-preview:hover { background-color: hsl(var(--foreground) / 0.09); }
 .appearance-theme-option { position: relative; min-width: 0; cursor: pointer; }
 .appearance-theme-input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .appearance-theme-card { --appearance-theme-inset: 8px; display: block; padding: var(--appearance-theme-inset); border-width: 1px; border-radius: var(--radius-panel); transition: background-color 160ms ease; }
@@ -51,7 +67,7 @@
 .appearance-page .settings-section-title { margin-bottom: 12px; }
 .appearance-page .settings-group-divider { border-top: 1px solid hsl(var(--border) / 0.65); }
 @container appearance (max-width: 420px) {
-  .appearance-theme-grid { gap: 8px; }
+  .appearance-theme-grid, .appearance-style-grid { gap: 8px; }
   .appearance-theme-card { --appearance-theme-inset: 6px; }
   .appearance-theme-miniature { height: 70px; }
   .appearance-theme-label { padding-inline: 0; font-size: 12px; }
@@ -71,9 +87,6 @@
 html[data-custom-background] .appearance-reading-card { background: hsl(var(--settings-surface) / 0.65); backdrop-filter: blur(12px); }
 html[data-custom-background] .appearance-thread-canvas { background: hsl(var(--background) / 0.65); }
 
-.background-settings-trigger { display: inline-flex; min-height: 32px; align-items: center; justify-content: flex-end; gap: 8px; font-size: 13px; }
-:where(:root:not([data-focus-modality="pointer"])) .background-settings-row:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
-.background-settings-thumbnail { width: 52px; height: 32px; border-radius: 7px; background: var(--custom-background-image) center / cover; box-shadow: inset 0 0 0 1px hsl(var(--border) / 0.7); }
 .background-settings-dialog { width: min(440px, calc(100vw - 32px)); gap: 16px; }
 .background-settings-preview { position: relative; display: flex; width: 100%; min-width: 0; max-width: 100%; aspect-ratio: 16 / 9; min-height: 180px; align-items: center; justify-content: center; overflow: hidden; border: 1px solid hsl(var(--border) / 0.65); border-radius: var(--radius-panel); background-color: hsl(var(--muted) / 0.5); background-position: center; background-size: cover; cursor: pointer; }
 :where(:root:not([data-focus-modality="pointer"])) .background-settings-preview:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }

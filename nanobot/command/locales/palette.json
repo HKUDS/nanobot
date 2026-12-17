@@ -446,33 +446,5 @@
     "id": "Tampilkan keterampilan yang tersedia.",
     "he": "הצגת המיומנויות הזמינות לסוכן.",
     "ru": "Показать навыки, доступные агенту."
-  },
-  "palette.evaluator-prompt.title": {
-    "en": "Heartbeat evaluator",
-    "zh-CN": "心跳评估器",
-    "zh-TW": "心跳評估器",
-    "fr": "Évaluateur Heartbeat",
-    "ja": "Heartbeat 評価設定",
-    "ko": "Heartbeat 평가기",
-    "es": "Evaluador de Heartbeat",
-    "pt-BR": "Avaliador do Heartbeat",
-    "vi": "Bộ đánh giá Heartbeat",
-    "id": "Evaluator Heartbeat",
-    "he": "הגדרות ההתראות של Heartbeat",
-    "ru": "Оценщик heartbeat-проверки"
-  },
-  "palette.evaluator-prompt.description": {
-    "en": "Customize when Heartbeat sends notifications.",
-    "zh-CN": "设置心跳任务何时发送通知。",
-    "zh-TW": "設定心跳工作何時傳送通知。",
-    "fr": "Choisir quand Heartbeat envoie des notifications.",
-    "ja": "Heartbeat の通知条件を設定します。",
-    "ko": "Heartbeat 알림 조건을 설정합니다.",
-    "es": "Configura cuándo Heartbeat envía notificaciones.",
-    "pt-BR": "Configure quando o Heartbeat envia notificações.",
-    "vi": "Đặt điều kiện gửi thông báo Heartbeat.",
-    "id": "Atur kapan Heartbeat mengirim notifikasi.",
-    "he": "קביעה מתי Heartbeat ישלח התראות.",
-    "ru": "Настроить условия, при которых heartbeat-проверка отправляет уведомления."
   }
 }

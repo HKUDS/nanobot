@@ -1,7 +1,10 @@
+import { useDirection } from "@radix-ui/react-direction";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { HoverHint, TooltipProvider, TruncatedTextTooltip } from "@/components/ui/tooltip";
+import { SettingsHint } from "@/components/settings/shared/SettingsHint";
+import { HoverHint, TooltipProvider } from "@/components/ui/tooltip";
 import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
+import { setAppLanguage } from "@/i18n";
 
 function Hints() {
   return <TooltipProvider>{["First", "Second"].map(label => (
@@ -269,7 +272,6 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
             <span data-testid="preset-budget" className="truncate">500K max</span>
           </button>
         </TruncatedLabelsHint>
-        <TruncatedTextTooltip tabIndex={0} data-testid="direct-label" text="Short project" />
       </TooltipProvider>,
     );
 
@@ -277,12 +279,10 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
     const title = screen.getByTestId("preset-title");
     const model = screen.getByTestId("preset-model");
     const budget = screen.getByTestId("preset-budget");
-    const direct = screen.getByTestId("direct-label");
 
     setOverflowMetrics(title, 80, 120);
     setOverflowMetrics(model, 90, 120);
     setOverflowMetrics(budget, 50, 120);
-    setOverflowMetrics(direct, 60, 120);
 
     const mouse = { pointerType: "mouse" };
 
@@ -325,18 +325,6 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     expect(activeTargets).toBe(0);
     fireEvent.pointerLeave(row, mouse);
-
-    // Subsequent resize on TruncatedTextTooltip restores eligibility on the next interaction.
-    act(() => vi.advanceTimersByTime(500));
-    fireEvent.focus(direct);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-    fireEvent.blur(direct);
-
-    setOverflowMetrics(direct, 220, 80);
-    fireEvent.focus(direct);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Short project");
-    fireEvent.blur(direct);
-    expect(activeTargets).toBe(0);
   } finally {
     globalThis.ResizeObserver = OriginalResizeObserver;
   }
@@ -407,4 +395,107 @@ it("quick-switches to an adjacent truncated label hint while ignoring non-trunca
   } finally {
     spy.mockRestore();
   }
+});
+
+it("keeps disabled HoverHint triggers keyboard-focusable and toggles them on touch tap", () => {
+  render(
+    <TooltipProvider>
+      <HoverHint content="Restart gateway before changing">
+        <button type="button" disabled>Restart</button>
+      </HoverHint>
+    </TooltipProvider>,
+  );
+
+  const button = screen.getByRole("button", { name: "Restart" });
+  expect(button).toBeDisabled();
+  const wrapper = button.parentElement as HTMLElement;
+  expect(wrapper.tagName).toBe("SPAN");
+  expect(wrapper).toHaveAttribute("tabindex", "0");
+
+  fireEvent.focus(wrapper);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Restart gateway before changing");
+  fireEvent.blur(wrapper);
+  expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+  // Touch tap toggles open on first tap and closes on second tap.
+  fireEvent.pointerDown(wrapper, { pointerType: "touch" });
+  fireEvent.click(wrapper);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Restart gateway before changing");
+  fireEvent.pointerDown(wrapper, { pointerType: "touch" });
+  fireEvent.click(wrapper);
+  expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+});
+
+it("preserves HoverHint button DOM identity when disabled toggles", () => {
+  const renderHint = (disabled: boolean) => (
+    <TooltipProvider>
+      <HoverHint content="Resend message">
+        <button type="button" disabled={disabled}>Resend</button>
+      </HoverHint>
+    </TooltipProvider>
+  );
+  const { rerender } = render(renderHint(false));
+  const button = screen.getByRole("button", { name: "Resend" });
+  const wrapper = button.parentElement as HTMLElement;
+  expect(button).toBeEnabled();
+  expect(wrapper).not.toHaveAttribute("tabindex");
+
+  fireEvent.focus(button);
+  expect(button).toHaveAttribute("data-state", "instant-open");
+  fireEvent.blur(button);
+  expect(button).toHaveAttribute("data-state", "closed");
+
+  rerender(renderHint(true));
+  expect(screen.getByRole("button", { name: "Resend" })).toBe(button);
+  expect(button).toBeDisabled();
+  expect(wrapper).toHaveAttribute("tabindex", "0");
+
+  rerender(renderHint(false));
+  expect(screen.getByRole("button", { name: "Resend" })).toBe(button);
+  expect(button).toBeEnabled();
+  expect(wrapper).not.toHaveAttribute("tabindex");
+});
+
+it("toggles SettingsHint cleanly on repeated touch taps and outside taps", () => {
+  render(
+    <TooltipProvider>
+      <SettingsHint description="Detailed explanation">Setting label</SettingsHint>
+      <button type="button">Outside</button>
+    </TooltipProvider>,
+  );
+
+  const trigger = screen.getByRole("button", { name: "Setting label" });
+  fireEvent.pointerDown(trigger, { pointerType: "touch" });
+  fireEvent.click(trigger, { detail: 1 });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Detailed explanation");
+
+  // Second tap closes instead of staying stuck open.
+  fireEvent.pointerDown(trigger, { pointerType: "touch" });
+  fireEvent.click(trigger, { detail: 1 });
+  expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+  // Reopen and dismiss via outside tap.
+  fireEvent.pointerDown(trigger, { pointerType: "touch" });
+  fireEvent.click(trigger, { detail: 1 });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Detailed explanation");
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Outside" }), { pointerType: "touch" });
+  expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+});
+
+it("provides Radix DirectionProvider matching document and locale direction", async () => {
+  function DirReadout() {
+    return <span data-testid="radix-dir">{useDirection()}</span>;
+  }
+  render(<TooltipProvider><DirReadout /></TooltipProvider>);
+  expect(screen.getByTestId("radix-dir")).toHaveTextContent("ltr");
+  await act(async () => {
+    await setAppLanguage("he");
+  });
+  expect(document.documentElement.dir).toBe("rtl");
+  expect(screen.getByTestId("radix-dir")).toHaveTextContent("rtl");
+  await act(async () => {
+    await setAppLanguage("en");
+  });
+  expect(document.documentElement.dir).toBe("ltr");
+  expect(screen.getByTestId("radix-dir")).toHaveTextContent("ltr");
 });

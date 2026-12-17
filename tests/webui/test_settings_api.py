@@ -483,6 +483,28 @@ def test_legacy_shengsuanyun_keeps_custom_route_and_settings(tmp_path: Path) -> 
         assert row["label"] == "My private router"
 
 
+@pytest.mark.parametrize("provider, model", [
+    ("openai", "openai/gpt-4o-mini"),
+    ("anthropic", "claude-sonnet-4-5"),
+])
+def test_first_preset_becomes_primary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str, model: str,
+) -> None:
+    config = Config()
+    config.agents.defaults.bot_name = "Desk"
+    getattr(config.providers, provider).api_key = "sk-test"
+    path = _use_config(tmp_path, monkeypatch, "first_append", config)
+    assert settings_payload()["model_configuration_migratable"] is False
+    result = create_model_configuration(
+        {"name": ["Writer"], "provider": [provider], "model": [model], "append_to_order": ["true"]},
+        config_path=path,
+    )
+    assert result["model_call_order"] == ["Writer"]
+    saved = load_config(path)
+    assert saved.agents.defaults.model_preset == "Writer"
+    assert saved.agents.defaults.fallback_models == []
+
+
 def test_create_model_configuration_naming_and_append_semantics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -516,25 +538,6 @@ def test_create_model_configuration_naming_and_append_semantics(
         assert updated["model_call_order"] == ["primary", "Writer"]
         assert "usage" not in updated
 
-    # Create-and-append first preset becomes primary once
-    with monkeypatch.context() as mp:
-        config = Config()
-        config.providers.openai.api_key = "sk-test"
-        config_path = _use_config(tmp_path, mp, "first_append", config)
-        result = create_model_configuration(
-            {
-                "name": ["Writer"],
-                "provider": ["openai"],
-                "model": ["openai/gpt-4o-mini"],
-                "append_to_order": ["true"],
-            },
-            config_path=config_path,
-        )
-        assert result["model_call_order"] == ["Writer"]
-        saved = load_config(config_path)
-        assert saved.agents.defaults.model_preset == "Writer"
-        assert saved.agents.defaults.fallback_models == []
-
     # Create-and-append does not persist when legacy order needs migration
     with monkeypatch.context() as mp:
         config = Config()
@@ -543,7 +546,7 @@ def test_create_model_configuration_naming_and_append_semantics(
         config.agents.defaults.provider = "openai"
         config_path = _use_config(tmp_path, mp, "legacy_append_reject", config)
         before = config_path.read_bytes()
-        with pytest.raises(WebUISettingsError, match="convert"):
+        with pytest.raises(WebUISettingsError) as migration:
             create_model_configuration(
                 {
                     "name": ["Writer"],
@@ -553,6 +556,8 @@ def test_create_model_configuration_naming_and_append_semantics(
                 },
                 config_path=config_path,
             )
+        assert migration.value.status == 409
+        assert str(migration.value) == "convert the existing model configuration to presets first"
         assert config_path.read_bytes() == before
 
     # Creating a preset when legacy default is configured leaves call order unchanged + duplicate 409
@@ -574,7 +579,7 @@ def test_create_model_configuration_naming_and_append_semantics(
         assert payload["agent"]["model"] == "openai/gpt-4o"
         assert payload["created_model_preset"] == "Fast writing"
         rows = {row["name"]: row for row in payload["model_presets"]}
-        assert rows["Fast writing"]["label"] == "Fast writing"
+        assert "Fast writing" in rows
         saved = load_config(config_path)
         assert saved.agents.defaults.model_preset is None
         assert saved.model_presets["Fast writing"].model == "openai/gpt-4.1-mini"
@@ -589,6 +594,7 @@ def test_create_model_configuration_naming_and_append_semantics(
                 }
             )
         assert duplicate.value.status == 409
+        assert str(duplicate.value) == "configuration already exists"
 
     # First configuration replaces unused schema default
     with monkeypatch.context() as mp:
@@ -624,7 +630,7 @@ def test_create_model_configuration_naming_and_append_semantics(
         )
         assert payload["created_model_preset"] == "Fast Writing"
         rows = {row["name"]: row for row in payload["model_presets"]}
-        assert rows["Fast Writing"]["label"] == "Fast Writing"
+        assert "Fast Writing" in rows
         assert "Fast Writing" in load_config(config_path).model_presets
 
         with pytest.raises(WebUISettingsError) as duplicate:
@@ -844,6 +850,7 @@ def test_update_and_delete_model_configuration_lifecycle(
         with pytest.raises(WebUISettingsError) as duplicate:
             update_model_configuration({"name": ["openai"], "new_name": ["codex"]})
         assert duplicate.value.status == 409
+        assert str(duplicate.value) == "configuration already exists"
         assert set(load_config(config_path).model_presets) == {"openai", "Codex"}
 
     # Roll back session renames when config save fails
@@ -940,6 +947,14 @@ def test_model_call_order_and_legacy_migration(
         saved = load_config(config_path)
         assert saved.agents.defaults.model_preset is None
         assert saved.agents.defaults.model == "openai/gpt-4o"
+
+    # A custom generation setting is a real choice, even with the built-in model.
+    with monkeypatch.context() as mp:
+        config = Config()
+        config.providers.anthropic.api_key = "sk-test"
+        config.agents.defaults.temperature = 0.6
+        _use_config(tmp_path, mp, "custom_temperature", config)
+        assert settings_payload()["model_configuration_migratable"] is True
 
     # Schema default is not exposed or materialized as legacy configuration
     with monkeypatch.context() as mp:
@@ -1129,9 +1144,6 @@ def test_model_preset_api_round_trip_and_validation(
             row = next(r for r in created["model_presets"] if r["name"] == "reasoning")
             assert row["api"] == api
             providers = {r["name"]: r for r in created["providers"]}
-            assert providers["tenant"]["model_api_configurable"] is True
-            assert providers["github_copilot"]["model_api_configurable"] is True
-            assert providers["anthropic"]["model_api_configurable"] is False
             assert providers["tenant"]["request_apis"] == [
                 "chat_completions",
                 "responses",
@@ -1428,7 +1440,6 @@ def test_custom_connection_api_policies_and_openai_reset(
                 "anthropic_messages",
             ]
             assert row["provider_api_configurable"] is True
-            assert row["model_api_configurable"] is False
             assert (
                 load_config(config_path).providers.model_extra[key].api.to_capabilities().preferred_api
                 == protocol
@@ -2159,7 +2170,7 @@ def test_oauth_login_and_completion_invalidate_catalog_cache(
         invalidate.assert_called_once_with("github_copilot")
 
     # Completing OAuth clears same-account catalog auth failure for openai_codex and xai_grok
-    from nanobot.providers.oauth_model_catalog import OAuthModelCatalog
+    from nanobot.providers.oauth_catalog_cache import OAuthModelCatalog
 
     for provider in ("openai_codex", "xai_grok"):
         with monkeypatch.context() as mp:

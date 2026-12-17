@@ -34,16 +34,6 @@ _oauth_provider_status = models.oauth_provider_status
 
 
 _NATIVE_CAPABILITIES = ("can_restart_engine", "can_open_logs", "can_export_diagnostics")
-_RESTART_BEHAVIOR_BY_SECTION = {
-    "appearance": "none",
-    "models": "none",
-    "providers": "none",
-    "runtime": "engineRestart",
-    "browser": "engineRestart",
-    "image": "engineRestart",
-    "apps": "engineRestart",
-    "advanced": "appRestart",
-}
 
 
 def _load_settings_config(config_path: Path | None) -> Config:
@@ -77,10 +67,6 @@ def runtime_capabilities(
     return result
 
 
-def restart_behavior_by_section() -> dict[str, str]:
-    return dict(_RESTART_BEHAVIOR_BY_SECTION)
-
-
 def decorate_settings_payload(
     payload: dict[str, Any],
     *,
@@ -107,7 +93,6 @@ def decorate_settings_payload(
         surface_value,
         runtime_capability_overrides,
     )
-    result["restart_behavior_by_section"] = restart_behavior_by_section()
     result["restart_required_sections"] = sections
     if sections:
         result["requires_restart"] = True

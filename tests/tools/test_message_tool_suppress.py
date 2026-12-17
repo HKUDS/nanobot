@@ -159,24 +159,21 @@ class TestMessageToolSuppressLogic:
         )
         calls = iter([
             LLMResponse(content="", tool_calls=[tool_call]),
-            LLMResponse(content="Heartbeat summary", tool_calls=[]),
+            LLMResponse(content="Check summary", tool_calls=[]),
         ])
         loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
 
-        mt = loop.tools.get("message")
-        assert isinstance(mt, MessageTool)
-        token = mt.set_suppress_delivery(True)
-        try:
-            msg = InboundMessage(
-                channel="feishu", sender_id="user1", chat_id="chat123", content="Check",
-            )
-            result = await loop._process_message(msg)
-        finally:
-            mt.reset_suppress_delivery(token)
+        msg = InboundMessage(
+            channel="feishu", sender_id="user1", chat_id="chat123", content="Check",
+            metadata={"_background_check": True},
+        )
+        result = await loop._process_message(msg)
 
         assert result is not None
-        assert result.content == "Heartbeat summary"
+        assert result.content == "Check summary"
+        while loop.bus.outbound_size:
+            assert (await loop.bus.consume_outbound()).content != "all clear"
 
     async def test_goal_milestone_does_not_suppress_the_continued_goal_report(self, tmp_path):
         loop = _make_loop(tmp_path)

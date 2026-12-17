@@ -11,6 +11,7 @@ import { BlurMorph, SegmentedHighlight, useMotionAllowed } from "@/components/ui
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { BackgroundSettings } from "./BackgroundSettings";
+import { useBackground } from "@/providers/BackgroundProvider";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { ThemePreference } from "@/hooks/useTheme";
 import type { FileEditDisplayMode, LocalActivityMode, LocalPreferences } from "@/lib/local-preferences";
@@ -57,6 +58,19 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
 }) {
   const { t } = useTranslation();
   const themeId = useId();
+  const styleId = useId();
+  const background = useBackground();
+  const { themeStyle } = localPrefs;
+  const custom = themeStyle === "custom" && background?.artwork ? "texture"
+    : themeStyle === "default" && background?.hasBackground ? "wallpaper" : null;
+  const selected = themeStyle === "paper" || themeStyle === "sunset" ? themeStyle : custom ?? "plain";
+  const styles = [
+    { value: "plain", label: t("settings.values.default") },
+    { value: "paper", label: t("settings.appearance.paper") },
+    { value: "sunset", label: t("settings.appearance.sunset") },
+  ] as const;
+  const setStyle = (themeStyle: LocalPreferences["themeStyle"]) =>
+    onChangeLocalPrefs(previous => ({ ...previous, themeStyle }));
   const motionAllowed = useMotionAllowed();
   const themes = [
     { value: "system", label: t("settings.appearance.system"), icon: Monitor },
@@ -111,6 +125,27 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
       </fieldset>
     </section>
 
+    <section data-settings-target="appearance:style" data-settings-highlight-host="">
+      <SettingsSectionTitle>{t("settings.appearance.style")}</SettingsSectionTitle>
+      <fieldset className="appearance-style-grid">
+        <legend className="sr-only">{t("settings.appearance.style")}</legend>
+        {styles.map(({ value, label }) => (
+          <label key={value} className="appearance-theme-option">
+            <input className="appearance-theme-input" type="radio" name={styleId} value={value}
+              checked={selected === value} onChange={() => setStyle(value)} />
+            <span className="appearance-theme-card glass-control">
+              <span className="appearance-style-sample" data-style={value} aria-hidden />
+              <span className="appearance-theme-label text-ui-label">
+                <span>{label}</span>
+                <Check className="appearance-theme-check h-3.5 w-3.5 shrink-0" aria-hidden />
+              </span>
+            </span>
+          </label>
+        ))}
+        <BackgroundSettings active={custom} onApply={setStyle} />
+      </fieldset>
+    </section>
+
     <section>
       <SettingsSectionTitle>{t("settings.appearance.reading")}</SettingsSectionTitle>
       <ReadingSettings preferences={localPrefs} onChange={onChangeLocalPrefs} />
@@ -120,7 +155,6 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
       <SettingsSectionTitle>{t("settings.sections.interface")}</SettingsSectionTitle>
       <SettingsGroup>
         <SettingsRow targetId="appearance:language" title={t("settings.rows.language")}><LanguageSwitcher /></SettingsRow>
-        <BackgroundSettings />
         <SettingsRow targetId="appearance:brand-logos" title={t("settings.rows.brandLogos")} description={t("settings.legal.thirdPartyBrands")}>
           <ToggleButton checked={localPrefs.brandLogos}
             onChange={(brandLogos) => onChangeLocalPrefs((previous) => ({ ...previous, brandLogos }))}

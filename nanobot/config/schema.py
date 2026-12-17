@@ -27,7 +27,9 @@ from nanobot.agent.tools.web_config import (
 from nanobot.agent.tools.web_config import (
     WebSearchConfig as WebSearchConfig,
 )
-from nanobot.agent.tools.web_config import WebToolsConfig
+from nanobot.agent.tools.web_config import (
+    WebToolsConfig,
+)
 from nanobot.config.home import get_default_workspace, get_selected_home_path
 from nanobot.config.network import NetworkConfig
 from nanobot.config.timezone import detect_system_timezone
@@ -51,7 +53,6 @@ class ChannelsConfig(Base):
     send_tool_hints: bool = True
     show_reasoning: bool = True  # surface model reasoning when channel implements it
     show_compaction_notices: bool = False  # automatic compaction chat notices, not UI lifecycle events
-    extract_document_text: bool = True  # Deprecated and ignored; documents are read on demand
     send_max_retries: int = Field(default=3, ge=0, le=10)  # Max delivery attempts (initial send included)
     transcription_provider: str = "groq"  # Deprecated: use top-level transcription.provider
     transcription_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")  # Deprecated: use top-level transcription.language
@@ -411,20 +412,12 @@ class ProvidersConfig(Base):
         return self
 
 
-class HeartbeatConfig(Base):
-    """Heartbeat service configuration (now backed by cron)."""
-
-    enabled: bool = True
-    interval_s: int = 30 * 60
-
-
 class GatewayConfig(Base):
     """Gateway/server configuration."""
 
     host: str = "127.0.0.1"  # Safer default: local-only bind.
     port: int = 18790
     restart_mode: Literal["auto", "exec", "spawn", "exit"] = "auto"
-    heartbeat: HeartbeatConfig = Field(default_factory=HeartbeatConfig)
 
 
 class MCPServerConfig(Base):

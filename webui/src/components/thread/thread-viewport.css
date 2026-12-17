@@ -17,7 +17,11 @@
   .thread-layout[data-layout="thread"] {
     grid-template-rows: minmax(0, 1fr) auto 0fr;
   }
+  .thread-layout > [data-scrollbar="y"] {
+    bottom: calc(4px + var(--scrollbar-bottom, 0px));
+  }
   .thread-layout[data-layout="external"] {
+    --scrollbar-bottom: var(--pane-composer-overlap, 0px);
     grid-template-rows: minmax(0, 1fr);
   }
   .thread-layout[data-layout="external"] .thread-message-viewport {
@@ -76,6 +80,15 @@
   }
   .thread-prompt-inset {
     height: var(--thread-prompt-top-inset);
+  }
+  .thread-message-viewport:where([data-topbar-title-overlap]) {
+    --thread-prompt-top-inset: var(--thread-title-inset, 3rem);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    /* A hover-only title should not push the conversation down, even on reveal. */
+    :where(:has(> [data-topbar-overlay] .session-crumb-region)) {
+      --thread-title-inset: 1rem;
+    }
   }
   .thread-message-viewport[data-topbar-overlap],
   :where(:has(> [data-topbar-overlay] .goal-island-position)) .thread-message-viewport,

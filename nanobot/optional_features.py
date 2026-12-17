@@ -51,7 +51,6 @@ class InstallResult:
 _INSTALL_TIMEOUT_SECONDS = 300
 _LOG_OUTPUT_LIMIT = 4000
 _HIDDEN_OPTIONAL_FEATURES = {"api", "documents", "pdf"}
-_BUNDLED_FEATURE_ALIASES = {"documents", "pdf"}
 
 
 def load_pyproject(path: Path) -> dict[str, Any]:
@@ -739,16 +738,6 @@ def enable_optional_feature(
 ) -> dict[str, Any]:
     from nanobot.config.loader import get_config_path
 
-    if name in _BUNDLED_FEATURE_ALIASES:
-        payload = optional_features_payload(
-            last_action={
-                "ok": True,
-                "message": f"Feature '{name}' is included with nanobot",
-                "enabled": True,
-            }
-        )
-        payload["requires_restart"] = False
-        return payload
     config_path = config_path or get_config_path()
     requested_instance_id = (instance_id or "").strip() or None
     channel_plugin, extras = _lookup_feature(name)
@@ -841,8 +830,8 @@ def ensure_enabled_channel_dependencies(
 def _feature_requires_restart(name: str, *, is_channel: bool) -> bool:
     if is_channel:
         return True
-    # These libraries are imported lazily or used by a newly spawned service.
-    return name not in {"api", "documents", "pdf", "olostep"}
+    # Olostep is imported lazily.
+    return name != "olostep"
 
 
 def disable_optional_feature(

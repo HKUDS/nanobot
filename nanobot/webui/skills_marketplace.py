@@ -165,7 +165,7 @@ async def search_marketplace_skills(
 ) -> dict[str, Any]:
     """Search one or all catalogs and annotate locally installed results."""
     normalized = " ".join(query.split())
-    if len(normalized) < 2:
+    if not normalized or (len(normalized) < 2 and normalized.isascii()):
         raise SkillsMarketplaceError("search query must contain at least 2 characters")
     if len(normalized) > 100:
         raise SkillsMarketplaceError("search query is too long")

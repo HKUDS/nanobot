@@ -53,8 +53,8 @@ export const ToggleButton = forwardRef<HTMLButtonElement, ToggleButtonProps>(fun
           "glass-tint h-4 w-4 rounded-full bg-background",
           "transition-transform duration-200 [transition-timing-function:cubic-bezier(0.34,1.35,0.64,1)] motion-reduce:transition-none",
           checked
-            ? "origin-right translate-x-[16px] motion-safe:group-enabled/toggle:group-active/toggle:scale-x-110"
-            : "origin-left translate-x-0 motion-safe:group-enabled/toggle:group-active/toggle:scale-x-110",
+            ? "origin-right rtl:origin-left translate-x-[16px] rtl:-translate-x-[16px] motion-safe:group-enabled/toggle:group-active/toggle:scale-x-110"
+            : "origin-left rtl:origin-right translate-x-0 motion-safe:group-enabled/toggle:group-active/toggle:scale-x-110",
         )}
       />
       <span className="sr-only">{label}</span>

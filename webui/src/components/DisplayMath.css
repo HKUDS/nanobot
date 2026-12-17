@@ -6,6 +6,13 @@
   margin-block: 0.45em 0.5em;
 }
 
+.math-fit-stage {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .math-fit-content {
   --math-tag-width: 0px;
   position: absolute;
@@ -15,6 +22,22 @@
   min-width: 100%;
   padding-block: 0.1em;
   transform-origin: top center;
+}
+
+.math-fit[data-math-overflow="true"] {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+.math-fit[data-math-overflow="true"] > .math-fit-stage {
+  overflow: hidden;
+}
+
+.math-fit[data-math-overflow="true"] .math-fit-content {
+  left: 0;
+  min-width: 0;
+  transform-origin: top left;
 }
 
 .math-fit .katex-display {

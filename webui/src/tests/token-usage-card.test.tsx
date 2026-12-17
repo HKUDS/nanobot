@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadAllLocaleResources, setAppLanguage } from "@/i18n";
 import { TokenUsageCard } from "@/components/settings/TokenUsageCard";
 import { TokenUsageDailyComposition } from "@/components/settings/TokenUsageDailyComposition";
 import { TokenUsageModelTrend } from "@/components/settings/TokenUsageModelTrend";
@@ -72,8 +73,11 @@ describe("Token usage card", () => {
     expect(screen.getByLabelText("400 tokens in the last 30 days")).toBeInTheDocument();
     const heatmapGroup = screen.getByRole("group", { name: "Daily tokens" });
     const cells = within(heatmapGroup).getAllByRole("img");
-    const activeCells = cells.filter((cell) => cell.tabIndex === 0);
+    const tabStops = cells.filter((cell) => cell.tabIndex === 0);
+    expect(tabStops).toHaveLength(1);
+    const activeCells = cells.filter((cell) => cell.dataset.interactive === "true");
     expect(activeCells).toHaveLength(3);
+    expect(tabStops[0]).toBe(activeCells[2]);
     expect(activeCells[0]).toHaveAccessibleName(/2026-08-10: 9,000 tokens, 1 requests/);
     expect(activeCells[1]).toHaveAccessibleName(/2026-08-11: 100 tokens, 1 requests/);
     expect(activeCells[2]).toHaveAccessibleName(/Cached input: 120, Cache write: 0, Cache miss: 60, Unknown status: 60, Output: 60/);
@@ -81,6 +85,21 @@ describe("Token usage card", () => {
     expect(screen.getByText("66.7%")).toBeInTheDocument();
     expect(screen.getAllByText("50%")).toHaveLength(2);
     expect(screen.getByText("Unclassified")).toBeInTheDocument();
+
+    // Roving tabindex moves focus across active heatmap cells via arrow and Home/End keys.
+    activeCells[2].focus();
+    fireEvent.keyDown(activeCells[2], { key: "Home" });
+    expect(activeCells[0]).toHaveFocus();
+    expect(activeCells[0].tabIndex).toBe(0);
+    expect(activeCells[2].tabIndex).toBe(-1);
+    fireEvent.keyDown(activeCells[0], { key: "ArrowDown" });
+    expect(activeCells[1]).toHaveFocus();
+    fireEvent.keyDown(activeCells[1], { key: "ArrowRight" });
+    expect(activeCells[2]).toHaveFocus();
+    fireEvent.keyDown(activeCells[2], { key: "ArrowLeft" });
+    expect(activeCells[1]).toHaveFocus();
+    fireEvent.keyDown(activeCells[1], { key: "End" });
+    expect(activeCells[2]).toHaveFocus();
 
     const tabs = screen.getByRole("tablist", { name: "Token activity view" });
     expect(within(tabs).getAllByRole("tab")).toHaveLength(2);
@@ -490,5 +509,77 @@ describe("Token usage card", () => {
     expect(column).toHaveAccessibleName(/Other models: 200/);
     const legend = screen.getByLabelText("model-5: Total tokens: 600 (27.3%), Cache hit rate: 80%");
     expect(legend).toHaveAttribute("tabindex", "0");
+  });
+
+  it("aligns trailing month labels inside the heatmap, makes daily composition legend keyboard-focusable, and localizes telemetry units in zh-CN", async () => {
+    const { container } = render(
+      <TokenUsageCard timeZone="UTC" usage={usage([day("2026-09-09", 300)])} />,
+    );
+    const monthLabels = Array.from(container.querySelectorAll<HTMLSpanElement>(".token-heatmap-viewport span.whitespace-nowrap"));
+    expect(monthLabels.length).toBeGreaterThan(0);
+    expect(monthLabels[monthLabels.length - 1].getAttribute("style")).toMatch(/inset-inline-end:\s*0(?:px)?/);
+
+    cleanup();
+    const legendToday = { ...day("2026-09-09", 1000), cache_read_tokens: 200, cache_read_observed_input_tokens: 400 };
+    render(<TokenUsageDailyComposition days={buildDailyWindow(usage([legendToday]), "2026-09-09", 30)} />);
+    const legendBtn = screen.getByRole("button", { name: /^Cached input/ });
+    expect(legendBtn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(legendBtn);
+    expect(legendBtn).toHaveAttribute("aria-pressed", "true");
+
+    cleanup();
+    await loadAllLocaleResources();
+    await setAppLanguage("zh-CN");
+    try {
+      const studioUsage = usage(
+        [day("2026-09-09", 2000)],
+        {
+          total_tokens_30d: 2000,
+          providers_30d: [
+            {
+              ...day("2026-09-09", 1500),
+              provider: "openai",
+              model: "gpt-5.4",
+              cache_read_tokens: 900,
+              cache_read_observed_input_tokens: 1200,
+              reported_tokens: 1500,
+              estimated_tokens: 0,
+              requests: 15,
+              successful_requests: 15,
+              failed_requests: 0,
+              reported_requests: 15,
+              estimated_requests: 0,
+              measured_output_tokens: 600,
+              generation_ms: 10_000,
+              ttft_ms: 15_000,
+              timed_requests: 10,
+              duration_ms: 25_000,
+            },
+          ],
+          model_days_30d: [
+            {
+              date: "2026-09-09",
+              provider: "openai",
+              model: "gpt-5.4",
+              total_tokens: 1500,
+              measured_output_tokens: 600,
+              generation_ms: 10_000,
+              ttft_ms: 15_000,
+              timed_requests: 10,
+              cache_read_tokens: 900,
+              cache_read_observed_input_tokens: 1200,
+            },
+          ],
+        },
+      );
+      render(<TokenUsageStudio usage={studioUsage} timeZone="UTC" />);
+      expect(screen.getByText("60 Token/秒")).toBeInTheDocument();
+      expect(screen.getByText("首字延迟 1.5秒")).toBeInTheDocument();
+    } finally {
+      cleanup();
+      await act(async () => {
+        await setAppLanguage("en");
+      });
+    }
   });
 });

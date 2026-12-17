@@ -60,6 +60,12 @@ class FeishuConnectStore:
     async def handle(self, action: str, query: QueryParams) -> dict[str, Any]:
         """Handle one generic settings connection action."""
         if action == "start":
+            operation = (query_first(query, "operation") or "").strip()
+            if operation == "remove":
+                return await asyncio.to_thread(
+                    self.remove,
+                    instance_id=(query_first(query, "instance_id") or DEFAULT_INSTANCE_ID).strip(),
+                )
             return await asyncio.to_thread(
                 self.start,
                 domain=(query_first(query, "domain") or "feishu").strip(),
@@ -75,6 +81,38 @@ class FeishuConnectStore:
         if action == "cancel":
             return await asyncio.to_thread(self.cancel, session_id)
         raise ChannelConnectError(f"unsupported Feishu connect action: {action}", status=404)
+
+    def remove(self, *, instance_id: str = DEFAULT_INSTANCE_ID) -> dict[str, Any]:
+        from nanobot.channels.feishu.config import feishu_default_config
+        from nanobot.channels.feishu.instances import (
+            remove_feishu_instance,
+            runtime_channel_name,
+        )
+        from nanobot.config.loader import load_config, save_config
+        from nanobot.pairing import clear_channel
+
+        try:
+            resolved_id = validate_instance_id(instance_id or DEFAULT_INSTANCE_ID)
+        except ValueError as exc:
+            raise ChannelConnectError(str(exc), status=400) from exc
+        config = load_config()
+        try:
+            updated = remove_feishu_instance(
+                getattr(config.channels, "feishu", None),
+                feishu_default_config(),
+                resolved_id,
+            )
+        except ValueError as exc:
+            raise ChannelConnectError(str(exc), status=404) from exc
+        setattr(config.channels, "feishu", updated)
+        save_config(config)
+        clear_channel(runtime_channel_name("feishu", resolved_id))
+        return {
+            "session_id": "",
+            "instance_id": resolved_id,
+            "status": "removed",
+            "message": "Feishu assistant removed.",
+        }
 
     def start(
         self,

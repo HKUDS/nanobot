@@ -91,7 +91,7 @@ test.describe("answer order", () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
   for (const width of [1440, 390]) {
-    test(`copies a closed answer while the turn continues at ${width}px`, async ({ page }) => {
+    test(`copies and quotes a closed answer while the turn continues at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
       const { emit, errors } = await openThread(page);
@@ -105,6 +105,7 @@ test.describe("answer order", () => {
       const copy = row.getByRole("button", { name: "Copy", exact: true });
       await first.hover();
       await expect(copy).toHaveCount(0);
+      await expect(row.locator("[data-assistant-selectable]")).toHaveCount(0);
       emit({ event: "stream_end", ...base, stream_id: "first", turn_seq: 3, resuming: true });
       if (width >= 768) await expect(row.locator("[data-message-side-actions]")).toHaveCSS("opacity", "1");
       await expect(copy).toBeVisible();
@@ -116,6 +117,12 @@ test.describe("answer order", () => {
       await expect(page.getByRole("button", { name: "Stop response" })).toBeVisible();
       await copy.click();
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("First answer");
+      await first.dblclick({ position: { x: 10, y: 10 } });
+      expect(await page.evaluate(() => getSelection()?.toString().trim())).toBe("First");
+      const addQuote = page.getByRole("button", { name: "Add quote and keep reading" });
+      await expect(addQuote).toBeVisible();
+      await addQuote.click();
+      await expect(page.getByLabel("Quoted context")).toHaveText("First");
       expect(errors).toEqual([]);
     });
   }

@@ -1,7 +1,7 @@
 import { readLocalPreferences, writeLocalPreferences } from "./local-preferences";
 import type { TaskNotice } from "./nanobot-client";
 
-export type NotificationProblem = "insecure" | "unsupported" | "denied" | "revoked" | "dismissed" | "permissionFailed" | "workerUnavailable" | "displayFailed";
+type NotificationProblem = "insecure" | "unsupported" | "denied" | "revoked" | "dismissed" | "permissionFailed" | "workerUnavailable" | "displayFailed";
 export type NotificationResult = "submitted" | "skipped" | NotificationProblem;
 const TIMEOUT_MS = 5_000;
 export const NOTIFICATION_STATUS_EVENT = "nanobot:notification-status";
@@ -88,7 +88,7 @@ export function notificationChatUrl(chatId: string, temporary: boolean, sessionK
   return `${window.location.origin}/${temporary ? "#/temporary/" : "#/chat/"}${encodeURIComponent(temporary ? chatId : sessionKey)}`;
 }
 
-export interface NotificationPreview {
+interface NotificationPreview {
   title?: string;
   body?: string;
 }

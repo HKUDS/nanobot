@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { MessageCircleMore, Plus } from "@/icons";
 import { HoverHint } from "@/components/ui/tooltip";
@@ -12,15 +12,17 @@ import { selectionInk } from "./SelectionInk";
 const MAX_QUOTED_CONTEXT_CHARS = 4_000;
 
 export type QuoteSelection = (text: string, source: QuoteSource, focus: boolean) => void;
+export const SelectionToolbarContext = createContext<HTMLElement | null>(null);
 
 interface SelectionActionState {
   text: string;
   range: Range;
   selectable: HTMLElement;
-  left: number;
-  top: number;
-  above: boolean;
-  ink: ReturnType<typeof selectionInk>;
+  floating?: {
+    left: number;
+    top: number;
+    above: boolean;
+  };
 }
 
 interface AssistantSelectionActionProps {
@@ -54,14 +56,19 @@ export function AssistantSelectionAction({
   onQuoteSelection,
 }: AssistantSelectionActionProps) {
   const { t } = useTranslation();
-  const [action, setAction] = useState<SelectionActionState | null>(null);
+  const toolbar = useContext(SelectionToolbarContext);
+  const [state, setSelection] = useState<{
+    ink?: ReturnType<typeof selectionInk>;
+    action?: SelectionActionState;
+  } | null>(null);
+  const { ink, action } = state ?? {};
   const frameRef = useRef<number | null>(null);
   const actionRef = useRef<HTMLDivElement>(null);
-  useLiquidGlass(actionRef, { rim: "along", refract: true, enabled: action !== null });
+  useLiquidGlass(actionRef, { rim: "along", refract: true, enabled: !!action });
 
   useLayoutEffect(() => {
     const element = actionRef.current;
-    if (!action || !element) return;
+    if (!action?.floating || !element) return;
     const viewport = window.visualViewport;
     const viewportLeft = viewport?.offsetLeft ?? 0;
     const viewportTop = viewport?.offsetTop ?? 0;
@@ -80,18 +87,20 @@ export function AssistantSelectionAction({
         ? viewportBottom - padding - rect.bottom
         : 0;
     element.style.translate = `${shiftX}px ${shiftY}px`;
-    const ink = action.ink;
     if (!ink) return;
     const observer = new ResizeObserver(() => {
-      const { width, height } = ink.block.getBoundingClientRect();
-      if (width !== ink.bounds.width || height !== ink.bounds.height) setAction(null);
+      for (const { block, bounds } of ink) {
+        const { width, height } = block.getBoundingClientRect();
+        if (width !== bounds.width || height !== bounds.height) return setSelection(null);
+      }
     });
-    observer.observe(ink.block);
+    for (const { block } of ink) observer.observe(block);
     return () => observer.disconnect();
-  }, [action]);
+  }, [action, ink]);
 
   useEffect(() => {
     if (!onQuoteSelection) return;
+    let pointerDragging = false;
 
     const updateFromSelection = () => {
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
@@ -99,66 +108,83 @@ export function AssistantSelectionAction({
         frameRef.current = null;
         const container = containerRef.current;
         const selection = window.getSelection();
-        if (!container || !selection || selection.isCollapsed || selection.rangeCount === 0) {
-          setAction(null);
-          return;
-        }
+        if (!container || !selection || selection.isCollapsed || selection.rangeCount === 0) return setSelection(null);
         const range = selection.getRangeAt(0);
         const start = selectableAncestor(range.startContainer, container);
-        const end = selectableAncestor(range.endContainer, container);
+        if (!start || start !== selectableAncestor(range.endContainer, container)) return setSelection(null);
+
+        const ink = !toolbar && selection.rangeCount === 1 ? selectionInk(range, "selection") : null;
+        if (pointerDragging) return setSelection(ink ? { ink } : null);
+
         const text = normalizedSelectionText(selection);
+        if (!text) return setSelection(null);
+        const action = { text, range, selectable: start };
+        // The mobile toolbar follows the native selection, not its screen coordinates.
+        if (toolbar) return setSelection({ action });
         const rect = selectedRangeRect(range);
-        if (!start || start !== end || !text || !rect) {
-          setAction(null);
-          return;
-        }
+        if (!rect) return setSelection(null);
 
         const viewport = window.visualViewport;
         const viewportTop = viewport?.offsetTop ?? 0;
         const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
         const above = rect.bottom + 52 > viewportBottom;
-        setAction({
-          text, range, selectable: start,
+        const floating = {
           left: rect.left + rect.width / 2,
           top: above ? rect.top - 8 : rect.bottom + 8,
           above,
-          ink: selection.rangeCount === 1 ? selectionInk(range, "selection") : null,
-        });
+        };
+        setSelection({ ink, action: { ...action, floating } });
       });
     };
 
-    const dismiss = () => setAction(null);
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest("[data-selection-follow-up='true']")) return;
-      dismiss();
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const dismiss = () => {
+      if (frameRef.current !== null) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+      setSelection(null);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
+    document.addEventListener("selectionchange", updateFromSelection, { signal });
+    document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") dismiss();
-    };
-
-    document.addEventListener("selectionchange", updateFromSelection);
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("scroll", dismiss, true);
-    document.addEventListener("keydown", onKeyDown);
-    window.addEventListener("resize", dismiss);
-    window.visualViewport?.addEventListener("resize", dismiss);
-    window.visualViewport?.addEventListener("scroll", dismiss);
+    }, { signal });
+    if (!toolbar) {
+      const onPointerEnd = () => {
+        if (!pointerDragging) return;
+        pointerDragging = false;
+        updateFromSelection();
+      };
+      document.addEventListener("pointerdown", (event) => {
+        if (event.target instanceof Element && actionRef.current?.contains(event.target)) return;
+        if (event.pointerType !== "touch" && event.button === 0) pointerDragging = true;
+        dismiss();
+      }, { capture: true, signal });
+      document.addEventListener("pointerup", onPointerEnd, { capture: true, signal });
+      document.addEventListener("pointercancel", onPointerEnd, { capture: true, signal });
+      window.addEventListener("pointerup", onPointerEnd, { capture: true, signal });
+      window.addEventListener("pointercancel", onPointerEnd, { capture: true, signal });
+      window.addEventListener("blur", () => {
+        if (pointerDragging) dismiss();
+        pointerDragging = false;
+      }, { signal });
+      document.addEventListener("scroll", dismiss, { capture: true, signal });
+      window.addEventListener("resize", dismiss, { signal });
+      window.visualViewport?.addEventListener("resize", dismiss, { signal });
+      window.visualViewport?.addEventListener("scroll", dismiss, { signal });
+    }
+    if (!window.getSelection()?.isCollapsed) updateFromSelection();
     return () => {
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
-      document.removeEventListener("selectionchange", updateFromSelection);
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("scroll", dismiss, true);
-      document.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("resize", dismiss);
-      window.visualViewport?.removeEventListener("resize", dismiss);
-      window.visualViewport?.removeEventListener("scroll", dismiss);
+      listeners.abort();
     };
-  }, [containerRef, onQuoteSelection]);
+  }, [containerRef, onQuoteSelection, toolbar]);
 
-  if (!action || typeof document === "undefined") return null;
+  const overlays = ink?.map(layer => layer.overlay);
+  if (!action) return overlays ?? null;
 
-  const { ink, selectable, range, text } = action;
+  const { floating, selectable, range, text } = action;
   const quote = (focus: boolean) => {
     const unit = selectable.closest<HTMLElement>("[data-thread-display-unit]")?.dataset.threadDisplayUnit;
     if (!unit) return;
@@ -169,40 +195,45 @@ export function AssistantSelectionAction({
     const end = start + Math.min(range.toString().length, MAX_QUOTED_CONTEXT_CHARS);
     onQuoteSelection?.(text, { unit, start, end }, focus);
     window.getSelection()?.removeAllRanges();
-    setAction(null);
+    setSelection(null);
   };
-  return createPortal(<>
-    {ink?.overlay}
+  const controls = (
     <div
-      className="fixed z-[80]"
-      style={{
-        left: action.left,
-        top: action.top,
-        transform: action.above ? "translate(-50%, -100%)" : "translateX(-50%)",
-      }}
+      ref={actionRef}
+      data-selection-follow-up="true"
+      className={cn(
+        "liquid-glass-capsule text-popover-foreground",
+        "inline-flex items-center rounded-full text-[13px] font-medium leading-[1.25]",
+        toolbar
+          ? "absolute inset-0 m-auto h-7 w-fit max-w-full"
+          : "h-9 max-w-[calc(100vw-24px)] motion-safe:animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 duration-150",
+      )}
+      onPointerDown={(event) => event.preventDefault()}
     >
-      <div
-        ref={actionRef}
-        data-selection-follow-up="true"
-        className={cn(
-          "liquid-glass-capsule text-popover-foreground",
-          "inline-flex h-9 max-w-[calc(100vw-24px)] items-center rounded-full text-[13px] font-medium leading-[1.25]",
-          "motion-safe:animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 duration-150",
-        )}
-        onPointerDown={(event) => event.preventDefault()}
-      >
-        <button type="button" className="flex h-full min-w-0 items-center gap-1.5 rounded-s-full px-3 hover:bg-foreground/5" onClick={() => quote(true)}>
-          <MessageCircleMore className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate">{t("message.askAboutSelection")}</span>
+      <button type="button" onClick={() => quote(true)}
+        className={cn("flex h-full min-w-0 items-center gap-1.5 rounded-s-full px-3 hover:bg-foreground/5", toolbar && "touch-target")}>
+        <MessageCircleMore className="size-3.5 shrink-0" aria-hidden />
+        <span className="truncate">{t("message.askAboutSelection")}</span>
+      </button>
+      <span className="h-4 w-px shrink-0 bg-foreground/15" />
+      <HoverHint content={t("message.addQuote")}>
+        <button type="button" aria-label={t("message.addQuote")} onClick={() => quote(false)}
+          className={cn("grid h-full shrink-0 place-items-center rounded-e-full hover:bg-foreground/5", toolbar ? "touch-target w-11" : "w-9")}>
+          <Plus className="size-4" aria-hidden />
         </button>
-        <span className="h-4 w-px shrink-0 bg-foreground/15" />
-        <HoverHint content={t("message.addQuote")}>
-          <button type="button" aria-label={t("message.addQuote")} className="grid size-9 shrink-0 place-items-center rounded-e-full hover:bg-foreground/5" onClick={() => quote(false)}>
-            <Plus className="size-4" aria-hidden />
-          </button>
-        </HoverHint>
-      </div>
+      </HoverHint>
     </div>
-  </>, document.body,
   );
+  if (toolbar) return createPortal(controls, toolbar);
+  if (!floating) return null;
+  return <>
+    {overlays}
+    {createPortal(<div className="fixed z-40" style={{
+      left: floating.left,
+      top: floating.top,
+      transform: floating.above ? "translate(-50%, -100%)" : "translateX(-50%)",
+    }}>
+      {controls}
+    </div>, document.body)}
+  </>;
 }

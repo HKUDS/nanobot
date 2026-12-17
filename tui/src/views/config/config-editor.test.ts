@@ -9,6 +9,7 @@ import {
 } from "../../client"
 import { DARK, configEditorTheme } from "../../app/theme"
 import { ConfigEditor } from "./config-editor"
+import { decodeChannelValidationResult } from "./drafts"
 import { buildCustomProviderRows, buildSetupConnectRows } from "./pages/models-providers"
 import type { ConfigEditorOptions } from "./types"
 
@@ -49,7 +50,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["responses"],
         api: null,
         provider_api_configurable: false,
-        model_api_configurable: false,
         codex_fast_mode_supported: true,
         codex_ultrafast_models: ["gpt-5.3-codex-spark"],
         advanced_fields: ["extra_body", "use_proxy"],
@@ -82,7 +82,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["chat_completions", "responses"],
         api: null,
         provider_api_configurable: false,
-        model_api_configurable: true,
         codex_fast_mode_supported: false,
         advanced_fields: [],
         extra_headers: null,
@@ -114,7 +113,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["responses"],
         api: null,
         provider_api_configurable: false,
-        model_api_configurable: false,
         codex_fast_mode_supported: false,
         advanced_fields: ["extra_body", "use_proxy"],
         extra_headers: null,
@@ -146,7 +144,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["chat_completions", "responses"],
         api: null,
         provider_api_configurable: true,
-        model_api_configurable: true,
         codex_fast_mode_supported: false,
         advanced_fields: ["extra_headers", "extra_body", "extra_query", "use_proxy"],
         extra_headers: null,
@@ -175,7 +172,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["messages"],
         api: null,
         provider_api_configurable: false,
-        model_api_configurable: false,
         codex_fast_mode_supported: false,
         advanced_fields: ["extra_headers", "extra_body", "extra_query", "use_proxy"],
         extra_headers: null,
@@ -204,7 +200,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
         adapter_request_apis: ["chat_completions"],
         api: null,
         provider_api_configurable: false,
-        model_api_configurable: false,
         codex_fast_mode_supported: false,
         advanced_fields: ["extra_headers", "extra_body", "extra_query", "use_proxy"],
         extra_headers: null,
@@ -266,7 +261,6 @@ function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<str
     model_configuration_migratable: false,
     model_api_resolution_supported: true,
     provider_api_configuration_supported: true,
-    model_request_overrides_supported: true,
     requires_restart: false,
     restart_required_sections: [],
     restart_required_reasons: [],
@@ -353,7 +347,7 @@ function channelFixture(): ChannelFeatureInfo[] {
     configValues: {},
     configuredFields: [],
     setupFields: [
-      { key: "token", field: "token", kind: "secret", choices: [], required: true, defaultValue: null },
+      { key: "channels.telegram.token", field: "token", kind: "secret", choices: [], required: true, defaultValue: null },
     ],
     verifiesConnection: true,
     officialUrl: "https://core.telegram.org/bots",
@@ -467,7 +461,20 @@ async function mountEditor(overrides: Partial<ConfigEditorOptions> = {}, initial
         return { status: "ok", message: "Hello there!", elapsed_seconds: 0.7 } as T
       }
       if (action === "settings.channel.validate") {
-        return { ok: true, status: "connected", message: "Bot @demo_bot verified", field_errors: {} } as T
+        return {
+          name: String(payload.name ?? "telegram"),
+          status: "connected",
+          checks: [
+            { id: "field:token", label: "Token", status: "pass", message: "Configured." },
+            { id: "get_me", label: "Bot identity", status: "pass", message: "Telegram accepted the bot token." },
+          ],
+          identity: { name: "demo_bot", account: "12345" },
+          missing_fields: [],
+          can_enable: true,
+          requires_restart: false,
+          checked_at: "2026-12-17T00:00:00+00:00",
+          message: "Connection verified.",
+        } as T
       }
       if (action === "settings.channel.configure") {
         return { name: payload.name, saved: true } as T
@@ -488,7 +495,15 @@ async function mountEditor(overrides: Partial<ConfigEditorOptions> = {}, initial
         return structuredClone(currentRaw) as T
       }
       if (action === "settings.sandbox.check") {
-        return { sandbox: { ok: true, status: "ready", message: "bwrap sandbox ready" } } as T
+        return {
+          sandbox: {
+            state: "passed",
+            reason: "",
+            launcher: "/usr/bin/bwrap",
+            revision: "rev-bwrap-1",
+            supported_backend: "bwrap",
+          },
+        } as T
       }
       if (action === "settings.runtime_config.update") {
         const values = payload.values as Record<string, unknown>
@@ -960,7 +975,7 @@ describe("ConfigEditor WebUI-parity flows", () => {
       expect(setup.captureCharFrame()).not.toContain("12345:SECRET")
       setup.mockInput.pressArrow("down") // Validate credentials
       setup.mockInput.pressEnter()
-      await waitForFrame(setup, (frame) => frame.includes("Bot @demo_bot verified"))
+      await waitForFrame(setup, (frame) => frame.includes("Connected as demo_bot."))
       setup.mockInput.pressKey("s", { ctrl: true })
       await waitForFrame(setup, (frame) => frame.includes("Telegram saved and enabled"))
       expect(mutations.some((m) => m.action === "settings.channel.configure" && m.payload.name === "telegram")).toBe(true)
@@ -1002,8 +1017,211 @@ describe("ConfigEditor WebUI-parity flows", () => {
       await waitForFrame(setup, (frame) => frame.includes("Check sandbox readiness"))
       setup.mockInput.pressArrow("down") // Check sandbox readiness
       setup.mockInput.pressEnter()
-      await waitForFrame(setup, (frame) => frame.includes("bwrap sandbox ready"))
+      await waitForFrame(setup, (frame) => frame.includes("Sandbox check passed (/usr/bin/bwrap)"))
       expect(mutations.some((m) => m.action === "settings.sandbox.check")).toBe(true)
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+
+  test("decodes gateway channel validation payloads and maps missing_fields/checks onto setup field keys", () => {
+    const slackFields = [
+      { key: "channels.slack.appToken", field: "appToken", kind: "secret", choices: [], required: true, defaultValue: null },
+      { key: "channels.slack.botToken", field: "botToken", kind: "secret", choices: [], required: true, defaultValue: null },
+      { key: "channels.slack.dm.enabled", field: "dm.enabled", kind: "bool", choices: [], required: false, defaultValue: "true" },
+    ]
+
+    expect(decodeChannelValidationResult({
+      name: "slack",
+      status: "needs_setup",
+      checks: [
+        { id: "field:appToken", label: "App Token", status: "fail", message: "Required." },
+        { id: "field:botToken", label: "Bot Token", status: "pass", message: "Configured." },
+      ],
+      identity: {},
+      missing_fields: ["appToken", "dm.enabled"],
+      can_enable: false,
+      requires_restart: false,
+      message: "Required setup is missing.",
+    }, slackFields)).toEqual({
+      ok: false,
+      message: "Required setup is missing.",
+      fieldErrors: {
+        "channels.slack.appToken": "Required.",
+        "channels.slack.dm.enabled": "Required.",
+      },
+    })
+
+    expect(decodeChannelValidationResult({
+      name: "telegram",
+      status: "invalid",
+      checks: [
+        { id: "field:token", label: "Token", status: "pass", message: "Configured." },
+        { id: "token_format", label: "Token format", status: "fail", message: "Telegram tokens look like 123456:ABC..." },
+      ],
+      identity: {},
+      missing_fields: [],
+      can_enable: false,
+      requires_restart: false,
+      message: "Configuration was checked and looks invalid.",
+    }, [
+      { key: "channels.telegram.token", field: "token", kind: "secret", choices: [], required: true, defaultValue: null },
+    ])).toEqual({
+      ok: false,
+      message: "Telegram tokens look like 123456:ABC...",
+      fieldErrors: {},
+    })
+
+    expect(decodeChannelValidationResult({
+      name: "feishu",
+      status: "configured",
+      checks: [{ id: "field:appId", label: "App ID", status: "pass", message: "Configured." }],
+      identity: { name: "Feishu assistant" },
+      missing_fields: [],
+      can_enable: true,
+      requires_restart: false,
+      message: "Configuration is present, but full verification was not possible.",
+    }, [])).toEqual({
+      ok: true,
+      message: "Configuration is present, but full verification was not possible.",
+      fieldErrors: {},
+    })
+
+    // Phantom legacy payload without gateway status is rejected.
+    expect(decodeChannelValidationResult({
+      ok: true,
+      field_errors: { "channels.slack.appToken": "legacy" },
+    }, slackFields)).toEqual({
+      ok: false,
+      message: "Unexpected validation response.",
+      fieldErrors: {},
+    })
+  })
+
+  test("surfaces inline channel missing_fields errors and failing sandbox checks against real gateway payloads", async () => {
+    const matrixChannel: ChannelFeatureInfo = {
+      name: "matrix",
+      displayName: "Matrix",
+      enabled: false,
+      running: false,
+      runtimeError: null,
+      configured: false,
+      installed: true,
+      installSupported: true,
+      restartPending: false,
+      settingsVisible: true,
+      alwaysEnabled: false,
+      dependencies: [],
+      configValues: { "channels.matrix.homeserver": "https://matrix.org" },
+      configuredFields: ["channels.matrix.homeserver"],
+      setupFields: [
+        { key: "channels.matrix.homeserver", field: "homeserver", kind: "string", choices: [], required: true, defaultValue: "https://matrix.org" },
+        { key: "channels.matrix.userId", field: "userId", kind: "string", choices: [], required: true, defaultValue: null },
+        { key: "channels.matrix.password", field: "password", kind: "secret", choices: [], required: false, defaultValue: null },
+      ],
+      verifiesConnection: true,
+      officialUrl: "https://matrix.org/ecosystem/clients/",
+    }
+    const { setup, editor } = await mountEditor({
+      loadChannels: async () => [...channelFixture(), matrixChannel],
+      requestMutation: async <T = unknown>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
+        if (action === "settings.channel.validate" && payload.name === "telegram") {
+          return {
+            name: "telegram",
+            status: "needs_setup",
+            checks: [{ id: "field:token", label: "Token", status: "fail", message: "Required." }],
+            identity: {},
+            missing_fields: ["token"],
+            can_enable: false,
+            requires_restart: false,
+            message: "Required setup is missing.",
+          } as T
+        }
+        if (action === "settings.channel.validate" && payload.name === "matrix") {
+          return {
+            name: "matrix",
+            status: "needs_setup",
+            checks: [
+              { id: "field:userId", label: "User Id", status: "fail", message: "Required." },
+              { id: "requirement:0", label: "Required setup", status: "fail", message: "Complete one of: Password or Access Token + Device ID." },
+            ],
+            identity: {},
+            missing_fields: ["userId", "password"],
+            can_enable: false,
+            requires_restart: false,
+            message: "Required setup is missing.",
+          } as T
+        }
+        if (action === "settings.sandbox.check") {
+          return {
+            sandbox: {
+              state: "unavailable",
+              reason: "probe_failed",
+              launcher: "/usr/bin/bwrap",
+              revision: "rev-bwrap-fail",
+              supported_backend: "bwrap",
+            },
+          } as T
+        }
+        return structuredClone(rawSettingsFixture({
+          runtime_config: {
+            ...(rawSettingsFixture().runtime_config as Record<string, unknown>),
+            ...((payload.values as Record<string, unknown> | undefined) ?? {}),
+          },
+        })) as T
+      },
+    })
+    try {
+      await editor.open()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"))
+
+      // 1. Validate Telegram with empty token -> inline "(Required.)" on channels.telegram.token.
+      for (let i = 0; i < 7; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Telegram"))
+      setup.mockInput.pressArrow("down") // Matrix (sorted before Telegram)
+      setup.mockInput.pressArrow("down") // Telegram
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Channels   Telegram"))
+      setup.mockInput.pressArrow("down") // channels.telegram.token
+      setup.mockInput.pressArrow("down") // Validate credentials
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Required setup is missing."))
+      expect(editor.channelDraft?.fieldErrors).toEqual({ "channels.telegram.token": "Required." })
+      expect(setup.captureCharFrame()).toContain("(Required.)")
+
+      // 2. Validate Matrix with optional composite-requirement field error -> auto-expands optional fields.
+      editor.openChannelDetail(matrixChannel)
+      await editor.validateChannel(matrixChannel, editor.channelDraft!)
+      expect(editor.channelDraft?.showAdvanced).toBe(true)
+      expect(editor.channelDraft?.fieldErrors).toEqual({
+        "channels.matrix.userId": "Required.",
+        "channels.matrix.password": "Required.",
+      })
+      expect(editor.channelValidation).toEqual({
+        ok: false,
+        message: "Complete one of: Password or Access Token + Device ID.",
+        fieldErrors: {
+          "channels.matrix.userId": "Required.",
+          "channels.matrix.password": "Required.",
+        },
+      })
+      await waitForFrame(setup, (frame) => frame.includes("channels.matrix.password"))
+
+      // 3. Failing sandbox check reports real SandboxCheck reason instead of legacy fallback.
+      editor.navigate("runtime")
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Runtime & security"))
+      for (let i = 0; i < 3; i += 1) setup.mockInput.pressArrow("down") // Shell sandbox
+      setup.mockInput.pressEnter() // switches to bwrap
+      await waitForFrame(setup, (frame) => frame.includes("Check sandbox readiness"))
+      setup.mockInput.pressArrow("down") // Check sandbox readiness
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Sandbox isolation test failed."))
+      expect(editor.sandboxCheckNotice).toEqual({
+        tone: "error",
+        text: "Sandbox isolation test failed. Check launcher installation and host limits.",
+      })
     } finally {
       editor.destroy()
       setup.renderer.destroy()

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Check,
   ChevronDown,
+  Clipboard,
   ExternalLink,
   Info,
   MoreHorizontal,
@@ -14,7 +15,7 @@ import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
 import type { ChannelPluginPanelProps } from "@/channel-plugins/types";
-import { CredentialForm, channelFieldInputId, defaultChannelFieldValues } from "@/components/settings/channels/CredentialForm";
+import { CredentialForm, channelFieldInputId } from "@/components/settings/channels/CredentialForm";
 import { CHANNEL_SETUP_PANEL_CLASS_NAME, ChannelLogo, ChannelRuntimeError, localizedChannelDisplayName } from "@/components/settings/channels/ChannelIdentity";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
 import { Button } from "@/components/ui/button";
@@ -22,9 +23,11 @@ import { DisclosureContent } from "@/components/ui/disclosure";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
+import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon } from "@/components/ui/motion-primitives";
 import { channelValidationStatusClass } from "@/components/settings/channels/ChannelValidationProgress";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
+import { useToast } from "@/components/ui/toast";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
 import { LinearAvatar } from "./LinearAvatar";
@@ -36,7 +39,7 @@ const PUBLIC_BASE_URL_KEY = "channels.linear.publicBaseUrl";
 const WEBHOOK_PATH_KEY = "channels.linear.webhookPath";
 const CALLBACK_PATH_KEY = "channels.linear.oauthCallbackPath";
 
-export interface LinearPanelState {
+interface LinearPanelState {
   busy: boolean;
   dirty: boolean;
   saving: boolean;
@@ -47,9 +50,11 @@ export interface LinearPanelState {
   notice: string | null;
 }
 
-export interface LinearPanelWorkspaces {
+interface LinearPanelWorkspaces {
   installations: LinearInstallationSummary[] | null;
   logos: Record<string, string | null>;
+  webhookUrl?: string;
+  redirectUri?: string;
   loading: boolean;
   inspectionError: string | null;
   disconnectingId: string | null;
@@ -57,7 +62,7 @@ export interface LinearPanelWorkspaces {
   error: string | null;
 }
 
-export interface LinearPanelViewProps {
+interface LinearPanelViewProps {
   feature: ChannelPluginPanelProps["feature"];
   showBrandLogos: boolean;
   fields: ChannelConfigField[];
@@ -67,6 +72,9 @@ export interface LinearPanelViewProps {
   workspaces: LinearPanelWorkspaces;
   onSave: () => Promise<boolean>;
   onSaveSecret: (key: string, value: string) => Promise<void>;
+  onSecretDraftChange?: (key: string, hasDraft: boolean) => void;
+  discardSecretPromptOpen?: boolean;
+  onResolveDiscardSecretPrompt?: (discard: boolean) => void;
   onRefreshWorkspaces: (force?: boolean) => Promise<void>;
   onDisconnectWorkspace: (installation: LinearInstallationSummary, onRemoved: () => void) => Promise<void>;
   onClearWorkspaceError: () => void;
@@ -77,18 +85,42 @@ export interface LinearPanelViewProps {
   renderConnectFlow: (renderActions: (connectButton: ReactNode) => ReactNode) => ReactNode;
 }
 
+function validHttpsBaseUrl(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" || !parsed.hostname) return null;
+    return trimmed.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
+function normalizeCallbackPath(raw: string | undefined, fallback: string): string {
+  const trimmed = raw?.trim() || fallback;
+  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+}
+
 export function LinearPanelView({ feature, showBrandLogos, fields, advancedFields, formProps, state, workspaces,
-  onSave: saveSettings, onSaveSecret: saveSecret, onRefreshWorkspaces: loadInstallations,
+  onSave: saveSettings, onSaveSecret: saveSecret, onSecretDraftChange, discardSecretPromptOpen = false,
+  onResolveDiscardSecretPrompt, onRefreshWorkspaces: loadInstallations,
   onDisconnectWorkspace: disconnectWorkspace, onClearWorkspaceError, onRequestConnection, onConfigureMcp,
   renderMemberAccess, renderResetConnection, renderConnectFlow }: LinearPanelViewProps) {
   const { t } = useTranslation();
+  const toast = useToast();
   const tx = channelTranslator(t, "linear");
   const displayName = localizedChannelDisplayName(feature, t);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [advancedVisible, setAdvancedVisible] = useState(false);
+  const [copiedUrlId, setCopiedUrlId] = useState<"webhook" | "redirect" | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (advancedOpen) setAdvancedVisible(true);
   }, [advancedOpen]);
+  useEffect(() => () => {
+    if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+  }, []);
   const [publicUrlPromptOpen, setPublicUrlPromptOpen] = useState(false);
   const [disconnectConfirmId, setDisconnectConfirmId] = useState<string | null>(null);
   const workspaceActionRef = useRef<HTMLButtonElement | null>(null);
@@ -104,16 +136,38 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
   const hasSavedSecrets = [...fields, ...advancedFields].some(field => field.secret && configuredFields.has(field.key));
   const workspaceActionsDisabled = busy || dirty || connecting || loadingInstallations || disconnectingId !== null;
   const savedBaseUrl = feature.config_values?.[PUBLIC_BASE_URL_KEY]?.replace(/\/$/, "");
-  const manifestUrl = savedBaseUrl ? linearManifestUrl(savedBaseUrl,
-    feature.config_values?.[WEBHOOK_PATH_KEY] || "/linear/webhook",
-    feature.config_values?.[CALLBACK_PATH_KEY] || "/linear/oauth/callback") : null;
-  const savedValues = defaultChannelFieldValues([...fields, ...advancedFields], feature.config_values);
-  const manifestDirty = [PUBLIC_BASE_URL_KEY, WEBHOOK_PATH_KEY, CALLBACK_PATH_KEY].some(
-    key => fieldValues[key] !== savedValues[key],
-  );
+  const liveBaseUrl = validHttpsBaseUrl(fieldValues[PUBLIC_BASE_URL_KEY]);
+  const liveWebhookPath = normalizeCallbackPath(fieldValues[WEBHOOK_PATH_KEY], "/linear/webhook");
+  const liveCallbackPath = normalizeCallbackPath(fieldValues[CALLBACK_PATH_KEY], "/linear/oauth/callback");
+  const liveManifestUrl = liveBaseUrl
+    ? linearManifestUrl(liveBaseUrl, liveWebhookPath, liveCallbackPath)
+    : null;
+  const webhookUrl = liveBaseUrl
+    ? `${liveBaseUrl}${liveWebhookPath}`
+    : workspaces.webhookUrl || "";
+  const redirectUri = liveBaseUrl
+    ? `${liveBaseUrl}${liveCallbackPath}`
+    : workspaces.redirectUri || "";
+  const copyCallbackUrl = (id: "webhook" | "redirect", url: string, label: string) => {
+    void copyTextToClipboard(url).then((ok) => {
+      if (ok) {
+        setCopiedUrlId(id);
+        if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => setCopiedUrlId(null), 1600);
+      } else {
+        toast?.({
+          tone: "error",
+          message: t("settings.channels.helperCopyFailed", {
+            name: label,
+            defaultValue: "Could not copy {{name}}.",
+          }),
+        });
+      }
+    });
+  };
   return (
     <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
-      <form className="flex min-w-0 flex-col gap-4" onSubmit={(event) => {
+      <form noValidate className="flex min-w-0 flex-col gap-4" onSubmit={(event) => {
         event.preventDefault();
         void saveSettings();
       }}>
@@ -166,11 +220,63 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
         </div>
         <ChannelRuntimeError message={feature.runtime_error} />
         <CredentialForm {...formProps} fields={fields.filter((field) => field.key === PUBLIC_BASE_URL_KEY)} />
+        {webhookUrl || redirectUri ? (
+          <div className="space-y-2 rounded-control border border-border/50 bg-muted/35 px-3 py-2.5 text-[11.5px]">
+            {webhookUrl ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-foreground/85">{tx("custom.webhookUrl", "Webhook URL")}</div>
+                  <code className="block break-all select-text font-mono text-[11px] text-muted-foreground">
+                    {webhookUrl}
+                  </code>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 shrink-0 rounded-full px-2.5 text-[11.5px]"
+                  aria-label={tx("custom.copyWebhookUrl", "Copy webhook URL")}
+                  onClick={() => copyCallbackUrl("webhook", webhookUrl, tx("custom.webhookUrl", "Webhook URL"))}
+                >
+                  <MorphCopyIcon copied={copiedUrlId === "webhook"} icon={Clipboard} className="mr-1 h-3.5 w-3.5" />
+                  {tx("custom.copyUrl", "Copy")}
+                </Button>
+              </div>
+            ) : null}
+            {redirectUri ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-foreground/85">{tx("custom.redirectUri", "OAuth callback URL")}</div>
+                  <code className="block break-all select-text font-mono text-[11px] text-muted-foreground">
+                    {redirectUri}
+                  </code>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 shrink-0 rounded-full px-2.5 text-[11.5px]"
+                  aria-label={tx("custom.copyRedirectUri", "Copy OAuth callback URL")}
+                  onClick={() => copyCallbackUrl("redirect", redirectUri, tx("custom.redirectUri", "OAuth callback URL"))}
+                >
+                  <MorphCopyIcon copied={copiedUrlId === "redirect"} icon={Clipboard} className="mr-1 h-3.5 w-3.5" />
+                  {tx("custom.copyUrl", "Copy")}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div>
           <div className="grid gap-y-4">
             {fields.filter(field => field.key !== PUBLIC_BASE_URL_KEY).map(field => field.secret ? (
-              <LinearSecretField key={`${field.key}:${connectionGeneration}`} field={field} configured={configuredFields.has(field.key)}
-                disabled={busy || dirty || connecting} onSave={saveSecret} />
+              <LinearSecretField
+                key={`${field.key}:${connectionGeneration}`}
+                field={field}
+                configured={configuredFields.has(field.key)}
+                disabled={Boolean(formProps.disabled)}
+                onSave={saveSecret}
+                onDraftChange={onSecretDraftChange}
+              />
             ) : <CredentialForm key={field.key} {...formProps} fields={[field]} />)}
           </div>
           <DisclosureContent
@@ -253,7 +359,7 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
                   <AlertCircle className="h-3 w-3 shrink-0" aria-hidden />
                   {installation.authorization_status === "missing_scopes"
                     ? tx("custom.missingScopes", "Reconnect to grant: {{scopes}}", {
-                      scopes: installation.missing_scopes?.join(", ") || "required scopes",
+                      scopes: installation.missing_scopes?.join(", ") || tx("custom.requiredScopes", "required scopes"),
                     })
                     : installation.authorization_status === "refresh_required"
                       ? tx("custom.refreshRequired", "Authorization refresh required")
@@ -347,22 +453,21 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
               <Button type="button" variant="outline" size="sm"
                 className="h-auto min-h-10 whitespace-normal rounded-full px-4 py-2 text-[12px]"
                 disabled={busy || connecting || !onConfigureMcp}
-                onClick={async () => {
-                  if (await saveSettings()) onConfigureMcp?.("linear");
+                onClick={() => {
+                  void onConfigureMcp?.("linear");
                 }}>
                 {tx("custom.configureTools", "Configure Linear MCP")}
               </Button>
-              {manifestUrl && !manifestDirty ? (
+              {liveManifestUrl ? (
                 <Button asChild variant="outline" size="sm"
                   className="h-auto min-h-10 max-w-full gap-2 whitespace-normal rounded-full px-4 py-2 text-[12px]">
-                  <a href={manifestUrl} target="_blank" rel="noreferrer">
+                  <a href={liveManifestUrl} target="_blank" rel="noreferrer">
                     {tx("custom.createApp", "Create Linear app")}
                     <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
                   </a>
                 </Button>
               ) : (
                 <Button type="button" variant="outline" size="sm"
-                  disabled={Boolean(fieldValues[PUBLIC_BASE_URL_KEY]?.trim())}
                   onClick={() => setPublicUrlPromptOpen(true)}
                   className="h-auto min-h-10 max-w-full whitespace-normal rounded-full px-4 py-2 text-[12px]">
                   {tx("custom.createApp", "Create Linear app")}
@@ -435,6 +540,38 @@ export function LinearPanelView({ feature, showBrandLogos, fields, advancedField
             <AlertDialogCancel>
               {t("common.close", { defaultValue: "Close" })}
             </AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={discardSecretPromptOpen}
+        onOpenChange={(open) => {
+          if (!open) onResolveDiscardSecretPrompt?.(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {tx("custom.unsavedSecretTitle", "Unsaved secret draft")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {tx(
+                "custom.unsavedSecretDescription",
+                "You entered a secret that has not been saved yet. Stay to save it, or discard the draft.",
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => onResolveDiscardSecretPrompt?.(false)}>
+              {tx("custom.keepEditing", "Keep editing")}
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => onResolveDiscardSecretPrompt?.(true)}
+            >
+              {tx("custom.discardDraft", "Discard draft")}
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

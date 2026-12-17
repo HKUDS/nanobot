@@ -12,7 +12,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { RemoteProfile } from "@/lib/remote-instances";
 
-export interface PairRouteSettingsViewProps {
+interface PairRouteSettingsViewProps {
   hasSavedRoute: boolean;
   routes: Array<Pick<RemoteProfile, "id" | "name">>;
   route: string;

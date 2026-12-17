@@ -1,7 +1,6 @@
 import * as React from "react";
 
 import { HoverHint } from "@/components/ui/hover-hint";
-import { cn } from "@/lib/utils";
 
 function getTruncatableLabels(trigger: HTMLElement | null): HTMLElement[] {
   if (!trigger) return [];
@@ -76,10 +75,4 @@ export function TruncatedLabelsHint({ children }: { children: React.ReactElement
       {children}
     </HoverHint>
   );
-}
-
-export function TruncatedTextTooltip({ text, className, ...props }: {
-  text: string;
-} & Omit<React.ComponentPropsWithoutRef<"span">, "children" | "title">) {
-  return <TruncatedLabelsHint><span {...props} className={cn("min-w-0 truncate", className)}>{text}</span></TruncatedLabelsHint>;
 }

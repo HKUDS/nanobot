@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from loguru import logger
 
-from agent.session_helpers import make_agent_loop, run_session
+from agent.session_helpers import make_agent_loop, peek_session, run_session, set_session_policy
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.tools.context import current_request_context
@@ -107,7 +107,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         assert {"create_goal", "update_goal", "cron", "local_trigger"}.isdisjoint(tool_names)
         assert {"local_trigger"} <= {item["function"]["name"] for item in calls[2].kwargs["tools"]}
         assert "first answer" in str(calls[1].kwargs["messages"])
-        session = loop.sessions.get_cached(key)
+        session = peek_session(loop.sessions.state, key)
         assert session is not None
         assert [message["role"] for message in session.messages] == [
             "user", "assistant", "user", "assistant",
@@ -177,6 +177,9 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
                     "path": "HEARTBEAT.md", "action": "replace",
                     "old_text": "Existing scheduled checks", "new_text": "New checks",
                 }]}),
+                ToolCallRequest(id="seed-heartbeat", name="write_file", arguments={
+                    "path": "heartbeat.md", "content": "New checks",
+                }),
                 ToolCallRequest(id="edit", name="apply_patch", arguments={"edits": [{
                     "path": "USER.md", "action": "replace", "old_text": "Private Marker", "new_text": "Remember this",
                 }]}),
@@ -198,6 +201,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         assert memory.user_file.read_text(encoding="utf-8") == "Profile contains Private Marker"
         assert "Existing scheduled checks" in results["read-heartbeat"]
         assert "read-only to file tools in this session" in results["edit-heartbeat"]
+        assert "read-only to file tools in this session" in results["seed-heartbeat"]
         assert heartbeat.read_text(encoding="utf-8") == "Existing scheduled checks"
         assert (case3 / "result.txt").read_text(encoding="utf-8") == "Project artifact"
 
@@ -251,8 +255,8 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
                 kwargs["tools"] = ToolRegistry()
             elif selection == "disable_all":
                 await loop.sessions.state.get(key)
-                await loop.sessions.state.set_policy(
-                    key, SessionPolicy(disabled_tools=frozenset(loop.tools.tool_names))
+                await set_session_policy(
+                    loop.sessions.state, key, SessionPolicy(disabled_tools=frozenset(loop.tools.tool_names))
                 )
             try:
                 response = await loop.process_direct("Handle this request", session_key=key, **kwargs)
@@ -294,7 +298,7 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
             else:
                 await loop.sessions.state.get(key)
                 policy = SessionPolicy(log_content=privacy != "quiet")
-                await loop.sessions.state.set_policy(key, policy)
+                await set_session_policy(loop.sessions.state, key, policy)
                 assert loop.sessions.state.peek_identity(key).policy == policy
             secret = "synthetic-private-query-测试"
             text = "synthetic-private-result-" * 1000 + "\nlast diagnostic"
@@ -330,7 +334,7 @@ async def test_turn_tool_selection_and_privacy_offload(tmp_path, monkeypatch) ->
                 assert "truncated; not saved" in preview
                 assert len(preview) <= 2048
                 await loop.discard_session(key)
-                assert loop.sessions.get_cached(key) is None
+                assert peek_session(loop.sessions.state, key) is None
                 assert loop.sessions.read_session_file(key) is None
                 assert not offload_root.exists()
             else:
@@ -398,7 +402,7 @@ async def test_session_worker_errors_keep_private_content_out_of_logs(tmp_path, 
                     loop.provider.chat_stream_with_retry = AsyncMock(side_effect=ValueError(secret))
                 else:
                     async def fail_after_discard(*args, **kwargs):
-                        loop.sessions.invalidate(key)
+                        loop.sessions.state.forget_transient(key)
                         raise ValueError(secret)
 
                     target = "_process_message" if failure == "discard" else "_dispatch_one"
@@ -425,7 +429,7 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
     loop1 = _loop(c1, [])
     key1 = "websocket:transient-stale"
     await loop1.sessions.state.register_transient(key1)
-    loop1.sessions.invalidate(key1)
+    loop1.sessions.state.forget_transient(key1)
     with pytest.raises(RuntimeError, match="required session is not active"):
         await loop1._process_message(_message(key1, "stale private message"))
     loop1.provider.chat_stream_with_retry.assert_not_awaited()
@@ -440,7 +444,7 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
     session2 = loop2.sessions.get_or_create(key2)
     session2.add_message("user", "earlier question")
     loop2.sessions.save(session2)
-    loop2.sessions.invalidate(key2)
+    loop2.sessions.state.forget_transient(key2)
     try:
         response = await loop2._process_message(_message(key2, "follow-up"))
         assert response is not None and response.content == "received"
@@ -491,7 +495,7 @@ async def test_required_session_lifecycle_and_discard_control(tmp_path, monkeypa
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(active_task, timeout=2)
         await asyncio.wait_for(loop4._pending_queues.wait_for_controls(key4), timeout=2)
-        assert loop4.sessions.get_cached(key4) is None
+        assert peek_session(loop4.sessions.state, key4) is None
         assert loop4._file_state_store.for_session(key4) is not previous_file_state
         terminate_exec_sessions.assert_awaited_once_with(key4)
 

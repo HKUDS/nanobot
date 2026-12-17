@@ -198,7 +198,7 @@ test("prompt search shortcut, prompt search button, and workspace picker restore
     const composer = page.getByRole("textbox", { name: "Composer draft" });
     await composer.click();
     await page.keyboard.press("Control+f");
-    await expect(page.getByRole("textbox", { name: "Search messages" })).toBeFocused();
+    await expect(page.getByRole("combobox", { name: "Search messages" })).toBeFocused();
     await page.getByRole("dialog").evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
     await settleClose(page, () => page.keyboard.press("Escape"));
     await expect(composer).toBeFocused();
@@ -212,7 +212,7 @@ test("prompt search shortcut, prompt search button, and workspace picker restore
     await expect(trigger).toBeFocused();
     await page.keyboard.press("Space");
     const dialog = page.getByRole("dialog");
-    const input = dialog.getByRole("textbox", { name: "Search messages" });
+    const input = dialog.getByRole("combobox", { name: "Search messages" });
     await expect(input).toBeFocused();
     await expect(input).toHaveAttribute("placeholder", "Search messages");
     await input.fill("budget");

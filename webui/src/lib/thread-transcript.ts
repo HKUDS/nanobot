@@ -1,3 +1,4 @@
+import i18n from "i18next";
 import {
   closeThreadProjectionAnswer,
   projectThreadEvent,
@@ -327,7 +328,7 @@ export class ThreadTranscript {
       let lastInTurn = messages.length - 1;
       while (lastInTurn >= 0 && unitPosition(this.byRow.get(messages[lastInTurn].id), event.turn_id!) === null) lastInTurn--;
       if (index < 0 && lastInTurn < 0) {
-        this.paging = { ...this.paging, error: "Could not place earlier transcript event" };
+        this.paging = { ...this.paging, error: i18n.t("thread.history.errors.placeEvent", { defaultValue: "Could not place earlier transcript event" }) };
         return this.messages;
       }
       const before = index < 0 ? lastInTurn + 1 : index;
@@ -454,33 +455,33 @@ export class ThreadTranscript {
     if (read.kind !== "older" && read.lineage !== this.paging.lineage
       && !(read.kind === "initial" && read.lineage === 0 && this.paging.lineage === 1)) return false;
     if (read.kind === "older" && !body?.page) {
-      this.finishRead(read, "Earlier history did not include a page cursor");
+      this.finishRead(read, i18n.t("thread.history.errors.missingCursor", { defaultValue: "Earlier history did not include a page cursor" }));
       return false;
     }
     if (read.kind === "older" && body?.page?.has_more_before === true
       && (!body.page.before_cursor || body.page.before_cursor === read.before)) {
-      this.finishRead(read, "Earlier history cursor did not advance");
+      this.finishRead(read, i18n.t("thread.history.errors.earlierCursorStalled", { defaultValue: "Earlier history cursor did not advance" }));
       return false;
     }
     const generation = body?.page?.history_generation ?? null;
     const replacedHistory = generation !== null && this.paging.historyGeneration !== null
       && generation !== this.paging.historyGeneration;
     if (replacedHistory && (read.kind === "older" || this.replay.hasLive || this.replay.revision > read.revision)) {
-      this.finishRead(read, "History changed during loading");
+      this.finishRead(read, i18n.t("thread.history.errors.changedDuringLoad", { defaultValue: "History changed during loading" }));
       return false;
     }
     const incoming = body?.page?.record_range;
     const pending = this.pendingFragmentGap;
     if (pending && (!incoming || incoming.turn !== pending.turn
       || (read.kind === "older" && incoming.end !== pending.front))) {
-      this.finishRead(read, "Could not bridge the missing history records");
+      this.finishRead(read, i18n.t("thread.history.errors.bridgeMissing", { defaultValue: "Could not bridge the missing history records" }));
       return false;
     }
     const prior = incoming && !replacedHistory ? this.fragments.filter((page) =>
       (page.page?.history_generation ?? null) === generation && page.page?.record_range?.turn === incoming.turn) : [];
     const priorEnd = prior.length ? Math.max(...prior.map((page) => page.page!.record_range!.end)) : null;
     if (read.kind !== "older" && incoming && priorEnd !== null && incoming.end < priorEnd) {
-      this.finishRead(read, "History changed during loading");
+      this.finishRead(read, i18n.t("thread.history.errors.changedDuringLoad", { defaultValue: "History changed during loading" }));
       return false;
     }
     const joined = incoming && body ? joinThreadFragments(replacedHistory ? [] : this.fragments, body) : null;
@@ -494,7 +495,7 @@ export class ThreadTranscript {
     if (hasGap && !replaceWindow && joined && groupRange && gap) {
       const page = body!.page!;
       if (!page.has_more_before || !page.before_cursor || page.before_cursor === read.before) {
-        this.finishRead(read, "Could not bridge the missing history records");
+        this.finishRead(read, i18n.t("thread.history.errors.bridgeMissing", { defaultValue: "Could not bridge the missing history records" }));
         return false;
       }
       return this.stageFragment(joined, read, { ...gap, front: groupRange.start });
@@ -658,7 +659,7 @@ export class ThreadTranscript {
     }
     if (read.kind === "older" && Array.from(candidate.units).some((unit) => !admitted.has(unit)
       && !matches.byNew.has(unit))) {
-      this.finishRead(read, "Could not place earlier history");
+      this.finishRead(read, i18n.t("thread.history.errors.placeHistory", { defaultValue: "Could not place earlier history" }));
       return false;
     }
     const fullyAdopt = protectedUnits.length === 0 && cut === rows.length

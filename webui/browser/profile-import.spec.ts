@@ -61,11 +61,16 @@ test.describe("desktop import", () => {
       await expect(source(page)).toBeFocused();
       await page.keyboard.press("Shift+Tab");
       await expect(details).toBeFocused();
-      await page.keyboard.press("Enter");
       const location = page.getByRole("tooltip");
       await expect(location).toBeVisible();
       await expect(location).toContainText("/Users/demo/Library/Application Support/nanobot (beta)/data");
       await expect(location).toContainText("/Users/demo/projects/research");
+      await page.keyboard.press("Enter");
+      await expect(location).toBeHidden();
+      await expect(details).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(location).toBeVisible();
+      await expect(page.locator('[data-radix-popper-content-wrapper] > [data-state="instant-open"]')).toBeInViewport();
       await page.keyboard.press("Escape");
       await expect(location).toBeHidden();
       await expect(details).toBeFocused();

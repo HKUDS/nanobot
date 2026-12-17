@@ -30,6 +30,24 @@ def _plugin_skill_roots(workspace: Path, target: Path) -> tuple[Path, ...]:
     return enabled_agent_plugin_skill_dirs(workspace, requested_path=target)
 
 
+_TEXT_EXTENSIONS = frozenset({
+    ".txt",
+    ".md",
+    ".csv",
+    ".json",
+    ".xml",
+    ".svg",
+    ".html",
+    ".htm",
+    ".log",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".ini",
+    ".cfg",
+})
+
+
 class _FsTool(Tool):
     """Wire file tools to workspace execution and call-local read receipts."""
 
@@ -369,8 +387,6 @@ class ReadFileTool(_FsTool):
         self, stream: BinaryIO, first: bytes, fp: Path, path: str, mime: str | None,
         offset: int, limit: int | None,
     ) -> str:
-        from nanobot.utils.document import _is_text_extension
-
         bom_length = 0
         if first.startswith(codecs.BOM_UTF8):
             encoding, bom_length = "utf-8", len(codecs.BOM_UTF8)
@@ -390,7 +406,7 @@ class ReadFileTool(_FsTool):
         text = _TextRange(selected_offset, selected_limit, self._MAX_CHARS)
         # ASCII is identical in UTF-8 and Latin-1. Fork the accumulated range
         # only when a non-ASCII byte makes the two interpretations differ.
-        allow_latin = not bom_length and _is_text_extension(fp.suffix.lower())
+        allow_latin = not bom_length and fp.suffix.lower() in _TEXT_EXTENSIONS
         latin: _TextRange | None = None
         decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
         digest = hashlib.sha256()

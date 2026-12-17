@@ -120,7 +120,7 @@ async def test_document_reference_survives_session_reload(tmp_path: Path) -> Non
         await loop._process_message(msg)
 
     session_key = "websocket:persisted-attachment"
-    loop.sessions.invalidate(session_key)
+    loop.sessions.state.forget_transient(session_key)
     persisted = loop.sessions.get_or_create(session_key)
 
     assert [message["role"] for message in persisted.messages] == ["user"]
@@ -257,7 +257,7 @@ async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -
     )
     with pytest.raises(RuntimeError, match="interrupt"):
         await loop._process_message(message)
-    loop.sessions.invalidate(message.session_key)
+    loop.sessions.state.forget_transient(message.session_key)
     persisted = loop.sessions.get_or_create(message.session_key)
     assert persisted.messages[0]["local_media_paths"] == [str(source)]
 

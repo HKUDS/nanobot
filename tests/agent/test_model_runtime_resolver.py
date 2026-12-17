@@ -71,17 +71,6 @@ def test_runtime_snapshot_and_default_selection_immutability() -> None:
     assert override.generation is initial.generation
     assert resolver.runtime is initial
 
-    # select_model / select_context_window mutates only resolver's default selection
-    selected_model = resolver.select_model("next-model")
-    selected_window = resolver.select_context_window(65_536)
-    assert selected_model.model == "next-model"
-    assert selected_window.model == "next-model"
-    assert selected_window.context_window_tokens == 65_536
-    assert resolver.runtime is selected_window
-    assert resolver.model_preset is None
-    assert initial.model == "base-model"
-    assert initial.context_window_tokens == 10_000
-
 
 def test_resolver_preset_resolution_caching_catalog_and_readonly() -> None:
     # Resolves preset without mutating selected runtime

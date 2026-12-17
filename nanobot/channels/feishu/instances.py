@@ -223,6 +223,31 @@ def upsert_feishu_instance(
     return canonical
 
 
+def remove_feishu_instance(
+    section: Any,
+    defaults: dict[str, Any],
+    instance_id: str,
+) -> dict[str, Any]:
+    """Remove one Feishu assistant, or reset the last remaining assistant."""
+    instance_id = validate_instance_id(instance_id)
+    canonical = canonical_feishu_section(section, defaults)
+    instances = canonical.get("instances", [])
+    remaining = [
+        instance
+        for instance in instances
+        if instance.get("id") != instance_id and instance.get("instanceId") != instance_id
+    ]
+    if len(remaining) == len(instances):
+        raise ValueError(f"unknown Feishu instance id '{instance_id}'")
+    if not remaining:
+        reset_default = _normalize_feishu_instance(
+            _base_feishu_instance_config(defaults),
+            defaults,
+        )
+        return {"instances": [reset_default]}
+    return {"instances": remaining}
+
+
 def update_feishu_instance_preserving_shape(
     section: Any,
     defaults: dict[str, Any],
@@ -256,9 +281,9 @@ FEISHU_MANAGEMENT = ChannelManagementSpec(
 __all__ = [
     "DEFAULT_INSTANCE_ID",
     "FEISHU_MANAGEMENT",
-    "canonical_feishu_section",
     "feishu_app_identity_key",
     "feishu_instance_specs",
+    "remove_feishu_instance",
     "runtime_channel_name",
     "update_feishu_instance_preserving_shape",
     "upsert_feishu_instance",

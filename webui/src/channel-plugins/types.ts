@@ -6,7 +6,7 @@ import type {
   NanobotFeaturesPayload,
 } from "@/lib/types";
 
-export type ChannelFeatureActionOptions = {
+type ChannelFeatureActionOptions = {
   confirmed?: boolean;
   installOnly?: boolean;
 };
@@ -34,11 +34,12 @@ export type ChannelPluginConnectFlowProps = {
   feature: NanobotFeatureInfo;
   idleLabel?: string;
   connectRequestId?: number;
+  manualOpen?: boolean;
   onOpenAdvanced?: () => void;
   onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
 };
 
-export type ChannelPluginHelpProps = {
+type ChannelPluginHelpProps = {
   feature: NanobotFeatureInfo;
 };
 

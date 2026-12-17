@@ -49,6 +49,11 @@ def _paths(tmp_path: Path) -> GatewayRuntimePaths:
     return GatewayRuntimePaths.for_instance(data_dir=tmp_path)
 
 
+def _mark_ephemeral(lease: GatewayClientLease) -> None:
+    with lease.transition_lock, lease.lifecycle_lock:
+        lease._mark_ephemeral_locked()
+
+
 def test_runtime_state_publish_keeps_existing_snapshot_readable(tmp_path):
     from nanobot.utils.atomic_file import _open_snapshot
 
@@ -252,7 +257,7 @@ def test_instance_paths_selectors_mismatch_and_log_tail(tmp_path: Path) -> None:
         )
         with runtime.foreground_instance(active):
             lease = GatewayClientLease(runtime, kind="test")
-            lease.mark_ephemeral()
+            _mark_ephemeral(lease)
             before = paths.state_path.read_bytes()
             result = getattr(runtime, operation)(new)
             assert not result.ok and "different --config or --workspace" in result.message, operation
@@ -479,7 +484,7 @@ def test_foreground_claim_discovery_cleanup_and_error_release(tmp_path, monkeypa
     with monkeypatch.context() as mp:
         mp.setattr(stale_runtime, "_process_identity", lambda pid: pid)
         lease = GatewayClientLease(stale_runtime, kind="stale")
-        lease.mark_ephemeral()
+        _mark_ephemeral(lease)
         with stale_runtime.foreground_instance(GatewayStartOptions(port=18790)):
             assert stale_runtime.status().lifetime == "explicit"
         assert not lease.state_path.exists()
@@ -661,7 +666,7 @@ def test_client_lease_snapshot_on_demand_recording_and_explicit_promotion(tmp_pa
         mp.setattr(promo_runtime, "_stop", lambda *, timeout_s: stopped.append(timeout_s))
         promo_client = GatewayClientLease(promo_runtime, kind="webui", pid=os.getpid())
         promo_client.acquire()
-        promo_client.mark_ephemeral()
+        _mark_ephemeral(promo_client)
         promo_result = promo_runtime.start_background(GatewayStartOptions(port=18790))
         assert promo_result.ok is False
         assert promo_result.message == "gateway_already_running"
@@ -687,7 +692,7 @@ def test_last_client_release_stops_defers_or_remains_retryable(tmp_path, monkeyp
         tui = GatewayClientLease(stop_runtime, kind="tui", pid=os.getpid(), token="tui")
         webui = GatewayClientLease(stop_runtime, kind="webui", pid=os.getpid(), token="webui")
         tui.acquire()
-        tui.mark_ephemeral()
+        _mark_ephemeral(tui)
         webui.acquire()
         assert tui.release() is False
         assert stopped == []
@@ -707,7 +712,7 @@ def test_last_client_release_stops_defers_or_remains_retryable(tmp_path, monkeyp
         )
         defer_client = GatewayClientLease(defer_runtime, kind="tui", pid=os.getpid(), token="tui")
         defer_client.acquire()
-        defer_client.mark_ephemeral()
+        _mark_ephemeral(defer_client)
         assert defer_client.release(wait_for_stop=False) is False
         state = json.loads(defer_client.state_path.read_text(encoding="utf-8"))
         assert state == {"auto_stop": True, "clients": {}}
@@ -724,7 +729,7 @@ def test_last_client_release_stops_defers_or_remains_retryable(tmp_path, monkeyp
         )
         retry_client = GatewayClientLease(retry_runtime, kind="tui", pid=os.getpid())
         retry_client.acquire()
-        retry_client.mark_ephemeral()
+        _mark_ephemeral(retry_client)
         assert retry_client.release() is False
         retry_state = json.loads(retry_client.state_path.read_text(encoding="utf-8"))
         assert retry_state == {"auto_stop": True, "clients": {}}
@@ -758,7 +763,7 @@ def test_shutdown_serializes_replacement_lease_acquisition(tmp_path, monkeypatch
             initial = GatewayClientLease(runtime, kind="tui", token="initial")
             replacement = GatewayClientLease(runtime, kind="webui", token="replacement")
             initial.acquire()
-            initial.mark_ephemeral()
+            _mark_ephemeral(initial)
 
             target = initial.release if trigger == "last_client_release" else runtime.stop
             shutdown_thread = threading.Thread(target=target)
@@ -791,7 +796,7 @@ def test_lease_snapshot_pid_reuse_and_identity_compatibility(tmp_path, monkeypat
             client = GatewayClientLease(runtime, kind="tui", pid=12345, token="client")
             client.acquire()
             if auto_stop:
-                client.mark_ephemeral()
+                _mark_ephemeral(client)
             original = client.state_path.read_bytes()
             os.utime(client.state_path, (1, 1))
             modified_at = client.state_path.stat().st_mtime_ns
@@ -817,7 +822,7 @@ def test_lease_snapshot_pid_reuse_and_identity_compatibility(tmp_path, monkeypat
         mp.setattr(legacy_runtime, "_process_identity", lambda _pid: legacy_identity)
         legacy_client = GatewayClientLease(legacy_runtime, kind="webui", pid=12345, token="client")
         legacy_client.acquire()
-        legacy_client.mark_ephemeral()
+        _mark_ephemeral(legacy_client)
         legacy_identity = f"darwin:42:{started_at}:123456"
         snapshot = legacy_client.snapshot()
         assert snapshot.auto_stop is True
@@ -831,7 +836,7 @@ def test_lease_snapshot_pid_reuse_and_identity_compatibility(tmp_path, monkeypat
         mp.setattr(darwin_runtime, "_process_identity", lambda _pid: darwin_identity)
         darwin_client = GatewayClientLease(darwin_runtime, kind="tui", pid=12345, token="client")
         darwin_client.acquire()
-        darwin_client.mark_ephemeral()
+        _mark_ephemeral(darwin_client)
         record = json.loads(darwin_client.state_path.read_text(encoding="utf-8"))["clients"]["client"]
         assert record["identity"] is None
         assert record["stable_identity"] == darwin_identity
@@ -846,7 +851,7 @@ def test_lease_snapshot_pid_reuse_and_identity_compatibility(tmp_path, monkeypat
         mp.setattr(unavail_runtime, "_process_identity", lambda _pid: probe_identity)
         unavail_client = GatewayClientLease(unavail_runtime, kind="tui", pid=12345, token="client")
         unavail_client.acquire()
-        unavail_client.mark_ephemeral()
+        _mark_ephemeral(unavail_client)
         probe_identity = None
         snapshot = unavail_client.snapshot()
         assert snapshot.auto_stop is True
@@ -860,7 +865,7 @@ def test_lease_snapshot_pid_reuse_and_identity_compatibility(tmp_path, monkeypat
         mp.setattr("nanobot.process_runtime._windows_process_identity", lambda _pid: win_identity)
         win_client = GatewayClientLease(win_runtime, kind="tui", pid=12345, token="client")
         win_client.acquire()
-        win_client.mark_ephemeral()
+        _mark_ephemeral(win_client)
         win_identity = "filetime:replacement-process"
         snapshot = win_client.snapshot()
         assert snapshot.auto_stop is True
@@ -880,7 +885,7 @@ def test_client_monitor_persistence_and_transition_lock_yield(tmp_path, monkeypa
             first.acquire()
             second.acquire()
             if auto_stop:
-                first.mark_ephemeral()
+                _mark_ephemeral(first)
             monitor = GatewayClientLease(runtime, kind="gateway-monitor")
 
             def poll_without_writing(mon=monitor):
@@ -916,7 +921,7 @@ def test_client_monitor_persistence_and_transition_lock_yield(tmp_path, monkeypa
     # Orphan shutdown yields while an explicit lifecycle transition holds the transition lock.
     lock_runtime = GatewayRuntime(paths=_paths(tmp_path / "lock-yield"))
     lock_lease = GatewayClientLease(lock_runtime, kind="gateway-monitor")
-    lock_lease.mark_ephemeral()
+    _mark_ephemeral(lock_lease)
     with lock_runtime._transition_lock():
         assert lock_lease.begin_orphan_shutdown() is False
         assert "stopping" not in json.loads(lock_lease.state_path.read_text(encoding="utf-8"))
@@ -927,7 +932,7 @@ async def test_client_monitor_orphan_shutdown_and_replacement_blocking(tmp_path,
     # Monitor sets shutdown_event and marks stopping when an on-demand gateway is orphaned.
     orphan_runtime = GatewayRuntime(paths=_paths(tmp_path / "orphan"), platform_name="Linux")
     orphan_lease = GatewayClientLease(orphan_runtime, kind="gateway-monitor")
-    orphan_lease.mark_ephemeral()
+    _mark_ephemeral(orphan_lease)
     shutdown_event = asyncio.Event()
 
     orphaned = await monitor_gateway_clients(
@@ -946,7 +951,7 @@ async def test_client_monitor_orphan_shutdown_and_replacement_blocking(tmp_path,
         mp.setattr(block_runtime, "_is_pid_running", lambda _pid: True)
         block_runtime._write_state({"pid": os.getpid(), "identity": os.getpid()})
         monitor = GatewayClientLease(block_runtime, kind="gateway-monitor")
-        monitor.mark_ephemeral()
+        _mark_ephemeral(monitor)
         block_shutdown = asyncio.Event()
 
         assert await monitor_gateway_clients(

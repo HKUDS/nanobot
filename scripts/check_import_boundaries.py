@@ -14,7 +14,6 @@ from pathlib import Path
 class ImportEdge:
     target: str
     line: int
-    type_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -22,7 +21,6 @@ class ImportRule:
     name: str
     sources: tuple[str, ...]
     forbidden: tuple[str, ...]
-    type_only_allowed: tuple[str, ...] = ()
     allowed_targets: tuple[str, ...] = ()
 
 
@@ -231,8 +229,6 @@ class ImportCollector(ast.NodeVisitor):
     def __init__(self, tree: ast.Module, module: str, *, is_package: bool = False) -> None:
         self.package = module if is_package else module.rpartition(".")[0]
         self.edges: list[ImportEdge] = []
-        self.type_only = False
-        self.type_guards: set[str] = set()
         self.import_module_calls: set[str] = set()
         self.builtin_import_calls = {"__import__"}
         for node in ast.walk(tree):
@@ -241,8 +237,6 @@ class ImportCollector(ast.NodeVisitor):
                     binding = alias.asname or alias.name
                     if alias.name == "importlib":
                         self.import_module_calls.add(f"{binding}.import_module")
-                    elif alias.name == "typing":
-                        self.type_guards.add(f"{binding}.TYPE_CHECKING")
                     elif alias.name == "builtins":
                         self.builtin_import_calls.add(f"{binding}.__import__")
             elif isinstance(node, ast.ImportFrom) and not node.level:
@@ -250,13 +244,11 @@ class ImportCollector(ast.NodeVisitor):
                     binding = alias.asname or alias.name
                     if node.module == "importlib" and alias.name == "import_module":
                         self.import_module_calls.add(binding)
-                    elif node.module == "typing" and alias.name == "TYPE_CHECKING":
-                        self.type_guards.add(binding)
                     elif node.module == "builtins" and alias.name == "__import__":
                         self.builtin_import_calls.add(binding)
 
     def _add(self, target: str, line: int) -> None:
-        self.edges.append(ImportEdge(target, line, self.type_only))
+        self.edges.append(ImportEdge(target, line))
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
@@ -269,16 +261,6 @@ class ImportCollector(ast.NodeVisitor):
         for alias in node.names:
             target = module if alias.name == "*" else f"{module}.{alias.name}"
             self._add(target, node.lineno)
-
-    def visit_If(self, node: ast.If) -> None:
-        self.visit(node.test)
-        previous = self.type_only
-        self.type_only = previous or _qualified_name(node.test) in self.type_guards
-        for statement in node.body:
-            self.visit(statement)
-        self.type_only = previous
-        for statement in node.orelse:
-            self.visit(statement)
 
     def visit_Call(self, node: ast.Call) -> None:
         name = _qualified_name(node.func)
@@ -311,8 +293,6 @@ def find_violations(
         if not any(_within(module, prefix) for prefix in rule.sources):
             continue
         for edge in collector.edges:
-            if edge.type_only and edge.target in rule.type_only_allowed:
-                continue
             if any(_within(edge.target, prefix) for prefix in rule.allowed_targets):
                 continue
             if any(_within(edge.target, prefix) for prefix in rule.forbidden):

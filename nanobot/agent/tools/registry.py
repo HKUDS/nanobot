@@ -4,7 +4,7 @@ import json
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from nanobot.agent.tools.base import Tool, ToolResult
-from nanobot.agent.tools.context import ContextAware, current_request_context
+from nanobot.agent.tools.context import BACKGROUND_CHECK_META, ContextAware, current_request_context
 
 if TYPE_CHECKING:
     from nanobot.runtime_context import RuntimeContextProvider
@@ -138,10 +138,17 @@ class ToolRegistry:
                     f"Error: Tool '{name}' not found.{hint} Available: {', '.join(self.tool_names)}"
                 )
             )
+        ctx = current_request_context()
+        # Keep the advertised tools stable across promotion. Only the check's
+        # initial turn must return its findings through the scheduler.
+        if ctx and ctx.metadata.get(BACKGROUND_CHECK_META) and name in {
+            "message", "send_session_message", "cron", "local_trigger", "subagent",
+        }:
+            return tool, params, ToolResult.error(f"Error: {name} is unavailable during a background check")
         # Compatibility for external tools that still implement the legacy
         # setter protocol. Built-ins read the authoritative ContextVar
         # directly and never copy routing state.
-        if isinstance(tool, ContextAware) and (ctx := current_request_context()) is not None:
+        if isinstance(tool, ContextAware) and ctx is not None:
             tool.set_context(ctx)
 
         params = self._coerce_params(tool, params)

@@ -42,11 +42,20 @@ def make_provider(
 @pytest.fixture
 def loop_factory(tmp_path: Path):
     def create(
-        *, provider: LLMProvider | None = None, session_ttl_minutes: int = 0, patch_deps: bool = False,
+        *,
+        provider: LLMProvider | None = None,
+        session_ttl_minutes: int = 0,
+        patch_deps: bool = False,
+        context_window_tokens: int = 128_000,
     ) -> AgentLoop:
         build = partial(
-            make_agent_loop, bus=MessageBus(), workspace=tmp_path, model="test-model", context_window_tokens=128_000,
-            provider=provider if provider is not None else make_provider(), session_ttl_minutes=session_ttl_minutes,
+            make_agent_loop,
+            bus=MessageBus(),
+            workspace=tmp_path,
+            model="test-model",
+            context_window_tokens=context_window_tokens,
+            provider=provider if provider is not None else make_provider(),
+            session_ttl_minutes=session_ttl_minutes,
         )
         if patch_deps:
             return build(context_builder=MagicMock(workspace=tmp_path))

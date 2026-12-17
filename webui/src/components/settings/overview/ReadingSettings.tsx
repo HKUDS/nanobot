@@ -200,14 +200,14 @@ export function ReadingSettings({ preferences, onChange }: {
     }
   }, [preferences.customReadingTextSize, custom]);
 
-  const commitDraft = () => {
+  const commitDraft = (keepHintOpen = true) => {
     if (!custom) return true;
     const value = draft.trim() ? Number(draft) : preferences.customReadingTextSize;
     // Native number inputs expose unfinished values such as "-" as an empty string.
     if (inputRef.current?.validity.badInput || !Number.isInteger(value) || value < MIN_READING_SIZE || value > MAX_READING_SIZE) {
       setShowError(true);
       setErrorCount((count) => count + 1);
-      setHintOpen(true);
+      setHintOpen(keepHintOpen);
       return false;
     }
     setDraft(String(value));
@@ -217,6 +217,8 @@ export function ReadingSettings({ preferences, onChange }: {
     return true;
   };
 
+  const errorId = `${id}-error`;
+  const rangeId = `${id}-range`;
   const isPlaying = replayState?.status === "playing";
   const activePreviewText = replayState ? replayState.text : fullPreviewText;
   const activePreviewStreaming = isPlaying;
@@ -224,6 +226,7 @@ export function ReadingSettings({ preferences, onChange }: {
 
   return <div className="appearance-reading-card" data-settings-target="appearance:reading-size">
     <div className="appearance-reading-controls space-y-4">
+      <div className="space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-control-label" id={`${id}-label`}>
           <SettingsHint description={t("settings.appearance.readingHelp")}>{t("settings.rows.readingTextSize")}</SettingsHint>
@@ -257,7 +260,7 @@ export function ReadingSettings({ preferences, onChange }: {
                       <input ref={inputRef} id={`${id}-custom`} type="number" inputMode="numeric" min={MIN_READING_SIZE} max={MAX_READING_SIZE} step={1}
                         className="appearance-size-input touch-text-input h-[calc(var(--appearance-preset-size)-16px)] w-[3ch] border-0 bg-transparent p-0 text-right text-ui-label tabular-nums focus-visible:outline-none"
                         aria-label={t("settings.appearance.customSize")}
-                        aria-describedby={`${id}-range`}
+                        aria-describedby={showError ? `${errorId} ${rangeId}` : rangeId}
                         aria-invalid={showError || undefined}
                         value={draft}
                         onFocus={(event) => {
@@ -274,8 +277,8 @@ export function ReadingSettings({ preferences, onChange }: {
                             onChange((previous) => ({ ...previous, readingTextSize: "custom", customReadingTextSize: value }));
                           }
                         }}
-                        onBlur={(event) => {
-                          if (!commitDraft()) event.preventDefault();
+                        onBlur={() => {
+                          commitDraft(false);
                         }}
                         onKeyDown={(event) => {
                           if (event.key === "Enter") {
@@ -304,6 +307,12 @@ export function ReadingSettings({ preferences, onChange }: {
             </TooltipProvider>
           </ShakeBox>
         </div>
+      </div>
+      {showError ? (
+        <p id={errorId} role="alert" className="whitespace-pre-line text-[12px] leading-5 text-destructive">
+          {hint}
+        </p>
+      ) : null}
       </div>
 
       <div
@@ -362,7 +371,7 @@ export function ReadingSettings({ preferences, onChange }: {
         </div>
       </div>
 
-      <span className="sr-only" id={`${id}-range`} aria-live="polite">{hint}</span>
+      <span className="sr-only" id={rangeId} aria-live="polite">{hint}</span>
     </div>
 
     <div className="reading-typography appearance-reading-preview"

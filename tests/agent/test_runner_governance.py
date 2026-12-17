@@ -1112,7 +1112,7 @@ async def test_recovered_file_read_results_survive_session_replay(tmp_path):
             session, result.messages, skip=1, summary_checkpoint=result.summary_checkpoint,
         )
         manager.save(session)
-        reopened = SessionManager(workspace, sessions_root=sessions_root).get_existing(session.key)
+        reopened = SessionManager(workspace, sessions_root=sessions_root).read_session_snapshot(session.key)
         assert reopened is not None
         reopened.add_message("user", "which files are still pending?")
         replayed = [message for message in reopened.get_history() if message["role"] == "tool"]

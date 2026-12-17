@@ -20,10 +20,10 @@ from nanobot.providers.anthropic_provider import AnthropicProvider
 from nanobot.providers.factory import (
     make_provider,
     provider_signature,
-    resolve_automatic_model_api,
     validate_provider_setup,
 )
 from nanobot.providers.openai_compat_provider import _RESPONSES_FAILURE_THRESHOLD
+from nanobot.providers.routing import resolve_automatic_model_api
 
 
 def _config() -> Config:
