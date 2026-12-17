@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { Maximize2 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -11,6 +11,8 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
 import { MorphCopyIcon, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
+import { onFontsReady } from "@/lib/fonts-ready";
+import { cancelLayout, observeSize, scheduleLayout, type LayoutRead } from "@/lib/layout-batch";
 import { cn } from "@/lib/utils";
 import { useDiagramScope } from "./context";
 import { requestDiagram, type DiagramPalette, type DiagramRequest, type DiagramState } from "./runtime";
@@ -52,38 +54,56 @@ export default function MermaidBlock({ source }: { source: string }) {
     const element = container.current;
     if (!element) return;
     let active = true;
-    let frame = 0;
-    const measure = () => {
-      if (!active) return;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const width = Math.floor(element.clientWidth);
-        if (width <= 0) return;
-        const style = getComputedStyle(element);
-        const next = { width, fonts: { sans: style.fontFamily, mono: getComputedStyle(mono.current!).fontFamily, size: 16 } };
+    let lastMeasuredWidth = -1;
+    const read: LayoutRead = () => {
+      if (!active || !element.isConnected || !mono.current) return null;
+      const width = Math.floor(element.clientWidth);
+      if (width <= 0) return null;
+      lastMeasuredWidth = width;
+      const style = getComputedStyle(element);
+      const fonts = { sans: style.fontFamily, mono: getComputedStyle(mono.current).fontFamily, size: 16 };
+      const nextPalette = readPalette(style);
+      return () => {
+        if (!active) return;
         // The open viewer fits its existing image; defer layout changes until it closes.
-        if (!demand.current.open) setInput((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
-        palette.current = readPalette(style);
-        request.current?.setPalette(palette.current);
-      });
+        if (!demand.current.open) {
+          setInput(prev => prev?.width === width && prev.fonts.sans === fonts.sans
+            && prev.fonts.mono === fonts.mono ? prev : { width, fonts });
+        }
+        palette.current = nextPalette;
+        request.current?.setPalette(nextPalette);
+      };
     };
-    const resize = new ResizeObserver(measure);
-    resize.observe(element);
+    const measure = () => {
+      if (active && (visible.current || demand.current.open)) scheduleLayout(read);
+    };
+    const onResize = (entry?: ResizeObserverEntry) => {
+      const width = entry?.contentBoxSize?.[0]?.inlineSize ?? entry?.contentRect?.width;
+      if (width === undefined || Math.floor(width) !== lastMeasuredWidth) measure();
+    };
     const intersection = new IntersectionObserver(([entry]) => {
+      const wasVisible = visible.current;
       visible.current = entry.isIntersecting;
       updateDemand();
+      if (entry.isIntersecting && !wasVisible) {
+        measure();
+      }
     }, { rootMargin: "200px 0px" });
     intersection.observe(element);
+    const stopResize = observeSize(element, onResize);
     const appearance = new MutationObserver(measure);
     appearance.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
     document.addEventListener("visibilitychange", updateDemand);
-    void document.fonts.ready.then(measure);
+    const stopFonts = onFontsReady(measure);
     measure();
     return () => {
       active = false;
-      resize.disconnect(); intersection.disconnect(); appearance.disconnect();
+      stopResize();
+      intersection.disconnect();
+      appearance.disconnect();
       document.removeEventListener("visibilitychange", updateDemand);
-      cancelAnimationFrame(frame);
+      stopFonts();
+      cancelLayout(read);
     };
   }, [updateDemand, open]);
 
@@ -183,7 +203,7 @@ export default function MermaidBlock({ source }: { source: string }) {
       <span>{t(`diagram.errors.${state.reason}`)}</span>
       {canRetry && <button type="button" className={buttonClass} onClick={() => { setView("diagram"); request.current?.retry(); }}>{t("common.retry")}</button>}
     </div>}
-    <motion.div
+    <m.div
       key={bodyKey}
       initial={motionAllowed ? { opacity: 0, filter: "blur(2px)" } : false}
       animate={{ opacity: 1, filter: "blur(0px)" }}
@@ -201,6 +221,6 @@ export default function MermaidBlock({ source }: { source: string }) {
             <CodeBlock language="mermaid" code={source} chrome="none" highlight={false} />
           )}
         </div>}
-    </motion.div>
+    </m.div>
   </div>;
 }

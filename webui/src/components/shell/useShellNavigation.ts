@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { useRemoteConnections } from "@/components/remote/remote-context";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
@@ -10,17 +10,15 @@ import { transitionSession, type ShellTransitionKind } from "@/components/thread
 import { workbenchTabForPane, type WorkbenchState } from "@/components/workbench/workbench-model";
 import type { useDialogueFeed } from "@/hooks/use-active-dialogues";
 import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
-import { type SearchMessageTarget } from "@/lib/api";
+import type { SearchMessageTarget } from "@/lib/history-search";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 
 let settingsViewLoaded = false;
 const loadSettingsView = () => import("@/components/settings/SettingsView").then((module) => {
   settingsViewLoaded = true;
-  return module;
-});
-export const SettingsView = lazy(async () => {
-  const module = await loadSettingsView();
   return { default: module.SettingsView };
 });
+export const SettingsView = lazyWithPreload(loadSettingsView);
 
 interface NavigationOptions {
   replace?: boolean;
@@ -233,7 +231,7 @@ export function useShellNavigation({
   }, [activeKey, navigate]);
 
   const onSettingsIntent = useCallback(() => {
-    void loadSettingsView();
+    void SettingsView.preload();
   }, []);
 
   const onOpenModelSettings = useCallback(() => {

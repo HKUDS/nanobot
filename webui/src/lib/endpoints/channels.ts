@@ -4,7 +4,7 @@ import type {
 } from "../types";
 import { readEndpoint, type WebUIMutationTransport, mutation, PACKAGE_MUTATION_TIMEOUT_MS } from "./transport";
 
-export const fetchNanobotFeatures = readEndpoint<NanobotFeaturesPayload>("/api/settings/nanobot-features");
+export const fetchNanobotFeatures = /*#__PURE__*/ readEndpoint<NanobotFeaturesPayload>("/api/settings/nanobot-features");
 
 export async function enableNanobotFeature(
   transport: WebUIMutationTransport,
@@ -35,7 +35,7 @@ export async function disableNanobotFeature(
   );
 }
 
-export const fetchPairingRequests = readEndpoint<PairingPayload>("/api/settings/pairing");
+export const fetchPairingRequests = /*#__PURE__*/ readEndpoint<PairingPayload>("/api/settings/pairing");
 
 export async function runPairingAction(
   transport: WebUIMutationTransport,

@@ -55,6 +55,13 @@ _TERMINAL_SCHEDULED = f"""CASE WHEN json_extract(metadata, '$.{SESSION_TYPE_KEY}
     AND json_type(metadata, '$.subagent_task.scheduled')='true'
     AND json_extract(metadata, '$.subagent_task.state') IN ('done','incomplete','error','cancelled','interrupted')
     THEN 1 ELSE 0 END"""
+_ACTIVE_SUBAGENT_FILTER = "json_extract(metadata, '$.subagent_task.state') IN ('queued', 'running')"
+_RECOVERY_JOURNALED_FILTER = (
+    "json_type(metadata, '$.pending_user_turn')='true' "
+    "OR (json_extract(metadata, '$.webui_recovery.status') IN ('resuming', 'awaiting_user', 'failed') "
+    "AND json_type(metadata, '$.webui_recovery.recovery_id')='text')"
+)
+_INCOMPLETE_HISTORY_FILTER = "json_type(record, '$.content.transcript_incomplete')='true'"
 
 
 def _encode(value: object) -> str:
@@ -313,6 +320,18 @@ class SqliteSessionStore:
                     session_key, kind, turn_ordinal, position
                 )"""
             )
+            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_active_subagents ON sessions (
+                updated_at DESC
+            ) WHERE {_ACTIVE_SUBAGENT_FILTER}""")
+            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_recovery_journaled ON sessions (
+                key
+            ) WHERE {_RECOVERY_JOURNALED_FILTER}""")
+            db.execute("""CREATE INDEX IF NOT EXISTS history_turns_uncompleted ON history_turns (
+                session_key
+            ) WHERE completed = 0""")
+            db.execute(f"""CREATE INDEX IF NOT EXISTS history_entries_incomplete ON history_entries (
+                session_key
+            ) WHERE {_INCOMPLETE_HISTORY_FILTER}""")
 
     def _metadata(self, db: sqlite3.Connection, key: str, raw: str) -> dict[str, Any]:
         metadata = _object(raw)
@@ -624,9 +643,25 @@ class SqliteSessionStore:
         takes precedence, including on imported records. The append cursor's
         `completed` flag alone cannot answer either question.
         """
+        pattern = f"{key_prefix}*"
         with self.transaction(write=False) as db:
             rows = db.execute(f"""
-                WITH scan AS (
+                WITH candidates(key) AS (
+                    SELECT key FROM sessions
+                    WHERE key GLOB ? AND ({_RECOVERY_JOURNALED_FILTER})
+                    UNION
+                    SELECT session_key FROM checkpoints WHERE session_key GLOB ?
+                    UNION
+                    SELECT session_key FROM pending_inputs
+                    WHERE session_key GLOB ? AND kind='pending_user_followups'
+                    UNION
+                    SELECT session_key FROM history_turns
+                    WHERE session_key GLOB ? AND completed=0
+                    UNION
+                    SELECT session_key FROM history_entries
+                    WHERE session_key GLOB ? AND {_INCOMPLETE_HISTORY_FILTER}
+                ),
+                scan AS (
                     SELECT s.key, s.updated_at, s.rowid AS tie,
                            json_type(s.metadata, '$.pending_user_turn')='true'
                            OR (json_extract(s.metadata, '$.webui_recovery.status')
@@ -636,10 +671,10 @@ class SqliteSessionStore:
                            OR EXISTS (SELECT 1 FROM pending_inputs WHERE session_key=s.key
                                       AND kind='pending_user_followups') AS journaled,
                            ({sqlite_archive.UNFINISHED_TAIL}) AS unfinished
-                    FROM sessions s WHERE s.key GLOB ?
+                    FROM candidates c JOIN sessions s ON s.key = c.key
                 )
                 SELECT key, unfinished FROM scan WHERE journaled OR unfinished ORDER BY updated_at DESC, tie
-            """, (f"{key_prefix}*",))
+            """, (pattern, pattern, pattern, pattern, pattern))
             return [(key, bool(unfinished)) for key, unfinished in rows]
 
     def read_history_header(self, key: str) -> SessionHistoryPayload | None:
@@ -950,8 +985,8 @@ class SqliteSessionStore:
         """Read all sessions (background or promoted) whose subagent_task is still queued or running."""
         with self.transaction(write=False) as db:
             return [(key, _object(metadata)) for key, metadata in db.execute(
-                """SELECT key, metadata FROM sessions
-                   WHERE json_extract(metadata, '$.subagent_task.state') IN ('queued', 'running')
+                f"""SELECT key, metadata FROM sessions
+                   WHERE {_ACTIVE_SUBAGENT_FILTER}
                    ORDER BY updated_at DESC, rowid""",
             )]
 

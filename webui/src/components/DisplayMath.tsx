@@ -1,5 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
+import { onFontsReady } from "@/lib/fonts-ready";
+import { cancelLayout, observeSize, scheduleLayout } from "@/lib/layout-batch";
 import "./DisplayMath.css";
 
 export const MIN_DISPLAY_MATH_SCALE = 0.72;
@@ -12,54 +14,14 @@ type LayoutState = {
   tagWidth?: string;
 };
 
-const elementListeners = new Map<Element, () => void>();
-const activeListeners = new Set<() => void>();
-let sharedObserver: ResizeObserver | null = null;
-let sharedObserverCtor: typeof ResizeObserver | null = null;
-
-function observeElements(elements: Element[], listener: () => void): () => void {
-  if (!sharedObserver || sharedObserverCtor !== ResizeObserver) {
-    sharedObserverCtor = ResizeObserver;
-    sharedObserver = new ResizeObserver((entries) => {
-      if (!entries) {
-        activeListeners.forEach((callback) => callback());
-        return;
-      }
-      const notified = new Set<() => void>();
-      for (const entry of entries) {
-        const callback = elementListeners.get(entry.target);
-        if (callback) notified.add(callback);
-      }
-      notified.forEach((callback) => callback());
-    });
-  }
-  activeListeners.add(listener);
-  for (const element of elements) {
-    elementListeners.set(element, listener);
-    sharedObserver.observe(element);
-  }
-  return () => {
-    activeListeners.delete(listener);
-    for (const element of elements) {
-      elementListeners.delete(element);
-      sharedObserver?.unobserve?.(element);
-    }
-    if (activeListeners.size === 0) {
-      sharedObserver?.disconnect();
-      sharedObserver = null;
-      sharedObserverCtor = null;
-    }
-  };
-}
-
 export function DisplayMath({ children }: { children: ReactNode }) {
   const frame = useRef<HTMLSpanElement>(null);
   const content = useRef<HTMLSpanElement>(null);
   const [layout, setLayout] = useState<LayoutState>({ scale: 1, height: 0, overflow: false });
-  const update = useCallback(() => {
+  const read = useCallback(() => {
     const frameEl = frame.current;
     const contentEl = content.current;
-    if (!frameEl || !contentEl) return;
+    if (!frameEl || !contentEl) return null;
     const tag = contentEl.querySelector<HTMLElement>(".katex-html > .tag");
     const nextTagPx = tag?.offsetWidth ?? 0;
     const prevTagPx = tag ? (parseFloat(contentEl.style.getPropertyValue("--math-tag-width")) || 0) : 0;
@@ -78,7 +40,7 @@ export function DisplayMath({ children }: { children: ReactNode }) {
     const height = contentHeight * scale;
     const scrollWidth = overflow ? Math.ceil(width * scale) : undefined;
     const tagWidth = tag ? `${nextTagPx}px` : undefined;
-    setLayout((previous) =>
+    return () => setLayout((previous) =>
       previous.scale === scale
         && previous.height === height
         && previous.overflow === overflow
@@ -89,12 +51,12 @@ export function DisplayMath({ children }: { children: ReactNode }) {
     );
   }, []);
   useLayoutEffect(() => {
-    let cancelled = false;
-    const stopObserving = observeElements([frame.current!, content.current!], update);
-    void document.fonts?.ready.then(() => { if (!cancelled) update(); });
-    return () => { cancelled = true; stopObserving(); };
-  }, [update]);
-  useLayoutEffect(update, [children, update]);
+    const update = () => scheduleLayout(read);
+    const stopObserving = observeSize([frame.current!, content.current!], update);
+    const stopFonts = onFontsReady(update);
+    return () => { stopFonts(); stopObserving(); cancelLayout(read); };
+  }, [read]);
+  useLayoutEffect(() => scheduleLayout(read), [children, read]);
   const contentStyle: CSSProperties = {
     transform: layout.overflow
       ? `scale(${layout.scale})`

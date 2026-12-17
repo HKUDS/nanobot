@@ -2,6 +2,7 @@ import { act, cleanup, screen } from "@testing-library/react";
 import { type ReactNode } from "react";
 import { expect, vi } from "vitest";
 
+import { preloadThreadShellSubtrees } from "@/components/thread/ThreadShell";
 import i18n from "@/i18n";
 import { clearStoredComposerDrafts } from "@/lib/composer-draft";
 import type { CanonicalRunSnapshot, StreamError } from "@/lib/nanobot-client";
@@ -179,7 +180,8 @@ export async function resetThreadSubtest() {
   );
 }
 
-export function setupThreadShell() {
+export async function setupThreadShell() {
+  await preloadThreadShellSubtrees();
   clearStoredComposerDrafts();
   vi.stubGlobal(
     "fetch",

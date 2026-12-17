@@ -1021,3 +1021,31 @@ async def test_cancel_by_parent_handles_more_subagents_than_session_queue_capaci
     finally:
         release.set()
         await stop_loop(loop, worker, timeout=10.0)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_subagent_start_burst_does_not_overflow_session_queue(tmp_path: Path) -> None:
+    """80 simultaneous subagent starts must gate SessionState ops instead of raising queue-full errors."""
+    bus = MessageBus()
+    release = asyncio.Event()
+
+    async def handle(_call: dict[str, Any]) -> LLMResponse:
+        await release.wait()
+        return LLMResponse(content="done")
+
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_ScriptedProvider(handle))
+    parent_key = "websocket:parent-80-start"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True})
+    worker = asyncio.create_task(loop.run())
+    try:
+        results = await asyncio.gather(
+            *(loop.subagents.create(f"Burst task {i}", parent_key=parent_key) for i in range(80)),
+            return_exceptions=True,
+        )
+        errors = [item for item in results if isinstance(item, BaseException)]
+        assert errors == []
+        assert len(loop.subagents._active) == 80
+    finally:
+        release.set()
+        await stop_loop(loop, worker, timeout=15.0)

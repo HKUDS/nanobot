@@ -1,5 +1,5 @@
 import { MemoryLruCache } from "./memory-lru-cache";
-import { parseWebuiThreadPayload } from "./api";
+import { parseWebuiThreadPayload } from "./endpoints/history";
 import type { ReloadCache } from "./reload-cache";
 import type { ContextGraph, WebuiThreadPersistedPayload } from "./types";
 

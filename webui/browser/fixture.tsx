@@ -1,6 +1,8 @@
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
+import { LazyMotion, MotionConfig } from "motion/react";
 
+import { loadMotionFeatures } from "@/components/ui/motion-primitives";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { initializeI18n, setAppLanguage } from "@/i18n";
 import { LOCALE_STORAGE_KEY, normalizeLocale } from "@/i18n/config";
@@ -253,4 +255,10 @@ if (fixtureCase === "toast" && parameters.has("lang")) {
 if ((["appearance", "chat-failure", "composer-action", "local-trigger", "long-user-message", "session-transition", "tools-catalog"].includes(fixtureCase ?? "") || historyPreview) && parameters.has("lang")) {
   await setAppLanguage(normalizeLocale(parameters.get("lang")));
 }
-createRoot(document.getElementById("root")!).render(<TooltipProvider>{fixture}</TooltipProvider>);
+createRoot(document.getElementById("root")!).render(
+  <LazyMotion features={loadMotionFeatures}>
+    <MotionConfig reducedMotion="user">
+      <TooltipProvider>{fixture}</TooltipProvider>
+    </MotionConfig>
+  </LazyMotion>,
+);

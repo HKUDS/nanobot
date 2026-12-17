@@ -1,18 +1,27 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { PlugZapLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { groupRemoteProfiles, isCompatibilityError, needsRemoteSetup } from "@/lib/remote-instances";
-import { HostCompatibilityDialog } from "./HostCompatibilityDialog";
 import { LazyRemoteConnectionsPage } from "./LazyRemoteConnectionsPage";
 import { ThemeProvider } from "@/hooks/useTheme";
 import { useHostSessions } from "./useHostSessions";
-import { HostNavigationContext, HostSwitcher, RemoteHostMenu, type HostPicker } from "./HostSwitcher";
+import { HostNavigationContext, type HostPicker } from "./host-navigation";
+import { LazyHostSwitcher, LazyRemoteHostMenu } from "./LazyHostSwitcher";
 import { useSidebarHostBridge } from "./useSidebarHostBridge";
 import { readPairReturn, subscribePairReturn } from "@/lib/remote-pair-return";
 import { RemoteContext, type HostConnectionState } from "./remote-context";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { NOTIFICATION_OPEN_EVENT } from "@/lib/browser-notifications";
+
+const HostCompatibilityDialog = lazyWithPreload(() =>
+  import("./HostCompatibilityDialog").then(({ HostCompatibilityDialog: component }) => ({ default: component })),
+);
+
+export function preloadHostCompatibilityDialog(): Promise<void> {
+  return HostCompatibilityDialog.preload();
+}
 
 /** Keep host views alive; navigation belongs in each view's sidebar, not a second header. */
 export function RemoteInstances({ children }: { children: ReactNode }) {
@@ -21,6 +30,8 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
   const [managing, setManaging] = useState(false);
   const [switchFailure, setSwitchFailure] = useState<{ id: string; attempt: number } | null>(null);
   const [versionOpen, setVersionOpen] = useState(false);
+  const [versionMounted, setVersionMounted] = useState(false);
+  if (versionOpen && !versionMounted) setVersionMounted(true);
   const managementOpen = useRef(false);
   const managementConnect = useRef(false);
   const legacyFooter = useRef<HTMLDivElement>(null);
@@ -205,11 +216,15 @@ export function RemoteInstances({ children }: { children: ReactNode }) {
         {/* Older remote bundles cannot host the control. Keep an explicit exit
             in a compact bottom strip, never cover their sidebar controls. */}
         {!managing && selected && (!bridge.readyIds.includes(selected.id) || offline) && <div ref={legacyFooter} data-testid="legacy-host-footer" className="flex shrink-0 items-center border-t border-border/50 bg-sidebar px-2.5 py-1">
-          <div className="flex w-52 min-w-0"><HostSwitcher /></div>
+          <div className="flex w-52 min-w-0"><LazyHostSwitcher /></div>
         </div>}
-        <RemoteHostMenu picker={picker} anchor={bridge.anchor} onClose={bridge.close} />
-        <HostCompatibilityDialog profile={versionOpen ? directory?.profiles.find((profile) => profile.id === selected?.id) : undefined}
-          clientVersion={directory?.client_version} onClose={() => setVersionOpen(false)} />
+        <LazyRemoteHostMenu picker={picker} anchor={bridge.anchor} onClose={bridge.close} />
+        {versionMounted ? (
+          <Suspense fallback={null}>
+            <HostCompatibilityDialog profile={versionOpen ? directory?.profiles.find((profile) => profile.id === selected?.id) : undefined}
+              clientVersion={directory?.client_version} onClose={() => setVersionOpen(false)} />
+          </Suspense>
+        ) : null}
       </div>
     </HostNavigationContext.Provider>
   </RemoteContext.Provider>;

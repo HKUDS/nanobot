@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useEffect, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GatewayOfflineBanner } from "@/components/GatewayOfflineBanner";
-import { ThreadShell } from "@/components/thread/ThreadShell";
+import { preloadThreadShellSubtrees, ThreadShell } from "@/components/thread/ThreadShell";
 import { ToastProvider } from "@/components/ui/toast";
 import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
@@ -105,6 +105,7 @@ function resetScenario() {
   vi.clearAllTimers();
 }
 
+beforeAll(async () => { await preloadThreadShellSubtrees(); });
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 

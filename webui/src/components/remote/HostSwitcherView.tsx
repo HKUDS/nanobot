@@ -1,7 +1,7 @@
 import { SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import {
   Check,
   ChevronUp,
@@ -148,14 +148,14 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
       <Laptop className="h-4 w-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1"><span className="block"><SearchMark text={t("remote.local")} query={needle} /></span><span className="block truncate text-xs text-muted-foreground"><SearchMark text={picker.localName} query={needle} /></span></span>
       {!picker.currentId && (allowed ? (
-        <motion.span
+        <m.span
           initial={{ scale: 0.55, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={MOTION_SPRINGS.bouncy}
           className="inline-flex shrink-0"
         >
           <Check className="h-4 w-4 shrink-0" />
-        </motion.span>
+        </m.span>
       ) : (
         <Check className="h-4 w-4 shrink-0" />
       ))}
@@ -166,14 +166,14 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
       <span className="min-w-0 flex-1"><span className="block truncate"><SearchMark text={profile.name} query={needle} /></span><span className="block truncate text-xs text-muted-foreground"><SearchMark text={profile.host} query={needle} /></span></span>
       <span id={`host-state-${profile.id}`}><HostConnectionStatus state={profile.state} compact /></span>
       {picker.currentId === profile.id && (allowed ? (
-        <motion.span
+        <m.span
           initial={{ scale: 0.55, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={MOTION_SPRINGS.bouncy}
           className="inline-flex shrink-0"
         >
           <Check aria-label={t("remote.current")} className="h-4 w-4 shrink-0" />
-        </motion.span>
+        </m.span>
       ) : (
         <Check aria-label={t("remote.current")} className="h-4 w-4 shrink-0" />
       ))}
@@ -314,7 +314,7 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
       {allowed ? (
         <AnimatePresence initial={false}>
           {failed || currentStatus === "reconnecting" ? (
-            <motion.span
+            <m.span
               key={failed ? "offline" : "reconnecting"}
               aria-hidden="true"
               data-host-connection-indicator
@@ -330,7 +330,7 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
               )}
             >
               {failed ? t("remote.offline") : t("connection.reconnecting")}
-            </motion.span>
+            </m.span>
           ) : null}
         </AnimatePresence>
       ) : failed || currentStatus === "reconnecting" ? (

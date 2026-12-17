@@ -1,5 +1,5 @@
 import { useId, useRef, type RefObject } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { Check, RefreshCw, Server } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Scrollbar } from "@/components/ui/scrollbar";
@@ -82,14 +82,14 @@ export function SSHHostPickerView({ disabled, value, imported, suggestions = tru
             onClick={() => { onChange(host.host); inputRef.current?.focus(); }}>
             <Server className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{host.host}</span>
             {value === host.host && (allowed ? (
-              <motion.span
+              <m.span
                 initial={{ scale: 0.55, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={MOTION_SPRINGS.bouncy}
                 className="inline-flex shrink-0"
               >
                 <Check className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              </motion.span>
+              </m.span>
             ) : (
               <Check className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             ))}

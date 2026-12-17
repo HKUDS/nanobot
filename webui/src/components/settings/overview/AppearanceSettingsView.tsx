@@ -1,5 +1,5 @@
 import { useId, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { LayoutGroup, motion } from "motion/react";
+import { LayoutGroup, m } from "motion/react";
 import { Check, Monitor, Moon, Sun } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -108,14 +108,14 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
                   </span>
                   <span className="appearance-theme-label text-ui-label">
                     <span className="flex min-w-0 items-center gap-1.5"><Icon className="h-3.5 w-3.5 shrink-0" aria-hidden /><span>{label}</span></span>
-                    <motion.span
+                    <m.span
                       className="inline-flex shrink-0"
                       initial={false}
                       animate={motionAllowed ? { scale: active ? 1 : 0.55 } : undefined}
                       transition={MOTION_SPRINGS.bouncy}
                     >
                       <Check className="appearance-theme-check h-3.5 w-3.5 shrink-0" aria-hidden />
-                    </motion.span>
+                    </m.span>
                   </span>
                 </span>
               </label>;

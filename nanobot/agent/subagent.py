@@ -136,6 +136,7 @@ class SubagentService:
     """
 
     MAX_ACTIVE = 128
+    ADMIT_CONCURRENCY = 8
     CANCEL_WAIT_SECONDS = 5.0
     CANCEL_BATCH_SIZE = 8
 
@@ -167,6 +168,8 @@ class SubagentService:
             else AgentDefaults().max_concurrent_subagents
         )
         self._run_slots = asyncio.Semaphore(self.max_concurrent_subagents)
+        self._admit_slots = asyncio.Semaphore(self.ADMIT_CONCURRENCY)
+        self._settle_slots = asyncio.Semaphore(self.ADMIT_CONCURRENCY)
         self._active: dict[str, _ActiveChild] = {}
         self._cancelling_parents: dict[str, int] = {}
         self._admitting = 0
@@ -339,102 +342,105 @@ class SubagentService:
 
         self._admitting += 1
         try:
-            parent_header = await self.sessions.state.read_header(parent_key)
-            if parent_header is not None and not self.sessions.types.public_history(parent_header.metadata):
-                raise SubagentControlError("you cannot create subagents")
+            async with self._admit_slots:
+                if self._closed:
+                    raise SubagentControlError("subagent service is closed")
+                parent_header = await self.sessions.state.read_header(parent_key)
+                if parent_header is not None and not self.sessions.types.public_history(parent_header.metadata):
+                    raise SubagentControlError("you cannot create subagents")
 
-            task_id = str(uuid.uuid4())
-            key = self.child_key(task_id, parent_key)
-            now = time.time()
+                task_id = str(uuid.uuid4())
+                key = self.child_key(task_id, parent_key)
+                now = time.time()
 
-            metadata: dict[str, Any] = {
-                SESSION_TYPE_KEY: SUBAGENT.name,
-                SUBAGENT_METADATA_KEY: {
-                    "task_id": task_id,
-                    "task_description": task[:4000],
-                    "state": "queued",
-                    "revision": 1,
-                    "origin_turn_id": origin_turn_id,
-                    "origin_message_id": origin_message_id,
-                    "created_at": now,
-                    "completed_at": None,
-                    "result": None,
-                    "stop_reason": None,
-                    "error": None,
-                },
-            }
-            if self._is_webui_key(parent_key):
-                metadata["webui"] = True
-            if check_route is not None:
-                if parent_header is None:
-                    raise SubagentControlError("scheduled task requires an existing session")
-                metadata[SUBAGENT_METADATA_KEY]["scheduled"] = True
-                metadata["title"] = _preview_title(title or task)
-                parent_generation = parent_header.generation
-                if WORKSPACE_SCOPE_METADATA_KEY in parent_header.metadata:
-                    metadata[WORKSPACE_SCOPE_METADATA_KEY] = parent_header.metadata[WORKSPACE_SCOPE_METADATA_KEY]
-            if workspace_scope is not None:
-                metadata[WORKSPACE_SCOPE_METADATA_KEY] = workspace_scope.metadata()
+                metadata: dict[str, Any] = {
+                    SESSION_TYPE_KEY: SUBAGENT.name,
+                    SUBAGENT_METADATA_KEY: {
+                        "task_id": task_id,
+                        "task_description": task[:4000],
+                        "state": "queued",
+                        "revision": 1,
+                        "origin_turn_id": origin_turn_id,
+                        "origin_message_id": origin_message_id,
+                        "created_at": now,
+                        "completed_at": None,
+                        "result": None,
+                        "stop_reason": None,
+                        "error": None,
+                    },
+                }
+                if self._is_webui_key(parent_key):
+                    metadata["webui"] = True
+                if check_route is not None:
+                    if parent_header is None:
+                        raise SubagentControlError("scheduled task requires an existing session")
+                    metadata[SUBAGENT_METADATA_KEY]["scheduled"] = True
+                    metadata["title"] = _preview_title(title or task)
+                    parent_generation = parent_header.generation
+                    if WORKSPACE_SCOPE_METADATA_KEY in parent_header.metadata:
+                        metadata[WORKSPACE_SCOPE_METADATA_KEY] = parent_header.metadata[WORKSPACE_SCOPE_METADATA_KEY]
+                if workspace_scope is not None:
+                    metadata[WORKSPACE_SCOPE_METADATA_KEY] = workspace_scope.metadata()
 
-            if model_preset is not None:
-                clean_preset = model_preset.strip()
-                if not clean_preset:
-                    raise SubagentControlError("model_preset must be a non-empty string")
-                if self._resolve_preset is None:
-                    raise SubagentControlError("model presets are not available")
+                if model_preset is not None:
+                    clean_preset = model_preset.strip()
+                    if not clean_preset:
+                        raise SubagentControlError("model_preset must be a non-empty string")
+                    if self._resolve_preset is None:
+                        raise SubagentControlError("model presets are not available")
+                    try:
+                        normalized_preset = self._resolve_preset(clean_preset)
+                    except (KeyError, ValueError) as exc:
+                        detail = str(exc.args[0]) if exc.args else str(exc)
+                        raise SubagentControlError(detail) from exc
+                    metadata.update(SessionModelPreset(base_preset=normalized_preset).metadata_update())
+                elif parent_header is not None:
+                    for model_key in SESSION_MODEL_KEYS:
+                        if model_key in parent_header.metadata:
+                            metadata[model_key] = parent_header.metadata[model_key]
+
                 try:
-                    normalized_preset = self._resolve_preset(clean_preset)
-                except (KeyError, ValueError) as exc:
-                    detail = str(exc.args[0]) if exc.args else str(exc)
-                    raise SubagentControlError(detail) from exc
-                metadata.update(SessionModelPreset(base_preset=normalized_preset).metadata_update())
-            elif parent_header is not None:
-                for model_key in SESSION_MODEL_KEYS:
-                    if model_key in parent_header.metadata:
-                        metadata[model_key] = parent_header.metadata[model_key]
+                    admission = asyncio.create_task(self.sessions.state.create_child(
+                        parent_key,
+                        key,
+                        metadata=metadata,
+                        content=None,
+                        policy=session_policy or SessionPolicy(),
+                        expected_parent_generation=parent_generation,
+                    ))
+                    try:
+                        child = await shield_and_drain(admission)
+                    except asyncio.CancelledError:
+                        if not admission.cancelled() and admission.exception() is None:
+                            created = admission.result()
+                            await shield_and_drain(self.sessions.state.delete(
+                                created.key, expected_generation=created.generation,
+                            ))
+                        raise
+                except SessionConflictError as exc:
+                    raise SubagentControlError(str(exc)) from exc
 
-            try:
-                admission = asyncio.create_task(self.sessions.state.create_child(
-                    parent_key,
-                    key,
-                    metadata=metadata,
-                    content=None,
-                    policy=session_policy or SessionPolicy(),
-                    expected_parent_generation=parent_generation,
-                ))
-                try:
-                    child = await shield_and_drain(admission)
-                except asyncio.CancelledError:
-                    if not admission.cancelled() and admission.exception() is None:
-                        created = admission.result()
-                        await shield_and_drain(self.sessions.state.delete(
-                            created.key, expected_generation=created.generation,
-                        ))
-                    raise
-            except SessionConflictError as exc:
-                raise SubagentControlError(str(exc)) from exc
+                if self._closed:
+                    await self.sessions.state.delete(child.key, expected_generation=child.generation)
+                    raise SubagentControlError("subagent service is closed")
 
-            if self._closed:
-                await self.sessions.state.delete(child.key, expected_generation=child.generation)
-                raise SubagentControlError("subagent service is closed")
-
-            loop = asyncio.get_running_loop()
-            entry = _ActiveChild(
-                task_id=task_id,
-                session_key=child.key,
-                session_generation=child.generation,
-                parent_key=parent_key,
-                parent_generation=parent_generation,
-                task_text=task,
-                prompt=prompt or task,
-                workspace_scope=workspace_scope,
-                suppress_notice=suppress_notice,
-                turn_future=loop.create_future(),
-                origin_message_id=origin_message_id,
-                log_content=child.policy.log_content,
-                check_route=check_route,
-            )
-            self._active[task_id] = entry
+                loop = asyncio.get_running_loop()
+                entry = _ActiveChild(
+                    task_id=task_id,
+                    session_key=child.key,
+                    session_generation=child.generation,
+                    parent_key=parent_key,
+                    parent_generation=parent_generation,
+                    task_text=task,
+                    prompt=prompt or task,
+                    workspace_scope=workspace_scope,
+                    suppress_notice=suppress_notice,
+                    turn_future=loop.create_future(),
+                    origin_message_id=origin_message_id,
+                    log_content=child.policy.log_content,
+                    check_route=check_route,
+                )
+                self._active[task_id] = entry
         finally:
             self._admitting -= 1
 
@@ -600,7 +606,8 @@ class SubagentService:
             stop_reason = outcome.stop_reason
             err = None
 
-        header = await self.sessions.state.read_header(entry.session_key)
+        async with self._settle_slots:
+            header = await self.sessions.state.read_header(entry.session_key)
         is_promoted = entry.promoted or (
             header is not None and self.sessions.types.public_history(header.metadata)
         )
@@ -614,16 +621,17 @@ class SubagentService:
         settled: SubagentRecord | None = None
         if header is not None and header.generation == entry.session_generation:
             preview = result_text[:2000] if state in {"done", "incomplete"} else None
-            settled = await self._update_task_fields(
-                entry.session_key,
-                {
-                    "state": state,
-                    "completed_at": time.time(),
-                    "result": preview,
-                    "stop_reason": stop_reason,
-                    "error": err,
-                },
-            )
+            async with self._settle_slots:
+                settled = await self._update_task_fields(
+                    entry.session_key,
+                    {
+                        "state": state,
+                        "completed_at": time.time(),
+                        "result": preview,
+                        "stop_reason": stop_reason,
+                        "error": err,
+                    },
+                )
             await self._notify_parent_ui(entry.parent_key)
 
         still_background = (
@@ -675,7 +683,8 @@ class SubagentService:
     ) -> None:
         if entry.promoted:
             return
-        parent = await self.sessions.state.read_header(entry.parent_key)
+        async with self._settle_slots:
+            parent = await self.sessions.state.read_header(entry.parent_key)
         if parent is None:
             return
         if entry.parent_generation is not None and parent.generation != entry.parent_generation:

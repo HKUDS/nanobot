@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { ChevronLeft, ChevronRight, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -39,7 +39,7 @@ function LightboxSlideStage({
   }
   const shift = direction >= 0 ? 24 : -24;
   return (
-    <motion.div
+    <m.div
       key={slideKey}
       initial={{ opacity: 0, x: shift, filter: "blur(2px)" }}
       animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
@@ -48,7 +48,7 @@ function LightboxSlideStage({
       onClick={handleStageClick}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }
 

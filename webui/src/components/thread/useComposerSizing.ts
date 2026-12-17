@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import type { TFunction } from "i18next";
 
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
+import { onFontsReady } from "@/lib/fonts-ready";
 import type { WorkspaceScopePayload } from "@/lib/types";
 
 const COMPACT_CONTROLS_WIDTH_PX = 512;
@@ -94,10 +95,9 @@ export function useComposerSizing(
     observer?.observe(input);
     observer?.observe(text);
     window.addEventListener("resize", measure);
-    let active = true;
-    void document.fonts?.ready.then(() => { if (active) measure(); });
+    const stopFonts = onFontsReady(measure);
     return () => {
-      active = false;
+      stopFonts();
       observer?.disconnect();
       window.removeEventListener("resize", measure);
     };
