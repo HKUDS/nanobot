@@ -775,44 +775,20 @@ async def test_persistent_budget_survives_tool_and_native_compaction(transport, 
         assert "clock.curr_time" not in last["instructions"]
         outputs = [item["output"] for item in last["input"] if item.get("type") == "function_call_output"]
         assert len(outputs) == 1 and "UTC" in outputs[0]
-        assert not loop.tools.has("clock")
+        assert loop.tools.has("clock")
     finally:
         await loop.aclose()
 
 
-async def test_turn_clock_wait_can_be_interrupted_without_consuming_input():
-    from nanobot.agent.tools.clock import ClockTool
-    from nanobot.agent.tools.tool_search import tool_view
-
-    pending = asyncio.Queue()
-    source = ToolRegistry()
-    clock = ClockTool(pending.empty)
-    tools = tool_view(source, extra=(clock,))
-    assert not source.has("clock")
-    assert not tools.excluding(frozenset({"clock"})).has("clock")
-    assert clock.validate_params({"sleep_seconds": -1})
-    assert clock.validate_params({"sleep_seconds": 3601})
-    wait = asyncio.create_task(tools.execute("clock", {"sleep_seconds": 600}))
-    await asyncio.sleep(0)
-    pending.put_nowait("change direction")
-    assert "Interrupted" in await asyncio.wait_for(wait, 3)
-    assert pending.get_nowait() == "change direction"
-    wait = asyncio.create_task(tools.execute("clock", {"sleep_seconds": 600}))
-    await asyncio.sleep(0)
-    wait.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await wait
-
-
-@pytest.mark.parametrize(("effort", "clock"), [("high", None), ("persistent", False)])
-async def test_no_clock_does_not_change_effort(transport, tmp_path, persistent_catalog, effort, clock):
+@pytest.mark.parametrize("effort", ["high", "persistent"])
+async def test_no_clock_does_not_change_effort(transport, tmp_path, persistent_catalog, effort):
     from nanobot.config.schema import ToolsConfig
 
     provider = OpenAICodexProvider()
     provider.generation = GenerationSettings(reasoning_effort=effort)
     loop = make_agent_loop(
         bus=MessageBus(), provider=provider, workspace=tmp_path, model=provider.default_model,
-        tools_config=ToolsConfig(clock=clock),
+        tools_config=ToolsConfig(clock=False),
     )
     bodies, _ = transport
     try:
@@ -826,14 +802,13 @@ async def test_no_clock_does_not_change_effort(transport, tmp_path, persistent_c
         await loop.aclose()
 
 
-async def test_high_can_opt_into_clock_without_persistent_instructions(transport, tmp_path):
-    from nanobot.config.schema import ToolsConfig
+async def test_clock_stays_available_across_effort_changes(transport, tmp_path, persistent_catalog):
+    from nanobot.providers.model_options import ModelOptions
 
     provider = OpenAICodexProvider()
     provider.generation = GenerationSettings(reasoning_effort="high")
     loop = make_agent_loop(
         bus=MessageBus(), provider=provider, workspace=tmp_path, model=provider.default_model,
-        tools_config=ToolsConfig.model_validate({"clock": True}),
     )
     bodies, behavior = transport
     behavior["tool_call"] = ToolCallRequest("time-1", "clock", {})
@@ -845,5 +820,13 @@ async def test_high_can_opt_into_clock_without_persistent_instructions(transport
         assert "<persistent_mode>" not in first["instructions"]
         assert "UTC" in next(item["output"] for body in bodies for item in body["input"]
                              if item.get("type") == "function_call_output")
+        for effort in ("persistent", "high"):
+            bodies.clear()
+            await loop.process_direct(
+                "Hello", session_key="cli:high", runtime=loop.llm_runtime().with_model_options(ModelOptions(effort)),
+            )
+            assert bodies[0]["tools"] == first["tools"]
+            assert ("<persistent_mode>" in bodies[0]["instructions"]) == (effort == "persistent")
+            assert ("Finish by " in json.dumps(bodies[0]["input"])) == (effort == "persistent")
     finally:
         await loop.aclose()

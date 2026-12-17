@@ -1779,7 +1779,7 @@ When ripgrep (`rg`) is installed, nanobot automatically uses it in place of the 
 
 ## Clock
 
-By default, Codex Persistent gives the main agent a UTC clock and lets it wait for up to an hour per call. Set `tools.clock` to `true` to offer the same tool in other modes, or `false` to disable it. A new message or `/stop` can interrupt a wait. Keep nanobot running while it waits. This setting does not start a goal or change reasoning effort.
+The main agent can check UTC and wait for up to an hour per call in any model mode. A new message or `/stop` can interrupt a wait. Keep nanobot running while it waits. Set `tools.clock` to `false` to disable the tool without changing Codex Persistent time reminders or deadlines.
 
 ## Web Tools
 

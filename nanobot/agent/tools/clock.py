@@ -1,20 +1,19 @@
-"""A turn-local clock and cancellable wait. Never consumes the session inbox."""
+"""Read UTC or wait without consuming the session inbox."""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from datetime import datetime, timezone
 from typing import Any
 
 from nanobot.agent.tools.base import Tool
-from nanobot.providers.codex_persistent import timestamp, utc_now
+from nanobot.agent.tools.context import ToolContext, current_request_context
 
 
 class ClockTool(Tool):
-    _plugin_discoverable = False
-
-    def __init__(self, inbox_empty: Callable[[], bool] | None = None) -> None:
-        self.inbox_empty = inbox_empty
+    @classmethod
+    def enabled(cls, ctx: ToolContext) -> bool:
+        return ctx.config.clock
 
     @property
     def name(self) -> str:
@@ -36,13 +35,14 @@ class ClockTool(Tool):
         }
 
     async def execute(self, **kwargs: Any) -> str:
+        ctx = current_request_context()
+        inbox_empty = ctx.inbox_empty if ctx else None
         loop = asyncio.get_running_loop()
         end = loop.time() + kwargs.get("sleep_seconds", 0)
+        prefix = ""
         while (remaining := end - loop.time()) > 0:
-            if self.inbox_empty is None:
-                await asyncio.sleep(remaining)
+            if inbox_empty is not None and not inbox_empty():
+                prefix = "Interrupted by pending input at "
                 break
-            if not self.inbox_empty():
-                return f"Interrupted by pending input at {timestamp(utc_now())}"
-            await asyncio.sleep(min(remaining, 1))
-        return timestamp(utc_now())
+            await asyncio.sleep(min(remaining, 1) if inbox_empty is not None else remaining)
+        return prefix + datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")

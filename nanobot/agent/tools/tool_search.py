@@ -20,13 +20,11 @@ _PAGE = 5
 DISCOVERY_TOOLS = frozenset({"tool_search", "call_tool"})
 
 
-def tool_view(
-    registry: ToolRegistry, *, disabled: frozenset[str] = frozenset(), extra: tuple[Tool, ...] = (),
-) -> ToolRegistry:
+def tool_view(registry: ToolRegistry, *, disabled: frozenset[str] = frozenset()) -> ToolRegistry:
     """Keep permitted direct tools visible and scope the MCP catalog to this run."""
     source = registry.excluding(disabled) if disabled else registry
-    if extra or any(isinstance(source.get(name), MCPTool) for name in source.tool_names):
-        return _RunTools(source, extra)
+    if any(isinstance(source.get(name), MCPTool) for name in source.tool_names):
+        return _RunTools(source)
     return source
 
 
@@ -100,10 +98,9 @@ class _CallTool(Tool):
 
 
 class _RunTools(ToolRegistry):
-    def __init__(self, source: ToolRegistry, extra: tuple[Tool, ...]) -> None:
+    def __init__(self, source: ToolRegistry) -> None:
         super().__init__()
         self._source = source
-        self._extra = extra
         self._snapshot: list[dict[str, Any]] | None = None
         self.disabled_names = source.disabled_names
         self._index: ToolSearchIndex | None = None
@@ -129,10 +126,6 @@ class _RunTools(ToolRegistry):
             elif tool is not None:
                 direct[name] = tool
         visible = [schema for schema in snapshot if self._schema_name(schema) in direct]
-        for tool in self._extra:
-            if tool.name not in self.disabled_names and not self._source.has(tool.name):
-                direct[tool.name] = tool
-                visible.append(tool.to_schema())
         if deferred and self.bridge_allowed():
             for gateway in self._gateways:
                 direct[gateway.name] = gateway
@@ -175,7 +168,7 @@ class _RunTools(ToolRegistry):
 
     def excluding(self, disabled: frozenset[str]) -> ToolRegistry:
         # A new restriction must filter searches and dispatch, not just the visible gateway names.
-        return tool_view(self._source, disabled=disabled, extra=self._extra) if disabled - self.disabled_names else self
+        return tool_view(self._source, disabled=disabled) if disabled - self.disabled_names else self
 
     def server_directory(self) -> tuple[MCPServerInfo, ...]:
         self._refresh()
