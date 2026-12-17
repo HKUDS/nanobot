@@ -1715,36 +1715,29 @@ function TrajectoryFileEditRow({
   const { directory, name } = splitFilePath(edit.path);
   const action = fileEditAction(edit, t);
 
-  const fileLabel = (
-    <span
-      data-testid={edit.path ? "activity-file-reference" : undefined}
-      className="block min-w-0 truncate text-[12px] font-normal leading-5"
-    >
-      {edit.pending && !edit.path ? (
-        <span className="text-muted-foreground">{t("message.fileEditPreparing")}</span>
-      ) : (
-        <>
-          {directory ? (
-            <span
-              className={cn(
-                "text-muted-foreground/70 transition-colors duration-150",
-                (available || (onOpenFilePreview && edit.path)) && "group-hover/file-commit:text-muted-foreground",
-              )}
-            >
-              {directory}
-            </span>
-          ) : null}
-          <span
-            className={cn(
-              "text-foreground/85 transition-colors duration-150",
-              (available || (onOpenFilePreview && edit.path)) && "group-hover/file-commit:text-foreground",
-            )}
-          >
-            {name}
-          </span>
-        </>
-      )}
-    </span>
+  const fileLabelText = edit.pending && !edit.path ? (
+    <span className="text-muted-foreground">{t("message.fileEditPreparing")}</span>
+  ) : (
+    <>
+      {directory ? (
+        <span
+          className={cn(
+            "text-muted-foreground/70 transition-colors duration-150",
+            (available || (onOpenFilePreview && edit.path)) && "group-hover/file-commit:text-muted-foreground",
+          )}
+        >
+          {directory}
+        </span>
+      ) : null}
+      <span
+        className={cn(
+          "text-foreground/85 transition-colors duration-150",
+          (available || (onOpenFilePreview && edit.path)) && "group-hover/file-commit:text-foreground",
+        )}
+      >
+        {name}
+      </span>
+    </>
   );
 
   return (
@@ -1779,19 +1772,28 @@ function TrajectoryFileEditRow({
               onClick={toggle}
               className="min-w-0 flex-1 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {fileLabel}
+              <span
+                data-testid={edit.path ? "activity-file-reference" : undefined}
+                className="block min-w-0 truncate text-[12px] font-normal leading-5"
+              >
+                {fileLabelText}
+              </span>
             </button>
           ) : onOpenFilePreview && edit.path ? (
             <button
               type="button"
+              data-testid="activity-file-reference"
               onClick={() => onOpenFilePreview(path)}
-              className="min-w-0 flex-1 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-w-0 flex-1 cursor-pointer truncate rounded-sm text-left text-[12px] font-normal leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {fileLabel}
+              {fileLabelText}
             </button>
           ) : (
-            <span className="min-w-0 flex-1">
-              {fileLabel}
+            <span
+              data-testid={edit.path ? "activity-file-reference" : undefined}
+              className="min-w-0 flex-1 truncate text-[12px] font-normal leading-5"
+            >
+              {fileLabelText}
             </span>
           )}
         </HoverHint>
