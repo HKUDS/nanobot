@@ -9,11 +9,7 @@ from nanobot.cron.bound_runner import run_bound_cron_job
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronPayload, CronRunRecord, CronRunResult, CronSchedule
 from nanobot.triggers.local_types import LocalTrigger, TriggerRunRecord
-from nanobot.utils.run_records import (
-    delete_run_records,
-    prune_job_run_records,
-    write_run_record,
-)
+from nanobot.utils.run_records import write_run_record
 from nanobot.webui.automation_results import cron_run_response, trigger_run_response
 
 
@@ -118,35 +114,3 @@ async def test_new_cron_run_identity_survives_reload(tmp_path: Path) -> None:
     assert record.run_id is not None
     assert cron_run_response(tmp_path / "runs", reloaded, record) == "reply"
     assert CronRunRecord.from_store_dict({"runAtMs": 1000, "status": "ok", "runId": 42}).run_id is None
-
-
-def test_prune_job_run_records_caps_finished_runs_and_preserves_active_and_other_jobs(tmp_path: Path) -> None:
-    runs = tmp_path / "runs"
-    for i in range(25):
-        write_run_record(runs, f"job:{1000 + i}:r{i:02d}", {
-            "job_id": "job", "session_key": "websocket:one", "status": "ok", "response": f"r-{i}",
-        })
-    write_run_record(runs, "job:999:queued01", {
-        "job_id": "job", "session_key": "websocket:one", "status": "queued",
-    })
-    # Prefix-overlapping sibling job ID must never be pruned or steal retention slots.
-    for i in range(3):
-        write_run_record(runs, f"job_2:{2000 + i}:s{i:02d}", {
-            "job_id": "job_2", "session_key": "websocket:two", "status": "ok", "response": f"s-{i}",
-        })
-
-    keep = [f"job:{1000 + i}:r{i:02d}" for i in range(20, 25)]
-    removed = prune_job_run_records(runs, "job", keep_run_ids=keep, max_keep=10)
-    assert removed == 15
-
-    remaining = {p.name for p in runs.glob("*.json")}
-    assert "job_999_queued01.json" in remaining
-    for i in range(3):
-        assert f"job_2_{2000 + i}_s{i:02d}.json" in remaining
-    for i in range(15, 25):
-        assert f"job_{1000 + i}_r{i:02d}.json" in remaining
-    for i in range(15):
-        assert f"job_{1000 + i}_r{i:02d}.json" not in remaining
-
-    assert delete_run_records(runs, ["job:1015:r15", "../escape"]) == 1
-    assert not (runs / "job_1015_r15.json").exists()

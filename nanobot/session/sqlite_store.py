@@ -50,7 +50,6 @@ _CHILD_HEADERS = "SELECT key, created_at, updated_at, metadata FROM sessions IND
 _HAS_PARENT = f"json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'"
 _CHILD_OF = f"{_SUBAGENT_PARENT}=? AND {_HAS_PARENT}"
 _SCHEDULED_HISTORY_LIMIT = 20
-SCHEDULED_HISTORY_LIMIT = _SCHEDULED_HISTORY_LIMIT
 _TASK_CREATED = "json_extract(metadata, '$.subagent_task.created_at')"
 _TERMINAL_SCHEDULED = f"""CASE WHEN json_extract(metadata, '$.{SESSION_TYPE_KEY}')='subagent'
     AND json_type(metadata, '$.subagent_task.scheduled')='true'
@@ -990,48 +989,6 @@ class SqliteSessionStore:
                    WHERE {_ACTIVE_SUBAGENT_FILTER}
                    ORDER BY updated_at DESC, rowid""",
             )]
-
-    def prunable_scheduled_subagent_keys(
-        self, parent_key: str, *, keep: int = _SCHEDULED_HISTORY_LIMIT,
-    ) -> list[str]:
-        """Return oldest unpromoted terminal scheduled subagent keys exceeding *keep*."""
-        with self.transaction(write=False) as db:
-            return [row[0] for row in db.execute(
-                f"""SELECT key FROM sessions INDEXED BY sessions_child_listing
-                    WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=1
-                    ORDER BY {_TASK_CREATED} DESC, rowid DESC
-                    LIMIT -1 OFFSET ?""",
-                (parent_key, max(0, keep)),
-            )]
-
-    def prune_scheduled_subagents(
-        self,
-        parent_key: str,
-        *,
-        keep: int = _SCHEDULED_HISTORY_LIMIT,
-        candidate_keys: Sequence[str] | None = None,
-    ) -> list[str]:
-        """Delete oldest unpromoted terminal scheduled subagents for *parent_key* beyond *keep*.
-
-        When *candidate_keys* is provided, only keys that are both still prunable beyond
-        *keep* and present in *candidate_keys* are deleted so callers holding per-key
-        barriers never delete a key outside their locked scope.
-        """
-        allowed = set(candidate_keys) if candidate_keys is not None else None
-        if allowed is not None and not allowed:
-            return []
-        with self.transaction() as db:
-            prunable = [row[0] for row in db.execute(
-                f"""SELECT key FROM sessions INDEXED BY sessions_child_listing
-                    WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=1
-                    ORDER BY {_TASK_CREATED} DESC, rowid DESC
-                    LIMIT -1 OFFSET ?""",
-                (parent_key, max(0, keep)),
-            )]
-            removed = [key for key in prunable if allowed is None or key in allowed]
-            for key in removed:
-                self.delete(key)
-            return removed
 
     def _read_headers(self, query: str, params: tuple[str, ...]) -> list[SessionMetadataPayload]:
         with self.transaction(write=False) as db:

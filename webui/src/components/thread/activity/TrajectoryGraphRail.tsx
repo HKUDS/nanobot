@@ -221,6 +221,7 @@ export function TrajectoryGraphRail({
       {bottomY > topY ? (
         <GrowingPath
           d={`M ${x0} ${topY} L ${x0} ${bottomY}`}
+          span={bottomY - topY}
           growthKey={`trunk:${frontierKey}`}
           delayMs={0}
           durationMs={isInitialPaint ? initialSweepMs : undefined}
@@ -277,6 +278,7 @@ export function TrajectoryGraphRail({
             <GrowingPath
               key={edge.id}
               d={syncPath}
+              span={Math.hypot(xB - x0, ySync - syncStartY)}
               growthKey="sync"
               delayMs={!shouldAnimate ? 0 : isInitialPaint ? initialDelayForRow(edge.fromRow) : 20}
               durationMs={340}
@@ -340,6 +342,9 @@ export function TrajectoryGraphRail({
             <g key={edge.id}>
               <GrowingPath
                 d={isSettledParallel ? continuousParallelPath : forkPath}
+                span={Math.hypot(xB - x0, forkLandY - forkY) + (isSettledParallel
+                  ? joinBendY - forkLandY + Math.hypot(xB - x0, joinY - joinBendY)
+                  : yNode - forkLandY)}
                 growthKey={isSettledParallel ? "settled" : "fork"}
                 delayMs={delayMs}
                 durationMs={mergingNow ? 360 : 380}
@@ -434,6 +439,9 @@ export function TrajectoryGraphRail({
             {edge.fromRow >= 0 ? (
               <GrowingPath
                 d={isMergedAsync ? continuousAsyncPath : fullLivePath}
+                span={Math.hypot(xB - x0, forkDy) + (isMergedAsync
+                  ? mergeBendStartY - yFrom + Math.hypot(xB - x0, yTo - mergeBendStartY)
+                  : yTo - yFrom)}
                 growthKey={isMergedAsync ? `merged:${edge.toRow}` : `open:${frontierKey}`}
                 delayMs={delayMs}
                 durationMs={mergingNow ? 380 : extendingNow ? undefined : 380}
@@ -649,74 +657,10 @@ export function TrajectoryGraphRail({
   );
 }
 
-function cubicBezierLength(
-  x0: number, y0: number,
-  x1: number, y1: number,
-  x2: number, y2: number,
-  x3: number, y3: number,
-): number {
-  const steps = 8;
-  let len = 0;
-  let px = x0;
-  let py = y0;
-  for (let i = 1; i <= steps; i += 1) {
-    const t = i / steps;
-    const mt = 1 - t;
-    const mt2 = mt * mt;
-    const t2 = t * t;
-    const x = mt2 * mt * x0 + 3 * mt2 * t * x1 + 3 * mt * t2 * x2 + t2 * t * x3;
-    const y = mt2 * mt * y0 + 3 * mt2 * t * y1 + 3 * mt * t2 * y2 + t2 * t * y3;
-    len += Math.hypot(x - px, y - py);
-    px = x;
-    py = y;
-  }
-  return len;
-}
-
-const SVG_CMD_RE = /([MLC])([^MLC]*)/g;
-const SVG_NUM_RE = /-?\d+(?:\.\d+)?/g;
-
-/** Pure-JS length estimator for M/L/C trajectory paths (avoids synchronous SVGPathElement.getTotalLength layout flushes). */
-export function estimateSvgPathLength(d: string): number {
-  let total = 0;
-  let cx = 0;
-  let cy = 0;
-  SVG_CMD_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = SVG_CMD_RE.exec(d)) !== null) {
-    const cmd = match[1];
-    const nums = match[2].match(SVG_NUM_RE);
-    if (!nums) continue;
-    if (cmd === "M" && nums.length >= 2) {
-      cx = Number(nums[0]);
-      cy = Number(nums[1]);
-    } else if (cmd === "L") {
-      for (let i = 0; i + 1 < nums.length; i += 2) {
-        const x = Number(nums[i]);
-        const y = Number(nums[i + 1]);
-        total += Math.hypot(x - cx, y - cy);
-        cx = x;
-        cy = y;
-      }
-    } else if (cmd === "C") {
-      for (let i = 0; i + 5 < nums.length; i += 6) {
-        const x1 = Number(nums[i]);
-        const y1 = Number(nums[i + 1]);
-        const x2 = Number(nums[i + 2]);
-        const y2 = Number(nums[i + 3]);
-        const x3 = Number(nums[i + 4]);
-        const y3 = Number(nums[i + 5]);
-        total += cubicBezierLength(cx, cy, x1, y1, x2, y2, x3, y3);
-        cx = x3;
-        cy = y3;
-      }
-    }
-  }
-  return total;
-}
-
 interface GrowingPathProps {
   d: string;
+  /** Use the chords between known lane anchors for animation timing, not DOM path measurements. */
+  span: number;
   growthKey: string;
   delayMs: number;
   durationMs?: number;
@@ -738,7 +682,7 @@ interface GrowingPathProps {
 
 /** Single continuous SVG stroke with normalized pathLength="1" WAAPI frontier drawing (zero getTotalLength layout flushes). */
 function GrowingPath({
-  d, growthKey, delayMs, durationMs, clampStartFromEnd, animate,
+  d, span: total, growthKey, delayMs, durationMs, clampStartFromEnd, animate,
   stroke, strokeOpacity, strokeWidth = "1.5", strokeLinecap = "round", strokeLinejoin,
   className, cometColor, cometHighlight, cometOpacity = 0.85, glowFilterId, strokeKind, edgeId,
 }: GrowingPathProps) {
@@ -755,7 +699,6 @@ function GrowingPath({
     }
     const el = baseRef.current;
     if (!el) return;
-    const total = estimateSvgPathLength(d);
     const prev = prevRef.current;
 
     if (total <= 0.5 || typeof el.animate !== "function") {
@@ -826,7 +769,7 @@ function GrowingPath({
         );
       }
     }
-  }, [d, growthKey, delayMs, durationMs, clampStartFromEnd, animate, cometColor, cometOpacity]);
+  }, [total, growthKey, delayMs, durationMs, clampStartFromEnd, animate, cometColor, cometOpacity]);
 
   if (!animate) {
     return (

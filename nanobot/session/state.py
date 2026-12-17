@@ -24,11 +24,7 @@ from nanobot.session.manager import (
     fork_session,
 )
 from nanobot.session.snapshot_capacity import snapshot_capacity
-from nanobot.session.sqlite_store import (
-    SCHEDULED_HISTORY_LIMIT,
-    SessionConflictError,
-    SqliteSessionStore,
-)
+from nanobot.session.sqlite_store import SessionConflictError, SqliteSessionStore
 from nanobot.session.types import PARENT_SESSION_KEY, SessionTypes
 from nanobot.utils.cancellation import shield_and_drain
 
@@ -1236,44 +1232,6 @@ class SessionState:
             return removed
 
         removed = await self._execute(None, prune, operation_name="prune_dream_sessions")
-        if self._on_delete is not None:
-            for key in removed:
-                self._on_delete(key)
-        return len(removed)
-
-    async def prune_scheduled_subagents(
-        self, parent_key: str, *, keep: int = SCHEDULED_HISTORY_LIMIT,
-    ) -> int:
-        """Delete older unpromoted terminal scheduled subagent sessions for *parent_key*."""
-        candidates = await self._execute(
-            parent_key,
-            lambda: self._store.prunable_scheduled_subagent_keys(parent_key, keep=keep),
-            operation_name="prunable_scheduled_subagents",
-            write=False,
-        )
-        if not candidates:
-            return 0
-
-        scope: str | Sequence[str] | None = (
-            (parent_key, *candidates) if len(candidates) <= 64 else None
-        )
-        locked_candidates = candidates if scope is not None else None
-
-        def prune() -> list[str]:
-            removed = self._store.prune_scheduled_subagents(
-                parent_key, keep=keep, candidate_keys=locked_candidates,
-            )
-            with self._cache_lock:
-                for key in removed:
-                    self._transients.pop(key, None)
-                    self._snapshots.pop(key, None)
-                    self._policies.pop(key, None)
-                    self._retired.add(key)
-            return removed
-
-        removed = await self._execute(
-            scope, prune, operation_name="prune_scheduled_subagents",
-        )
         if self._on_delete is not None:
             for key in removed:
                 self._on_delete(key)

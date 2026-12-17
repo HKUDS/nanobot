@@ -640,15 +640,6 @@ class SubagentService:
             and not settled["promoted"]
         )
         if entry.check_route is not None:
-            if not is_promoted and not self._closed:
-                try:
-                    async with self._settle_slots:
-                        await self.sessions.state.prune_scheduled_subagents(entry.parent_key)
-                except Exception:
-                    logger.opt(exception=entry.log_content).warning(
-                        "Subagent [{}] failed to prune scheduled history for {}",
-                        entry.task_id, entry.parent_key,
-                    )
             if state != "done":
                 raise SubagentControlError(err or stop_reason or "scheduled task failed")
             if not still_background or result_text.strip() == "NO_NOTIFY":

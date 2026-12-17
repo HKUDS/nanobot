@@ -477,7 +477,7 @@ async def test_joined_result_blocks_scheduling_only_in_the_receiving_turn(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_80_bound_cron_burst_avoids_queue_overflow_offloads_records_and_prunes_children(tmp_path):
+async def test_bound_cron_burst_offloads_records_and_preserves_child_history(tmp_path):
     workspace = tmp_path / "workspace"
     sessions = SessionManager(workspace)
     bus = MessageBus()
@@ -535,7 +535,7 @@ async def test_80_bound_cron_burst_avoids_queue_overflow_offloads_records_and_pr
         assert [j.state.last_error for j in jobs if j.state.last_status != "ok"] == []
         assert len(record_threads) == 160
         assert all(tid != loop_thread for tid in record_threads), "run record writes must not block event loop"
-        assert len(sessions._store.child_session_keys(parent)) == 20
+        assert len(sessions._store.child_session_keys(parent)) == 80
     finally:
         await cron.aclose()
         await agent.aclose()

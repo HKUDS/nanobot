@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   TrajectoryGraphRail,
-  estimateSvgPathLength,
   type MeasuredTrajectoryGeometry,
 } from "@/components/thread/activity/TrajectoryGraphRail";
 import { TrajectoryTimeline } from "@/components/thread/activity/TrajectoryTimeline";
@@ -14,6 +13,13 @@ const makeRow = (id: string, index: number, overrides: Partial<TrajectoryRow> = 
   payload: { type: "trace-line", line: `read_file(${id})`, status: "done" },
   ...overrides,
 });
+
+// Derive the expected span independently from the actual rendered SVG endpoints.
+function estimateSvgPathLength(d: string) {
+  const points = d.split(/[MLC]/).slice(1).map(segment => segment.trim().split(/\s+/).slice(-2).map(Number));
+  return points.reduce((length, [x, y], i) => i === 0 ? length
+    : length + Math.hypot(x - points[i - 1][0], y - points[i - 1][1]), 0);
+}
 
 describe("TrajectoryGraphRail growth choreography", () => {
   const pathProto = Object.getPrototypeOf(document.createElementNS("http://www.w3.org/2000/svg", "path")) as {

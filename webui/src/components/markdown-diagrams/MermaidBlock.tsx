@@ -12,6 +12,7 @@ import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
 import { MorphCopyIcon, SegmentedHighlight, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { onFontsReady } from "@/lib/fonts-ready";
+import { cancelLayout, observeSize, scheduleLayout, type LayoutRead } from "@/lib/layout-batch";
 import { cn } from "@/lib/utils";
 import { useDiagramScope } from "./context";
 import { requestDiagram, type DiagramPalette, type DiagramRequest, type DiagramState } from "./runtime";
@@ -25,135 +26,6 @@ const paletteKeys = ["bg", "fg", "muted", "line", "surface", "surface-alt", "bor
 
 function readPalette(style: CSSStyleDeclaration): DiagramPalette {
   return Object.fromEntries(paletteKeys.map((key) => [key, style.getPropertyValue(key).trim()]));
-}
-
-type MermaidInputWithoutSource = Omit<DiagramInput, "source">;
-
-function sameDiagramInput(a: MermaidInputWithoutSource | null, b: MermaidInputWithoutSource): boolean {
-  return Boolean(
-    a
-    && a.width === b.width
-    && a.fonts.sans === b.fonts.sans
-    && a.fonts.mono === b.fonts.mono
-    && a.fonts.size === b.fonts.size,
-  );
-}
-
-type MermaidMeasureTask = {
-  read: () => (() => void) | null;
-};
-
-const pendingMermaidMeasures = new Set<MermaidMeasureTask>();
-let mermaidMeasureFrame = 0;
-
-function flushMermaidMeasures(): void {
-  mermaidMeasureFrame = 0;
-  if (pendingMermaidMeasures.size === 0) return;
-  const batch = Array.from(pendingMermaidMeasures);
-  pendingMermaidMeasures.clear();
-
-  const commits: Array<() => void> = [];
-  for (const task of batch) {
-    const commit = task.read();
-    if (commit) commits.push(commit);
-  }
-  for (const commit of commits) commit();
-}
-
-function scheduleMermaidMeasure(task: MermaidMeasureTask): void {
-  pendingMermaidMeasures.add(task);
-  if (mermaidMeasureFrame !== 0) return;
-  if (typeof requestAnimationFrame === "function") {
-    mermaidMeasureFrame = requestAnimationFrame(flushMermaidMeasures);
-  } else {
-    flushMermaidMeasures();
-  }
-}
-
-function cancelMermaidMeasure(task: MermaidMeasureTask): void {
-  pendingMermaidMeasures.delete(task);
-  if (pendingMermaidMeasures.size === 0 && mermaidMeasureFrame !== 0) {
-    cancelAnimationFrame(mermaidMeasureFrame);
-    mermaidMeasureFrame = 0;
-  }
-}
-
-const mermaidResizeTargets = new Map<Element, (entry?: ResizeObserverEntry) => void>();
-const mermaidResizeListeners = new Set<(entry?: ResizeObserverEntry) => void>();
-let sharedMermaidResizeObserver: ResizeObserver | null = null;
-let sharedMermaidResizeCtor: typeof ResizeObserver | null = null;
-
-function observeMermaidResize(
-  element: Element,
-  listener: (entry?: ResizeObserverEntry) => void,
-): () => void {
-  if (!sharedMermaidResizeObserver || sharedMermaidResizeCtor !== ResizeObserver) {
-    sharedMermaidResizeCtor = ResizeObserver;
-    sharedMermaidResizeObserver = new ResizeObserver((entries) => {
-      if (!entries) {
-        mermaidResizeListeners.forEach((callback) => callback());
-        return;
-      }
-      for (const entry of entries) {
-        const callback = mermaidResizeTargets.get(entry.target);
-        if (callback) callback(entry);
-      }
-    });
-  }
-  mermaidResizeListeners.add(listener);
-  mermaidResizeTargets.set(element, listener);
-  sharedMermaidResizeObserver.observe(element);
-  return () => {
-    mermaidResizeListeners.delete(listener);
-    mermaidResizeTargets.delete(element);
-    sharedMermaidResizeObserver?.unobserve?.(element);
-    if (mermaidResizeListeners.size === 0) {
-      sharedMermaidResizeObserver?.disconnect();
-      sharedMermaidResizeObserver = null;
-      sharedMermaidResizeCtor = null;
-    }
-  };
-}
-
-const mermaidAppearanceListeners = new Set<() => void>();
-let sharedAppearanceObserver: MutationObserver | null = null;
-let sharedAppearanceCtor: typeof MutationObserver | null = null;
-
-function observeMermaidAppearance(listener: () => void): () => void {
-  if (!sharedAppearanceObserver || sharedAppearanceCtor !== MutationObserver) {
-    sharedAppearanceCtor = MutationObserver;
-    sharedAppearanceObserver = new MutationObserver(() => {
-      mermaidAppearanceListeners.forEach((callback) => callback());
-    });
-    sharedAppearanceObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
-  }
-  mermaidAppearanceListeners.add(listener);
-  return () => {
-    mermaidAppearanceListeners.delete(listener);
-    if (mermaidAppearanceListeners.size === 0) {
-      sharedAppearanceObserver?.disconnect();
-      sharedAppearanceObserver = null;
-      sharedAppearanceCtor = null;
-    }
-  };
-}
-
-const visibilityListeners = new Set<() => void>();
-function handleDocumentVisibilityChange() {
-  visibilityListeners.forEach((callback) => callback());
-}
-
-function observeDocumentVisibility(listener: () => void): () => void {
-  if (visibilityListeners.size === 0) {
-    document.addEventListener("visibilitychange", handleDocumentVisibilityChange);
-  }
-  visibilityListeners.add(listener);
-  return () => {
-    visibilityListeners.delete(listener);
-    if (visibilityListeners.size === 0) {
-      document.removeEventListener("visibilitychange", handleDocumentVisibilityChange);
-    }
-  };
 }
 
 export default function MermaidBlock({ source }: { source: string }) {
@@ -183,70 +55,55 @@ export default function MermaidBlock({ source }: { source: string }) {
     if (!element) return;
     let active = true;
     let lastMeasuredWidth = -1;
-    const task: MermaidMeasureTask = {
-      read() {
-        if (!active || !element.isConnected) return null;
-        const monoEl = mono.current;
-        if (!monoEl) return null;
-        const width = Math.floor(element.clientWidth);
-        if (width <= 0) return null;
-        lastMeasuredWidth = width;
-        const style = getComputedStyle(element);
-        const next: MermaidInputWithoutSource = {
-          width,
-          fonts: { sans: style.fontFamily, mono: getComputedStyle(monoEl).fontFamily, size: 16 },
-        };
-        const nextPalette = readPalette(style);
-        return () => {
-          if (!active) return;
-          // The open viewer fits its existing image; defer layout changes until it closes.
-          if (!demand.current.open) {
-            setInput((previous) => (sameDiagramInput(previous, next) ? previous : next));
-          }
-          palette.current = nextPalette;
-          request.current?.setPalette(palette.current);
-        };
-      },
+    const read: LayoutRead = () => {
+      if (!active || !element.isConnected || !mono.current) return null;
+      const width = Math.floor(element.clientWidth);
+      if (width <= 0) return null;
+      lastMeasuredWidth = width;
+      const style = getComputedStyle(element);
+      const fonts = { sans: style.fontFamily, mono: getComputedStyle(mono.current).fontFamily, size: 16 };
+      const nextPalette = readPalette(style);
+      return () => {
+        if (!active) return;
+        // The open viewer fits its existing image; defer layout changes until it closes.
+        if (!demand.current.open) {
+          setInput(prev => prev?.width === width && prev.fonts.sans === fonts.sans
+            && prev.fonts.mono === fonts.mono ? prev : { width, fonts });
+        }
+        palette.current = nextPalette;
+        request.current?.setPalette(nextPalette);
+      };
     };
     const measure = () => {
-      if (!active) return;
-      if (!visible.current && !demand.current.open) return;
-      scheduleMermaidMeasure(task);
+      if (active && (visible.current || demand.current.open)) scheduleLayout(read);
     };
     const onResize = (entry?: ResizeObserverEntry) => {
-      if (!active || (!visible.current && !demand.current.open)) return;
-      const inlineSize = entry?.contentBoxSize?.[0]?.inlineSize ?? entry?.contentRect?.width;
-      if (
-        lastMeasuredWidth > 0
-        && typeof inlineSize === "number"
-        && Math.floor(inlineSize) === lastMeasuredWidth
-      ) {
-        return;
-      }
-      scheduleMermaidMeasure(task);
+      const width = entry?.contentBoxSize?.[0]?.inlineSize ?? entry?.contentRect?.width;
+      if (width === undefined || Math.floor(width) !== lastMeasuredWidth) measure();
     };
     const intersection = new IntersectionObserver(([entry]) => {
       const wasVisible = visible.current;
       visible.current = entry.isIntersecting;
       updateDemand();
       if (entry.isIntersecting && !wasVisible) {
-        scheduleMermaidMeasure(task);
+        measure();
       }
     }, { rootMargin: "200px 0px" });
     intersection.observe(element);
-    const stopResize = observeMermaidResize(element, onResize);
-    const stopAppearance = observeMermaidAppearance(measure);
-    const stopVisibility = observeDocumentVisibility(updateDemand);
+    const stopResize = observeSize(element, onResize);
+    const appearance = new MutationObserver(measure);
+    appearance.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+    document.addEventListener("visibilitychange", updateDemand);
     const stopFonts = onFontsReady(measure);
     measure();
     return () => {
       active = false;
       stopResize();
       intersection.disconnect();
-      stopAppearance();
-      stopVisibility();
+      appearance.disconnect();
+      document.removeEventListener("visibilitychange", updateDemand);
       stopFonts();
-      cancelMermaidMeasure(task);
+      cancelLayout(read);
     };
   }, [updateDemand, open]);
 

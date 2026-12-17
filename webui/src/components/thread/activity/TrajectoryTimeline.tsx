@@ -1,5 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { cancelLayout, observeSize as observeTimelineElement, scheduleLayout, type LayoutRead as BatchedReadTask } from "@/lib/layout-batch";
 import { useTranslation } from "react-i18next";
 
 import { splitFilePath } from "@/components/FileReferenceChip";
@@ -45,125 +46,25 @@ import {
 import type { TrajectoryGraph, TrajectoryRow } from "./trajectory-graph-model";
 import { presentWebSearchAction } from "./web-search-model";
 
+// Live rails must update before paint to keep the animated tip attached to its row.
+const liveReads = new Set<BatchedReadTask>();
+function scheduleTimelineMeasure(read: BatchedReadTask, urgent = false) {
+  if (!urgent) return scheduleLayout(read);
+  cancelLayout(read);
+  if (!liveReads.size) queueMicrotask(() => {
+    const writes = Array.from(liveReads, task => task());
+    liveReads.clear();
+    flushSync(() => { for (const write of writes) write?.(); });
+  });
+  liveReads.add(read);
+}
+
+function cancelTimelineMeasure(read: BatchedReadTask) {
+  liveReads.delete(read);
+  cancelLayout(read);
+}
+
 const TRAJECTORY_ROW_CLASS = "trajectory-row-line flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5";
-
-type BatchedReadTask = () => (() => void) | null;
-
-const pendingTimelineMeasures = new Set<BatchedReadTask>();
-let timelineMeasureFrame = 0;
-let timelineMeasureRafFn: typeof requestAnimationFrame | null = null;
-let timelineMeasureMicrotaskPending = false;
-let timelineMeasureMicrotaskGen = 0;
-
-function flushTimelineMeasures(syncCommit: boolean, expectedMicrotaskGen?: number): void {
-  if (expectedMicrotaskGen !== undefined && expectedMicrotaskGen !== timelineMeasureMicrotaskGen) {
-    return;
-  }
-  timelineMeasureFrame = 0;
-  timelineMeasureRafFn = null;
-  timelineMeasureMicrotaskPending = false;
-  if (pendingTimelineMeasures.size === 0) return;
-  const batch = Array.from(pendingTimelineMeasures);
-  pendingTimelineMeasures.clear();
-
-  // Phase 1: read all timeline anchor/row geometry before triggering any React state updates.
-  const commits: Array<() => void> = [];
-  for (const read of batch) {
-    const commit = read();
-    if (commit) commits.push(commit);
-  }
-  if (commits.length === 0) return;
-
-  // Phase 2: commit all changed timelines together in one batched render pass.
-  if (syncCommit) {
-    flushSync(() => {
-      for (const commit of commits) commit();
-    });
-  } else {
-    for (const commit of commits) commit();
-  }
-}
-
-function scheduleTimelineMeasure(read: BatchedReadTask, urgent = false): void {
-  pendingTimelineMeasures.add(read);
-  if (urgent) {
-    if (timelineMeasureFrame !== 0) {
-      cancelAnimationFrame(timelineMeasureFrame);
-      timelineMeasureFrame = 0;
-      timelineMeasureRafFn = null;
-    }
-    if (timelineMeasureMicrotaskPending) return;
-    timelineMeasureMicrotaskPending = true;
-    const gen = ++timelineMeasureMicrotaskGen;
-    queueMicrotask(() => flushTimelineMeasures(true, gen));
-    return;
-  }
-  const currentRaf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : null;
-  if (timelineMeasureFrame !== 0 && timelineMeasureRafFn !== currentRaf) {
-    timelineMeasureFrame = 0;
-    timelineMeasureRafFn = null;
-  }
-  if (timelineMeasureMicrotaskPending || timelineMeasureFrame !== 0) return;
-  if (currentRaf) {
-    timelineMeasureRafFn = currentRaf;
-    timelineMeasureFrame = currentRaf(() => flushTimelineMeasures(false));
-  } else {
-    flushTimelineMeasures(false);
-  }
-}
-
-function cancelTimelineMeasure(read: BatchedReadTask): void {
-  pendingTimelineMeasures.delete(read);
-  if (pendingTimelineMeasures.size === 0) {
-    if (timelineMeasureFrame !== 0) {
-      cancelAnimationFrame(timelineMeasureFrame);
-      timelineMeasureFrame = 0;
-      timelineMeasureRafFn = null;
-    }
-    if (timelineMeasureMicrotaskPending) {
-      timelineMeasureMicrotaskPending = false;
-      timelineMeasureMicrotaskGen += 1;
-    }
-  }
-}
-
-const timelineResizeTargets = new Map<Element, (entry?: ResizeObserverEntry) => void>();
-const timelineResizeListeners = new Set<(entry?: ResizeObserverEntry) => void>();
-let sharedTimelineResizeObserver: ResizeObserver | null = null;
-let sharedTimelineResizeCtor: typeof ResizeObserver | null = null;
-
-function observeTimelineElement(
-  element: Element,
-  listener: (entry?: ResizeObserverEntry) => void,
-): () => void {
-  if (typeof ResizeObserver === "undefined") return () => {};
-  if (!sharedTimelineResizeObserver || sharedTimelineResizeCtor !== ResizeObserver) {
-    sharedTimelineResizeCtor = ResizeObserver;
-    sharedTimelineResizeObserver = new ResizeObserver((entries) => {
-      if (!entries) {
-        timelineResizeListeners.forEach((callback) => callback());
-        return;
-      }
-      for (const entry of entries) {
-        const callback = timelineResizeTargets.get(entry.target);
-        if (callback) callback(entry);
-      }
-    });
-  }
-  timelineResizeListeners.add(listener);
-  timelineResizeTargets.set(element, listener);
-  sharedTimelineResizeObserver.observe(element);
-  return () => {
-    timelineResizeListeners.delete(listener);
-    timelineResizeTargets.delete(element);
-    sharedTimelineResizeObserver?.unobserve?.(element);
-    if (timelineResizeListeners.size === 0) {
-      sharedTimelineResizeObserver?.disconnect();
-      sharedTimelineResizeObserver = null;
-      sharedTimelineResizeCtor = null;
-    }
-  };
-}
 
 interface TrajectoryTimelineProps {
   graph: TrajectoryGraph;

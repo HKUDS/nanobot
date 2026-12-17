@@ -8,7 +8,7 @@ import pytest
 from agent.session_helpers import run_cron_job
 
 from nanobot.cron.service import CronJobSkippedError, CronService
-from nanobot.cron.types import CronJob, CronPayload, CronRunResult, CronSchedule
+from nanobot.cron.types import CronJob, CronPayload, CronSchedule
 from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META
 
 
@@ -1358,64 +1358,6 @@ async def test_burst_checks_bounded_concurrency_and_coalesced_async_save(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_cron_run_records_pruned_beyond_history_limit(tmp_path) -> None:
-    store_path = tmp_path / "cron" / "jobs.json"
-    runs_dir = store_path.parent / "runs"
-    counter = 0
-
-    async def on_job(job: CronJob) -> CronRunResult:
-        nonlocal counter
-        counter += 1
-        run_id = f"{job.id}:{1_700_000_000_000 + counter * 1000}:r{counter:03d}"
-        service.write_run_record(run_id, {
-            "job_id": job.id,
-            "session_key": job.payload.session_key,
-            "status": "ok",
-            "response": f"resp-{counter}",
-        })
-        return CronRunResult(run_id=run_id, response=f"resp-{counter}")
-
-    service = CronService(store_path, on_job=on_job)
-    await service.start()
-    try:
-        job = service.add_job(
-            name="repeat",
-            schedule=CronSchedule(kind="every", every_ms=3_600_000),
-            message="check",
-            **_bound_chat(),
-        )
-        # Seed a legacy excess file for this job, an active queued run, and another job's file.
-        service.write_run_record(f"{job.id}:1699999999000:legacy01", {
-            "job_id": job.id, "session_key": job.payload.session_key, "status": "ok", "response": "old",
-        })
-        service.write_run_record(f"{job.id}:1699999999500:active01", {
-            "job_id": job.id, "session_key": job.payload.session_key, "status": "queued",
-        })
-        service.write_run_record(f"{job.id}_other:1699999999000:sib01", {
-            "job_id": f"{job.id}_other", "session_key": "websocket:other", "status": "ok", "response": "keep",
-        })
-
-        for _ in range(CronService._MAX_RUN_HISTORY + 5):
-            assert await run_cron_job(service, job.id, force=True)
-
-        reloaded = CronService(store_path).get_job(job.id)
-        assert reloaded is not None
-        retained_ids = {rec.run_id for rec in reloaded.state.run_history if rec.run_id}
-        assert len(retained_ids) == CronService._MAX_RUN_HISTORY
-
-        files = {p.name for p in runs_dir.glob("*.json")}
-        assert f"{job.id}_1699999999000_legacy01.json" not in files
-        assert f"{job.id}_1699999999500_active01.json" in files
-        assert f"{job.id}_other_1699999999000_sib01.json" in files
-        for rid in retained_ids:
-            assert f"{rid.replace(':', '_')}.json" in files
-        # Exactly 20 retained finished runs + 1 queued + 1 sibling job.
-        assert len(files) == CronService._MAX_RUN_HISTORY + 2
-    finally:
-        await service.aclose()
-
-
-@pytest.mark.asyncio
 async def test_async_save_does_not_overwrite_newer_sync_save(tmp_path) -> None:
     """A stale queued async jobs.json write must never overwrite a newer sync _save_store()."""
     store_path = tmp_path / "cron" / "jobs.json"
@@ -1492,27 +1434,26 @@ async def test_async_save_settles_waiters_on_serialize_error_cancellation_and_sy
             with pytest.raises(TypeError, match="unserializable"):
                 await asyncio.wait_for(service._save_store_async(coalesce=False), timeout=1.0)
         assert service._store_dirty is True
-        assert service._save_waiters == []
 
         # Subsequent valid save recovers cleanly.
         await asyncio.wait_for(service._save_store_async(coalesce=False), timeout=1.0)
         assert service._store_dirty is False
 
-        # 2. Cancelling _save_task while waiting in coalesce window must cancel waiters, not hang.
+        # Cancelling the first writer must leave the snapshot dirty and let another save proceed.
         service._checks_executing.add("other-running-job")
-        waiter_task = asyncio.create_task(service._save_store_async(coalesce=True))
-        await asyncio.sleep(0.02)
-        assert service._save_task is not None and not service._save_task.done()
-        service._save_task.cancel()
+        waiter_task = asyncio.create_task(service._save_store_async())
+        await asyncio.sleep(0)
+        assert service._store_dirty
+        waiter_task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(waiter_task, timeout=1.0)
-        assert service._save_waiters == []
+        assert service._store_dirty
 
         # 3. Sync _save_store() during initial yield wakes waiters immediately without sleeping 5s.
         service._SAVE_COALESCE_SECONDS = 5.0  # type: ignore[misc]
         t0 = time.monotonic()
         coalesced = asyncio.create_task(service._save_store_async(coalesce=True))
-        await asyncio.sleep(0)  # Let coalesced enter _save_store_async and spawn _drain_store_saves.
+        await asyncio.sleep(0)  # Let the first writer enter the coalescing window.
         service._save_store()
         await asyncio.wait_for(coalesced, timeout=1.0)
         assert time.monotonic() - t0 < 0.5

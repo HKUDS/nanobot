@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from nanobot.agent import skills as agent_skills
+from nanobot.agent import skill_sources as agent_skills
 from nanobot.agent.context import ContextBuilder, TranscriptInput
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools.filesystem import ListDirTool, WriteFileTool
@@ -172,7 +172,7 @@ def test_list_skills_filters_bin_env_and_openclaw_requirements(
     loader_bin = SkillsLoader(ws_bin, builtin_skills_dir=bi_bin)
     with monkeypatch.context() as mp:
         mp.setattr(
-            "nanobot.agent.skills.shutil.which",
+            shutil, "which",
             lambda cmd: None if cmd == "nanobot_test_fake_binary" else "/usr/bin/true",
         )
         assert loader_bin.list_skills(filter_unavailable=True) == []
@@ -181,7 +181,7 @@ def test_list_skills_filters_bin_env_and_openclaw_requirements(
         ]
     with monkeypatch.context() as mp:
         mp.setattr(
-            "nanobot.agent.skills.shutil.which",
+            shutil, "which",
             lambda cmd: "/fake/nanobot_test_fake_binary" if cmd == "nanobot_test_fake_binary" else None,
         )
         assert loader_bin.list_skills(filter_unavailable=True) == [
@@ -208,10 +208,10 @@ def test_list_skills_filters_bin_env_and_openclaw_requirements(
     oc_path.write_text("\n".join(["---", f"metadata: {oc_payload}", "---", "", "# OC"]), encoding="utf-8")
     loader_oc = SkillsLoader(ws_oc, builtin_skills_dir=bi_oc)
     with monkeypatch.context() as mp:
-        mp.setattr("nanobot.agent.skills.shutil.which", lambda _cmd: None)
+        mp.setattr(shutil, "which", lambda _cmd: None)
         assert loader_oc.list_skills(filter_unavailable=True) == []
         mp.setattr(
-            "nanobot.agent.skills.shutil.which",
+            shutil, "which",
             lambda cmd: "/x" if cmd == "nanobot_oc_bin" else None,
         )
         assert loader_oc.list_skills(filter_unavailable=True) == [
@@ -406,7 +406,7 @@ def test_prompt_and_context_skill_reads_cache_refresh_and_aliases(
             mp.setattr(builder.skills, "_discover_skills", discover)
             mp.setattr(Path, "read_text", read)
             mp.setattr(agent_skills, "parse_skill_metadata", parse)
-            mp.setattr("nanobot.agent.skills.shutil.which", which)
+            mp.setattr(shutil, "which", which)
 
             first = build_prompt()
             assert "First instructions" in first
@@ -566,13 +566,11 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
     reads: list[Path] = []
     parses: list[str] = []
     which_calls: list[str] = []
-    resolves: list[Path] = []
     cli_available = False
     now = 1000.0
 
     original_read = Path.read_text
     original_parse = agent_skills.parse_skill_metadata
-    original_resolve = Path.resolve
 
     def counted_read(path: Path, *args, **kwargs) -> str:
         if path in tracked:
@@ -583,11 +581,6 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
         parses.append(content)
         return original_parse(content)
 
-    def counted_resolve(path: Path, *args, **kwargs) -> Path:
-        if path in tracked:
-            resolves.append(path)
-        return original_resolve(path, *args, **kwargs)
-
     def fake_which(command: str) -> str | None:
         which_calls.append(command)
         return "/fake/cached-cli" if (cli_available and command == "cached-cli") else None
@@ -595,9 +588,8 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
     with monkeypatch.context() as mp:
         mp.setattr(Path, "read_text", counted_read)
         mp.setattr(agent_skills, "parse_skill_metadata", counted_parse)
-        mp.setattr(Path, "resolve", counted_resolve)
-        mp.setattr("nanobot.agent.skills.shutil.which", fake_which)
-        mp.setattr("nanobot.agent.skills.time.monotonic", lambda: now)
+        mp.setattr(shutil, "which", fake_which)
+        mp.setattr(agent_skills.time, "monotonic", lambda: now)
 
         def build_ping_prompt() -> str:
             return builder.build_transcript(
@@ -605,13 +597,16 @@ def test_cross_turn_cache_reuses_which_and_frontmatter_and_invalidates_on_change
                 channel="websocket",
             )[0]["content"]
 
-        # 5 repeated turns reuse cached reads, YAML parses, resolves, and shutil.which (5 -> 1).
+        # Discovery still runs each turn, but unchanged documents are parsed just once.
         prompts = [build_ping_prompt() for _ in range(5)]
         assert all("Alpha v1" in p and "Shared v1" in p and "**beta**" not in p for p in prompts)
         assert len(reads) == 3
         assert len(parses) == 3
         assert which_calls == ["cached-cli"]
-        assert len(resolves) == 3
+        metadata = builder.skills.get_skill_metadata("alpha")
+        assert metadata is not None
+        metadata.clear()
+        assert "Alpha v1" in build_ping_prompt()
 
         # Modifying one SKILL.md refreshes only that file without re-reading/re-parsing unchanged skills.
         reads.clear()
