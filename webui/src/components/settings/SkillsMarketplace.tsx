@@ -255,18 +255,7 @@ export function SkillsMarketplace({
         </p>
       ) : null}
 
-      <BlurMorph
-        contentKey={
-          !searchableQuery
-            ? `trending:${trendingLoading && !trending.length ? "loading" : "ready"}`
-            : !loading && visibleResults.length === 0 && !error
-              ? "empty"
-              : loading && !visibleResults.length
-                ? "search-loading"
-                : "results"
-        }
-        variant="block"
-      >
+      <BlurMorph contentKey={searchableQuery ? "search" : "trending"} variant="block">
         {!searchableQuery ? (
           <section className="overflow-hidden rounded-panel bg-settings-surface">
             <div className="flex flex-col items-start gap-2 px-4 pb-2 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">

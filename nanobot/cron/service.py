@@ -26,6 +26,7 @@ from nanobot.cron.types import (
 )
 from nanobot.runtime_admission import RuntimeAdmission
 from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META
+from nanobot.utils.atomic_file import read_atomic_bytes
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.helpers import atomic_write_text
 from nanobot.utils.run_records import (
@@ -291,7 +292,7 @@ class CronService:
         store = CronStore()
         if self.store_path.exists():
             try:
-                data = json.loads(self.store_path.read_text(encoding="utf-8"))
+                data = json.loads(read_atomic_bytes(self.store_path).decode("utf-8"))
                 store.version = data.get("version", 1)
                 imports: object = data.get("completedImports", [])
                 if not isinstance(imports, list):
@@ -304,6 +305,11 @@ class CronService:
                     job = CronJob.from_store_dict(j)
                     _normalize_agent_turn_job(job)
                     store.jobs.append(job)
+            except OSError as read_error:
+                # A sharing violation during replacement is not evidence of corrupt data.
+                raise _UnreadableStoreError(
+                    f"Could not read cron store at {self.store_path}: {read_error}"
+                ) from read_error
             except Exception as load_error:
                 backup = self.store_path.with_suffix(
                     self.store_path.suffix + f".corrupt-{int(time.time())}"

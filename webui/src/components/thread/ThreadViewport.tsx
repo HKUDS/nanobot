@@ -1270,6 +1270,10 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           && !deps.navigation?.loading && !deps.navigation?.error && !pendingPromptJumpRef.current) {
           deps.reattachToLatest();
         }
+      } else if (owner === "navigation" && deps.navigation?.target?.search
+        && threadMotionRef.current?.isBrowsingHistory()) {
+        // The camera has landed, but offscreen rows above the hit can still resize.
+        deps.captureHistoryScrollAnchor(findNavigationElement(el, deps.navigation.target.id));
       } else if (near) {
         historyScrollAnchorRef.current = null;
       }
