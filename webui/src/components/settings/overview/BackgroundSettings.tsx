@@ -8,7 +8,7 @@ import { AnimatedPresencePanel, BlurMorph, RollingNumber } from "@/components/ui
 import { useBackground } from "@/providers/BackgroundProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 
-export function BackgroundSettings() {
+export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
   const { t } = useTranslation();
   const background = useBackground();
   const input = useRef<HTMLInputElement>(null);
@@ -50,7 +50,10 @@ export function BackgroundSettings() {
       setImageSaved(true);
     }
     const styleSaved = styleDirty ? await background.setStyle(selectedBlur, selectedVeil) : true;
-    if (styleSaved) setDialogOpen(false);
+    if (styleSaved) {
+      if (hasPreview) onApply?.();
+      setDialogOpen(false);
+    }
   };
 
   return <>

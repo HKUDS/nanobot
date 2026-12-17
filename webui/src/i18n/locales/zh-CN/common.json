@@ -878,6 +878,9 @@
     "appearance": {
       "background": "背景图片",
       "backgroundChoose": "选择图片",
+      "style": "风格",
+      "paper": "纸张",
+      "sunset": "日落",
       "backgroundTooLarge": "图片不能超过 6 MiB",
       "backgroundFade": "背景淡化",
       "backgroundBlur": "模糊程度",

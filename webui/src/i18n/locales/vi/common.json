@@ -818,6 +818,9 @@
     "appearance": {
       "background": "Ảnh nền",
       "backgroundChoose": "Chọn ảnh",
+      "style": "Phong cách",
+      "paper": "Giấy",
+      "sunset": "Hoàng hôn",
       "backgroundTooLarge": "Ảnh không được lớn hơn 6 MiB.",
       "backgroundFade": "Làm nhạt nền",
       "backgroundBlur": "Độ mờ",

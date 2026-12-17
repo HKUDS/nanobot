@@ -27,6 +27,7 @@
 @import "./components/settings/token-usage-glass.css";
 @import "./components/settings/system/automations-page.css";
 @import "./styles/custom-background.css";
+@import "./styles/theme-styles.css";
 
 @font-face {
   font-family: "Open Sans";

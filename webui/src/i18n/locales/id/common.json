@@ -818,6 +818,9 @@
     "appearance": {
       "background": "Gambar latar",
       "backgroundChoose": "Pilih gambar",
+      "style": "Gaya",
+      "paper": "Kertas",
+      "sunset": "Senja",
       "backgroundTooLarge": "Ukuran gambar maksimal 6 MiB.",
       "backgroundFade": "Pudarkan latar",
       "backgroundBlur": "Keburaman",

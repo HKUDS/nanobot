@@ -878,6 +878,9 @@
     "appearance": {
       "background": "Background",
       "backgroundChoose": "Choose image",
+      "style": "Style",
+      "paper": "Paper",
+      "sunset": "Sunset",
       "backgroundTooLarge": "Image must be 6 MiB or smaller.",
       "backgroundFade": "Background fade",
       "backgroundBlur": "Blur",

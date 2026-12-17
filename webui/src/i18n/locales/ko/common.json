@@ -818,6 +818,9 @@
     "appearance": {
       "background": "배경 이미지",
       "backgroundChoose": "이미지 선택",
+      "style": "스타일",
+      "paper": "종이",
+      "sunset": "노을",
       "backgroundTooLarge": "이미지는 6 MiB 이하여야 합니다",
       "backgroundFade": "배경 흐리기",
       "backgroundBlur": "흐림 정도",

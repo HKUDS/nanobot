@@ -878,6 +878,9 @@
     "appearance": {
       "background": "רקע",
       "backgroundChoose": "בחירת תמונה",
+      "style": "סגנון",
+      "paper": "נייר",
+      "sunset": "שקיעה",
       "backgroundTooLarge": "גודל התמונה המרבי הוא 6 MiB.",
       "backgroundFade": "עמעום רקע",
       "backgroundBlur": "טשטוש",

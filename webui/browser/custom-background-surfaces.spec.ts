@@ -64,6 +64,7 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
     return route.fulfill({ status: 404, json: {} });
   });
 
+  await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/#/overview");
   const overview = page.getByTestId("mission-control-view");
   const topBar = page.getByTestId("workspace-top-bar");
@@ -122,6 +123,39 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   await expect(settingsScrollport).toBeVisible();
   await expect(topBar).toHaveCSS("background-image", "none");
   expect(await settingsScrollport.evaluate((element) => getComputedStyle(element).maskImage)).not.toBe("none");
+
+  // Local styles temporarily replace the wallpaper without deleting the uploaded image.
+  await page.goto("/#/settings?section=appearance");
+  const root = page.locator("html");
+  const custom = page.getByRole("radio", { name: "Custom", exact: true });
+  await expect(custom).toBeChecked();
+  await page.getByRole("radio", { name: "Paper" }).check();
+  await expect(root).toHaveAttribute("data-theme-style", "paper");
+  await expect(root).not.toHaveAttribute("data-custom-background");
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await expect(root).toHaveAttribute("data-theme-style", "sunset");
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Sunset" })).toBeChecked();
+  await expect(custom).toBeVisible();
+  await page.goto("/#/new");
+  const artwork = () => page.locator(".thread-viewport").evaluate(node => {
+    const style = getComputedStyle(node, "::before");
+    return { image: style.backgroundImage, mask: style.maskImage };
+  });
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("sunset-light"), mask: "none" });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("sunset-dark") });
+  await page.goto("/#/chat/websocket%3Atopic-1");
+  await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+  await expect.poll(artwork).toMatchObject({ mask: expect.stringContaining("linear-gradient") });
+  await page.goto("/#/settings?section=appearance");
+  await expect(root).toHaveClass(/dark/);
+  const reading = page.locator(".appearance-reading-card");
+  const card = await root.evaluate(node => getComputedStyle(node).getPropertyValue("--card"));
+  await expect(reading).toHaveCSS("--settings-surface", card);
+  await custom.check();
+  await expect(root).not.toHaveAttribute("data-theme-style");
+  await expect(root).toHaveAttribute("data-custom-background", "");
 
   // Without a custom background, standard opaque surfaces and top-bar gradient remain intact.
   hasCustomBackground = false;

@@ -2339,6 +2339,7 @@ export const ThreadComposer = memo(function ThreadComposer({
                         event.preventDefault();
                         onCancelSend();
                       } : showVoiceButton ? voiceRecorder.handleClick : showStopButton ? handleStop : undefined}
+                      data-accent={(actionState === "voice" && !isRecording) || (actionState === "send" && !connectionOffline) || undefined}
                       data-offline-degraded={connectionOffline && actionState === "send" ? "true" : undefined}
                       className={cn(
                         "composer-primary-action thread-composer-action thread-composer-round-action touch-target rounded-full bg-clip-padding",

@@ -55,11 +55,11 @@ test("theme follows the system and syncs explicit choices across reloads and tab
 
 test("appearance tooltips explain the selected activity and edit display settings", async ({ page }) => {
   // Keep the explanation controls on screen: scrolling dismisses an open tooltip.
-  await page.setViewportSize({ width: 1280, height: 1440 });
+  await page.setViewportSize({ width: 1280, height: 1640 });
   await page.route("**/api/**", (route) => route.abort());
   await page.goto("/browser/fixture.html?case=appearance");
   await expect(page.locator(".appearance-page > section > h2")).toHaveText([
-    "Theme", "Reading", "Interface", "Activity display",
+    "Theme", "Style", "Reading", "Interface", "Activity display",
   ]);
   const explanations = [
     ["Reading text size", "Resize text in messages, code and the composer. Navigation stays the same."],
@@ -92,6 +92,7 @@ test("appearance tooltips explain the selected activity and edit display setting
   await expect(collapsed).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Diff", exact: true }).click();
   const edits = page.getByRole("button", { name: "Edit preview", exact: true });
+  await expect(edits).toBeInViewport({ ratio: 1 });
   await edits.focus();
   await expect(page.getByRole("tooltip")).toHaveText("Show code changes directly in the conversation.");
 });
