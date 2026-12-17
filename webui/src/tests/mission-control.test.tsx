@@ -587,16 +587,15 @@ describe("MissionControlView & WorkspaceTopBar", () => {
 
   it("surfaces stale batch count errors via Toast, exposes touch Select/split actions, handles Escape from batch controls, and commits/restores inline rename", async () => {
     const user = userEvent.setup();
-    const intelligence = buildFixture([], {
-      paneGroups: {
-        "tab:group-1": {
-          tabKey: "tab:group-1",
-          title: "Split pair",
-          visible: true,
-          panes: [{ key: "websocket:alpha-run" }, { key: "websocket:alpha-ready" }],
-        },
+    const paneGroups = {
+      "tab:group-1": {
+        tabKey: "tab:group-1",
+        title: "Split pair",
+        visible: true,
+        panes: [{ key: "websocket:alpha-run" }, { key: "websocket:alpha-ready" }],
       },
-    });
+    };
+    const intelligence = buildFixture([], { paneGroups });
     const refreshAutomationCounts = vi.fn<() => Promise<ReadonlyMap<string, number> | null>>()
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(new Map([["websocket:alpha-stale", 0]]));
@@ -604,22 +603,24 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     const onAttachPanesToTab = vi.fn();
     const onDetachPaneFromTab = vi.fn();
     const onRequestRename = vi.fn(async () => {});
-
-    render(
+    const baseProps = missionProps();
+    const renderView = (nextIntelligence: typeof intelligence) => (
       <ToastProvider>
         <MissionControlView
-          {...missionProps()}
-          intelligence={intelligence}
+          {...baseProps}
+          intelligence={nextIntelligence}
           refreshAutomationCounts={refreshAutomationCounts}
           onArchiveMany={onArchiveMany}
           onAttachPanesToTab={onAttachPanesToTab}
           onDetachPaneFromTab={onDetachPaneFromTab}
           onRequestRename={onRequestRename}
         />
-      </ToastProvider>,
+      </ToastProvider>
     );
 
-    // NAN-813: Stale count failure surfaces error Toast with Retry instead of silent failure.
+    const { rerender } = render(renderView(intelligence));
+
+    // NAN-813: Stale count failure surfaces error Toast with Retry that still archives even after fail-closed count reset clears selection.
     await user.click(screen.getByTestId("mission-control-more-menu"));
     await user.click(screen.getByRole("menuitem", { name: "Select stale 7d" }));
     const bar = within(screen.getByTestId("mission-control-batch-bar"));
@@ -628,8 +629,18 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(alert).toHaveTextContent("Could not check linked automations.");
     expect(onArchiveMany).not.toHaveBeenCalled();
 
+    rerender(renderView(buildFixture([], { automationCountsByKey: null, paneGroups })));
+    expect(screen.queryByTestId("mission-control-batch-bar")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-stale"], true));
+    expect(refreshAutomationCounts).toHaveBeenCalledTimes(2);
+
+    rerender(renderView(intelligence));
+
     // NAN-817: Escape exits batch selection even when a batch bar button has focus.
-    const clearBtn = bar.getByRole("button", { name: "Clear selection" });
+    await user.click(screen.getByRole("button", { name: "Select: One-off DNS lookup" }));
+    const selectionBar = within(screen.getByTestId("mission-control-batch-bar"));
+    const clearBtn = selectionBar.getByRole("button", { name: "Clear selection" });
     clearBtn.focus();
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("mission-control-batch-bar")).toBeNull();

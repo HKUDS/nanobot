@@ -72,7 +72,9 @@ function canArchiveSession(item: EnrichedSession) {
   return !item.archived && item.attention !== "running" && item.attention !== "recovery";
 }
 
-type Selection = Map<string, "manual" | "stale">;
+type SelectionSource = "manual" | "stale";
+type Selection = Map<string, SelectionSource>;
+type BatchRetrySnapshot = ReadonlyMap<string, { source: SelectionSource; updatedMs: number }>;
 
 export interface MissionControlViewProps {
   refreshAutomationCounts: () => Promise<ReadonlyMap<string, number> | null>;
@@ -263,10 +265,26 @@ export function MissionControlView({
     [includesChannel, joinableGroups, onAttachPanesToTab, selectedKeysList],
   );
 
-  const latest = useRef({ byKey: intelligence.byKey, selectedKeys, selection });
+  const latest = useRef({
+    byKey: intelligence.byKey,
+    selectedKeys,
+    selection,
+    refreshAutomationCounts,
+    archiveRows,
+    onRequestDeleteMany,
+    showToast,
+  });
   useLayoutEffect(() => {
-    latest.current = { byKey: intelligence.byKey, selectedKeys, selection };
-  }, [intelligence.byKey, selectedKeys, selection]);
+    latest.current = {
+      byKey: intelligence.byKey,
+      selectedKeys,
+      selection,
+      refreshAutomationCounts,
+      archiveRows,
+      onRequestDeleteMany,
+      showToast,
+    };
+  }, [intelligence.byKey, selectedKeys, selection, refreshAutomationCounts, archiveRows, onRequestDeleteMany, showToast]);
 
   const archiveSession = useCallback((key: string) => {
     const item = latest.current.byKey.get(key);
@@ -377,34 +395,64 @@ export function MissionControlView({
   );
   const applyingBatch = useRef(false);
   const [batchAction, setBatchAction] = useState<"archive" | "delete" | null>(null);
-  const applyBatch = async (action: "archive" | "delete") => {
+  const applyBatch = async (
+    action: "archive" | "delete",
+    retrySnapshot?: BatchRetrySnapshot,
+  ) => {
     if (applyingBatch.current) return;
     applyingBatch.current = true;
     setBatchAction(action);
     try {
-      const smart = selectedKeysList.some((key) => selection.get(key) === "stale");
-      const counts = smart ? await refreshAutomationCounts() : null;
+      const initial = latest.current;
+      const targetEntries: BatchRetrySnapshot = retrySnapshot ?? new Map(
+        Array.from(initial.selectedKeys).flatMap((key) => {
+          const source = initial.selection.get(key);
+          const item = initial.byKey.get(key);
+          return source && item ? [[key, { source, updatedMs: item.updatedMs }]] : [];
+        }),
+      );
+      const targetKeys = Array.from(targetEntries.keys());
+      const smart = targetKeys.some((key) => targetEntries.get(key)?.source === "stale");
+      const counts = smart ? await initial.refreshAutomationCounts() : null;
       if (!containerRef.current) return;
+      const current = latest.current;
       if (smart && !counts) {
-        showToast?.({
+        current.showToast?.({
           tone: "error",
           dedupeKey: "mission-control-batch-check-failed",
           message: t("missionControl.batchCheckFailed"),
-          action: { label: t("common.retry"), run: () => { void applyBatch(action); } },
+          action: { label: t("common.retry"), run: () => { void applyBatch(action, targetEntries); } },
         });
         return;
       }
-      const current = latest.current;
-      const items = selectedKeysList.flatMap((key) => {
+      const items = targetKeys.flatMap((key) => {
         const item = current.byKey.get(key);
-        if (!item || !current.selectedKeys.has(key) || current.selection.get(key) !== selection.get(key)) return [];
+        const entry = targetEntries.get(key);
+        if (!item || !entry) return [];
+        if (!retrySnapshot && (!current.selectedKeys.has(key) || current.selection.get(key) !== entry.source)) return [];
+        if (retrySnapshot && item.archived) return [];
         if (action === "archive" && !canArchiveSession(item)) return [];
-        if (selection.get(key) === "stale" && (item.cleanupReason !== "stale" || !counts || (counts.get(key) ?? 0) !== 0)) return [];
+        if (entry.source === "stale") {
+          if (!counts || (counts.get(key) ?? 0) !== 0) return [];
+          if (retrySnapshot) {
+            if (
+              item.session.kind === "channel"
+              || item.pinned
+              || item.attention !== "idle"
+              || item.session.projectLocked === false
+              || item.updatedMs !== entry.updatedMs
+            ) {
+              return [];
+            }
+          } else if (item.cleanupReason !== "stale") {
+            return [];
+          }
+        }
         return [item];
       });
       if (!items.length || (action === "delete" && items.some(item => item.session.kind === "channel"))) return;
-      if (action === "archive") archiveRows(items.map((item) => item.session.key));
-      else onRequestDeleteMany(items.map((item) => ({ key: item.session.key, label: item.title })));
+      if (action === "archive") current.archiveRows(items.map((item) => item.session.key));
+      else current.onRequestDeleteMany(items.map((item) => ({ key: item.session.key, label: item.title })));
       setSelection(new Map());
     } finally {
       applyingBatch.current = false;
