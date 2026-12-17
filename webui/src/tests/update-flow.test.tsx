@@ -734,7 +734,7 @@ describe("Real update consent and recovery", () => {
     vi.mocked(api.checkVersion).mockResolvedValue({
       currentVersion: "0.3.5",
       installation_method: "uv",
-      updateAvailable: { latestVersion: "0.3.6" },
+      updateAvailable: { currentVersion: "0.3.5", latestVersion: "0.3.6" },
     });
     function Harness() {
       const flow = useUpdateFlow();

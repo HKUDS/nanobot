@@ -590,11 +590,10 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     const intelligence = buildFixture([], {
       paneGroups: {
         "tab:group-1": {
-          explicit: true,
+          tabKey: "tab:group-1",
           title: "Split pair",
-          paneKeys: ["websocket:alpha-run", "websocket:alpha-ready"],
-          layoutPaneKeys: ["websocket:alpha-run", "websocket:alpha-ready"],
-          layout: "columns",
+          visible: true,
+          panes: [{ key: "websocket:alpha-run" }, { key: "websocket:alpha-ready" }],
         },
       },
     });
