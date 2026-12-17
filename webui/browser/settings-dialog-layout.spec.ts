@@ -68,9 +68,9 @@ test("aligns wrapped settings-row controls flush-left with labels in mobile dial
   const offsets = await editor.evaluate((dialog) => {
     const rows = Array.from(dialog.querySelectorAll<HTMLElement>(".settings-row"));
     return rows.flatMap((row) => {
-      const label = row.querySelector<HTMLElement>(".settings-row-label");
-      const control = row.querySelector<HTMLElement>(".settings-control");
-      if (!label || !control || !control.querySelector(".w-full")) return [];
+      const label = row.firstElementChild as HTMLElement | null;
+      const control = row.querySelector<HTMLElement>(":scope > .settings-control");
+      if (!label || !control || !control.querySelector(":scope > .w-full")) return [];
       const labelRect = label.getBoundingClientRect();
       const controlRect = control.getBoundingClientRect();
       if (controlRect.top < labelRect.bottom - 1) return [];
