@@ -281,9 +281,6 @@
 }
 
 @layer components {
-  .thread-composer-collapsible-layout {
-    container: composer-layout / inline-size;
-  }
   .thread-composer-input[data-expandable] {
     --composer-edit-room: max(6rem, calc(var(--app-viewport-height, 100dvh) - 11rem));
     --composer-input-limit: min(260px, calc(var(--composer-edit-room) * 0.7));
@@ -328,51 +325,6 @@
   }
   .thread-composer-input textarea:placeholder-shown::selection {
     background-color: transparent;
-  }
-  .thread-composer-collapsible[data-compact] .thread-composer-input > :is(textarea, [aria-hidden]) {
-    display: block;
-    block-size: 3.125rem !important;
-  }
-  @container composer-layout (min-width: 40rem) {
-    .thread-composer-collapsible .thread-composer-input {
-      inline-size: 100%;
-    }
-    .thread-composer-collapsible .thread-composer-input > :is(textarea, [aria-hidden]) {
-      display: block;
-      min-block-size: 3.5rem;
-      padding-block: 1.125rem;
-    }
-    .thread-composer-collapsible[data-compact] .thread-composer-input {
-      inline-size: max(0px, calc(100% - var(--composer-compact-controls-width, 15rem) - 1.5rem));
-    }
-    .thread-composer-collapsible[data-compact] .thread-composer-input > :is(textarea, [aria-hidden]) {
-      display: block;
-      block-size: 3.5rem !important;
-      min-block-size: 3.5rem;
-      padding-block: 1.125rem;
-    }
-    .thread-composer-collapsible .thread-composer-footer {
-      min-block-size: 3.5rem;
-      margin-block-start: 0;
-      padding: 0.5rem;
-      pointer-events: none;
-    }
-    .thread-composer-collapsible[data-compact] .thread-composer-footer {
-      margin-block-start: -3.5rem;
-    }
-    .thread-composer-collapsible .thread-composer-footer-primary {
-      flex: 1 0 auto;
-      margin-inline-start: auto;
-      pointer-events: auto;
-    }
-    .thread-composer-collapsible[data-compact] .thread-composer-footer-primary {
-      flex-grow: 0;
-    }
-    .thread-composer-collapsible .thread-composer-footer-actions {
-      max-inline-size: none;
-      margin-inline-start: 0;
-      pointer-events: auto;
-    }
   }
 }
 

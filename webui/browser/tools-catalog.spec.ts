@@ -450,6 +450,15 @@ for (const width of [390, 1440]) {
         expect(await bounds(".automation-panel")).toEqual(apps);
         expect(await bounds(".automation-create-composer .thread-composer-surface")).toEqual(apps);
         await expect(page.locator(width === 1440 ? ".automation-calendar-grid" : ".automation-calendar-agenda")).toBeVisible();
+        const input = page.getByRole("textbox", { name: "Describe an automation" });
+        const attach = page.getByRole("button", { name: "Attach files" });
+        await expect(attach).toBeVisible();
+        const idle = await attach.boundingBox();
+        expect(await input.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+        await input.click();
+        expect(await attach.boundingBox()).toEqual(idle);
+        await input.fill("Every Monday");
+        expect(await attach.boundingBox()).toEqual(idle);
         await page.goto(`${fixture}&section=automations&startup`);
         expect(await bounds(".startup-calendar")).toEqual(apps);
 

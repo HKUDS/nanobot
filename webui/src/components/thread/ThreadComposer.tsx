@@ -45,7 +45,7 @@ import {
   type SessionDragPreview,
 } from "./useComposerMentions";
 import { useComposerPalette } from "./useComposerPalette";
-import { useComposerDraftMeasurement, useComposerSizing, useComposerToolbarWidth } from "./useComposerSizing";
+import { useComposerDraftMeasurement, useComposerSizing } from "./useComposerSizing";
 import { useComposerValidation, utf8Bytes } from "./useComposerValidation";
 import {
   Tooltip,
@@ -116,7 +116,6 @@ interface ThreadComposerProps {
   inputAriaLabel?: string;
   targetPaneControl?: ReactNode;
   expandable?: boolean;
-  compactWhenIdle?: boolean;
   /** Force the narrow single-row thread layout inside narrow side sheets. */
   narrow?: boolean;
   isStreaming?: boolean;
@@ -228,7 +227,6 @@ export const ThreadComposer = memo(function ThreadComposer({
   inputAriaLabel,
   targetPaneControl,
   expandable = true,
-  compactWhenIdle = false,
   narrow = false,
   isStreaming = false,
   activeTurnId = null,
@@ -308,8 +306,6 @@ export const ThreadComposer = memo(function ThreadComposer({
   const [initialDraft] = useState(() => draftKey ? draftStore?.get(draftKey, persistDraft) : undefined);
   const [draft, setDraft] = useState<AnchoredDraft>(() => ({ value: initialDraft?.text ?? "", anchors: initialDraft?.anchors ?? [] }));
   const { value, anchors } = draft;
-  const [composerFocused, setComposerFocused] = useState(false);
-  const blurFrame = useRef<number | null>(null);
   const [boundSessionMentions, setBoundSessionMentions] = useState<SessionMention[]>(
     initialDraft?.sessionMentions ?? [],
   );
@@ -420,7 +416,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   const { isDragging, onPaste: onAttachmentPaste, onDragEnter, onDragOver, onDragLeave, onDrop } = clipboard;
 
   useEffect(() => {
-    if ((!autoFocus && !onNavigationFocus) || compactWhenIdle || interactionDisabled || hasTouchPrimaryPointer || (workspaceError && showProjectPicker)) {
+    if ((!autoFocus && !onNavigationFocus) || interactionDisabled || hasTouchPrimaryPointer || (workspaceError && showProjectPicker)) {
       return;
     }
     const el = textareaRef.current;
@@ -432,11 +428,7 @@ export const ThreadComposer = memo(function ThreadComposer({
       }
     });
     return () => cancelAnimationFrame(id);
-  }, [autoFocus, compactWhenIdle, hasTouchPrimaryPointer, interactionDisabled, onNavigationFocus, showProjectPicker, workspaceError]);
-
-  useEffect(() => () => {
-    if (blurFrame.current !== null) cancelAnimationFrame(blurFrame.current);
-  }, []);
+  }, [autoFocus, hasTouchPrimaryPointer, interactionDisabled, onNavigationFocus, showProjectPicker, workspaceError]);
 
   useEffect(() => {
     if (!focusRequest || interactionDisabled) return;
@@ -1005,13 +997,6 @@ export const ThreadComposer = memo(function ThreadComposer({
     ? voiceState === "transcribing" ? "busy" : isRecording ? "recording" : "voice"
     : showStopButton ? stopPending ? "busy" : "stop" : canSend || !isStreaming ? "send" : "busy";
   const relaxedHeroInput = isHero && images.length === 0 && !isStreaming;
-  const compactIdle = compactWhenIdle && !compactControls && !isHero && !composerFocused
-    && value.length === 0 && images.length === 0
-    && !normalizedQuotedContext && !queuedPrompt
-    && !isDragging && !sessionDragPreview && !isRecording && !showProjectPicker;
-  useComposerToolbarWidth(formRef, {
-    compactControls, compactWhenIdle, modelLabel, isRecording, workspaceScope, targetPaneControl,
-  });
   const handleWorkspaceScopeChange = useMemo(() => (
     onWorkspaceScopeChange
       ? (next: WorkspaceScopePayload) => {
@@ -1098,20 +1083,6 @@ export const ThreadComposer = memo(function ThreadComposer({
       data-compact-controls={compactControls ? "true" : undefined}
       data-mobile-inline-thread={mobileInlineThread ? "true" : undefined}
       data-palette-beside={paletteBeside || undefined}
-      onFocusCapture={() => {
-        if (!compactWhenIdle) return;
-        // Portaled model controls belong to this composer too: keep its layout
-        // stable while moving between the input, toolbar, and model picker.
-        if (blurFrame.current !== null) cancelAnimationFrame(blurFrame.current);
-      }}
-      onBlurCapture={() => {
-        if (!compactWhenIdle) return;
-        if (blurFrame.current !== null) cancelAnimationFrame(blurFrame.current);
-        blurFrame.current = requestAnimationFrame(() => {
-          blurFrame.current = null;
-          setComposerFocused(false);
-        });
-      }}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -1140,7 +1111,6 @@ export const ThreadComposer = memo(function ThreadComposer({
         isHero
           ? "px-0 [--composer-action-size:2rem] [--composer-footer-inset:0.75rem] sm:[--composer-footer-inset:1rem]"
           : "px-1 pb-0 pt-1 [--composer-action-size:2.25rem] [--composer-footer-inset:0.625rem] sm:px-0 sm:pb-1.5 sm:[--composer-footer-inset:0.75rem]",
-        compactWhenIdle && "thread-composer-collapsible-layout",
         paletteBeside && "grid grid-cols-2 items-start gap-2 p-0",
       )}
     >
@@ -1148,7 +1118,6 @@ export const ThreadComposer = memo(function ThreadComposer({
       {mentionPalette}
       <div
         ref={assignComposerSurfaceRef}
-        data-compact={compactIdle || undefined}
         style={paletteBeside ? { maxHeight: slashPaletteLayout.maxHeight, overflowY: "auto" } : undefined}
         className={cn(
           "thread-composer-surface liquid-glass-surface group/composer relative mx-auto flex w-full flex-col overflow-visible",
@@ -1158,7 +1127,6 @@ export const ThreadComposer = memo(function ThreadComposer({
             : mobileInlineThread
               ? "max-w-[var(--composer-content-width,49.5rem)] rounded-[22px]"
               : "max-w-[var(--composer-content-width,49.5rem)] rounded-panel",
-          compactWhenIdle && "thread-composer-collapsible transition-colors motion-reduce:transition-none",
           interactionDisabled && "opacity-60",
           sessionDragPreview && "ring-1 ring-primary/25",
           isDragging && "ring-2 ring-primary/40 motion-reduce:ring-0 motion-reduce:border-primary",
@@ -1220,9 +1188,6 @@ export const ThreadComposer = memo(function ThreadComposer({
             id={textareaId}
             ref={textareaRef}
             value={onCancelSend ? "" : mentionInput.value}
-            onFocus={() => {
-              if (compactWhenIdle) setComposerFocused(true);
-            }}
             onChange={mentionInput.onChange}
             onCompositionStart={event => {
               // Provisional IME text must not move the transcript before the user commits it.
