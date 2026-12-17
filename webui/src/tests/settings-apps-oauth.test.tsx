@@ -989,19 +989,18 @@ describe("SettingsView Apps catalog", () => {
   });
 
   it("aborts MCP OAuth polling on unmount and isolates concurrent action busy states across items", async () => {
-    // 1. Aborts OAuth status polling immediately when Settings unmounts.
-    let statusAbortSignal: AbortSignal | undefined;
+    // 1. Stops OAuth status polling when Settings unmounts even if an in-flight status response resolves afterward.
+    let resolveStatus!: (response: Response) => void;
     let statusCalls = 0;
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/settings") return jsonResponse(settingsPayload());
       if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
       if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [xmindMcpPreset], installed_count: 0 });
       if (url === "/api/settings/mcp-oauth/status?flow_id=flow-unmount") {
         statusCalls += 1;
-        statusAbortSignal = init?.signal ?? undefined;
-        return new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        return new Promise<Response>((resolve) => {
+          resolveStatus = resolve;
         });
       }
       return { ok: false, status: 404, text: async () => "Not found" } as Response;
@@ -1022,14 +1021,17 @@ describe("SettingsView Apps catalog", () => {
     await connectXmind();
     await waitFor(() => expect(statusCalls).toBe(1), { timeout: 2500 });
     view.unmount();
-    expect(statusAbortSignal?.aborted).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    resolveStatus(jsonResponse({
+      flow_id: "flow-unmount", name: "xmind", status: "authorization_required", expires_in: 300,
+      authorization_url: "https://accounts.xmind.test/authorize?state=unmount",
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 950));
     expect(statusCalls).toBe(1);
     resetSubScenario();
 
     // 2. Concurrent MCP actions track busy state per item without clobbering siblings.
-    const secondPreset = { ...xmindMcpPreset, name: "linear", display_name: "Linear", auth: null, required_fields: [] };
-    const firstPreset = { ...xmindMcpPreset, auth: null, required_fields: [] };
+    const firstPreset = { ...xmindMcpPreset, transport: "stdio" as const, auth: null, required_fields: [] };
+    const secondPreset = { ...firstPreset, name: "linear", display_name: "Linear" };
     let resolveFirst!: (value: unknown) => void;
     let resolveSecond!: (value: unknown) => void;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {

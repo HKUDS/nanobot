@@ -317,10 +317,11 @@ describe("McpManagementDialog", () => {
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /search_docs/ }));
     expect(within(dialog).getByText("2 enabled")).toBeInTheDocument();
 
-    // Switch to Overview: sticky unsaved bar stays visible, while Overview still shows persisted count (3 enabled).
+    // Switch to Overview: sticky unsaved bar stays visible, while Overview still shows persisted count (3 / 3).
     fireEvent.click(within(dialog).getByRole("tab", { name: "Overview" }));
     expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeVisible();
-    expect(within(dialog).getByText("3 enabled")).toBeInTheDocument();
+    const toolsTerm = within(dialog).getByText("Tools", { selector: "dt" });
+    expect(toolsTerm.nextElementSibling).toHaveTextContent("3 / 3");
 
     // Closing while dirty opens unsaved-changes confirmation instead of silently discarding.
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
@@ -349,11 +350,14 @@ describe("McpManagementDialog", () => {
     await waitFor(() => expect(onAction).toHaveBeenCalledWith("reconnect", "docs", { api_key: "sk-new-secret" }));
 
     // Remove connection requires AlertDialog confirmation before invoking remove.
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove connection" }));
+    cleanup();
+    renderDialog({ initialTab: "connection", onAction, preset: secretPreset });
+    const removeTargetDialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    fireEvent.click(within(removeTargetDialog).getByRole("button", { name: "Remove connection" }));
     const removeDialog = await screen.findByRole("alertdialog", { name: "Remove Docs MCP?" });
     fireEvent.click(within(removeDialog).getByRole("button", { name: "Cancel" }));
     expect(onAction).not.toHaveBeenCalledWith("remove", "docs");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove connection" }));
+    fireEvent.click(within(removeTargetDialog).getByRole("button", { name: "Remove connection" }));
     fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Remove Docs MCP?" })).getByRole("button", { name: "Remove" }));
     expect(onAction).toHaveBeenCalledWith("remove", "docs");
   });

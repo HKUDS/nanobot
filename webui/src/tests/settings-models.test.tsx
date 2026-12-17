@@ -1973,9 +1973,12 @@ describe("Model preset image input", () => {
     payload.model_presets[0].provider = "openai";
     renderSettingsView({ initialSection: "models", initialSettings: payload });
 
-    // NAN-797: Primary preset uses 2-column mobile layout so title & model aren't crushed beside trailing actions.
+    // NAN-797: Primary preset uses compact mobile icon/actions so title & model aren't crushed beside trailing controls while matching skeleton height.
     const primaryRow = screen.getByTestId("model-call-order-row-primary");
-    expect(primaryRow).toHaveClass("grid-cols-[auto_minmax(0,1fr)]", "sm:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]");
+    expect(primaryRow).toHaveClass("grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]", "gap-x-2", "sm:gap-x-3");
+    const configureBtn = within(primaryRow).getByRole("button", { name: "Configure" });
+    expect(configureBtn).toHaveClass("w-5", "sm:w-auto");
+    expect(configureBtn).not.toHaveClass("[@media(pointer:coarse)]:min-w-12");
 
     // NAN-867: aria-pressed reflects editorOpen, and Fallback presets heading follows primary in DOM order.
     const primaryInfoBtn = within(primaryRow).getAllByRole("button")[0];
@@ -2003,8 +2006,9 @@ describe("Model preset image input", () => {
 
     // NAN-861: Switching provider clears model -> shows inline model alert + Discard escape hatch.
     await togglePresetEditor("primary");
-    fireEvent.click(screen.getByRole("combobox", { name: "OpenAI" }));
-    fireEvent.click(screen.getByRole("option", { name: "Anthropic" }));
+    const providerPicker = await screen.findByRole("combobox", { name: /OpenAI/ });
+    fireEvent.keyDown(providerPicker, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Anthropic" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Select or enter a model.");
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

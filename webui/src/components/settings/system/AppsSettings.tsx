@@ -601,8 +601,8 @@ function CliAppsCatalogRow({
     <article className="apps-catalog-row flex min-w-0 items-center gap-3 px-3 py-3">
       <CliAppLogo app={app} showBrandLogos={showBrandLogos} defer={deferLogo} />
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-          <h3 className="max-w-full truncate text-[14px] font-semibold leading-5 text-foreground"><SearchMark text={app.display_name} query={searchQuery} /></h3>
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h3 className="truncate text-[14px] font-semibold leading-5 text-foreground"><SearchMark text={app.display_name} query={searchQuery} /></h3>
           <AppsTypeBadge>{tx("settings.apps.cliLabel", "App")}</AppsTypeBadge>
         </div>
         <p className="mt-0.5 truncate text-[12.5px] leading-5 text-muted-foreground"><SearchMark text={description} query={searchQuery} /></p>
@@ -825,8 +825,15 @@ const McpAppsCatalogRow = memo(function McpAppsCatalogRow({
         >
         <McpPresetLogo preset={preset} showBrandLogos={showBrandLogos} defer={deferLogo} />
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-            <h3 className="max-w-full truncate text-[14px] font-semibold leading-5 text-foreground"><SearchMark text={preset.display_name} query={searchQuery} /></h3>
+          <div
+            className={cn(
+              "flex min-w-0",
+              agentPlugin && showTypeBadge
+                ? "flex-col items-start gap-0.5 sm:flex-row sm:items-baseline sm:gap-2"
+                : "items-baseline gap-2",
+            )}
+          >
+            <h3 className={cn("truncate text-[14px] font-semibold leading-5 text-foreground", agentPlugin && showTypeBadge && "max-w-full")}><SearchMark text={preset.display_name} query={searchQuery} /></h3>
             {showTypeBadge ? (
               <AppsTypeBadge>
                 {agentPlugin

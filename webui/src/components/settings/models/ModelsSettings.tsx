@@ -993,8 +993,8 @@ export function ModelsSettings({
                           presetDrag.start(event, key);
                         }}
                         className={cn(
-                          "settings-list-inset group relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 select-none outline-none transition-colors [transition-duration:240ms] motion-reduce:transition-none sm:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] sm:gap-y-0",
-                          primary ? "py-5 [--preset-title-size:1.25rem] sm:py-6 sm:[--preset-title-size:1.625rem]" : "py-4",
+                          "settings-list-inset group relative grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-2 select-none outline-none transition-colors [transition-duration:240ms] motion-reduce:transition-none sm:gap-x-3",
+                          primary ? "py-5 [--preset-title-size:1.125rem] sm:py-6 sm:[--preset-title-size:1.625rem]" : "py-4",
                           ordered && (callOrderBusy ? "cursor-wait" : "cursor-grab active:cursor-grabbing"),
                           !isDragging && "settings-hover",
                           isSelected && "bg-muted/45",
@@ -1011,7 +1011,7 @@ export function ModelsSettings({
                             className="col-span-2 grid min-w-0 grid-cols-subgrid items-center rounded-control text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             {presetConfigured ? (
-                              <span className={cn("relative aspect-square min-w-8", primary ? "w-11 sm:w-[calc(var(--preset-title-size)*1.375+1.5rem)]" : "h-8")}>
+                              <span className={cn("relative aspect-square min-w-8", primary ? "w-9 sm:w-[calc(var(--preset-title-size)*1.375+1.5rem)]" : "h-8")}>
                                 <span className="absolute inset-0">
                                   <ProviderIcon provider={provider} showBrandLogos={showBrandLogos} fill />
                                 </span>
@@ -1022,7 +1022,7 @@ export function ModelsSettings({
                               </span>
                             )}
                             <span className="min-w-0 flex-1">
-                              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className={cn("flex min-w-0 items-center gap-x-1.5 sm:gap-x-2", primary && "min-h-[30.25px] sm:min-h-0")}>
                                 <span className={cn("min-w-0 truncate font-medium text-foreground",
                                   primary ? "text-[length:var(--preset-title-size)] leading-snug tracking-tight" : "text-[14px]")}>{name}</span>
                                 {motionAllowed ? (
@@ -1060,7 +1060,7 @@ export function ModelsSettings({
                                 ) : null}
                               </span>
                               {preset ? (
-                                <span className={cn("mt-1 flex min-w-0 items-baseline gap-2 text-muted-foreground", primary ? "text-[13px] leading-5" : "text-[12px]")}>
+                                <span className={cn("mt-1 flex min-w-0 items-baseline gap-1.5 text-muted-foreground sm:gap-2", primary ? "text-[13px] leading-5" : "text-[12px]")}>
                                   <span className="min-w-0 truncate">{preset.model}</span>
                                   <span className="max-w-[75%] shrink-0 truncate whitespace-pre">{formatModelContextWindow(preset.context_window_tokens)}{"  "}{preset.reasoning_effort || t("settings.values.default")}</span>
                                 </span>
@@ -1068,53 +1068,51 @@ export function ModelsSettings({
                             </span>
                           </button>
                           </TruncatedLabelsHint>
-                          <div className="col-span-2 flex items-center justify-end gap-3 sm:contents">
-                            <Button type="button" variant="link" size="sm"
-                              className="[@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:min-w-12 h-auto px-0 text-[13px] font-normal text-muted-foreground hover:text-foreground hover:no-underline"
-                              disabled={!preset}
-                              onClick={() => preset && selectPreset(preset, key)}>
-                              <span className="sr-only sm:not-sr-only">{t("settings.configure")}</span>
-                              <Pencil className="h-4 w-4 sm:hidden" aria-hidden />
-                            </Button>
-                            {ordered ? (
-                              <button
-                                type="button"
-                                data-preset-reorder-handle={key}
-                                aria-disabled={callOrderBusy || !canKeyboardReorder ? true : undefined}
-                                aria-label={t("settings.models.reorderPreset", {
-                                  name,
-                                  defaultValue: "Reorder {{name}}. Use Up or Down arrow keys.",
-                                })}
-                                onKeyDown={(event) => {
-                                  if (!canKeyboardReorder || callOrderBusy) return;
-                                  if (event.key === "ArrowUp") {
-                                    event.preventDefault();
-                                    moveCallOrderItem(orderIndex, -1, key);
-                                  } else if (event.key === "ArrowDown") {
-                                    event.preventDefault();
-                                    moveCallOrderItem(orderIndex, 1, key);
-                                  }
-                                }}
-                                className={cn(
-                                  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full touch-none text-muted-foreground/45 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11",
-                                  (!canKeyboardReorder || callOrderBusy) && "opacity-40",
-                                )}
-                              >
-                                <GripVertical className="h-4 w-4" aria-hidden />
-                              </button>
-                            ) : (
-                              <span className="h-7 w-7 shrink-0" aria-hidden />
-                            )}
-                            <ToggleButton
-                              checked={ordered}
-                              label={t(ordered ? "settings.models.removeFromOrder" : "settings.models.addToOrder")}
-                              disabled={callOrderBusy || (ordered && callOrder.length <= 1)}
-                              onChange={() => {
-                                if (ordered) removeCallOrderItem(orderIndex);
-                                else if (preset) onChangeCallOrder([...callOrder, preset.name]);
+                          <Button type="button" variant="link" size="sm"
+                            className="relative h-7 w-5 px-0 text-[13px] font-normal text-muted-foreground hover:text-foreground hover:no-underline sm:h-auto sm:w-auto [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:h-11 [@media(pointer:coarse)]:after:w-7 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']"
+                            disabled={!preset}
+                            onClick={() => preset && selectPreset(preset, key)}>
+                            <span className="sr-only sm:not-sr-only">{t("settings.configure")}</span>
+                            <Pencil className="h-4 w-4 sm:hidden" aria-hidden />
+                          </Button>
+                          {ordered ? (
+                            <button
+                              type="button"
+                              data-preset-reorder-handle={key}
+                              aria-disabled={callOrderBusy || !canKeyboardReorder ? true : undefined}
+                              aria-label={t("settings.models.reorderPreset", {
+                                name,
+                                defaultValue: "Reorder {{name}}. Use Up or Down arrow keys.",
+                              })}
+                              onKeyDown={(event) => {
+                                if (!canKeyboardReorder || callOrderBusy) return;
+                                if (event.key === "ArrowUp") {
+                                  event.preventDefault();
+                                  moveCallOrderItem(orderIndex, -1, key);
+                                } else if (event.key === "ArrowDown") {
+                                  event.preventDefault();
+                                  moveCallOrderItem(orderIndex, 1, key);
+                                }
                               }}
-                            />
-                          </div>
+                              className={cn(
+                                "relative inline-flex h-7 w-5 shrink-0 items-center justify-center rounded-full touch-none text-muted-foreground/45 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-7 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:h-11 [@media(pointer:coarse)]:after:w-7 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']",
+                                (!canKeyboardReorder || callOrderBusy) && "opacity-40",
+                              )}
+                            >
+                              <GripVertical className="h-4 w-4" aria-hidden />
+                            </button>
+                          ) : (
+                            <span className="h-7 w-5 shrink-0 sm:w-7" aria-hidden />
+                          )}
+                          <ToggleButton
+                            checked={ordered}
+                            label={t(ordered ? "settings.models.removeFromOrder" : "settings.models.addToOrder")}
+                            disabled={callOrderBusy || (ordered && callOrder.length <= 1)}
+                            onChange={() => {
+                              if (ordered) removeCallOrderItem(orderIndex);
+                              else if (preset) onChangeCallOrder([...callOrder, preset.name]);
+                            }}
+                          />
                         </div>
                         {!presetConfigured ? (
                           <p className="col-[2/-1] mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
@@ -1290,10 +1288,7 @@ function ModelAdvancedFields({
         value={maxTokens}
         onChange={(value) => onChange({ maxTokens: value })}
       />
-      <SettingsRow
-        title={tx("settings.models.temperature", "Temperature")}
-        description={temperatureValid ? temperatureHint : undefined}
-      >
+      <SettingsRow title={tx("settings.models.temperature", "Temperature")}>
         <div className="w-full">
           <Input
             aria-label={tx("settings.models.temperature", "Temperature")}
@@ -1318,7 +1313,10 @@ function ModelAdvancedFields({
           <p
             id={temperatureHintId}
             role={temperatureValid ? undefined : "alert"}
-            className={temperatureValid ? "sr-only" : "mt-1.5 px-3 text-[12px] text-destructive"}
+            className={cn(
+              "mt-1.5 px-3 text-[12px]",
+              temperatureValid ? "text-muted-foreground" : "text-destructive",
+            )}
           >
             {temperatureHint}
           </p>

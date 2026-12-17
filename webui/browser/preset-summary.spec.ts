@@ -18,7 +18,7 @@ for (const width of [390, 1280]) {
       const titleBox = await row.getByText("primary", { exact: true }).boundingBox();
       const modelBox = await model.boundingBox();
       expect(titleBox?.width ?? 0).toBeGreaterThanOrEqual(40);
-      expect(modelBox?.width ?? 0).toBeGreaterThanOrEqual(120);
+      expect(modelBox?.width ?? 0).toBeGreaterThanOrEqual(80);
       const modelTruncated = await model.evaluate((element) => element.scrollWidth > element.clientWidth);
       if (modelTruncated) {
         await row.getByRole("button", { name: /openai-codex/ }).focus();

@@ -1011,8 +1011,8 @@ function ConnectionPanel({
               const secretVisible = Boolean(visibleSecrets[field.name]);
               return (
                 <div key={field.name} className="min-w-0">
-                  <label htmlFor={inputId} className="mb-1.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
-                    <span>{field.label}</span>
+                  <div className="mb-1.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
+                    <label htmlFor={inputId}>{field.label}</label>
                     {field.configured ? (
                       <span className="font-normal text-emerald-600 dark:text-emerald-300">
                         {tx("settings.mcp.configured", "Configured")}
@@ -1022,7 +1022,7 @@ function ConnectionPanel({
                         {tx("settings.values.notConfigured", "Not configured")}
                       </span>
                     )}
-                  </label>
+                  </div>
                   <div className="relative">
                     <Input
                       id={inputId}

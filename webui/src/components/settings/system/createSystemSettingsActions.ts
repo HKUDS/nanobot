@@ -650,7 +650,12 @@ export function createSystemSettingsActions({
         retireMcpProxyDrafts([name]);
       }
       if ((action === "enable" || action === "reconnect") && payload.last_action?.ok !== false) {
-        setMcpFieldValues((prev) => ({ ...prev, [name]: {} }));
+        setMcpFieldValues((prev) => {
+          if (!(name in prev)) return prev;
+          const next = { ...prev };
+          delete next[name];
+          return next;
+        });
       }
     } catch (err) {
       setMcpError(catalogRequestErrorMessage(err, t));
