@@ -4,6 +4,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { ModelAPIControl } from "@/components/settings/models/ModelAPIControl";
+import { modelAPISelection } from "@/components/settings/models/modelAPI";
 import { useAutomaticModelAPI } from "@/components/settings/models/useAutomaticModelAPI";
 import { useModelPresetDrag } from "@/components/settings/models/useModelPresetDrag";
 import type { PresetListPreview } from "@/components/settings/models/useModelSettingsState";
