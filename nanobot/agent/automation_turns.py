@@ -5,75 +5,52 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 
 from nanobot.bus.events import InboundMessage, OutboundMessage
-from nanobot.session.automation_spec import AutomationTurnSpec, automation_trigger
-from nanobot.session.automation_turns import automation_specs
+from nanobot.triggers.local_session_turns import local_trigger
 
 
 class AutomationTurnError(RuntimeError):
     """Raised when an automation turn reaches the agent and finishes with an error."""
 
 
-@dataclass(frozen=True)
-class _Turn:
-    spec: AutomationTurnSpec
-    run_id: str | None
-    definition_id: str | None
-    defer: bool
-
-    @property
-    def key(self) -> tuple[str, str] | None:
-        return (self.spec.kind, self.run_id) if self.run_id else None
-
-
-def _turn(msg: InboundMessage) -> _Turn | None:
-    for spec in automation_specs():
-        trigger = automation_trigger(msg.metadata, spec)
-        if trigger is not None:
-            run_id = trigger.get(spec.run_id_field)
-            definition_id = trigger.get(spec.definition_id_field)
-            return _Turn(
-                spec,
-                run_id if isinstance(run_id, str) and run_id else None,
-                definition_id if isinstance(definition_id, str) and definition_id else None,
-                spec.defer_flag is None or msg.metadata.get(spec.defer_flag) is True,
-            )
-    return None
-
-
 @dataclass
 class _PendingTurn:
     session_key: str
-    definition_id: str | None
+    trigger_id: str
     future: asyncio.Future[OutboundMessage | None]
 
 
+def _delivery_id(msg: InboundMessage) -> str | None:
+    trigger = local_trigger(msg.metadata)
+    key = trigger.get("delivery_id") if trigger else None
+    return key if isinstance(key, str) and key else None
+
+
 class AutomationTurnCoordinator:
-    """Track session-bound executions; scheduling and durable delivery belong to their sources."""
+    """Track local triggers waiting for a reply in their bound session."""
 
     def __init__(self, *, enqueue: Callable[[InboundMessage], Awaitable[None]]) -> None:
         self._enqueue = enqueue
-        self._pending: dict[tuple[str, str], _PendingTurn] = {}
+        self._pending: dict[str, _PendingTurn] = {}
 
     def owns_turn(self, msg: InboundMessage) -> bool:
-        turn = _turn(msg)
-        return turn is not None and turn.key is not None
+        return _delivery_id(msg) is not None
 
     def should_defer(self, msg: InboundMessage) -> bool:
-        turn = _turn(msg)
-        return turn is not None and turn.defer
+        return local_trigger(msg.metadata) is not None
 
     async def submit(self, msg: InboundMessage) -> OutboundMessage | None:
-        turn = _turn(msg)
-        if turn is None:
+        trigger = local_trigger(msg.metadata)
+        if trigger is None:
             raise ValueError("missing automation trigger metadata")
-        key = turn.key
+        key = _delivery_id(msg)
         if key is None:
-            raise ValueError(f"{turn.spec.kind} turn metadata must include {turn.spec.run_id_field}")
+            raise ValueError("local_trigger turn metadata must include delivery_id")
         if key in self._pending:
-            raise RuntimeError(f"{turn.spec.kind} turn {turn.run_id!r} is already pending")
+            raise RuntimeError(f"local_trigger turn {key!r} is already pending")
 
         future: asyncio.Future[OutboundMessage | None] = asyncio.get_running_loop().create_future()
-        self._pending[key] = _PendingTurn(msg.session_key, turn.definition_id, future)
+        trigger_id = trigger.get("trigger_id")
+        self._pending[key] = _PendingTurn(msg.session_key, trigger_id if isinstance(trigger_id, str) else "", future)
         try:
             await self._enqueue(msg)
             try:
@@ -92,8 +69,7 @@ class AutomationTurnCoordinator:
         response: OutboundMessage | None = None,
         error: BaseException | None = None,
     ) -> None:
-        turn = _turn(msg)
-        key = turn.key if turn else None
+        key = _delivery_id(msg)
         pending = self._pending.get(key) if key else None
         if pending is None or pending.future.done():
             return
@@ -109,12 +85,13 @@ class AutomationTurnCoordinator:
     ) -> set[tuple[str, str]]:
         # The listing may run off the event-loop thread while submissions change.
         definitions = {
-            (kind, pending.definition_id) for (kind, _), pending in self._pending.copy().items()
-            if pending.session_key == session_key and pending.definition_id
+            ("local_trigger", pending.trigger_id) for pending in self._pending.copy().values()
+            if pending.session_key == session_key and pending.trigger_id
         }
-        # The session inbox also accepts automation messages published directly to the bus.
+        # The session inbox also accepts trigger messages published directly to the bus.
         for msg in deferred:
-            turn = _turn(msg)
-            if turn and turn.definition_id:
-                definitions.add((turn.spec.kind, turn.definition_id))
+            trigger = local_trigger(msg.metadata)
+            trigger_id = trigger.get("trigger_id") if trigger else None
+            if isinstance(trigger_id, str) and trigger_id:
+                definitions.add(("local_trigger", trigger_id))
         return definitions

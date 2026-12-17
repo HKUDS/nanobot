@@ -26,7 +26,6 @@ from nanobot.webui.http_utils import query_first as _query_first
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.session_automations import (
     all_automations_payload,
-    automation_session_key,
     session_automation_counts,
     session_automation_jobs,
     session_automations_payload,
@@ -214,17 +213,15 @@ class WebUIAutomationRoutes:
         elif action == "run":
             if not job.enabled:
                 return MutationResult.failure(409, "automation is disabled")
-            task = asyncio.create_task(self.cron_service.run_job(job_id, force=False))
-            task.add_done_callback(self._log_automation_run_result)
+            if not self.cron_service.run_now(job_id):
+                return MutationResult.failure(409, "automation is already running")
         elif action == "change-chat":
             values = _automation_values(params.values)
             if (not isinstance(values, dict)
                     or set(values) != {"target_id", "revision", "message"}
                     or not all(isinstance(v, str) for v in values.values())):
                 return MutationResult.failure(400, "invalid automation chat payload")
-            key = automation_session_key(job)
-            if (key and self.pending_automations_for_session
-                    and ("cron", job.id) in self.pending_automations_for_session(key)):
+            if self.cron_service.is_running(job.id):
                 return MutationResult.failure(409, "automation_chat_busy")
             target = next((chat for chat in await self._automation_chats(job)
                            if chat.id == values["target_id"]), None)
@@ -292,16 +289,6 @@ class WebUIAutomationRoutes:
             return MutationResult.failure(404, "unknown automation action")
 
         return MutationResult.success(self._automations_payload())
-
-    @staticmethod
-    def _log_automation_run_result(task: asyncio.Task[bool]) -> None:
-        try:
-            ran = task.result()
-        except Exception:
-            logger.exception("WebUI automation run-now task failed")
-            return
-        if not ran:
-            logger.warning("WebUI automation run-now task did not execute")
 
 
 def _automation_values(payload: dict[str, Any]) -> dict[str, Any] | None:

@@ -150,12 +150,15 @@ def test_scheduling_channel_format_and_memory_skill_contracts(tmp_path) -> None:
         messages = builder.build_messages(history=[], current_message="每天早上8点提醒我喝水")
         system = messages[0]["content"]
 
-        assert "Use `cron` for a specified time or interval, even if it repeats" in system
-        assert "Use `HEARTBEAT.md` only for flexible checks" in system
+        assert "Use `cron` for all scheduled work" in system
+        assert "Each run starts a fresh subagent" in system
+        assert "`after_seconds`" in system and "background=true" not in system
+        assert "self-contained instructions" in system
+        assert "only when the condition is met" in system
         if legacy_workspace:
             assert "Reply in Chinese." in system
             assert system.index(legacy_rule) < system.index("## Scheduling")
-            assert "Do not substitute heartbeat for an explicit schedule" in system
+            assert "Editing `HEARTBEAT.md` does not schedule or update a task" in system
         else:
             assert "## AGENTS.md" not in system
         assert "每天早上8点提醒我喝水" in messages[-1]["content"]

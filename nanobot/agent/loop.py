@@ -36,6 +36,7 @@ from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, A
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
 from nanobot.agent.subagent import SUBAGENT_RUN_META, SubagentService
 from nanobot.agent.tools.context import (
+    BACKGROUND_CHECK_META,
     RequestContext,
     bind_request_context,
     current_request_context,
@@ -52,6 +53,7 @@ from nanobot.agent.turn_delivery import (
     TurnDeliveryFactory,
 )
 from nanobot.agent.turn_hooks import AgentTurnHookSpec, build_agent_turn_hook
+from nanobot.bus.delivery import CRON_REPORT_META, DELIVERY_RUN_META, is_scheduled_result
 from nanobot.bus.events import (
     INBOUND_META_MODEL_OPTIONS,
     INBOUND_META_RUNTIME_CONTROL,
@@ -66,6 +68,7 @@ from nanobot.bus.outbound_events import (
     StreamEndEvent,
 )
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.notification_routes import notification_metadata
 from nanobot.command import CommandContext, CommandRouter
 from nanobot.command.builtin import register_core_commands
 from nanobot.command.results import as_text_message, message_text
@@ -97,7 +100,6 @@ from nanobot.security.workspace_access import (
     reset_workspace_scope,
 )
 from nanobot.session import turn_continuation
-from nanobot.session.automation_turns import automation_history_overrides
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.image_attachments import persist_user_image_blocks
 from nanobot.session.manager import SESSION_CACHE_MAX_SIZE, Session, SessionManager, SessionPolicy
@@ -128,6 +130,7 @@ from nanobot.session.summary import (
     SessionSummary,
     SessionSummaryCheckpoint,
 )
+from nanobot.triggers.local_session_turns import local_trigger, local_trigger_history
 from nanobot.utils.cancellation import shield_and_drain, task_is_cancelling
 from nanobot.utils.document import reference_non_image_attachments
 from nanobot.utils.helpers import image_placeholder_text
@@ -652,10 +655,9 @@ class AgentLoop:
             if HIDDEN_HISTORY_META in msg.metadata:
                 extra[HIDDEN_HISTORY_META] = msg.metadata[HIDDEN_HISTORY_META]
             text = msg.content
-            text_override, automation_extra = automation_history_overrides(msg.metadata)
-            if text_override is not None:
-                text = text_override
-            extra.update(automation_extra)
+            if trigger := local_trigger(msg.metadata):
+                text, trigger_extra = local_trigger_history(trigger)
+                extra.update(trigger_extra)
             user_content = await self.runner.prepare_prompt(
                 self.context.build_user_content, text, image_paths=media_paths,
             ) if media_paths else text
@@ -814,12 +816,11 @@ class AgentLoop:
             return
 
         async def dispatch_and_publish() -> None:
-            _, automation_metadata = automation_history_overrides(msg.metadata)
             ctx = CommandContext(
                 msg=msg, session=None, key=msg.session_key, raw=raw, loop=self,
                 is_user_turn=(
                     msg.is_user_input and msg.channel != "system"
-                    and not automation_metadata
+                    and not local_trigger(msg.metadata)
                     and not turn_continuation.internal_continuation_inbound(msg.metadata)
                 ),
             )
@@ -950,10 +951,8 @@ class AgentLoop:
         if (
             not is_user_turn
             or msg.channel in {"cli", "system"}
+            or local_trigger(msg.metadata)
         ):
-            return
-        _, automation_metadata = automation_history_overrides(msg.metadata)
-        if automation_metadata:
             return
         delivery.remember_session_route(session.metadata)
 
@@ -988,13 +987,24 @@ class AgentLoop:
         if HIDDEN_HISTORY_META in message.metadata:
             row[HIDDEN_HISTORY_META] = message.metadata[HIDDEN_HISTORY_META]
         metadata = message.metadata
-        if message.is_user_input:
+        if message.is_user_input or DELIVERY_RUN_META in metadata:
             active_session_key = session.key if session is not None else request.session_key
             route = self.turn_delivery_factory.input_route(message, active_session_key or message.session_key)
-            # Replies only go to the entry that started the turn; leave inputs from
-            # another channel or destination for the FIFO worker as a separate turn.
+            # Merged replies use the first input's destination. Keep a scheduled
+            # finding for another chat or thread queued for independent dispatch.
             if (route.channel, route.chat_id) != (request.channel, request.chat_id):
                 return None
+            if DELIVERY_RUN_META in metadata or DELIVERY_RUN_META in request.metadata:
+                if notification_metadata(route.channel, route.metadata, scheduled=True) != notification_metadata(
+                    request.channel, request.metadata, scheduled=True,
+                ):
+                    return None
+            if not message.is_user_input:
+                # A finding may join an ordinary turn. Restrict scheduling for the
+                # remainder of this request without inheriting its delivery ID.
+                if is_scheduled_result(metadata):
+                    request.metadata[CRON_REPORT_META] = True
+                return row
             scope = await self.runner.prepare_prompt(
                 self.workspace_scopes.for_turn,
                 channel=route.channel,
@@ -1190,8 +1200,9 @@ class AgentLoop:
             if not include_memory:
                 turn_scope_stack.enter_context(exclude_file_paths(*self.context.private_memory_paths()))
                 if not has_cron:
+                    # A temporary chat must not seed instructions for a later first-start import.
                     turn_scope_stack.enter_context(exclude_file_paths(
-                        self.workspace / "HEARTBEAT.md", writes_only=True,
+                        self.workspace / "HEARTBEAT.md", self.workspace / "heartbeat.md", writes_only=True,
                     ))
             execution_scope: ExecutionScope | None = None
             if self.execution_policy is not None:
@@ -1237,7 +1248,9 @@ class AgentLoop:
                 initial_messages=None,
                 reply_target=(
                     (request_ctx.channel, request_ctx.chat_id)
-                    if initial_message is not None and initial_message.is_user_input else None
+                    if initial_message is not None and (
+                        initial_message.is_user_input or DELIVERY_RUN_META in initial_message.metadata
+                    ) else None
                 ),
                 tools=effective_tools,
                 runtime=runtime,
@@ -1925,7 +1938,8 @@ class AgentLoop:
                 ctx.msg,
                 final_content=ctx.final_content,
                 stop_reason=ctx.stop_reason,
-                error=ctx.failure_message,
+                error=(ctx.failure_error_kind if ctx.msg.metadata.get(BACKGROUND_CHECK_META) else None)
+                or ctx.failure_message,
             )
             self._log_turn_completion(ctx)
             return ctx.outbound
@@ -2091,11 +2105,7 @@ class AgentLoop:
             return False
         session = ctx.session
         raw = command_text(ctx.msg)
-        _, automation_metadata = automation_history_overrides(ctx.msg.metadata)
-        is_user_turn = (
-            ctx.original_user_text is not None
-            and not automation_metadata
-        )
+        is_user_turn = ctx.original_user_text is not None and not local_trigger(ctx.msg.metadata)
         cmd_ctx = CommandContext(
             msg=ctx.msg,
             session=session,

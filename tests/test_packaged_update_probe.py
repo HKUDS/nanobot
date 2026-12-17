@@ -166,6 +166,45 @@ async def test_native_history_fixture_reopens_without_mixing_model_and_display_d
     assert canonical_records(sessions.sessions_dir / "sessions.sqlite3") == records
 
 
+async def test_upgrade_allows_only_the_paused_import_topic_and_preserves_history(history_root):
+    from copy import deepcopy
+
+    from nanobot.cli.legacy_heartbeat import import_heartbeat_task
+    from nanobot.config.schema import Config
+    from nanobot.cron.service import CronService
+    from nanobot.session.manager import SessionManager
+
+    probe.seed_history(history_root)
+    workspace = history_root / "workspace"
+    workspace.mkdir(exist_ok=True)
+    source = workspace / "HEARTBEAT.md"
+    source.write_text("# Heartbeat Tasks\n<!-- Add tasks below -->\n## Active Tasks\n", encoding="utf-8")
+    sessions = SessionManager(workspace)
+    database = sessions.sessions_dir / "sessions.sqlite3"
+    before = canonical_records(database)
+    config = Config()
+    config.agents.defaults.workspace = str(workspace)
+    cron = CronService(workspace / "cron/jobs.json")
+    try:
+        probe.assert_preserved_canonical(before, before, workspace, restored=True)
+        with pytest.raises(AssertionError, match="missing Heartbeat import receipt"):
+            probe.assert_preserved_canonical(before, before, workspace)
+        await import_heartbeat_task(config, history_root / "account/.nanobot/config.json", cron, sessions)
+        current = canonical_records(database)
+        assert len(current["sessions"]) == len(before["sessions"]) + 1
+        probe.assert_preserved_canonical(before, current, workspace)
+        probe.assert_preserved_canonical(current, current, workspace)
+        changed_message = deepcopy(current)
+        changed_message["messages"][0][2] = '{"role":"user","content":"lost old content"}'
+        with pytest.raises(AssertionError):
+            probe.assert_preserved_canonical(before, changed_message, workspace)
+        current["sessions"].append(["websocket:unrelated-topic"])
+        with pytest.raises(AssertionError, match="only the imported task"):
+            probe.assert_preserved_canonical(before, current, workspace)
+    finally:
+        await sessions.state.aclose()
+
+
 def test_fixture_wheel_instrumentation_and_fault_seams(tmp_path):
     # Baseline instrumentation must not modify the target wheel and must keep valid RECORD entries.
     base_dir = tmp_path / "baseline_copy"

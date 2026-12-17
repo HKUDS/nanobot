@@ -523,14 +523,6 @@
           "label": "記憶整理",
           "help": "自動整理記憶；關閉後仍可用已有記憶\n\n自動整理對話中的有用資訊。關閉後停止整理，已有記憶仍可使用。"
         },
-        "gateway_heartbeat_enabled": {
-          "label": "定期檢查",
-          "help": "定期檢查 HEARTBEAT.md 任務\n\n定期檢查 HEARTBEAT.md 中的任務。"
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "檢查間隔",
-          "help": "心跳任務的檢查間隔，單位秒"
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "互動上限",
           "help": "每次回覆最多與工具互動多少輪\n\n每次回覆中，模型與工具最多可以互動多少輪。"
@@ -672,10 +664,6 @@
         "memory": {
           "title": "記憶",
           "help": "開啟或關閉自動記憶整理"
-        },
-        "heartbeat": {
-          "title": "定期檢查排程",
-          "help": "設定定期任務檢查"
         },
         "execution": {
           "title": "執行限制",
@@ -1508,14 +1496,14 @@
         "conflict": "任務已在別處修改，草稿已保留。請重新開啟任務，確認最新設定後再更換。",
         "unavailable": "這個聊天已無法使用，或工作目錄、權限已變更。請選擇其他聊天。",
         "schedulerBusy": "有任務正在執行或排隊。請等任務結束後再試。",
-        "label": "執行對話",
+        "label": "關聯對話",
         "new": "更換為",
         "current": "目前聊天",
         "web": "網頁聊天",
         "change": "更換聊天",
         "previous": "目前",
-        "hint": "在此對話執行，結果預設發到這裡",
-        "effect": "下次起參考新聊天，並在新聊天回覆",
+        "hint": "任務不讀取聊天記錄，結果會傳到這裡",
+        "effect": "下次起，結果會傳到新對話。請把任務所需的資訊寫進指令",
         "message": "任務說明",
         "review": "請檢查說明中的收件人，更換聊天不會自動修改。新聊天的成員可見任務內容和結果。",
         "history": "舊訊息不轉移，執行時間不變",

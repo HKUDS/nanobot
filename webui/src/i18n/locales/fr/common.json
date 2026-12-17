@@ -523,14 +523,6 @@
           "label": "Consolidation de la mémoire",
           "help": "Organisez la mémoire automatiquement ; la désactivation conserve les souvenirs existants.\n\nOrganise les informations utiles des conversations. La mémoire existante reste disponible après désactivation."
         },
-        "gateway_heartbeat_enabled": {
-          "label": "Vérification périodique",
-          "help": "Vérifiez régulièrement les tâches dans HEARTBEAT.md.\n\nRecherche régulièrement des tâches dans HEARTBEAT.md."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Intervalle de vérification",
-          "help": "Secondes entre les vérifications du heartbeat.\n\nLa passerelle programme les vérifications à son démarrage."
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "Cycles d’outils",
           "help": "Nombre maximal de cycles d’outils par réponse.\n\nNombre maximal d’échanges entre le modèle et les outils par tour."
@@ -672,10 +664,6 @@
         "memory": {
           "title": "Mémoire",
           "help": "Activez ou désactivez l’organisation automatique de la mémoire."
-        },
-        "heartbeat": {
-          "title": "Vérifications périodiques",
-          "help": "Configurez la vérification régulière des tâches."
         },
         "execution": {
           "title": "Limites d’exécution",
@@ -1508,14 +1496,14 @@
         "conflict": "La tâche a été modifiée ailleurs. Le brouillon est conservé. Rouvrez la tâche pour vérifier ses paramètres.",
         "unavailable": "Cette discussion n’est plus disponible avec le même espace de travail et mode d’accès. Choisissez-en une autre.",
         "schedulerBusy": "Une tâche est en cours ou en attente. Attendez la fin, puis réessayez.",
-        "label": "Exécuter dans la discussion",
+        "label": "Discussion liée",
         "new": "Remplacer par",
         "current": "Discussion actuelle",
         "web": "Discussion web",
         "change": "Changer de discussion",
         "previous": "Actuel",
-        "hint": "Exécutez ici et envoyez les résultats ici par défaut.",
-        "effect": "Dès la prochaine exécution, utilisez les messages de la nouvelle discussion et répondez-y.",
+        "hint": "La tâche s’exécute sans l’historique de la discussion et envoie ses résultats ici.",
+        "effect": "Dès la prochaine exécution, les résultats iront dans la nouvelle discussion. Incluez toutes les informations nécessaires dans les instructions.",
         "message": "Instructions de la tâche",
         "review": "Vérifiez les destinataires dans les instructions. Changer de discussion ne les modifie pas. Les membres de la nouvelle discussion peuvent voir la tâche et ses résultats.",
         "history": "Les anciens messages restent en place ; le planning ne change pas.",

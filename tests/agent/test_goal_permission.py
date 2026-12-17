@@ -24,7 +24,7 @@ def goal_message(**overrides):
     {"channel": "system", "input_role": "user"},
     {"input_role": "system"},
     {"metadata": {"goal_requested": True, "_internal_continuation": True}},
-    {"metadata": {"goal_requested": True, "_cron_trigger": {"job_id": "job"}}},
+    {"channel": "system", "metadata": {"goal_requested": True, "injected_event": "subagent_result"}},
     {"metadata": {"goal_requested": True, "_local_trigger": {"trigger_id": "trigger"}}},
 ])
 def test_consumed_background_input_cannot_authorize_work(overrides):

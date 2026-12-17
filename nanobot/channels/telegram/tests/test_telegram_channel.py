@@ -454,7 +454,7 @@ async def test_start_registers_native_menus_without_blocking_polling(monkeypatch
     assert menus["ru"]["start"] == "Запустить бота"
     assert menus["pt"]["dream_log"] == command_text("palette.dream-log.description", "pt-BR")
     assert {"status", "skill", "dream", "dream_log", "dream_restore", "dream_prompt",
-            "evaluator_prompt", "compact", "cancel_goal"} <= menus[None].keys()
+            "compact", "cancel_goal"} <= menus[None].keys()
     for menu in menus.values():
         assert menu.keys() == menus[None].keys()
         assert all(1 <= len(description) <= 256 for description in menu.values())
@@ -2275,10 +2275,8 @@ def test_telegram_bus_slash_command_regex_coverage() -> None:
         "/dream_log deadbeef",
         "/dream_restore deadbeef",
         "/dream_prompt init",
-        "/evaluator_prompt@nanobot_bot init",
+        "/dream_prompt@nanobot_bot init",
         "/compact",
-        "/evaluator-prompt",
-        "/evaluator-prompt init",
     ]
     for text in accepted:
         assert pat.fullmatch(text), f"Expected match for {text!r}"
@@ -2314,7 +2312,6 @@ async def test_on_start_and_on_help_localization() -> None:
         "/dream",
         "/dream_log",
         "/dream_prompt",
-        "/evaluator_prompt",
         "/compact",
         "/goal",
         "/cancel_goal",
@@ -2378,7 +2375,7 @@ async def test_telegram_command_handlers_and_command_text_adaptation(monkeypatch
         )
         await channel._start_app()
         try:
-            for command in ("dream-log", "dream-restore", "dream-prompt", "evaluator-prompt"):
+            for command in ("dream-log", "dream-restore", "dream-prompt"):
                 for underscore in (False, True):
                     spelling = command.replace("-", "_") if underscore else command
                     text = f"/{spelling}@nanobot_test argument"
@@ -2420,13 +2417,13 @@ async def test_telegram_command_handlers_and_command_text_adaptation(monkeypatch
 
     # _telegram_command_text rewrites command refs while preserving paths and diff blocks.
     raw = (
-        "Use `/dream-log deadbeef` or `/evaluator-prompt init`.\n"
+        "Use `/dream-log deadbeef` or `/dream-restore deadbeef`.\n"
         "Usage: /dream-prompt [init]\n"
         "Keep /tmp/dream-log and /dream-log.md.\n"
         "```diff\n- /dream-log\n+ /dream-prompt\n```\n"
     )
     assert _telegram_command_text(raw) == (
-        "Use /dream_log deadbeef or /evaluator_prompt init.\n"
+        "Use /dream_log deadbeef or /dream_restore deadbeef.\n"
         "Usage: /dream_prompt [init]\n"
         "Keep /tmp/dream-log and /dream-log.md.\n"
         "```diff\n- /dream-log\n+ /dream-prompt\n```\n"

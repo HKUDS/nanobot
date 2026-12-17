@@ -523,14 +523,6 @@
           "label": "Memory consolidation",
           "help": "Organize memory automatically; turning off keeps existing memories.\n\nAutomatically organize useful information from conversations. Turning this off keeps existing memories available."
         },
-        "gateway_heartbeat_enabled": {
-          "label": "Heartbeat",
-          "help": "Check HEARTBEAT.md for tasks regularly.\n\nPeriodically check HEARTBEAT.md for tasks."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Check interval",
-          "help": "Seconds between heartbeat checks.\n\nSchedule the built-in heartbeat when the gateway starts."
-        },
         "agents_defaults_max_tool_iterations": {
           "label": "Tool rounds",
           "help": "Maximum tool rounds per reply.\n\nMaximum number of model and tool rounds for each reply."
@@ -672,10 +664,6 @@
         "memory": {
           "title": "Memory",
           "help": "Turn automatic memory organization on or off."
-        },
-        "heartbeat": {
-          "title": "Heartbeat schedule",
-          "help": "Set up periodic task checks."
         },
         "execution": {
           "title": "Run limits",
@@ -1508,14 +1496,14 @@
         "conflict": "The task changed elsewhere. Your draft is kept. Reopen the task to review the latest settings.",
         "unavailable": "This chat is no longer available with the same workspace and access mode. Select another chat.",
         "schedulerBusy": "A task is running or queued. Wait for it to finish, then try again.",
-        "label": "Run in chat",
+        "label": "Linked chat",
         "new": "Change to",
         "current": "Current chat",
         "web": "Web chat",
         "change": "Change chat",
         "previous": "Now",
-        "hint": "Run here and send results here by default.",
-        "effect": "From the next run, use the new chat's messages and reply there.",
+        "hint": "The task runs without chat history and reports here.",
+        "effect": "Starting with the next run, reports go to the new chat. Include everything the task needs in its instructions.",
         "message": "Task instructions",
         "review": "Check any recipients in the instructions. Changing the chat does not change them. People in the new chat can see the task and its results.",
         "history": "Old messages stay put; the schedule stays unchanged.",

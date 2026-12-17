@@ -5402,8 +5402,7 @@ async def test_webui_thread_legacy_backfill_visibility_rules(
 
     from websockets.http11 import Request
 
-    from nanobot.cron.session_turns import CRON_HISTORY_META
-    from nanobot.session.automation_turns import AUTOMATION_HISTORY_META
+    from nanobot.session.automation_turns import AUTOMATION_HISTORY_META, CRON_HISTORY_META
     from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)

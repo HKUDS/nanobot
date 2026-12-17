@@ -30,7 +30,6 @@ from nanobot.bus.outbound_events import (
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted, TurnRunStatusChanged
 from nanobot.command.results import message_text
-from nanobot.cron.session_turns import CRON_HISTORY_META, CRON_TRIGGER_META
 from nanobot.goal.assembly import install_goal
 from nanobot.providers.base import (
     GenerationSettings,
@@ -161,33 +160,8 @@ async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp
         updated = loop.llm_runtime()
         assert updated.provider is next_provider and updated.model == "next-model"
 
-        # 2. Cron turn uses distinct history marker
+        # 2. Local trigger turn uses hidden automation marker
         session = await loop.sessions.state.get("websocket:auto")
-        prompt_ref = {"id": "cron.agent_turn.reminder", "version": 1, "sha256": "abc"}
-        persisted = await loop._persist_user_message_early(
-            InboundMessage(
-                channel="websocket", sender_id="cron", chat_id="auto",
-                content="Cron job: internal prompt",
-                metadata={CRON_TRIGGER_META: {
-                    "job_id": "job-1", "job_name": "Daily check", "run_id": "job-1:1",
-                    "prompt_ref": prompt_ref,
-                    "persist_content": "Scheduled cron job triggered: Daily check",
-                }},
-            ),
-            session,
-        )
-        assert persisted is True
-        msg = session.messages[-1]
-        assert msg["content"] == "Scheduled cron job triggered: Daily check"
-        assert msg[AUTOMATION_HISTORY_META] == {
-            "kind": "cron", "cron_job_id": "job-1", "cron_job_name": "Daily check",
-            "cron_run_id": "job-1:1", "cron_prompt_ref": prompt_ref,
-        }
-        assert msg[CRON_HISTORY_META] is True and CRON_TRIGGER_META not in msg
-        assert msg["cron_job_id"] == "job-1" and msg["cron_job_name"] == "Daily check"
-        assert msg["cron_run_id"] == "job-1:1" and msg["cron_prompt_ref"] == prompt_ref
-
-        # 3. Local trigger turn uses hidden automation marker
         persisted_trig = await loop._persist_user_message_early(
             InboundMessage(
                 channel="websocket", sender_id="trigger", chat_id="auto",
@@ -211,7 +185,7 @@ async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp
         assert tmsg["trigger_id"] == "trg_123" and tmsg["trigger_name"] == "PR review"
         assert tmsg["trigger_delivery_id"] == "tdel_456"
 
-        # 4. Early persistence acknowledges durable followup
+        # 3. Early persistence acknowledges durable followup
         followup = InboundMessage(channel="websocket", sender_id="user", chat_id="chat", content="queued while busy")
         identifier = await loop.sessions.state.queue_followup(followup.session_key, followup)
         followup.metadata[PENDING_FOLLOWUP_ID_KEY] = identifier

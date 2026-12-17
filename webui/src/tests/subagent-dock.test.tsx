@@ -78,6 +78,25 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     vi.restoreAllMocks();
   });
 
+  it("retires a running task when it falls outside the next completed history window", async () => {
+    const recent = Array.from({ length: 20 }, (_, i) => makeTask({
+      task_id: `completed-${i}`, state: "done", created_at: 101 + i, completed_at: 130,
+    }));
+    const fetch = vi.mocked(globalThis.fetch);
+    fetch.mockResolvedValueOnce(jsonResponse({ tasks: [makeTask(), ...recent] }))
+      .mockResolvedValueOnce(jsonResponse({ tasks: recent }));
+    const view = client.subagentTasks.view("websocket:parent-1", "token", true);
+    const unsubscribe = view.subscribe(() => {});
+    try {
+      view.setReady(true);
+      await waitFor(() => expect(view.getSnapshot().tasks).toHaveLength(21));
+      for (const notify of sessionListeners) notify("parent-1", "subagents");
+      await waitFor(() => expect(view.getSnapshot().tasks.map(t => t.task_id)).toEqual(recent.map(t => t.task_id)));
+    } finally {
+      unsubscribe();
+    }
+  });
+
   function renderDock({
     historyEnabled = true,
     onOpenPromotedChat,

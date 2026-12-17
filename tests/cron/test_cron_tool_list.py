@@ -271,6 +271,21 @@ def test_add_job_timezone_and_at_datetime_validation(tmp_path, monkeypatch) -> N
     assert job.state.next_run_at_ms is not None
 
 
+def test_one_time_delay_uses_gateway_clock(tmp_path, monkeypatch) -> None:
+    tool = _make_tool(tmp_path)
+    assert "background" not in tool.parameters["properties"]
+    monkeypatch.setattr("nanobot.agent.tools.cron.time", SimpleNamespace(time=lambda: 1_900_000_000.125))
+    with request_context(RequestContext("telegram", "room", session_key="telegram:room")):
+        assert "exactly one" in tool._add_job(None, "Check", 60, None, None, None, 60)
+        assert "positive" in tool._add_job(None, "Check", None, None, None, None, 0)
+        assert "Created job" in tool._add_job(None, "Check", None, None, None, None, 60)
+        job, = tool._cron.list_jobs()
+        assert job.delete_after_run and job.schedule.kind == "at"
+        assert job.schedule.at_ms == 1_900_000_060_125
+        tool._update_job(job.id, None, None, None, None, None, None, 90)
+        assert tool._cron.get_job(job.id).schedule.at_ms == 1_900_000_090_125
+
+
 def test_add_job_schedule_and_message_validation(tmp_path) -> None:
     ctx = RequestContext(channel="telegram", chat_id="chat-1", session_key="telegram:chat-1")
 
@@ -280,7 +295,7 @@ def test_add_job_schedule_and_message_validation(tmp_path) -> None:
     tool = _make_tool(multi_dir)
     with request_context(ctx):
         result = tool._add_job(None, "Morning standup", 60, "0 8 * * *", None, None)
-    assert result == "Error: exactly one of every_seconds, cron_expr, or at is required"
+    assert result == "Error: exactly one of after_seconds, every_seconds, cron_expr, or at is required"
     assert tool._cron.list_jobs() == []
 
     # Non-positive intervals rejected
