@@ -5,7 +5,7 @@ import { COMMANDS, CLI_APPS, session, mockBlobUrls, mockVoiceRecorder, resetComp
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ToastProvider } from "@/components/ui/toast";
 import { COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS, ComposerDraftStore } from "@/lib/composer-draft";
-import type { ChatSummary } from "@/lib/types";
+import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
 
 afterEach(resetComposerTest);
 
