@@ -91,13 +91,21 @@ function ThreadPromptInset() {
     const update = () => {
       const { left, right } = column.getBoundingClientRect();
       const { top } = frame.getBoundingClientRect();
+      const overlaps = (control: Element) => {
+        const bounds = control.getBoundingClientRect();
+        return bounds.bottom > top && bounds.width > 0 && bounds.left < right && left < bounds.right;
+      };
+      // Pinning Active topics changes the title's visibility without resizing it.
+      // Measure it separately so CSS can handle that change without a resize.
+      const controls = capsules();
+      const title = controls.find((control) => control.classList.contains("session-crumb-detail"));
+      const overlay = bar.getBoundingClientRect().bottom > top;
+      const titleOverlap = overlay && !!title && overlaps(title);
       // A native window's drag surface can take hits between its controls as well.
-      const obstructed = bar.getBoundingClientRect().bottom > top && (
-        getComputedStyle(bar).pointerEvents !== "none" || capsules().some((control) => {
-          const bounds = control.getBoundingClientRect();
-          return bounds.bottom > top && bounds.width > 0 && bounds.left < right && left < bounds.right;
-        })
+      const obstructed = overlay && (
+        getComputedStyle(bar).pointerEvents !== "none" || controls.some((control) => control !== title && overlaps(control))
       );
+      viewport.toggleAttribute("data-topbar-title-overlap", titleOverlap);
       viewport.toggleAttribute("data-topbar-overlap", obstructed);
     };
     update();
@@ -109,6 +117,7 @@ function ThreadPromptInset() {
     }
     return () => {
       observer.disconnect();
+      viewport.removeAttribute("data-topbar-title-overlap");
       viewport.removeAttribute("data-topbar-overlap");
     };
   }, []);
