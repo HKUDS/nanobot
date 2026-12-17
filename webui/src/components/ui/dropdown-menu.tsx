@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/floating-surface";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "./scrollbar";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
@@ -45,7 +46,10 @@ const DropdownMenuContent = React.forwardRef<
         className,
       )}
       {...props}
-    />
+    >
+      <Scrollbar compact />
+      {props.children}
+    </DropdownMenuPrimitive.Content>
   </DropdownMenuPrimitive.Portal>
   );
 });
@@ -179,7 +183,10 @@ const DropdownMenuSubContent = React.forwardRef<
           className,
         )}
         {...props}
-      />
+      >
+        <Scrollbar compact />
+        {props.children}
+      </DropdownMenuPrimitive.SubContent>
     </DropdownMenuPrimitive.Portal>
   );
 });

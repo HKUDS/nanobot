@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Quote, X } from "@/icons";
 import { quoteItems, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 
 interface ComposerQuotesProps {
@@ -29,6 +30,7 @@ export function ComposerQuotes({ value, onChange, onReveal }: ComposerQuotesProp
       )}
       {(items.length <= 3 || expanded) && (
         <div className="max-h-[min(25dvh,10rem)] overflow-y-auto overscroll-contain">
+          <Scrollbar compact />
           {items.map((item, index) => (
             <div className="flex items-center gap-2" key={item.source ? `${item.source.unit}:${item.source.start}:${item.source.end}` : index}>
               {multiple ? <span className="tabular-nums">[{index + 1}]</span> : <Quote className="size-3.5 shrink-0" aria-hidden />}

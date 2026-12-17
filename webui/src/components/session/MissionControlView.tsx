@@ -56,6 +56,7 @@ import {
 import { deriveTitle } from "@/lib/format";
 import type { ChatSummary, SessionDeleteItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import "@/components/conversation-placeholders.css";
 import { useArchiveRowMotion } from "./useArchiveRowMotion";
 import "./session-zen.css";
@@ -522,8 +523,9 @@ export function MissionControlView({
       data-testid="mission-control-view"
       data-theme-surface
       onScroll={(event) => headerRef.current?.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 4)}
-      className="zen-surface-enter relative h-full min-h-0 w-full overflow-y-auto overscroll-contain bg-background [scrollbar-gutter:stable] sm:[scrollbar-gutter:stable_both-edges]"
+      className="zen-surface-enter relative h-full min-h-0 w-full overflow-y-auto overscroll-contain bg-background"
     >
+      <Scrollbar />
       <div className="mx-auto flex w-full max-w-[780px] flex-col gap-8 px-5 pb-16 sm:gap-9 sm:px-10">
         {/* Single Quiet Navigation Row: Full-width Projects + compact overflow menu */}
         <header

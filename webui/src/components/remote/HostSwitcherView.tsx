@@ -23,6 +23,7 @@ import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { floatingPanelRowClassName } from "@/components/ui/floating-surface";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import type { ConnectionStatus } from "@/lib/types";
 import type { HostAnchor } from "./host-bridge";
 import type { HostPicker, EmbeddedPicker } from "./host-navigation";
@@ -140,7 +141,8 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
       <SearchSummary query={filter.query} pending={filter.pending} count={profiles.length + Number(showLocal)} />
     </div> : !isSheet ? <DropdownMenuLabel className="shrink-0">{t("remote.switchHost")}</DropdownMenuLabel> : null}
     <div ref={list} role="group" aria-label={t("remote.switchHost")}
-      className="min-h-0 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-track-transparent">
+      className="min-h-0 overflow-y-auto overscroll-contain">
+    <Scrollbar compact />
     {showLocal && renderEntry("local", () => picker.select(null), <>
       <Laptop className="h-4 w-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1"><span className="block"><SearchMark text={t("remote.local")} query={needle} /></span><span className="block truncate text-xs text-muted-foreground"><SearchMark text={picker.localName} query={needle} /></span></span>

@@ -58,6 +58,7 @@ import {
   STREAM_REVEAL_DEFAULTS,
 } from "@/lib/streaming-reveal";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 import "streamdown/styles.css";
 
@@ -690,15 +691,18 @@ export default function MarkdownTextRenderer({
           );
         }
         return (
-          <pre
-            className={cn(
-              "my-3 overflow-x-auto rounded-lg border border-border/60 bg-muted/35",
-              "p-3 font-mono text-code text-foreground/90",
-              "whitespace-pre [overflow-wrap:normal]",
-            )}
-          >
-            {markdownChildren}
-          </pre>
+          <div className="my-3">
+            <pre
+              className={cn(
+                "m-0 overflow-x-auto rounded-lg border border-border/60 bg-muted/35",
+                "p-3 font-mono text-code text-foreground/90",
+                "whitespace-pre [overflow-wrap:normal]",
+              )}
+            >
+              {markdownChildren}
+            </pre>
+            <Scrollbar horizontal />
+          </div>
         );
       },
       a({ href, children: markdownChildren, node: _node, ...props }) {
@@ -787,7 +791,7 @@ export default function MarkdownTextRenderer({
       del: animatedBlock("del"),
       table({ children: tableChildren, node: _node, ...props }) {
         void _node;
-        return (
+        const surface = (
           <div
             data-testid="markdown-data-table"
             data-table-kind="data"
@@ -795,7 +799,7 @@ export default function MarkdownTextRenderer({
             tabIndex={0}
             aria-label={t("message.dataTable", { defaultValue: "Data table" })}
             className={cn(
-              "not-prose mb-5 mt-3 w-full max-w-full overflow-x-auto rounded-lg",
+              "overflow-x-auto rounded-lg",
               "border border-border/65 bg-muted/20",
               "overscroll-x-contain outline-none focus-visible:ring-2 focus-visible:ring-ring",
             )}
@@ -817,6 +821,12 @@ export default function MarkdownTextRenderer({
             >
               {tableChildren}
             </table>
+          </div>
+        );
+        return (
+          <div className="not-prose mb-5 mt-3 w-full max-w-full">
+            {surface}
+            <Scrollbar horizontal />
           </div>
         );
       },

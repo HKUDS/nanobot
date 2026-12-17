@@ -294,6 +294,9 @@
   .thread-composer-input:is([data-overflowing], [data-expanded]) {
     margin-block: 0.375rem;
   }
+  .thread-composer-input > [data-scrollbar] {
+    z-index: 11;
+  }
   .thread-composer-input > textarea {
     field-sizing: content;
     max-height: var(--composer-input-limit, 260px);

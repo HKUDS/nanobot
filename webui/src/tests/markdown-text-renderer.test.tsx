@@ -710,7 +710,9 @@ describe("MarkdownTextRenderer", () => {
       </MarkdownTextRenderer>,
     );
     const surface = screen.getByTestId("markdown-data-table");
-    expect(surface).toHaveClass("overflow-x-auto", "rounded-lg", "mb-5");
+    expect(surface).toHaveClass("overflow-x-auto", "rounded-lg");
+    expect(surface.parentElement).toHaveClass("mb-5");
+    expect(surface.nextElementSibling).toHaveAttribute("data-scrollbar", "x");
     expect(surface).toHaveAttribute("role", "region");
     expect(surface).toHaveAttribute("tabindex", "0");
     expect(surface).toHaveAccessibleName("Data table");

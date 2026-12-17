@@ -64,6 +64,7 @@ import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { ThemePreference } from "@/hooks/useTheme";
 import type { ChatSummary, SessionAutomationJob, SkillSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 interface SettingsPageProps {
   registerExitGuard?: (guard: SettingsExitGuard | null) => void;
@@ -950,11 +951,9 @@ export function SettingsPage({
       <div
         ref={scrollportRef}
         data-settings-scrollport=""
-        className={cn(
-          "min-w-0 flex-1 overflow-y-auto bg-settings-canvas [scrollbar-gutter:stable]",
-          breadcrumbPage && "sm:[scrollbar-gutter:stable_both-edges]",
-        )}
+        className="min-w-0 flex-1 overflow-y-auto bg-settings-canvas"
       >
+        <Scrollbar />
         <div
           className={cn(
             showSidebar

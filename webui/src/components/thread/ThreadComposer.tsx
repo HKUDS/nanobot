@@ -129,6 +129,7 @@ import {
 } from "@/lib/session-drag";
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { quoteText, type ComposerDraft, type ComposerDraftStore, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
 import { ComposerQuotes } from "./ComposerQuotes";
 import { attachmentCaption, boundAnchors, replaceRange, splitRanges, type AnchoredDraft } from "@/lib/inline-attachments";
@@ -1942,20 +1943,14 @@ export const ThreadComposer = memo(function ThreadComposer({
     ? renderContextUsage?.({ showLabel: usageInMeta, compactLabel: mobileWorkspaceControls }) : null;
   const inputTextClasses = cn(
     // The native input and its reference overlay must wrap and space text alike.
-    "inset-scrollbar w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
+    "w-full resize-none bg-transparent text-composer [text-autospace:no-autospace]",
     mobileInlineThread
       ? "min-h-[36px] py-[7px] pl-[2.5rem] pr-[2.5rem] leading-[1.375]"
-      : cn(
-          "[scrollbar-gutter:stable]",
-          compactControls
-            ? "min-h-[52px] px-4 pb-2 pt-3"
-            : isHero
-              ? cn(
-                  "min-h-[78px] px-4 sm:px-5",
-                  relaxedHeroInput ? "pb-2 pt-[27px]" : "pb-1.5 pt-4",
-                )
-              : "min-h-[50px] px-3.5 pb-1.5 pt-3 sm:px-4",
-        ),
+      : compactControls
+        ? "min-h-[52px] px-4 pb-2 pt-3"
+        : isHero
+          ? cn("min-h-[78px] px-4 sm:px-5", relaxedHeroInput ? "pb-2 pt-[27px]" : "pb-1.5 pt-4")
+          : "min-h-[50px] px-3.5 pb-1.5 pt-3 sm:px-4",
   );
   const paletteBeside = showAnyPalette && slashPaletteLayout.placement === "beside";
   const draftResizeLabel = t(draftExpanded ? "thread.composer.collapseDraft" : "thread.composer.expandDraft");
@@ -2205,6 +2200,7 @@ export const ThreadComposer = memo(function ThreadComposer({
               hasInlineDecorations && "text-transparent selection:bg-primary/20",
             )}
           />
+          <Scrollbar viewport={textareaRef} compact />
         </div>
         {requiresModelSetup && (
           <p role="status" className="sr-only">
@@ -2489,6 +2485,7 @@ function QueuedPromptPreview({
         </Button>
       </div>
       <div className="max-h-40 overflow-y-auto px-2 pb-1 text-[13px]">
+        <Scrollbar compact />
         <p className="whitespace-pre-wrap break-words font-medium leading-relaxed text-foreground/88">
           {queuedPromptLabel(prompt)}
         </p>

@@ -41,6 +41,7 @@ import {
 } from "@/components/thread/promptNavigation";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import type { PromptHistoryNavigation } from "@/hooks/usePromptHistory";
 import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } from "@/lib/types";
 
@@ -1421,8 +1422,9 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           data-testid={!hasThreadLayout ? "thread-welcome-layout" : undefined}
           data-layout={hasComposer ? (hasThreadLayout ? "thread" : "hero") : "external"}
           data-inline-composer={hasComposer && hasThreadLayout ? "true" : undefined}
+          style={hasComposer && hasThreadLayout ? { "--scrollbar-bottom": `${composerDockHeight}px` } as React.CSSProperties : undefined}
           className={cn(
-            "thread-layout mx-auto grid min-h-full w-full",
+            "thread-layout relative mx-auto grid min-h-full w-full",
             hasThreadLayout
               ? "h-full"
               : "max-w-[72rem] px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-6 sm:px-4 sm:py-12",
@@ -1504,6 +1506,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
             </div>
           )}
 
+          {hasMessages && hasVerticalOverflow && <Scrollbar viewport={messageRegionRef} onInteract={yieldCameraToUser} />}
           {hasComposer ? (
             <div
               ref={composerDockRef}

@@ -290,3 +290,37 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
     await expect(portInput).toBeFocused();
   });
 });
+
+test("a short timezone list keeps a draggable thumb without taking width from options", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=idle-compaction");
+  await page.locator('button[id="runtime-agents.defaults.timezone"]').click();
+  const input = page.getByRole("combobox", { name: "Search", exact: true });
+  const list = page.getByRole("listbox", { name: "Timezone" });
+  const rail = list.locator('[data-scrollbar="y"]');
+  const thumb = rail.locator("div");
+  await expect(thumb).toHaveCSS("height", "28px");
+  const width = await list.evaluate(node => node.clientWidth);
+  await input.fill("Africa/B");
+  await expect(list.getByRole("option").first()).toContainText("Africa/B");
+  await expect.poll(async () => (await thumb.boundingBox())!.height / (await rail.boundingBox())!.height).toBeCloseTo(0.6, 2);
+  await list.hover();
+  await page.mouse.wheel(0, 15);
+  await expect(rail).toHaveCSS("opacity", "1");
+  await thumb.hover();
+  await expect(rail).toHaveCSS("--thumb-inset", "3px");
+  await page.mouse.down();
+  await expect(rail).toHaveAttribute("data-dragging", "");
+  const box = (await rail.boundingBox())!;
+  await page.mouse.move(box.x + 5, box.y + box.height);
+  await page.mouse.up();
+  await expect.poll(() => list.evaluate(n => n.scrollHeight - n.scrollTop - n.clientHeight)).toBeLessThan(2);
+  await expect(input).toBeFocused();
+  await page.mouse.move(0, 0);
+  const autoHide = await page.locator("html").evaluate(n => n.hasAttribute("data-auto-hide-scrollbars"));
+  await expect(rail).toHaveCSS("opacity", autoHide ? "0" : "1");
+  await input.fill("Africa/Bamako");
+  await expect(rail).toBeHidden();
+  expect(await list.evaluate(node => node.clientWidth)).toBe(width);
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(list).toHaveCSS("scrollbar-width", "auto");
+});

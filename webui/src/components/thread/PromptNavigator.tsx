@@ -11,6 +11,7 @@ import {
 } from "@/components/thread/promptNavigation";
 import { fmtDateTime } from "@/lib/format-time";
 import type { UIMessage } from "@/lib/types";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 import { hasOpenDialogSurface } from "@/lib/dom-overlays";
 
@@ -161,7 +162,7 @@ export function PromptNavigator({
             ref={listRef}
             aria-busy={search.pending}
             className={cn(
-              "zen-no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2",
+              "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2",
               filteredPrompts.length > 6 && "[mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)]",
             )}
             onScroll={(event) => setListTop(event.currentTarget.scrollTop)}
@@ -180,6 +181,7 @@ export function PromptNavigator({
               setListTop(listRef.current.scrollTop);
               requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>(`[data-prompt-row="${next}"]`)?.focus());
             }}>
+            <Scrollbar compact />
             {filteredPrompts.length > 0 ? (
               <div style={{ paddingTop: firstRow * ROW_HEIGHT, paddingBottom: Math.max(0, filteredPrompts.length - lastRow) * ROW_HEIGHT }}>
                 {filteredPrompts.slice(firstRow, lastRow).map((prompt, offset) => (
