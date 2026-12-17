@@ -781,18 +781,16 @@ async def test_persistent_budget_survives_tool_and_native_compaction(transport, 
 
 
 @pytest.mark.parametrize("effort", ["high", "persistent"])
-async def test_no_clock_does_not_change_effort(transport, tmp_path, persistent_catalog, effort):
-    from nanobot.config.schema import ToolsConfig
-
+async def test_restricted_tools_do_not_change_effort(transport, tmp_path, persistent_catalog, effort):
     provider = OpenAICodexProvider()
     provider.generation = GenerationSettings(reasoning_effort=effort)
     loop = make_agent_loop(
         bus=MessageBus(), provider=provider, workspace=tmp_path, model=provider.default_model,
-        tools_config=ToolsConfig(clock=False),
     )
     bodies, _ = transport
     try:
-        await loop.process_direct("Hello", session_key="cli:clock")
+        restricted = loop.tools.excluding(frozenset({"clock"}))
+        await loop.process_direct("Hello", session_key="cli:clock", tools=restricted)
         first = bodies[0]
         assert not any(tool.get("name") == "clock" for tool in first["tools"])
         assert "clock.curr_time" not in first["instructions"]

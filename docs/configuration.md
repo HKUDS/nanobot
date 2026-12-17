@@ -1777,10 +1777,6 @@ When message delivery fails, nanobot retries. `channels.sendMaxRetries` defaults
 
 When ripgrep (`rg`) is installed, nanobot automatically uses it in place of the built-in `grep` and `find_files` tools.
 
-## Clock
-
-The main agent can check UTC and wait for up to an hour per call in any model mode. A new message or `/stop` can interrupt a wait. Keep nanobot running while it waits. Set `tools.clock` to `false` to disable the tool without changing Codex Persistent time reminders or deadlines.
-
 ## Web Tools
 
 Open **Settings → Capabilities → Web access** to enable or disable web tools and configure search and fetch. Use **Configure → Advanced options** for **Use proxy** and User-Agent, and **Settings → Advanced** for the shared proxy address and SSRF whitelist. Follow any restart prompt.

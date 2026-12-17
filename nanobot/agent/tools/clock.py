@@ -7,14 +7,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 from nanobot.agent.tools.base import Tool
-from nanobot.agent.tools.context import ToolContext, current_request_context
+from nanobot.agent.tools.context import current_request_context
 
 
 class ClockTool(Tool):
-    @classmethod
-    def enabled(cls, ctx: ToolContext) -> bool:
-        return ctx.config.clock
-
     @property
     def name(self) -> str:
         return "clock"
