@@ -157,7 +157,7 @@ it("renders sample readability text, warns on low background fade, and surfaces 
   const fadeSlider = screen.getByRole("slider", { name: "Background fade" });
   expect(fadeSlider.getAttribute("aria-describedby")).toBeNull();
   fireEvent.change(fadeSlider, { target: { value: "0" } });
-  const warning = screen.getByRole("status");
-  expect(warning.textContent).toContain("harder to read");
+  const warning = screen.getByText(/harder to read/i);
+  expect(warning).toHaveAttribute("role", "status");
   expect(fadeSlider.getAttribute("aria-describedby")).toBe(warning.id);
 });

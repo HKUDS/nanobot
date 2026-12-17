@@ -81,6 +81,10 @@ describe("Token usage card", () => {
     expect(activeCells[0]).toHaveAccessibleName(/2026-08-10: 9,000 tokens, 1 requests/);
     expect(activeCells[1]).toHaveAccessibleName(/2026-08-11: 100 tokens, 1 requests/);
     expect(activeCells[2]).toHaveAccessibleName(/Cached input: 120, Cache write: 0, Cache miss: 60, Unknown status: 60, Output: 60/);
+    expect(screen.getByText("13.3")).toBeInTheDocument();
+    expect(screen.getByText("66.7%")).toBeInTheDocument();
+    expect(screen.getAllByText("50%")).toHaveLength(2);
+    expect(screen.getByText("Unclassified")).toBeInTheDocument();
 
     // Roving tabindex moves focus across active heatmap cells via arrow and Home/End keys.
     activeCells[2].focus();
@@ -96,10 +100,6 @@ describe("Token usage card", () => {
     expect(activeCells[1]).toHaveFocus();
     fireEvent.keyDown(activeCells[1], { key: "End" });
     expect(activeCells[2]).toHaveFocus();
-    expect(screen.getByText("13.3")).toBeInTheDocument();
-    expect(screen.getByText("66.7%")).toBeInTheDocument();
-    expect(screen.getAllByText("50%")).toHaveLength(2);
-    expect(screen.getByText("Unclassified")).toBeInTheDocument();
 
     const tabs = screen.getByRole("tablist", { name: "Token activity view" });
     expect(within(tabs).getAllByRole("tab")).toHaveLength(2);

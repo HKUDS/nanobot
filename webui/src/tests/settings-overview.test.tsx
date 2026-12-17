@@ -232,7 +232,9 @@ describe("Settings overview and appearance", () => {
     expect(currentInput).toHaveValue(40);
     expect(currentInput).toHaveAttribute("aria-invalid", "true");
     expect(readLocalPreferences().customReadingTextSize).toBe(21);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Your text remains at 21 px.");
+    const invalidAlert = await screen.findByRole("alert");
+    expect(invalidAlert).toHaveTextContent("Your text remains at 21 px.");
+    expect(currentInput.getAttribute("aria-describedby")).toContain(invalidAlert.id);
     fireEvent.change(currentInput, { target: { value: "22" } });
     expect(currentInput).not.toHaveAttribute("aria-invalid", "true");
     expect(readLocalPreferences().customReadingTextSize).toBe(22);
