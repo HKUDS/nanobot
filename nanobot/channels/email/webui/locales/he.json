@@ -119,6 +119,7 @@
       "postAction": {
         "label": "פעולה לאחר העיבוד",
         "choices": {
+          "": "השאר בתיבה",
           "delete": "מחיקה",
           "move": "העברה"
         }
@@ -157,7 +158,8 @@
       },
       "trustedAuthservIds": {
         "label": "שירותי אימות מהימנים",
-        "placeholder": "שמות שרתים בהפרדה בפסיקים, למשל mx.google.com"
+        "placeholder": "שמות שרתים בהפרדה בפסיקים, למשל mx.google.com",
+        "description": "נדרש כאשר אימות DKIM או SPF מופעל (למשל mx.google.com). כבה את אימות DKIM ו-SPF בהגדרות מתקדמות אם הספק אינו מוסיף כותרת Authentication-Results."
       }
     }
   }

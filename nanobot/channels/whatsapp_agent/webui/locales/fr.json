@@ -6,7 +6,8 @@
     "fields": {
       "token": {
         "label": "Jeton d'API",
-        "placeholder": "Dans WhatsApp, ouvrez Réglages → Agents, créez l'agent, puis copiez la clé depuis la conversation de l'agent → Infos de la discussion → Clé API."
+        "placeholder": "Collez la clé API de l'agent",
+        "description": "Dans WhatsApp, ouvrez Réglages → Agents, créez l'agent, puis copiez la clé depuis la conversation de l'agent → Infos de la discussion → Clé API."
       },
       "allowFrom": {
         "label": "Expéditeurs autorisés",

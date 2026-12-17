@@ -11,10 +11,14 @@ export { WEIXIN_AUTH_EXPIRED_MESSAGE } from "./presentation";
 export function WeixinConnectFlow({
   feature,
   authRecoveryActive = false,
+  forceReconnect = false,
   idleLabel,
   connectRequestId,
   onFeaturesUpdate,
-}: ChannelPluginConnectFlowProps & { authRecoveryActive?: boolean }) {
+}: ChannelPluginConnectFlowProps & {
+  authRecoveryActive?: boolean;
+  forceReconnect?: boolean;
+}) {
   const { t } = useTranslation();
   const authExpired = authRecoveryActive
     || feature.runtime_error === WEIXIN_AUTH_EXPIRED_MESSAGE;
@@ -22,15 +26,15 @@ export function WeixinConnectFlow({
     defaultValue: "Scan again",
   });
 
-  if (feature.configured && !authExpired) return null;
+  if (feature.configured && !authExpired && !forceReconnect) return null;
 
   return (
     <ChannelQrConnectFlow
       channelName="weixin"
-      startParams={authExpired ? { force: true } : {}}
-      idleLabel={authExpired ? scanAgainLabel : idleLabel}
+      startParams={authExpired || forceReconnect ? { force: true } : {}}
+      idleLabel={authExpired || forceReconnect ? scanAgainLabel : idleLabel}
       connectRequestId={connectRequestId}
-      autoStart={!feature.configured || authExpired}
+      autoStart={!feature.configured || authExpired || forceReconnect}
       forceOnRepeat
       onFeaturesUpdate={onFeaturesUpdate}
       pausePolling={isVerificationChallenge}

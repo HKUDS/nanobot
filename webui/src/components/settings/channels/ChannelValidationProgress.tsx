@@ -4,7 +4,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { Check, CircleAlert, ExternalLink, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 
-import { channelUiPresentation } from "@/channel-plugins/registry";
+import { localizedChannelDisplayName } from "@/components/settings/channels/ChannelIdentity";
 import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
 import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import {
@@ -220,7 +220,7 @@ function visibleValidationChecks(validation: ChannelValidationPayload | null) {
   return (validation?.checks ?? []).filter(
     (check) => check.id !== "manual_review"
       && !(check.id.startsWith("field:") && check.status === "pass"),
-  ).slice(0, 6);
+  );
 }
 
 export function ChannelValidationProgress({
@@ -264,9 +264,7 @@ export function ChannelValidationProgress({
   const shownChecks = finished ? checks : checks.slice(0, settledCheckCount + 1);
   const status = validation?.status ?? (feature.configured ? "configured" : "needs_setup");
   const allPassed = status === "connected" && checks.every((check) => check.status === "pass");
-  const presentation = channelUiPresentation(feature.name, feature.webui);
-  const identity = validation?.identity?.name
-    || presentation?.displayName || feature.display_name;
+  const identity = validation?.identity?.name || localizedChannelDisplayName(feature, t);
   const workspace = validation?.identity?.workspace;
 
   const cardContent = (

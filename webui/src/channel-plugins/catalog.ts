@@ -42,6 +42,8 @@ export type ChannelFieldPresentation = {
   section?: string;
   control?: "switch" | "select";
   choiceLabels?: Record<string, string>;
+  primaryWhen?: (values: Record<string, string>) => boolean;
+  visibleWhen?: (values: Record<string, string>) => boolean;
 };
 
 export type ChannelFieldSection =
@@ -78,10 +80,11 @@ export type ChannelProviderPreset = {
 export type ChannelConfigField = ChannelFieldPresentation & {
   label: string;
   placeholder?: string;
+  description?: string;
   secret?: boolean;
   optional?: boolean;
   inputType?: "text" | "number" | "url" | "email" | "tel";
-  kind?: "string" | "secret" | "int" | "bool" | "list" | "enum" | string;
+  kind?: "string" | "secret" | "int" | "float" | "bool" | "list" | "enum" | "json" | string;
   defaultValue?: string;
   options?: ChannelConfigOption[];
 };

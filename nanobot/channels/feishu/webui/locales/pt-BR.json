@@ -83,6 +83,13 @@
     "waiting": "Aguardando autorização...",
     "connected": "Feishu está conectado.",
     "stopped": "Conexão interrompida.",
-    "connecting": "Conectando..."
+    "connecting": "Conectando...",
+    "reauthorize": "Reautorizar",
+    "removeAssistant": "Remover",
+    "removeAssistantLabel": "Remover {{name}}",
+    "removeAssistantTitle": "Remover {{name}}?",
+    "removeAssistantDescription": "Isso vai parar e remover este assistente junto com os usuários pareados. Outros assistentes do Feishu não serão afetados.",
+    "removeLastAssistantDescription": "Isso vai parar o assistente e limpar as credenciais do Feishu e os usuários pareados. Você poderá autorizar novamente depois.",
+    "removeAssistantConfirm": "Remover assistente"
   }
 }

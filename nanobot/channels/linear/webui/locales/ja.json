@@ -40,7 +40,11 @@
         "placeholder": "Linear ユーザー ID（カンマ区切り）"
       },
       "showReasoning": {
-        "label": "推論を表示"
+        "label": "推論を表示",
+        "choices": {
+          "true": "オン",
+          "false": "オフ"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "resetInspectFailed": "接続済みワークスペースを確認できません。アプリ設定は保持されました。",
     "resetChanged": "別のワークスペースが接続されました。確認して再試行してください。",
     "resetStopFailed": "Linear チャネルを停止できません。アプリ設定は保持されました。",
-    "resetSaveFailed": "アプリ設定を消去できません。再試行してください。"
+    "resetSaveFailed": "アプリ設定を消去できません。再試行してください。",
+    "requiredScopes": "必要なスコープ",
+    "webhookUrl": "Webhook URL",
+    "redirectUri": "OAuth コールバック URL",
+    "copyUrl": "コピー",
+    "copyWebhookUrl": "Webhook URL をコピー",
+    "copyRedirectUri": "OAuth コールバック URL をコピー",
+    "unsavedSecretTitle": "未保存のシークレット下書き",
+    "unsavedSecretDescription": "まだ保存されていないシークレットが入力されています。このまま残って保存するか、下書きを破棄してください。",
+    "keepEditing": "編集を続ける",
+    "discardDraft": "下書きを破棄"
   },
   "members": {
     "title": "メンバーのアクセス",

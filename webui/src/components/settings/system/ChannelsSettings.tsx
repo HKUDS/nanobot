@@ -64,10 +64,17 @@ export function ChannelsSettings({
     filterInitializedRef.current = true;
     setFilter(hasEnabledConfigurableChannels ? "enabled" : "all");
   }, [hasEnabledConfigurableChannels, nanobotFeatures]);
-  const visibleChannels = channels.filter((feature) =>
-    (filter === "all" || feature.enabled)
-    && `${feature.name} ${localizedChannelDisplayName(feature, t)}`.toLocaleLowerCase()
-      .includes(query.trim().toLocaleLowerCase()));
+  const trimmedQuery = query.trim().toLocaleLowerCase();
+  const matchingChannels = channels.filter((feature) =>
+    !trimmedQuery
+    || `${feature.name} ${localizedChannelDisplayName(feature, t)}`.toLocaleLowerCase()
+      .includes(trimmedQuery));
+  const visibleChannels = filter === "all"
+    ? matchingChannels
+    : matchingChannels.filter((feature) => feature.enabled);
+  const hiddenDisabledMatches = filter === "enabled" && trimmedQuery
+    ? matchingChannels.length - visibleChannels.length
+    : 0;
   const needsDependencyInstall = (feature: NanobotFeatureInfo) =>
     !feature.installed || restartReasons.includes(`feature:${feature.name}`);
   const hasPendingInstallRestart = channels.some((feature) => restartReasons.includes(`feature:${feature.name}`));
@@ -174,7 +181,8 @@ export function ChannelsSettings({
             <CatalogSkeleton label={t("settings.channels.loading")} layout="channels" />
           </SettingsGroup>
         ) : visibleChannels.length ? (
-          channelGroups.map((group) => (
+          <>
+          {channelGroups.map((group) => (
           <section
             key={group.key}
             aria-labelledby={group.label ? `channel-group-${group.key}` : undefined}
@@ -202,12 +210,57 @@ export function ChannelsSettings({
             </div>
             </SettingsGroup>
           </section>
-          ))
+          ))}
+          {hiddenDisabledMatches > 0 ? (
+            <div className="px-3 pt-1 text-center text-[12px] text-muted-foreground">
+              <p>
+                {t("settings.channels.disabledMatchesHidden", {
+                  count: hiddenDisabledMatches,
+                  defaultValue: "{{count}} disabled matching channels are hidden.",
+                })}
+              </p>
+              <ClearSearch
+                label={t("settings.channels.showAllMatching", {
+                  count: matchingChannels.length,
+                  defaultValue: "Show all matching ({{count}})",
+                })}
+                onClick={() => {
+                  filterInitializedRef.current = true;
+                  setFilter("all");
+                }}
+              />
+            </div>
+          ) : null}
+          </>
         ) : !error ? (
           <div className="px-3 py-12 text-center text-sm text-muted-foreground">
-            <p>{t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}</p>
-            {!query && filter === "enabled" && channels.length > 0 ? (
-              <ClearSearch label={t("common.clearFilter")} onClick={() => setFilter("all")} />
+            <p>
+              {hiddenDisabledMatches > 0
+                ? t("settings.channels.disabledMatchesHidden", {
+                  count: hiddenDisabledMatches,
+                  defaultValue: "{{count}} disabled matching channels are hidden.",
+                })
+                : t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}
+            </p>
+            {hiddenDisabledMatches > 0 ? (
+              <ClearSearch
+                label={t("settings.channels.showAllMatching", {
+                  count: matchingChannels.length,
+                  defaultValue: "Show all matching ({{count}})",
+                })}
+                onClick={() => {
+                  filterInitializedRef.current = true;
+                  setFilter("all");
+                }}
+              />
+            ) : !query && filter === "enabled" && channels.length > 0 ? (
+              <ClearSearch
+                label={t("common.clearFilter")}
+                onClick={() => {
+                  filterInitializedRef.current = true;
+                  setFilter("all");
+                }}
+              />
             ) : null}
           </div>
         ) : null}

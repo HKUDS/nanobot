@@ -29,6 +29,7 @@ export function ChannelQrConnectFlow({
   autoStart = false,
   minimalPending = false,
   showQrCode = true,
+  cancelWhenHidden = false,
   labels,
   onFeaturesUpdate,
   pausePolling,
@@ -49,6 +50,8 @@ export function ChannelQrConnectFlow({
   minimalPending?: boolean;
   /** Browser-based authorization can reuse the flow without generating or showing a QR code. */
   showQrCode?: boolean;
+  /** Cancels any active pending session when switched to a manual entry mode. */
+  cancelWhenHidden?: boolean;
   labels: ChannelQrConnectLabels;
   onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
   pausePolling?: (payload: ChannelConnectPayload) => boolean;
@@ -70,11 +73,41 @@ export function ChannelQrConnectFlow({
   const handledRequestId = useRef(0);
   const autoStarted = useRef(false);
   const pollInFlight = useRef(false);
+  const mountedRef = useRef(true);
+  const clientRef = useRef(client);
+  clientRef.current = client;
+  const onFeaturesUpdateRef = useRef(onFeaturesUpdate);
+  onFeaturesUpdateRef.current = onFeaturesUpdate;
+  const onActiveChangeRef = useRef(onActiveChange);
+  onActiveChangeRef.current = onActiveChange;
+  const startParamsRef = useRef(startParams);
+  startParamsRef.current = startParams;
+  const activeSessionRef = useRef<{ channelName: string; sessionId: string } | null>(null);
+  const prevCancelWhenHiddenRef = useRef(cancelWhenHidden);
 
   const pending = connect?.status === "pending";
+  activeSessionRef.current = pending && connect?.session_id
+    ? { channelName, sessionId: connect.session_id }
+    : null;
+
   useEffect(() => {
-    onActiveChange?.(pending || busy);
-  }, [pending, busy, onActiveChange]);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const active = activeSessionRef.current;
+      if (!active) return;
+      activeSessionRef.current = null;
+      void cancelChannelConnect(
+        clientRef.current,
+        active.channelName,
+        active.sessionId,
+      ).catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
+    onActiveChangeRef.current?.(pending || busy);
+  }, [pending, busy]);
   const pollingPaused = Boolean(connect && pausePolling?.(connect));
   useEffect(() => {
     if (
@@ -94,18 +127,25 @@ export function ChannelQrConnectFlow({
           channelName,
           sessionId,
         );
-        if (cancelled) return;
+        const stillCurrentSession = mountedRef.current
+          && activeSessionRef.current?.sessionId === sessionId;
+        // Never discard a one-shot terminal response (e.g. succeeded) for the active session.
+        if (cancelled && !(stillCurrentSession && payload.status !== "pending")) return;
+        if (!mountedRef.current) return;
+        if (payload.status !== "pending") {
+          activeSessionRef.current = null;
+        }
         setConnect((current) => ({
           ...(current ?? payload),
           ...payload,
           qr_url: payload.qr_url ?? current?.qr_url,
         }));
         if (payload.nanobot_features) {
-          onFeaturesUpdate(payload.nanobot_features);
+          onFeaturesUpdateRef.current(payload.nanobot_features);
         }
         setError((current) => payload.status !== "pending" || current?.action === "poll" ? null : current);
       } catch (err) {
-        if (!cancelled) setError((current) => current?.action === "cancel"
+        if (!cancelled && mountedRef.current) setError((current) => current?.action === "cancel"
           ? current : { action: "poll", message: (err as Error).message });
       } finally {
         pollInFlight.current = false;
@@ -127,7 +167,6 @@ export function ChannelQrConnectFlow({
     connect?.interval_ms,
     connect?.session_id,
     connect?.status,
-    onFeaturesUpdate,
     pageVisible,
     pollingPaused,
   ]);
@@ -137,19 +176,34 @@ export function ChannelQrConnectFlow({
     setError(null);
     try {
       const payload = await startChannelConnect(client, channelName, {
-        ...startParams,
+        ...startParamsRef.current,
         ...(force ? { force: true } : {}),
       });
+      if (!mountedRef.current) {
+        if (payload.status === "pending" && payload.session_id) {
+          void cancelChannelConnect(client, channelName, payload.session_id).catch(() => {});
+        }
+        return;
+      }
+      if (payload.status === "pending" && payload.session_id) {
+        activeSessionRef.current = { channelName, sessionId: payload.session_id };
+      } else {
+        activeSessionRef.current = null;
+      }
       setConnect(payload);
       if (payload.nanobot_features) {
-        onFeaturesUpdate(payload.nanobot_features);
+        onFeaturesUpdateRef.current(payload.nanobot_features);
       }
     } catch (err) {
-      setError({ action: "start", message: (err as Error).message });
+      if (mountedRef.current) {
+        setError({ action: "start", message: (err as Error).message });
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) {
+        setBusy(false);
+      }
     }
-  }, [channelName, client, startParams, onFeaturesUpdate]);
+  }, [channelName, client]);
 
   useEffect(() => {
     const requested = Boolean(connectRequestId && connectRequestId !== handledRequestId.current);
@@ -159,8 +213,10 @@ export function ChannelQrConnectFlow({
     void start();
   }, [autoStart, connectRequestId, start]);
 
-  const cancel = async () => {
-    if (!connect?.session_id) {
+  const cancel = useCallback(async () => {
+    const sessionId = activeSessionRef.current?.sessionId ?? connect?.session_id;
+    if (!sessionId) {
+      activeSessionRef.current = null;
       setConnect(null);
       return;
     }
@@ -169,16 +225,30 @@ export function ChannelQrConnectFlow({
       const payload = await cancelChannelConnect(
         client,
         channelName,
-        connect.session_id,
+        sessionId,
       );
+      if (!mountedRef.current) return;
+      activeSessionRef.current = null;
       setConnect(payload);
       setError(null);
     } catch (err) {
-      setError({ action: "cancel", message: (err as Error).message });
+      if (mountedRef.current) {
+        setError({ action: "cancel", message: (err as Error).message });
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) {
+        setBusy(false);
+      }
     }
-  };
+  }, [channelName, client, connect?.session_id]);
+
+  useEffect(() => {
+    const enteredHidden = cancelWhenHidden && !prevCancelWhenHiddenRef.current;
+    prevCancelWhenHiddenRef.current = cancelWhenHidden;
+    if (enteredHidden && pending && connect?.session_id) {
+      void cancel();
+    }
+  }, [cancelWhenHidden, pending, connect?.session_id, cancel]);
 
   const submitPoll = async (
     params: Readonly<Record<string, string>> = {},
@@ -193,23 +263,31 @@ export function ChannelQrConnectFlow({
         connect.session_id,
         params,
       );
+      if (!mountedRef.current) return payload;
+      if (payload.status !== "pending") {
+        activeSessionRef.current = null;
+      }
       setConnect((current) => ({
         ...(current ?? payload),
         ...payload,
         qr_url: payload.qr_url ?? current?.qr_url,
       }));
       if (payload.nanobot_features) {
-        onFeaturesUpdate(payload.nanobot_features);
+        onFeaturesUpdateRef.current(payload.nanobot_features);
       }
       if (payload.status !== "pending") {
         setError(null);
       }
       return payload;
     } catch (err) {
-      setError({ action: "poll", message: (err as Error).message });
+      if (mountedRef.current) {
+        setError({ action: "poll", message: (err as Error).message });
+      }
       return null;
     } finally {
-      setBusy(false);
+      if (mountedRef.current) {
+        setBusy(false);
+      }
     }
   };
 
