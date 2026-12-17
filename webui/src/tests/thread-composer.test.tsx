@@ -3202,6 +3202,15 @@ describe("session composer drafts", () => {
     expect(await screen.findAllByLabelText("Recording 0:00")).toHaveLength(1);
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByLabelText("Recording 0:00")).not.toBeInTheDocument());
+
+    // Focusing the subagent composer redirects Ctrl+Shift+D to that composer only.
+    const subagentInput = screen.getByLabelText("Subagent input");
+    subagentInput.focus();
+    fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    expect(await screen.findAllByLabelText("Recording 0:00")).toHaveLength(1);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByLabelText("Recording 0:00")).not.toBeInTheDocument());
   });
 
   it("aligns highlight overlay scrollbar/casing, handles IME voice & keyCode 229, palette a11y/Shift+Tab, /stop with attachments, quote preservation, and locked workspace error toasts", async () => {
@@ -3223,13 +3232,12 @@ describe("session composer drafts", () => {
     );
     const input = screen.getByRole("textbox", { name: "Message input" });
 
-    // NAN-830: leading spaces and uppercase slash command mirror textarea verbatim with matching scrollbar gutter.
+    // NAN-830: leading spaces and uppercase slash command mirror textarea verbatim with matching scroll geometry.
     fireEvent.change(input, { target: { value: "  /INSPECT now", selectionStart: 14 } });
     const overlay = container.querySelector<HTMLElement>(".composer-inline-overlay");
     expect(overlay).not.toBeNull();
     expect(overlay!.textContent).toBe("  /INSPECT now");
-    expect(overlay).toHaveClass("[scrollbar-gutter:stable]", "overflow-y-auto");
-    expect(input).toHaveClass("[scrollbar-gutter:stable]");
+    expect(overlay).toHaveClass("composer-inline-overlay", "overflow-x-hidden", "overflow-y-auto");
     expect(screen.getByTestId("composer-slash-command")).toHaveTextContent("/INSPECT");
 
     // NAN-837: combobox ARIA on textbox, Shift+Tab does not accept palette completion, keyCode 229 Enter ignored.

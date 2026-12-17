@@ -57,41 +57,65 @@ function getVoiceShortcutLabel(): string {
   }
 }
 
-function isActiveVoiceShortcutTarget(host: HTMLElement | null): boolean {
-  if (!host) return !hasOpenDialogSurface();
-  if (!host.isConnected) return false;
-  if (host.closest('[hidden], [aria-hidden="true"], [inert], .hidden')) return false;
-  const doc = host.ownerDocument;
-  const ownDialog = host.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]');
-  if (!ownDialog) {
-    if (hasOpenDialogSurface()) return false;
-    const openDialog = doc.querySelector<HTMLElement>(
-      '[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]:not([data-state="closed"])',
-    );
-    if (openDialog && !openDialog.closest('[hidden], [aria-hidden="true"], [inert], .hidden')) {
-      return false;
-    }
-  }
-  const activeEl = doc.activeElement;
-  if (activeEl instanceof Element && activeEl.isConnected) {
-    const focusedComposer = activeEl.closest<HTMLElement>(".thread-composer-form");
+function isElementHidden(el: Element | null): boolean {
+  for (let node: Element | null = el; node; node = node.parentElement) {
     if (
-      focusedComposer
-      && focusedComposer.isConnected
-      && !focusedComposer.closest('[hidden], [aria-hidden="true"], [inert], .hidden')
+      node.hasAttribute("hidden")
+      || node.getAttribute("aria-hidden") === "true"
+      || node.hasAttribute("inert")
+      || node.classList.contains("hidden")
     ) {
-      return focusedComposer === host;
+      return true;
     }
   }
-  if (host.closest('[data-active-composer="true"]')) return true;
-  const activePaneComposer = doc.querySelector<HTMLElement>('[data-active-composer="true"] .thread-composer-form');
-  if (activePaneComposer && !activePaneComposer.closest('[hidden], [aria-hidden="true"], [inert], .hidden')) {
-    return false;
+  return false;
+}
+
+function isInDialog(el: Element | null): boolean {
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const role = node.getAttribute("role");
+    if (role === "dialog" || role === "alertdialog") return true;
   }
+  return false;
+}
+
+function isActiveComposerContainer(el: Element | null): boolean {
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    if (
+      node.hasAttribute("data-active-composer")
+      && node.getAttribute("data-active-composer") !== "false"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasBlockingDialog(doc: Document, host: HTMLElement | null): boolean {
+  if (host && isInDialog(host)) return false;
+  if (hasOpenDialogSurface()) return true;
+  for (const dialog of doc.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')) {
+    if (dialog.dataset.state !== "closed" && !isElementHidden(dialog)) return true;
+  }
+  return false;
+}
+
+function isActiveVoiceShortcutTarget(host: HTMLElement | null): boolean {
+  if (!host) return !hasBlockingDialog(document, null);
+  const doc = host.ownerDocument;
+  if (!doc.contains(host) || isElementHidden(host)) return false;
+  if (hasBlockingDialog(doc, host)) return false;
   const visibleComposers = Array.from(doc.querySelectorAll<HTMLElement>(".thread-composer-form"))
-    .filter((form) => !form.closest('[hidden], [aria-hidden="true"], [inert], .hidden'));
-  if (visibleComposers.length > 1) return visibleComposers[0] === host;
-  return true;
+    .filter((form) => doc.contains(form) && !isElementHidden(form));
+  if (visibleComposers.length <= 1) return true;
+  const activeEl = doc.activeElement;
+  if (activeEl && activeEl !== doc.body && activeEl !== doc.documentElement) {
+    const focusedComposer = visibleComposers.find((form) => form.contains(activeEl));
+    if (focusedComposer) return focusedComposer === host;
+  }
+  if (isActiveComposerContainer(host)) return true;
+  if (visibleComposers.some(isActiveComposerContainer)) return false;
+  return visibleComposers[0] === host;
 }
 
 type VoiceInputOptions = Pick<Parameters<typeof useVoiceRecorder>[0],

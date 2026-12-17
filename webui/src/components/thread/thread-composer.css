@@ -302,18 +302,23 @@
     max-height: var(--composer-input-limit, 260px);
     overflow-y: auto;
   }
-  .composer-inline-overlay,
-  html:not(.native-host) .composer-inline-overlay.inset-scrollbar {
+  .composer-inline-overlay {
     scrollbar-color: transparent transparent;
   }
   .composer-inline-overlay::-webkit-scrollbar-thumb,
   .composer-inline-overlay::-webkit-scrollbar-track,
-  .composer-inline-overlay::-webkit-scrollbar-corner,
-  html:not(.native-host) .composer-inline-overlay.inset-scrollbar::-webkit-scrollbar-thumb,
-  html:not(.native-host) .composer-inline-overlay.inset-scrollbar::-webkit-scrollbar-thumb:hover,
-  html:not(.native-host) .composer-inline-overlay.inset-scrollbar::-webkit-scrollbar-thumb:active {
+  .composer-inline-overlay::-webkit-scrollbar-corner {
     background: transparent;
     background-color: transparent;
+  }
+  @media (forced-colors: none) {
+    .thread-composer-input:has(> textarea[data-scroll-y]) > .composer-inline-overlay {
+      scrollbar-width: none;
+      scrollbar-gutter: auto;
+    }
+    .thread-composer-input:has(> textarea[data-scroll-y]) > .composer-inline-overlay::-webkit-scrollbar {
+      display: none;
+    }
   }
   /* A wrapped placeholder must not resize the empty composer. */
   .thread-composer-input textarea:placeholder-shown {
