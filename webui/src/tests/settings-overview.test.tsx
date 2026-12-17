@@ -24,7 +24,7 @@ describe("Settings overview and appearance", () => {
   installSettingsViewTestHooks();
 
   it("checks versions on About entry and delegates VersionCheckRowView update and preview actions", async () => {
-    for (const capabilities of [[], ["webui.core.v1", "webui.self-update.v1"]]) {
+    for (const capabilities of [[], ["webui.core.v1"]]) {
       resetOverviewView();
       const fetcher = vi.fn(async () => jsonResponse({
         updateAvailable: { currentVersion: "0.2.2", latestVersion: "0.3.6" },

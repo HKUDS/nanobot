@@ -19,7 +19,7 @@ const WORKBENCH_LAYOUTS = [
   "main-stack",
 ] as const;
 
-export interface WorkbenchTabMatch {
+interface WorkbenchTabMatch {
   tabKey: string;
   tab: WorkbenchTabState;
 }

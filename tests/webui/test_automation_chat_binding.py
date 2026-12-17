@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 import websockets
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import make_agent_loop, run_cron_job
 
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage
@@ -148,7 +148,7 @@ async def test_running_job_cannot_move(tmp_path):
         await release.wait()
     cron.on_job = execute
     await cron.start()
-    task = asyncio.create_task(cron.run_job(job.id))
+    task = asyncio.create_task(run_cron_job(cron, job.id))
     try:
         await asyncio.wait_for(entered.wait(), 3)
         with pytest.raises(ValueError, match="busy"):
@@ -281,7 +281,7 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
     client = None
     try:
         async def run_and_report():
-            assert await cron.run_job(job.id)
+            assert await run_cron_job(cron, job.id)
             notice = await asyncio.wait_for(bus.consume_inbound(), 3)
             await agent._dispatch_inbound(notice)
             async with asyncio.timeout(5):
@@ -389,7 +389,7 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
             assert cron.get_job(job.id) is None
             assert sessions.read_session_file("websocket:destination") is None
             assert sessions.read_session_file("websocket:source") is not None
-            assert not await cron.run_job(job.id)
+            assert not await run_cron_job(cron, job.id)
             return
         cron.change_binding(job.id, revision=binding_revision(moved),
                             binding=CronBinding("websocket:source", "websocket", "source", {}), message="Back")

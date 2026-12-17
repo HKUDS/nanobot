@@ -25,7 +25,7 @@ export interface SettingsSearchItem extends SettingsSearchDestination {
   pathLeafLower: string;
 }
 
-export interface BuildSettingsSearchOptions {
+interface BuildSettingsSearchOptions {
   t: TFunction;
   englishT?: TFunction | null;
   settings: SettingsPayload | null;

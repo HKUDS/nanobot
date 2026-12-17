@@ -8,7 +8,7 @@ export function commandParts(content: string) {
 }
 
 /** Only the routing fields affect delivery. Send the host's full envelope unchanged. */
-export interface ChatMessage {
+interface ChatMessage {
   type: "message";
   chat_id: string;
   content: string;

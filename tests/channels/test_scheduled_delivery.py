@@ -7,7 +7,7 @@ from functools import partial
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import make_agent_loop, run_cron_job
 
 from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.cron import CronTool
@@ -201,7 +201,7 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
             await sessions.state.get_header(parent_key)
             await sessions.state.update_metadata(parent_key, {"title": "Diagnostic reports"})
             try:
-                assert await asyncio.wait_for(cron.run_job(job.id), 15)
+                assert await asyncio.wait_for(run_cron_job(cron, job.id), 15)
                 if reply_kind not in {"empty_final", "billing"}:
                     notice = await asyncio.wait_for(bus.consume_inbound(), 5)
                     assert notice.session_key == parent_key

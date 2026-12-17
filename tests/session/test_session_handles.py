@@ -1,7 +1,5 @@
 import asyncio
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from threading import Event, Thread
 
@@ -21,14 +19,14 @@ def _persist(manager: SessionManager, key: str) -> None:
     manager.save(manager.get_or_create(key))
 
 
-def _by_key(manager: SessionManager) -> dict[str, str]:
+async def _by_key(manager: SessionManager) -> dict[str, str]:
     return {
         handle.session_key: handle.name
-        for handle in SessionHandleResolver(manager).list_all()
+        for handle in await SessionHandleResolver(manager).alist_all()
     }
 
 
-def test_handle_allocation_normalization_stability_and_reuse(tmp_path: Path) -> None:
+async def test_handle_allocation_normalization_stability_and_reuse(tmp_path: Path) -> None:
     # Allocator produces distinct 4-char pronounceable names without doubled syllables.
     used: set[str] = set()
     for _ in range(100):
@@ -53,38 +51,41 @@ def test_handle_allocation_normalization_stability_and_reuse(tmp_path: Path) -> 
     manager = SessionManager(stability_dir)
     _persist(manager, "websocket:first")
 
-    first = SessionHandleResolver(manager).handle_for_session("websocket:first")
-    second = SessionHandleResolver(manager).handle_for_session("websocket:first")
-    assert first is not None
-    assert first == second
-    assert first.id.startswith("handle_")
-    assert len(first.name) == 4
-    assert first.name.isalpha()
-    assert "websocket" not in str(first.public_payload())
-    metadata = manager.read_session_metadata("websocket:first")
-    assert metadata is not None
-    assert metadata["metadata"][SESSION_HANDLE_METADATA_KEY] == first.name
-    assert not (manager.sessions_dir / "session_handles.json").exists()
+    try:
+        first = await SessionHandleResolver(manager).ahandle_for_session("websocket:first")
+        second = await SessionHandleResolver(manager).ahandle_for_session("websocket:first")
+        assert first is not None
+        assert first == second
+        assert first.id.startswith("handle_")
+        assert len(first.name) == 4
+        assert first.name.isalpha()
+        assert "websocket" not in str(first.public_payload())
+        metadata = manager.read_session_metadata("websocket:first")
+        assert metadata is not None
+        assert metadata["metadata"][SESSION_HANDLE_METADATA_KEY] == first.name
+        assert not (manager.sessions_dir / "session_handles.json").exists()
 
-    _persist(manager, "telegram:second")
-    resolver = SessionHandleResolver(manager)
-    handles = resolver.list_all()
-    by_key = {handle.session_key: handle.name for handle in handles}
-    assert by_key["websocket:first"] == first.name
-    assert set(by_key) == {"websocket:first", "telegram:second"}
-    assert len(set(by_key.values())) == 2
-    for handle in handles:
-        assert resolver.resolve(f"@{handle.name}") == handle
-    assert resolver.resolve("@zzzz") is None
+        await manager.state.get("telegram:second")
+        resolver = SessionHandleResolver(manager)
+        handles = await resolver.alist_all()
+        by_key = {handle.session_key: handle.name for handle in handles}
+        assert by_key["websocket:first"] == first.name
+        assert set(by_key) == {"websocket:first", "telegram:second"}
+        assert len(set(by_key.values())) == 2
+        for handle in handles:
+            assert await resolver.aresolve(f"@{handle.name}") == handle
+        assert await resolver.aresolve("@zzzz") is None
 
-    assert manager.delete_session("websocket:first")
-    _persist(manager, "websocket:third")
-    reused_handles = _by_key(manager)
-    assert "websocket:first" not in reused_handles
-    assert reused_handles["websocket:third"] == first.name
-    reused = resolver.resolve(f"@{first.name}")
-    assert reused is not None
-    assert reused.session_key == "websocket:third"
+        assert await manager.state.delete("websocket:first")
+        await manager.state.get("websocket:third")
+        reused_handles = await _by_key(manager)
+        assert "websocket:first" not in reused_handles
+        assert reused_handles["websocket:third"] == first.name
+        reused = await resolver.aresolve(f"@{first.name}")
+        assert reused is not None
+        assert reused.session_key == "websocket:third"
+    finally:
+        await manager.state.aclose()
 
     # Allocating a handle does not populate the SessionManager in-memory cache.
     cache_dir = tmp_path / "cache"
@@ -94,15 +95,18 @@ def test_handle_allocation_normalization_stability_and_reuse(tmp_path: Path) -> 
     _persist(writer, "websocket:shared")
     resolver_manager = SessionManager(workspace, sessions_root=sessions_root)
 
-    assert resolver_manager.get_cached("websocket:shared") is None
-    assert (
-        SessionHandleResolver(resolver_manager).handle_for_session("websocket:shared")
-        is not None
-    )
-    assert resolver_manager.get_cached("websocket:shared") is None
+    try:
+        assert resolver_manager.state.peek_header("websocket:shared") is None
+        assert (
+            await SessionHandleResolver(resolver_manager).ahandle_for_session("websocket:shared")
+            is not None
+        )
+        assert resolver_manager.state.peek_header("websocket:shared") is None
+    finally:
+        await resolver_manager.state.aclose()
 
 
-def test_session_type_registration_and_private_handle_isolation(tmp_path: Path) -> None:
+async def test_session_type_registration_and_private_handle_isolation(tmp_path: Path) -> None:
     # Owner registration controls handle allocation without disturbing existing handles.
     reg_dir = tmp_path / "registration"
     reg_dir.mkdir()
@@ -113,14 +117,17 @@ def test_session_type_registration_and_private_handle_isolation(tmp_path: Path) 
         session.metadata[SESSION_TYPE_KEY] = kind
         manager.save(session)
     resolver = SessionHandleResolver(manager)
-    before = resolver.handle_for_session("websocket:conversation")
-    assert {handle.session_key for handle in resolver.list_all()} == {"websocket:conversation"}
+    try:
+        before = await resolver.ahandle_for_session("websocket:conversation")
+        assert {handle.session_key for handle in await resolver.alist_all()} == {"websocket:conversation"}
 
-    manager.types.register(SessionType("review", needs_handle=True, public_history=True))
-    manager.types.register(SessionType("scratch", needs_handle=False, public_history=False))
-    assert resolver.handle_for_session("internal:review") is not None
-    assert resolver.handle_for_session("internal:scratch") is None
-    assert resolver.handle_for_session("websocket:conversation") == before
+        manager.types.register(SessionType("review", needs_handle=True, public_history=True))
+        manager.types.register(SessionType("scratch", needs_handle=False, public_history=False))
+        assert await resolver.ahandle_for_session("internal:review") is not None
+        assert await resolver.ahandle_for_session("internal:scratch") is None
+        assert await resolver.ahandle_for_session("websocket:conversation") == before
+    finally:
+        await manager.state.aclose()
 
     # Private session types cannot be resolved through a previously allocated handle.
     private_dir = tmp_path / "private"
@@ -128,22 +135,26 @@ def test_session_type_registration_and_private_handle_isolation(tmp_path: Path) 
     private_manager = SessionManager(private_dir)
     _persist(private_manager, "internal:private")
     private_resolver = SessionHandleResolver(private_manager)
-    old_handle = private_resolver.handle_for_session("internal:private")
-    assert old_handle is not None
-    session = private_manager.get_or_create("internal:private")
-    session.metadata[SESSION_TYPE_KEY] = "private"
-    private_manager.save(session)
-    private_manager.types.register(
-        SessionType("private", needs_handle=False, public_history=False)
-    )
-    assert private_resolver.resolve(old_handle.name) is None
-    assert private_resolver.handle_for_session(session.key) is None
+    try:
+        old_handle = await private_resolver.ahandle_for_session("internal:private")
+        assert old_handle is not None
+        await private_manager.state.update_metadata("internal:private", {SESSION_TYPE_KEY: "private"})
+        private_manager.types.register(
+            SessionType("private", needs_handle=False, public_history=False)
+        )
+        assert await private_resolver.aresolve(old_handle.name) is None
+        assert await private_resolver.ahandle_for_session("internal:private") is None
+    finally:
+        await private_manager.state.aclose()
 
     reopened = SessionManager(private_dir)
-    assert SessionHandleResolver(reopened).list_all() == []
+    try:
+        assert await SessionHandleResolver(reopened).alist_all() == []
+    finally:
+        await reopened.state.aclose()
 
 
-def test_concurrent_handle_resolution_and_shared_snapshot_lock(
+async def test_concurrent_handle_resolution_and_shared_snapshot_lock(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -154,13 +165,12 @@ def test_concurrent_handle_resolution_and_shared_snapshot_lock(
     for index in range(8):
         _persist(manager, f"websocket:{index}")
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        snapshots = list(
-            pool.map(
-                lambda _: SessionHandleResolver(manager).list_all(),
-                range(8),
-            )
+    try:
+        snapshots = await asyncio.gather(
+            *(SessionHandleResolver(manager).alist_all() for _ in range(8))
         )
+    finally:
+        await manager.state.aclose()
 
     expected = [(handle.name, handle.session_key) for handle in snapshots[0]]
     assert all(
@@ -169,17 +179,16 @@ def test_concurrent_handle_resolution_and_shared_snapshot_lock(
     )
     assert len({handle.name for handle in snapshots[0]}) == 8
 
-    # Session snapshot listing and handle sync share a single lock with deletion.
+    # Session snapshot listing and handle sync serialize cleanly with deletion.
     lock_dir = tmp_path / "shared_lock"
     lock_dir.mkdir()
     lock_manager = SessionManager(lock_dir)
     _persist(lock_manager, "websocket:first")
     _persist(lock_manager, "websocket:second")
     resolver = SessionHandleResolver(lock_manager)
-    resolver.list_all()
     snapshot_taken = Event()
     release_snapshot = Event()
-    original_list = lock_manager.list_handle_metadata
+    original_list = lock_manager._store.list_handle_metadata
 
     def paused_list():
         rows = original_list()
@@ -187,17 +196,19 @@ def test_concurrent_handle_resolution_and_shared_snapshot_lock(
         assert release_snapshot.wait(timeout=2)
         return rows
 
-    with monkeypatch.context() as mp:
-        mp.setattr(lock_manager, "list_handle_metadata", paused_list)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            old_sync = pool.submit(resolver.list_all)
-            assert snapshot_taken.wait(timeout=2)
-            deletion = pool.submit(lock_manager.delete_session, "websocket:first")
-            with pytest.raises(FutureTimeout):
-                deletion.result(timeout=0.05)
+    try:
+        with monkeypatch.context() as mp:
+            mp.setattr(lock_manager._store, "list_handle_metadata", paused_list)
+            old_sync = asyncio.create_task(resolver.alist_all())
+            assert await asyncio.to_thread(snapshot_taken.wait, 2)
+            deletion = asyncio.create_task(lock_manager.state.delete("websocket:first"))
+            await asyncio.sleep(0.05)
+            assert not deletion.done()
             release_snapshot.set()
-            old_sync.result(timeout=2)
-            assert deletion.result(timeout=2)
+            await asyncio.wait_for(old_sync, timeout=2)
+            assert await asyncio.wait_for(deletion, timeout=2)
+    finally:
+        await lock_manager.state.aclose()
 
 
 async def test_runtime_existing_handles_do_not_wait_for_an_external_write_lock(tmp_path: Path) -> None:

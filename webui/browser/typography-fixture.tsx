@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { MessageBubble } from "@/components/MessageBubble";
 import { AppearanceSettingsView } from "@/components/settings/overview/AppearanceSettingsView";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
-import { FileEditGroup } from "@/components/thread/activity/FileEditRow";
+import { TrajectoryFileEditRow } from "@/components/thread/activity/TrajectoryTimeline";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { readLocalPreferences, writeLocalPreferences } from "@/lib/local-preferences";
@@ -96,10 +96,10 @@ export function TypographyFixture() {
       </div>
       <section className="mx-auto max-w-[var(--content-column-width)] space-y-6 px-4 pb-8" aria-label="Reading preview">
         {[...previewMessages, ...sent].map((message) => <MessageBubble key={message.id} message={message} />)}
-        <FileEditGroup displayMode="diff" edits={[{
+        <TrajectoryFileEditRow displayMode="diff" edit={{
           key: "typography", path: "size.ts", added: 1, deleted: 1, approximate: false, binary: false, status: "done", pending: false,
           diff: { format: "unified", text: "--- a/size.ts\n+++ b/size.ts\n@@ -1 +1 @@\n-const size = 16;\n+const size = preferences.readingTextSize;\n" },
-        }]} />
+        }} />
         <ThreadComposer compactWhenIdle sessions={[session]} modelLabel="Fixture" persistDraft={false} onSend={(text) => {
           setSent((current) => [...current, { id: `sent-${current.length}`, role: "user", content: text, createdAt: 3 + current.length }]);
         }} />

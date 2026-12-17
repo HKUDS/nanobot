@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from agent.session_helpers import run_cron_job
 from nanobot.agent.tools.context import current_request_context
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import TurnFailureNotice
@@ -70,7 +71,8 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
                 assert inspect.getcoroutinestate(background) == inspect.CORO_CLOSED
                 assert agent.bus.inbound_size == 0
                 assert not agent._pending_queues
-                assert agent.sessions.get_existing("cli:direct") is None
+                assert agent.sessions.state.peek_header("cli:direct") is None
+                assert agent.sessions.read_session_snapshot("cli:direct") is None
                 with pytest.raises(RuntimeMaintenanceError):
                     with agent.maintenance():
                         pytest.fail("duplicate maintenance was admitted")
@@ -652,7 +654,7 @@ async def test_cron_and_local_trigger_maintenance_pause(loop_factory, tmp_path):
                     await asyncio.sleep(0)
                     assert not ran.is_set() and not timer.done()
                     with pytest.raises(RuntimeMaintenanceError):
-                        await cron.run_job(job.id, force=True)
+                        await run_cron_job(cron, job.id, force=True)
                     assert cron.store_path.read_bytes() == before
                     if stop:
                         cron.stop()

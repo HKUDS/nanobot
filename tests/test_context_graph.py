@@ -106,7 +106,7 @@ def test_repeated_source_analysis_resolves_links_in_the_current_directory(tmp_pa
 
 
 def test_context_builder_system_defaults_and_explicit_skill_sources(tmp_path: Path):
-    from nanobot.agent.context import ContextBuilder
+    from nanobot.agent.context import ContextBuilder, TranscriptInput
     from nanobot.utils.helpers import load_bundled_template
 
     # System sources track actual injection and skill metadata
@@ -116,7 +116,9 @@ def test_context_builder_system_defaults_and_explicit_skill_sources(tmp_path: Pa
     skill1 = c1 / "skills" / "example"
     skill1.mkdir(parents=True)
     (skill1 / "SKILL.md").write_text("---\nname: example\ndescription: Example\n---\n[Reference](ref.md)", encoding="utf-8")
-    graph1 = graph_from_build(lambda: ContextBuilder(c1).build_messages([], "Hello"))
+    graph1 = graph_from_build(
+        lambda: ContextBuilder(c1).build_transcript(TranscriptInput(history=[], current_message="Hello"))
+    )
     by_path = {node["path"]: node for node in graph1["nodes"]}
     assert by_path[str(c1 / "SOUL.md")]["state"] == "loaded"
     assert by_path[str(skill1 / "SKILL.md")]["state"] == "discovered"
@@ -127,7 +129,9 @@ def test_context_builder_system_defaults_and_explicit_skill_sources(tmp_path: Pa
     (c2 / "memory").mkdir(parents=True)
     for name in ("AGENTS.md", "USER.md", "memory/MEMORY.md"):
         (c2 / name).write_text(load_bundled_template(name), encoding="utf-8")
-    nodes2 = graph_from_build(lambda: ContextBuilder(c2).build_messages([], "Hello"))["nodes"]
+    nodes2 = graph_from_build(
+        lambda: ContextBuilder(c2).build_transcript(TranscriptInput(history=[], current_message="Hello"))
+    )["nodes"]
     for name in ("AGENTS.md", "USER.md", "MEMORY.md"):
         node = next(n for n in nodes2 if n["name"] == name)
         assert node["state"] == "discovered"

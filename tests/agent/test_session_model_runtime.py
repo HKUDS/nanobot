@@ -87,7 +87,7 @@ async def test_sessions_run_concurrently_with_isolated_model_presets(tmp_path) -
     assert loop.model == "base-model"
     assert load_counts == {"fast": 1, "deep": 1}
 
-    loop.sessions.invalidate("sdk:fast")
+    loop.sessions.state.forget_transient("sdk:fast")
     restored = loop.sessions.get_or_create("sdk:fast")
     assert SessionModelPreset.from_metadata(restored.metadata).base_preset == "fast"
 
@@ -131,7 +131,7 @@ async def test_removed_session_model_preset_falls_back_and_clears_metadata(tmp_p
     assert reply is not None
     assert reply.content == "reply from base-model"
     assert base.calls == ["base-model"]
-    loop.sessions.invalidate(session_key)
+    loop.sessions.state.forget_transient(session_key)
     restored = loop.sessions.get_or_create(session_key)
     assert SessionModelPreset.from_metadata(restored.metadata).base_preset is None
 

@@ -298,7 +298,6 @@
     .icon-action:not(:disabled):hover [data-icon="chevron-right"] {
       transform: translateX(0.75px);
     }
-    .icon-action:not(:disabled):hover [data-icon="arrow-up"],
     .icon-action:not(:disabled):hover [data-icon="chevron-up"] {
       transform: translateY(-0.75px);
     }

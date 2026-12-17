@@ -847,7 +847,6 @@ class WhatsAppAgentChannel(BaseChannel):
 
 
 __all__ = [
-    "AUTH_FAILURE_MESSAGE",
     "CREATOR_CHAT_ID",
     "WhatsAppAgentChannel",
     "WhatsAppAgentConfig",

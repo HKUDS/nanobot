@@ -45,7 +45,7 @@ function history(events: ThreadProjectionEvent[], options: {
     active_turn_id: options.active ?? null, has_pending_tool_calls: false,
     page: { before_cursor: options.before ?? null, after_cursor: null,
       has_more_before: options.more ?? false, has_more_after: false,
-      user_message_offset: options.offset ?? 0, loaded_event_count: events.length,
+      user_message_offset: options.offset ?? 0,
       truncated_oversized_turn: false },
   };
 }

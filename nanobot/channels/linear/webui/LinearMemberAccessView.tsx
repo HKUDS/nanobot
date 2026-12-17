@@ -19,7 +19,7 @@ import type { LinearMembersPayload } from "./types";
 
 const memberListClass = "max-h-80 divide-y divide-border/50 overflow-y-auto";
 
-export type LinearMemberSave = { status: "saving" | "saved" } | { status: "error"; message: string };
+type LinearMemberSave = { status: "saving" | "saved" } | { status: "error"; message: string };
 export interface LinearMemberAccessSnapshot {
   payload: LinearMembersPayload | null;
   loading: boolean;

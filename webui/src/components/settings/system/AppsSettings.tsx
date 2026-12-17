@@ -93,7 +93,7 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export type AppsCatalogFilter = {
+type AppsCatalogFilter = {
   kind: "all" | "cli" | "plugins" | "mcp";
   status: "all" | "ready";
 };

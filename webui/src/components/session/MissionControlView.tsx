@@ -66,7 +66,7 @@ import "@/components/conversation-placeholders.css";
 import { useArchiveRowMotion } from "./useArchiveRowMotion";
 import "./session-zen.css";
 
-export type MissionControlTab = "open" | "done";
+type MissionControlTab = "open" | "done";
 
 function canArchiveSession(item: EnrichedSession) {
   return !item.archived && item.attention !== "running" && item.attention !== "recovery";

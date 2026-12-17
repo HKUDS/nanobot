@@ -281,7 +281,6 @@ export function SettingsPage({
       searchRevealNonce.current += 1;
       setSearchReveal({ ...destination, nonce: searchRevealNonce.current });
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSection]);
 
   const sandboxSupported = webuiCapabilities.includes("webui.sandbox-settings.v1");
@@ -300,7 +299,6 @@ export function SettingsPage({
       runtimeValue: controller.runtimeConfigState.value,
       sandboxSupported,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     activeLocale,
     controller.runtimeConfigState.value,

@@ -88,8 +88,6 @@ export interface SettingsPayload extends RestartState {
   };
   model_presets: Array<{
     name: string;
-    /** @deprecated Compatibility alias. New clients must use `name`. */
-    label?: string;
     active: boolean;
     is_default: boolean;
     model: string;

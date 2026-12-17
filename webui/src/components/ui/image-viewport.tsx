@@ -15,7 +15,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export interface ImageViewportProps {
+interface ImageViewportProps {
   src: string;
   alt: string;
   /** Styles for the bounded viewport; controls are a separate sibling. */

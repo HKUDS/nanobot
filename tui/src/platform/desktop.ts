@@ -2,7 +2,7 @@ import type { GatewayConnection } from "../client"
 
 type Environment = Record<string, string | undefined>
 
-export interface DesktopConnectionSource {
+interface DesktopConnectionSource {
   gatewayId: string
   resolve: () => Promise<GatewayConnection>
 }

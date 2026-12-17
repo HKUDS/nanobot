@@ -458,16 +458,6 @@ class SessionState:
                 return entry.session
             return None
 
-    def peek(self, key: str) -> Session | None:
-        """Return a detached full committed view without storage I/O."""
-        session = self._cached_view(key)
-        # Published records are replaced, never mutated. Copying a stable view
-        # outside the lock lets narrow controls read while history is detached.
-        # Partial replay windows are never exposed as full snapshots.
-        if session is None or session.message_offset > 0:
-            return None
-        return self._draft(session)
-
     def peek_metadata(self, key: str) -> dict[str, Any] | None:
         """Return detached committed metadata without copying conversation history."""
         session = self._cached_view(key)
@@ -491,22 +481,6 @@ class SessionState:
         )
         header.last_archived = session.last_archived
         return header
-
-    async def set_policy(self, key: str, policy: SessionPolicy) -> None:
-        """Configure runtime privacy and tools for an existing durable session."""
-        if not policy.persist:
-            raise ValueError("use register_transient for non-persistent sessions")
-
-        def configure() -> None:
-            session = self._load(key)
-            if session is None or not session.policy.persist:
-                raise ValueError("policy requires an existing durable session")
-            with self._cache_lock:
-                self._policies[key] = policy
-            session.policy = policy
-            self._publish(session)
-
-        await self._execute(key, configure)
 
     async def register_transient(
         self, key: str, *, disabled_tools: frozenset[str] = frozenset(),

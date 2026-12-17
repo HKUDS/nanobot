@@ -5,7 +5,7 @@ export * from "./endpoints/mcp";
 export * from "./endpoints/sessions";
 export * from "./endpoints/subagents";
 export {
-  type FetchWebuiThreadOptions, parseWebuiThreadPayload, fetchWebuiThread, fetchPromptIndex,
+  parseWebuiThreadPayload, fetchWebuiThread, fetchPromptIndex,
   fetchSubagentThreadTraceDetail, fetchWebuiThreadTraceDetail,
 } from "./endpoints/history";
 export * from "./endpoints/previews";

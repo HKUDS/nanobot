@@ -10,7 +10,7 @@ const PAIRING_POLL_INTERVAL_MS = 5_000;
 const PAIRING_IDLE_POLL_INTERVAL_MS = 15_000;
 const PAIRING_DISMISS_SNOOZE_MS = 30_000;
 
-export type ChannelPairingContextValue = {
+type ChannelPairingContextValue = {
   snoozedPendingCount: number;
   reopenPairing: () => void;
 };

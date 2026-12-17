@@ -43,7 +43,7 @@ export interface TranscriptTheme {
   diagramColors: DiagramInput["colors"]
 }
 
-export interface TranscriptHeader {
+interface TranscriptHeader {
   workspace: string
   version: string
 }
@@ -80,7 +80,7 @@ const ACTIVITY_PREVIEW_LINES = 4
 const STREAM_FLUSH_MS = 32
 const CODE_RAIL_INDENT = 2
 
-export interface UserMessageMedia {
+interface UserMessageMedia {
   kind?: MediaAttachment["kind"]
   name?: string
 }

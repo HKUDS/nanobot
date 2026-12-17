@@ -4,7 +4,6 @@ from nanobot.config.paths import (
     get_cli_history_path,
     get_cron_dir,
     get_data_dir,
-    get_logs_dir,
     get_media_dir,
     get_runtime_subdir,
     get_workspace_path,
@@ -19,7 +18,6 @@ def test_runtime_dirs_follow_config_path(monkeypatch, tmp_path: Path) -> None:
     assert get_data_dir() == config_file.parent
     assert get_runtime_subdir("cron") == config_file.parent / "cron"
     assert get_cron_dir() == config_file.parent / "cron"
-    assert get_logs_dir() == config_file.parent / "logs"
 
 
 def test_media_dir_supports_channel_namespace(monkeypatch, tmp_path: Path) -> None:

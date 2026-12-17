@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from agent.runner_helpers import make_run_spec
-from agent.session_helpers import make_agent_loop, run_session, visible_message
+from agent.session_helpers import make_agent_loop, run_session, set_session_policy, visible_message
 from nanobot.agent.context import TranscriptInput
 from nanobot.agent.session_inbox import SessionInbox
 from nanobot.agent.tools.context import RequestContext
@@ -747,7 +747,7 @@ async def test_inbound_routing_to_pending_queue_admission_and_system_route(tmp_p
     dir_followup.mkdir()
     loop1 = _make_loop(dir_followup)
     pending1 = SessionInbox(maxsize=20)
-    loop1._pending_queues.install("discord:c", pending1)
+    loop1._pending_queues._active["discord:c"] = pending1
     run_task1 = asyncio.create_task(loop1.run())
     try:
         await loop1.bus.publish_inbound(
@@ -774,7 +774,7 @@ async def test_inbound_routing_to_pending_queue_admission_and_system_route(tmp_p
     admission = MagicMock()
     admission.admit = AsyncMock(side_effect=admit)
     loop2 = _make_loop(dir_admit, recovery_admission=admission)
-    loop2._pending_queues.install("websocket:chat", pending2)
+    loop2._pending_queues._active["websocket:chat"] = pending2
     ws_msg = InboundMessage(channel="websocket", sender_id="u", chat_id="chat", content="new request")
     try:
         await loop2._dispatch_inbound(ws_msg)
@@ -793,7 +793,7 @@ async def test_inbound_routing_to_pending_queue_admission_and_system_route(tmp_p
     loop3.turn_delivery_factory.route_policy = route_policy
     session_key = "websocket:chat-1"
     pending3 = SessionInbox(maxsize=20)
-    loop3._pending_queues.install(session_key, pending3)
+    loop3._pending_queues._active[session_key] = pending3
     run_task3 = asyncio.create_task(loop3.run())
     sys_msg = InboundMessage(
         channel="system",
@@ -1016,7 +1016,7 @@ async def test_pending_snapshot_rollback_and_persistent_conversion_errors(tmp_pa
         await run_session(persist_loop, InboundMessage(
             channel="cli", sender_id="u", chat_id="c", content="root",
         ))
-        persist_loop.sessions.invalidate("cli:c")
+        persist_loop.sessions.state.forget_transient("cli:c")
         history = persist_loop.sessions.get_or_create("cli:c").messages
         assert [visible_message(message)["content"] for message in history if message["role"] == "user"] == [
             "root", "before", "after",
@@ -1117,7 +1117,7 @@ async def test_session_inbox_worker_ordering_leftovers_and_burst_logging(tmp_pat
             )
             loop.tools.get_definitions = MagicMock(return_value=[])
             await loop.sessions.state.get("cli:c")
-            await loop.sessions.state.set_policy("cli:c", SessionPolicy(log_content=log_content))
+            await set_session_policy(loop.sessions.state, "cli:c", SessionPolicy(log_content=log_content))
             burst_followups = [f"follow-up-{index:02}" for index in range(12)]
             burst_orig_enqueue = loop._enqueue_session_message
 
@@ -1190,7 +1190,7 @@ async def test_session_inbox_worker_ordering_leftovers_and_burst_logging(tmp_pat
     loop3._process_message = process_leftover  # type: ignore[method-assign]
     for content in ("first", "leftover-1", "leftover-2"):
         pending.put_nowait(InboundMessage(channel="cli", sender_id="u", chat_id="c", content=content))
-    loop3._pending_queues.install("cli:c", pending)
+    loop3._pending_queues._active["cli:c"] = pending
     try:
         await loop3._run_session_queue("cli:c", pending)
         assert leftover_processed == ["first", "leftover-1", "leftover-2"]

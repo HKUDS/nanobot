@@ -88,9 +88,7 @@ export function isTokenUsage(value: unknown): value is TokenUsage {
     "total_tokens",
     "context_tokens",
     "request_count",
-    "provider_tokens",
     "estimated_tokens",
-    "cost_usd",
     "generation_ms",
     "measured_completion_tokens",
     "ttft_ms",
@@ -133,7 +131,7 @@ function isSidebarState(value: unknown): value is SidebarStatePayload {
   return true
 }
 
-export interface WebUIResponseEvent {
+interface WebUIResponseEvent {
   event: "webui_response"
   request_id: string
   ok: boolean

@@ -245,7 +245,7 @@ async def test_idle_compaction_events_and_heartbeat(tmp_path, monkeypatch):
         await _drain_background_tasks(loop_hb)
 
         loop_hb.consolidator.archive_session.assert_awaited_once()
-        loop_hb.sessions.invalidate(HEARTBEAT_SESSION_KEY)
+        loop_hb.sessions.state.forget_transient(HEARTBEAT_SESSION_KEY)
         assert loop_hb.sessions.get_or_create(HEARTBEAT_SESSION_KEY).metadata["_last_summary"]["text"] == "Heartbeat summary."
         assert loop_hb.bus.outbound.empty()
     finally:
@@ -475,7 +475,7 @@ class TestAutoCompact:
             )
             await loop2.auto_compact._archive("cli:test", runtime=loop2.llm_runtime())
             assert len(archived_messages) == 12
-            loop2.sessions.invalidate("cli:test")
+            loop2.sessions.state.forget_transient("cli:test")
             after = loop2.sessions.get_or_create("cli:test")
             meta = after.metadata.get("_last_summary")
             assert meta is not None and meta["text"] == "User said hello."

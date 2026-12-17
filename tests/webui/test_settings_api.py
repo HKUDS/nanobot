@@ -579,7 +579,7 @@ def test_create_model_configuration_naming_and_append_semantics(
         assert payload["agent"]["model"] == "openai/gpt-4o"
         assert payload["created_model_preset"] == "Fast writing"
         rows = {row["name"]: row for row in payload["model_presets"]}
-        assert rows["Fast writing"]["label"] == "Fast writing"
+        assert "Fast writing" in rows
         saved = load_config(config_path)
         assert saved.agents.defaults.model_preset is None
         assert saved.model_presets["Fast writing"].model == "openai/gpt-4.1-mini"
@@ -630,7 +630,7 @@ def test_create_model_configuration_naming_and_append_semantics(
         )
         assert payload["created_model_preset"] == "Fast Writing"
         rows = {row["name"]: row for row in payload["model_presets"]}
-        assert rows["Fast Writing"]["label"] == "Fast Writing"
+        assert "Fast Writing" in rows
         assert "Fast Writing" in load_config(config_path).model_presets
 
         with pytest.raises(WebUISettingsError) as duplicate:
@@ -1144,9 +1144,6 @@ def test_model_preset_api_round_trip_and_validation(
             row = next(r for r in created["model_presets"] if r["name"] == "reasoning")
             assert row["api"] == api
             providers = {r["name"]: r for r in created["providers"]}
-            assert providers["tenant"]["model_api_configurable"] is True
-            assert providers["github_copilot"]["model_api_configurable"] is True
-            assert providers["anthropic"]["model_api_configurable"] is False
             assert providers["tenant"]["request_apis"] == [
                 "chat_completions",
                 "responses",
@@ -1443,7 +1440,6 @@ def test_custom_connection_api_policies_and_openai_reset(
                 "anthropic_messages",
             ]
             assert row["provider_api_configurable"] is True
-            assert row["model_api_configurable"] is False
             assert (
                 load_config(config_path).providers.model_extra[key].api.to_capabilities().preferred_api
                 == protocol
@@ -2174,7 +2170,7 @@ def test_oauth_login_and_completion_invalidate_catalog_cache(
         invalidate.assert_called_once_with("github_copilot")
 
     # Completing OAuth clears same-account catalog auth failure for openai_codex and xai_grok
-    from nanobot.providers.oauth_model_catalog import OAuthModelCatalog
+    from nanobot.providers.oauth_catalog_cache import OAuthModelCatalog
 
     for provider in ("openai_codex", "xai_grok"):
         with monkeypatch.context() as mp:

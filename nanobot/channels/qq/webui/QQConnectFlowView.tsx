@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/motion-primitives";
 import type { ChannelRuntimeStatus } from "@/lib/types";
 
-export type QQConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels"> & {
+type QQConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels"> & {
   configured?: boolean;
   appId?: string;
   runtimeStatus?: ChannelRuntimeStatus;

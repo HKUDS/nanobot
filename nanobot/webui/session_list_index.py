@@ -47,7 +47,6 @@ def list_webui_sessions(
         item = {
             "key": row["key"], "created_at": row["created_at"], "archived": bool(row["archived"]),
             "updated_at": _latest_updated_at(row["visible_updated_at"], activity) or row["updated_at"],
-            "conversation_activity_ms": conversation_activity_ms(row) or None,
             "title": row["title"], "preview": row["preview"],
             "model_preset": selection.base_preset,
             "model_options": selection.overrides.to_dict(),

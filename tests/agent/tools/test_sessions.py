@@ -132,7 +132,7 @@ async def test_search_sessions_ranking_scan_coverage_and_body_read_budget(tmp_pa
             messages=[{"role": "assistant", "content": "The pricing model is BYOK."}],
             updated_at=datetime(2025, 1, 1),
         )
-        handles = SessionHandleResolver(manager).list_all_by_key()
+        handles = await SessionHandleResolver(manager).alist_all_by_key()
         with _webui_request():
             result = _decode(await SearchSessionsTool(manager).execute(query="pricing"))
 
@@ -332,7 +332,7 @@ async def test_session_tools_cross_channel_handles_and_ambient_context(tmp_path)
             title="Slack history",
             messages=[{"role": "user", "content": "needle"}],
         )
-        handle = SessionHandleResolver(manager).handle_for_session("slack:history")
+        handle = await SessionHandleResolver(manager).ahandle_for_session("slack:history")
         assert handle is not None
 
         with _webui_request():

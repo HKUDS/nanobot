@@ -17,7 +17,6 @@ export function modelSettings(model: string, provider: string): SettingsPayload 
     },
     model_presets: [{
       name: "default",
-      label: "Default",
       active: true,
       is_default: true,
       model,
@@ -91,7 +90,6 @@ export function settingsWithFastPreset(): SettingsPayload {
   settings.model_presets.push({
     ...settings.model_presets[0]!,
     name: "fast",
-    label: "Fast",
     active: false,
     is_default: false,
     model: "openai-codex/gpt-5.5",

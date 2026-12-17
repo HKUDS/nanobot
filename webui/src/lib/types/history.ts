@@ -1,7 +1,7 @@
 import type { WorkspaceScopePayload } from "../../../../packages/client-core/sessions";
 import type { ThreadProjectionEvent } from "./events";
 
-export interface WebuiThreadRecordRange {
+interface WebuiThreadRecordRange {
   turn: number;
   start: number;
   end: number;
@@ -17,11 +17,10 @@ interface WebuiThreadPagePayload {
   after_cursor?: string | null;
   has_more_after?: boolean;
   user_message_offset?: number;
-  loaded_event_count?: number;
   truncated_oversized_turn?: boolean;
 }
 
-export interface PromptSummary {
+interface PromptSummary {
   id: string;
   inputId?: string;
   preview: string;

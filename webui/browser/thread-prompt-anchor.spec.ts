@@ -369,7 +369,6 @@ test("keeps anchored prompts reachable around the floating chat topbar as its co
               channels: [],
               model_presets: [{
                 name: "default",
-                label: "Default",
                 active: true,
                 is_default: true,
                 model: "gpt-5.4",

@@ -116,7 +116,6 @@ class ModelSettingsPayload(TypedDict):
     model_call_order_editable: bool
     image_fallback_configured: bool
     model_configuration_migratable: bool
-    model_request_overrides_supported: bool
     providers: list[dict[str, Any]]
 
 
@@ -337,7 +336,6 @@ def _provider_settings_row(
         "adapter_request_apis": list(spec.request_apis),
         "api": provider_config.api.model_dump(mode="json") if provider_config.api else None,
         "provider_api_configurable": spec.provider_api_configurable,
-        "model_api_configurable": len(request_apis) > 1,
         "codex_fast_mode_supported": spec.backend == "openai_codex",
         "advanced_fields": _provider_advanced_field_names(spec),
         "extra_headers": request_settings.redact_request_secrets(provider_config.extra_headers),
@@ -1254,7 +1252,6 @@ def _preset_settings_row(
     row = {
         **_generation_fields(preset),
         "name": key,
-        "label": "Default" if name is None else name,  # Kept for older WebUI clients.
         "active": active == key,
         "is_default": name is None,
         "provider": preset.provider,
@@ -1328,7 +1325,6 @@ def model_settings_payload(
             "tool_hint_max_length": defaults.tool_hint_max_length,
         },
         "model_presets": model_presets,
-        "model_request_overrides_supported": True,
         "model_call_order": model_call_order,
         "model_call_order_editable": model_call_order_editable,
         "image_fallback_configured": any(

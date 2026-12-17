@@ -171,7 +171,6 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
         "model_call_order_editable",
         "image_fallback_configured",
         "model_configuration_migratable",
-        "model_request_overrides_supported",
         "providers",
     }
     assert payload["agent"]["model"] == "openai/gpt-5.4"

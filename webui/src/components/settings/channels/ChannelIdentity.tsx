@@ -17,7 +17,6 @@ import {
   type ChannelFieldPresentation,
   type ChannelSetupPresentation,
 } from "@/channel-plugins/catalog";
-export { channelFieldInputType } from "@/channel-plugins/catalog";
 import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { normalizeLocale } from "@/i18n/config";

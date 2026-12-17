@@ -4,6 +4,7 @@ import json
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
+from agent.session_helpers import run_cron_job
 
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import INBOUND_META_MESSAGE_SOURCE, InboundMessage
@@ -303,8 +304,8 @@ async def test_failed_heartbeat_import_does_not_block_cron_and_retries_on_restar
     try:
         assert source.read_bytes() == b"## Active Tasks\n- \xff"
         assert cron.status()["next_wake_at_ms"] == cron.get_job(other.id).state.next_run_at_ms
-        assert not await cron.run_job("heartbeat", force=True)
-        assert await cron.run_job(other.id)
+        assert not await run_cron_job(cron, "heartbeat", force=True)
+        assert await run_cron_job(cron, other.id)
         assert calls == [other.id]
     finally:
         cron.stop()

@@ -26,7 +26,7 @@ export type FeishuConnectOptions = {
   renderActions?: (connectButton: ReactNode) => ReactNode;
 };
 
-export type FeishuAssistantsPanelViewProps = Omit<ChannelInstancesPanelViewProps, "customization"> & {
+type FeishuAssistantsPanelViewProps = Omit<ChannelInstancesPanelViewProps, "customization"> & {
   connectRequestId?: number;
   onRemoveInstance?: (instance: NanobotChannelInstanceInfo) => void | Promise<void>;
   renderConnectFlow: (options: FeishuConnectOptions) => ReactNode;

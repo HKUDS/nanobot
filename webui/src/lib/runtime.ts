@@ -1,7 +1,7 @@
 import type { GatewayEvents, GatewaySocket } from "../../../packages/client-core/gateway-connection";
 import type { RuntimeCapabilities, RuntimeSurface } from "./types";
 
-export interface RuntimeHost {
+interface RuntimeHost {
   surface: RuntimeSurface;
   capabilities: RuntimeCapabilities;
   restartEngine?: () => Promise<void>;

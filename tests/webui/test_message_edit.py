@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import append_session_history, make_agent_loop
 from websockets.datastructures import Headers
 from websockets.http11 import Request
 
@@ -82,7 +82,7 @@ async def _editing(base_dir: Path):
             if i != 1:  # Input 2 steered the existing turn before it completed.
                 facts.append(fact_from_record({"event": "turn_end", **turn}))
         manager.save(session)
-        manager.append_history(KEY, facts)
+        append_session_history(manager, KEY, facts)
         yield manager, host
 
 
@@ -141,7 +141,7 @@ async def _media_turn(base_dir: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def page(manager, **paging):
-    return manager.project_history(KEY, lambda h: transcript.build_webui_thread_response(
+    return manager._store.project_history(KEY, lambda h: transcript.build_webui_thread_response(
         KEY, history=h, session_version_loader=lambda: h.session_version, **paging,
     ))
 
@@ -220,7 +220,7 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
             session = writer.read_session_snapshot(KEY)
             session.add_message("user", "later question", webui_turn_id="later")
             writer.save(session)
-            writer.append_history(KEY, [fact_from_record({"event": "user", "turn_id": "later", "text": "later question"})])
+            append_session_history(writer, KEY, [fact_from_record({"event": "user", "turn_id": "later", "text": "later question"})])
 
         with ThreadPoolExecutor(max_workers=1) as pool, monkeypatch.context() as patch:
             def concurrent_build(*args, **kwargs):
@@ -313,7 +313,7 @@ async def test_edit_codex_prefix_compaction_and_summary_invalidation(tmp_path: P
                 **endpoint, input_items=[*native_prefix, old_question], output_items=output,
             )
             manager.save(session)
-            manager.append_history(KEY, [
+            append_session_history(manager, KEY, [
                 fact_from_record({"event": "user", "turn_id": "read", "text": "read my notes"}),
                 fact_from_record({"event": "user", "turn_id": "old", "text": "discard this question"}),
             ])
@@ -443,7 +443,7 @@ async def test_edit_media_attachments_retention_and_unavailable_rollback(
                 (caption + "\n\n" if caption else "")
                 + f"[Attachment: {document}]\n[Attachment: {borrowed}]{association}"
             ), turn_id
-            event = loop.sessions.project_history(KEY, lambda h: transcript.build_webui_thread_response(
+            event = loop.sessions._store.project_history(KEY, lambda h: transcript.build_webui_thread_response(
                 KEY, history=h, augment_user_media=lambda media, local: host.gateway.media.augment_transcript_user_media(
                     media, local, session_key=KEY,
                 ),

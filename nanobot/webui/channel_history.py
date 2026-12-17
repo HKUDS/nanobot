@@ -350,7 +350,6 @@ def build_channel_thread(
             "has_more_before": bool(selected) and more_before,
             "after_cursor": encode_page_cursor(selected[-1][0] + 1) if selected and more_after else None,
             "has_more_after": bool(selected) and more_after,
-            "loaded_event_count": len(events),
         },
     }
 

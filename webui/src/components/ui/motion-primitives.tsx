@@ -24,7 +24,7 @@ export function useMotionAllowed(): boolean {
   return !reduced && !MotionGlobalConfig.skipAnimations;
 }
 
-export interface BlurMorphProps {
+interface BlurMorphProps {
   contentKey: string | number;
   children: ReactNode;
   className?: string;
@@ -77,7 +77,7 @@ export function BlurMorph({
   );
 }
 
-export interface MorphCopyIconProps {
+interface MorphCopyIconProps {
   copied: boolean;
   icon?: IconComponent;
   className?: string;
@@ -115,7 +115,7 @@ function parseNumericValue(value: number | string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export interface RollingNumberProps {
+interface RollingNumberProps {
   value: number | string;
   /** Optional explicit numeric value to decide up/down roll direction for formatted strings like "1.4M". */
   numericValue?: number;
@@ -198,7 +198,7 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
   );
 }
 
-export interface AnimatedPresencePanelProps {
+interface AnimatedPresencePanelProps {
   open: boolean;
   children: ReactNode;
   className?: string;
@@ -236,7 +236,7 @@ export function AnimatedPresencePanel({
   );
 }
 
-export interface ShakeBoxProps {
+interface ShakeBoxProps {
   /** Incrementing counter or truthy error string/boolean that triggers a horizontal spring shake. */
   trigger: number | string | boolean | null | undefined;
   children: ReactNode;
@@ -266,7 +266,7 @@ export function ShakeBox({ trigger, children, className }: ShakeBoxProps) {
   );
 }
 
-export interface SegmentedHighlightProps {
+interface SegmentedHighlightProps {
   layoutId: string;
   className?: string;
   transition?: Transition;
@@ -292,7 +292,7 @@ export function SegmentedHighlight({
   );
 }
 
-export interface SlideSwapProps {
+interface SlideSwapProps {
   contentKey: string | number;
   direction?: number;
   children: ReactNode;

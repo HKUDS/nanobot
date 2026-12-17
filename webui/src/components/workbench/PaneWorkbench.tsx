@@ -56,7 +56,7 @@ export interface WorkbenchPane {
   handle?: SessionHandle | null;
 }
 
-export interface AttachableWorkbenchTopic {
+interface AttachableWorkbenchTopic {
   key: string;
   title: string;
   projectName?: string;

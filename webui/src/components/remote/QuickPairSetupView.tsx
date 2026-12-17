@@ -54,7 +54,7 @@ export interface QuickPairSetupState {
   returned: boolean;
 }
 
-export interface QuickPairSetupViewProps {
+interface QuickPairSetupViewProps {
   state: QuickPairSetupState;
   routeSettings: ReactNode;
   onStart: () => void;

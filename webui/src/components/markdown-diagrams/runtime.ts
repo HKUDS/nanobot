@@ -1,7 +1,7 @@
 import { MAX_DIMENSION, MAX_PIXELS, OUTPUT_LIMIT, SOURCE_LIMIT } from "./types";
 import type { DiagramFailure, DiagramInput, DiagramTemplate } from "./types";
 
-export interface DiagramImage {
+interface DiagramImage {
   url: string;
   width: number;
   height: number;

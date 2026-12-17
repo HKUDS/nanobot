@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { channelFieldInputType } from "@/channel-plugins/catalog";
 import {
-  channelFieldInputType,
   channelIsRunning,
   channelSetup,
   channelStatusLabel,

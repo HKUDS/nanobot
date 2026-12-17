@@ -1319,7 +1319,7 @@ class GatewayHTTPHandler:
             "session_version": source_version,
             "workspace_scope": scope_payload,
         }
-        revision = webui_transcript_revision(decoded_key, history=history, variant=revision_variant)
+        revision = webui_transcript_revision(history=history, variant=revision_variant)
         thread_cache_key: _ThreadCacheKey | None = None
         if revision is not None:
             etag = _quoted_etag(revision)
@@ -1364,7 +1364,6 @@ class GatewayHTTPHandler:
                 active_turn_transcript_persistence_failed
             ),
             limit=limit,
-            direction=direction,
             before=before,
             after=after,
             stats=replay_stats,
@@ -1386,7 +1385,7 @@ class GatewayHTTPHandler:
         detail_ref = _query_first(_parse_query(request.path), "ref")
         if not detail_ref:
             return _http_error(400, "missing trace detail ref")
-        data = build_webui_trace_detail_response(decoded_key, detail_ref, history=history)
+        data = build_webui_trace_detail_response(detail_ref, history=history)
         if data is None:
             return _http_error(404, "trace detail not found")
         return _http_json_response(

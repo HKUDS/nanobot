@@ -356,7 +356,7 @@ async def test_automation_deferral_pending_tracking_and_notice_failure(tmp_path)
     async with _open_loop(tmp_path / "defer_trigger") as loop:
         key = "websocket:test"
         pending = SessionInbox()
-        loop._pending_queues.install(key, pending)
+        loop._pending_queues._active[key] = pending
         msg = _trigger("deferred")
         run_task = asyncio.create_task(loop.run())
         try:
@@ -388,7 +388,7 @@ async def test_automation_deferral_pending_tracking_and_notice_failure(tmp_path)
         other = _trigger("other")
         other.chat_id = "other"
         inbox = SessionInbox()
-        loop._pending_queues.install(msg.session_key, inbox)
+        loop._pending_queues._active[msg.session_key] = inbox
         inbox.defer(_trigger("shared"))
         tasks = [asyncio.create_task(loop.submit_automation_turn(m)) for m in (msg, other)]
         try:
@@ -463,7 +463,7 @@ async def test_automation_independent_completion_and_cancelled_session_waiters(t
                     assert second_response.content == "second response"
                 assert senders == ["local_trigger", "local_trigger"]
                 assert pending(key) == set()
-                loop.sessions.invalidate(key)
+                loop.sessions.state.forget_transient(key)
                 session = loop.sessions.get_or_create(key)
                 user_rows = [message for message in session.messages if message["role"] == "user"]
                 assert [message[AUTOMATION_HISTORY_META]["trigger_id"] for message in user_rows] == ["first", "second"]
@@ -605,7 +605,7 @@ async def test_followup_journal_cancellation_and_shutdown_recovery(tmp_path, mon
             release.set()
             await stop
 
-        loop.sessions.invalidate(key)
+        loop.sessions.state.forget_transient(key)
         assert [message.content for message in pending_followups(
             loop.sessions.get_or_create(key)
         )] == ["new followup"]
@@ -1074,7 +1074,7 @@ async def test_active_goal_followup_priority_origin_tracking_and_obsolete_genera
                     assert is_hidden_history_message(requests[2][-1])
                     assert "Please continue working toward the objective" in requests[2][-1]["content"]
                 loop.runner.run.assert_awaited_once()
-                loop.sessions.invalidate("cli:test")
+                loop.sessions.state.forget_transient("cli:test")
                 history = public_history_messages([
                     row for row in loop.sessions.get_or_create("cli:test").messages
                     if not is_hidden_history_message(row)

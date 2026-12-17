@@ -1,4 +1,4 @@
-export type RecoveryStatus = "resuming" | "awaiting_user" | "recovered" | "failed"
+type RecoveryStatus = "resuming" | "awaiting_user" | "recovered" | "failed"
 
 export interface RecoveryState {
   status: RecoveryStatus
@@ -13,7 +13,7 @@ export interface RecoveryState {
   reply_preserved?: boolean
 }
 
-export type CompactionReason = "idle" | "context_pressure" | "manual" | "provider_native"
+type CompactionReason = "idle" | "context_pressure" | "manual" | "provider_native"
 
 export interface ContextCompaction {
   reason?: CompactionReason
@@ -29,7 +29,7 @@ export interface RetryStatus {
   retry_after_s?: number
 }
 
-export type TurnFailureNotice = {
+type TurnFailureNotice = {
   event: "turn_failure_notice"
   chat_id: string
   failure_kind: "model" | "internal" | "tool"

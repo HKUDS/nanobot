@@ -487,7 +487,7 @@ describe("ThreadTranscript admission", () => {
       const version = thread.paging.version;
 
       expect(thread.accept(history([], {
-        page: { before_cursor: "before-hidden", has_more_before: true, user_message_offset: 4, loaded_event_count: 20 },
+        page: { before_cursor: "before-hidden", has_more_before: true, user_message_offset: 4 },
       }), thread.begin("older"))).toBe(true);
 
       expect(thread.messages).toEqual(visible);

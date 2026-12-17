@@ -6,8 +6,6 @@ import { ChannelQrConnectFlow } from "@/components/settings/channels/ChannelQrCo
 import { WeixinConnectFlowView, weixinConnectLabels } from "./WeixinConnectFlowView";
 import { isVerificationChallenge, WEIXIN_AUTH_EXPIRED_MESSAGE } from "./presentation";
 
-export { WEIXIN_AUTH_EXPIRED_MESSAGE } from "./presentation";
-
 export function WeixinConnectFlow({
   feature,
   authRecoveryActive = false,

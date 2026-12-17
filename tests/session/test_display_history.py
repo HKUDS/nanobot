@@ -41,7 +41,7 @@ async def test_display_history_persistence_context_usage_and_projection(tmp_path
         )
 
     def meter():
-        return compact_sessions.project_history(
+        return compact_sessions._store.project_history(
             compact_session.key, lambda reader: reader.latest_context_usage(compact_session.generation),
         )
 
@@ -83,10 +83,10 @@ async def test_display_history_persistence_context_usage_and_projection(tmp_path
     await sessions.state.aclose()
 
     reopened = _manager(durable_dir)
-    assert reopened.project_history(session.key, lambda history: history.all_facts()) == facts
+    assert reopened._store.project_history(session.key, lambda history: history.all_facts()) == facts
     model = reopened.read_session_file(session.key)
     assert [message["content"] for message in model["messages"]] == ["question", "answer"]
-    payload = reopened.project_history(session.key, lambda history: build_webui_thread_response(session.key, history=history))
+    payload = reopened._store.project_history(session.key, lambda history: build_webui_thread_response(session.key, history=history))
     assert payload["completed_turn_ids"] == ["turn-1"]
     terminal = next(event for event in payload["events"] if event["event"] == "turn_end")
     assert terminal["failure_message"] == "model unavailable" and terminal["outcome"] == "failed"
@@ -241,7 +241,7 @@ asyncio.run(run())
         assert result.returncode == (92 if committed else 91), (committed, result.stderr.decode("utf-8", errors="replace"))
         reopened = _manager(case_dir)
         fork = reopened.read_session_file("websocket:fork")
-        facts = reopened.project_history("websocket:fork", lambda history: history.all_facts())
+        facts = reopened._store.project_history("websocket:fork", lambda history: history.all_facts())
         if committed:
             assert [message["content"] for message in fork["messages"]] == ["question", "answer"]
             assert [fact.kind for fact in facts] == [HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.COMPLETION, HistoryKind.FORK_BOUNDARY]

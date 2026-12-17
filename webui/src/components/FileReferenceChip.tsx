@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-export type FileReferenceKind =
+type FileReferenceKind =
   | "default"
   | "archive"
   | "audio"
@@ -344,10 +344,6 @@ const FILE_ICONS = {
   typescript: FileCode2,
   video: FileVideo2,
 } satisfies Record<FileReferenceKind, IconComponent>;
-
-export function fileIconForPath(path: string): IconComponent {
-  return FILE_ICONS[fileKindForPath(path)];
-}
 
 export function FileReferenceIcon({ kind, className }: { kind: FileReferenceKind; className?: string }) {
   const Icon = FILE_ICONS[kind];

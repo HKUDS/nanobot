@@ -15,7 +15,7 @@ _ARCHIVE_PROMPT = render_template("agent/consolidator_archive.md", strip=True)
 class TestNewCommandArchival:
 
     @staticmethod
-    def _make_loop(tmp_path: Path):
+    def _make_loop(tmp_path: Path, *, context_window_tokens: int = 1):
         from nanobot.bus.queue import MessageBus
         from nanobot.providers.base import GenerationSettings, LLMResponse
 
@@ -29,7 +29,7 @@ class TestNewCommandArchival:
             provider=provider,
             workspace=tmp_path,
             model="test-model",
-            context_window_tokens=1,
+            context_window_tokens=context_window_tokens,
         )
         loop.provider.chat_stream_with_retry = AsyncMock(
             return_value=LLMResponse(content="ok", tool_calls=[])
@@ -82,8 +82,7 @@ class TestNewCommandArchival:
     ) -> None:
         from nanobot.bus.events import InboundMessage
 
-        loop = self._make_loop(tmp_path)
-        loop.set_runtime_context_window(128_000)
+        loop = self._make_loop(tmp_path, context_window_tokens=128_000)
         session = loop.sessions.get_or_create("cli:test")
         for i in range(5):
             session.add_message("user", f"msg{i}")

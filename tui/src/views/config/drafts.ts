@@ -327,11 +327,9 @@ export function buildPresetMutationPayload(
   }
   if (draft.codexFastMode !== null) base.codex_fast_mode = draft.codexFastMode
   if (draft.api !== null) base.api = JSON.stringify(draft.api)
-  if (settings.modelRequestOverridesSupported) {
-    if (draft.extraHeaders.trim()) base.extra_headers = JSON.stringify(headers.value)
-    if (draft.extraQuery.trim()) base.extra_query = JSON.stringify(query.value)
-    if (draft.extraBody.trim()) base.extra_body = JSON.stringify(body.value)
-  }
+  if (draft.extraHeaders.trim()) base.extra_headers = JSON.stringify(headers.value)
+  if (draft.extraQuery.trim()) base.extra_query = JSON.stringify(query.value)
+  if (draft.extraBody.trim()) base.extra_body = JSON.stringify(body.value)
 
   if (draft.creating) {
     return {
@@ -351,11 +349,9 @@ export function buildPresetMutationPayload(
     ...(draft.name.trim() !== original ? { new_name: draft.name.trim() } : {}),
     ...(draft.api === null ? { api: "" } : {}),
     ...(draft.codexFastMode === null ? { codex_fast_mode: "" } : {}),
-  }
-  if (settings.modelRequestOverridesSupported) {
-    payload.extra_headers = draft.extraHeaders.trim() ? JSON.stringify(headers.value) : ""
-    payload.extra_query = draft.extraQuery.trim() ? JSON.stringify(query.value) : ""
-    payload.extra_body = draft.extraBody.trim() ? JSON.stringify(body.value) : ""
+    extra_headers: draft.extraHeaders.trim() ? JSON.stringify(headers.value) : "",
+    extra_query: draft.extraQuery.trim() ? JSON.stringify(query.value) : "",
+    extra_body: draft.extraBody.trim() ? JSON.stringify(body.value) : "",
   }
   return {
     ok: true,

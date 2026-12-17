@@ -7,7 +7,7 @@ export interface ReleaseStatus {
   currentVersion: string;
   state: "available" | "current" | "ahead" | "waiting_stable" | "withdrawn" | "unavailable" | "publishing" | "unsupported";
 }
-export interface VersionCheckResult {
+interface VersionCheckResult {
   installation_method?: UpdateMethod | null;
   releaseStatus?: ReleaseStatus;
   can_change_channel?: boolean;
@@ -49,7 +49,7 @@ export interface UpdateGuide {
   update_command: string | null;
   reason: "registry" | "preview" | "policy" | "extras" | "manager" | "source" | "container" | "system" | "application" | "review" | "restart";
 }
-export interface UpdateReview {
+interface UpdateReview {
   id: string;
   installation_id: string;
   host: string;

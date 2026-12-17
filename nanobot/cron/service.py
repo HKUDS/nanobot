@@ -956,38 +956,6 @@ class CronService:
         logger.info("Cron: updated job '{}' ({})", job.name, job.id)
         return job
 
-    async def run_job(self, job_id: str, force: bool = False) -> bool:
-        """Manually run a job without disturbing the service's running state."""
-        with self.admission.activity():
-            return await self._run_job(job_id, force)
-
-    async def _run_job(self, job_id: str, force: bool) -> bool:
-        # A manual run belongs to its caller, not to the timer stopped by stop().
-        if self.is_running(job_id):
-            return False
-        reload_store = self._active_executions == 0
-        self._inline_jobs.add(job_id)
-        try:
-            if self._store_dirty:
-                self._save_store()
-            store = self._load_store(reload_during_execution=reload_store)
-            job = next((j for j in store.jobs if j.id == job_id), None)
-            if job is None:
-                return False
-            if self._is_unbound_agent_job(job):
-                self._enforce_agent_binding(job)
-                self._save_store()
-                return False
-            if not self._enabled(job, force=force):
-                return False
-            await self._execute_job(job)
-            self._save_store()
-            return True
-        finally:
-            self._inline_jobs.remove(job_id)
-            if self._running:
-                self._arm_timer()
-
     def get_job(self, job_id: str) -> CronJob | None:
         """Get a job by ID."""
         store = self._load_store()

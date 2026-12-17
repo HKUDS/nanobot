@@ -5,7 +5,7 @@ import os
 import sys
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import Any, Literal, cast
 
 if sys.platform == "win32":
     if sys.stdout.encoding != "utf-8":
@@ -53,22 +53,9 @@ from nanobot.cli.webui_support import (  # noqa: E402
 )
 from nanobot.config.paths import get_workspace_path  # noqa: E402
 from nanobot.config.schema import Config  # noqa: E402
-from nanobot.utils.helpers import sanitize_surrogates as _sanitize_surrogates  # noqa: E402,F401
 from nanobot.utils.helpers import (  # noqa: E402
     sync_workspace_templates,
 )
-
-if TYPE_CHECKING:
-    from nanobot.cli.terminal import SafeFileHistory as SafeFileHistory
-
-
-def __getattr__(name: str) -> Any:
-    # Keep the former history import path without loading the interactive CLI at startup.
-    if name == "SafeFileHistory":
-        from nanobot.cli.terminal import SafeFileHistory
-
-        return SafeFileHistory
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _run_gateway(*args: Any, **kwargs: Any) -> None:

@@ -2,6 +2,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from agent.session_helpers import run_cron_job
 
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronPayload, CronSchedule
@@ -188,7 +189,7 @@ async def test_background_checks_overlap_without_reentering_or_losing_results(tm
             service._save_store()
             service._arm_timer()
         await asyncio.wait_for(entered["b"].wait(), 3)
-        assert not await service.run_job(first.id, force=True)
+        assert not await run_cron_job(service, first.id, force=True)
         disk = CronService(service.store_path)
         async with asyncio.timeout(3):
             while not disk.get_job(second.id).state.run_history:
@@ -261,7 +262,7 @@ async def test_system_job_cannot_reenter_from_a_forced_run(tmp_path):
         service._save_store()
         service._arm_timer()
         await asyncio.wait_for(started.wait(), 3)
-        assert not await service.run_job(job.id, force=True)
+        assert not await run_cron_job(service, job.id, force=True)
         assert calls == [job.id]
         release.set()
         await asyncio.wait_for(service._timer_task, 3)

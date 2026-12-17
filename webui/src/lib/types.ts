@@ -7,7 +7,7 @@ export type { ConnectionStatus } from "../../../packages/client-core/gateway-con
 export type {
   UIContextCompaction, UITurnPhase, MessageDeliveryStatus, InputProcessingStatus,
   MessageDeliveryErrorKind, UIImage, UIMediaKind, UIMediaAttachment, RoundUsage, ResponseSource,
-  RetryStatus, TriggerCommandResultInfo, UIMessage, ContextGraphNode, ContextGraph,
+  RetryStatus, UIMessage, ContextGraphNode, ContextGraph,
   ContextInspection, ContextSnapshot, UIModelRequestSnapshot, UICliAppAttachment,
   UIMcpPresetAttachment, SessionMention, GoalStateWsPayload, ToolProgressEvent, UIFileDiff,
   UIFileEdit, OutboundMedia, OutboundCliAppMention, OutboundMcpPresetMention,

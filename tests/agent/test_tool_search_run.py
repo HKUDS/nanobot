@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 from mcp import ClientSession, types
 
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import make_agent_loop, set_session_policy
 from nanobot.agent.hook import AgentHook
 from nanobot.agent.hooks import create_file_edit_activity_hook
 from nanobot.agent.tools.base import Tool
@@ -217,7 +217,7 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
         loop.tools.register(allowed)
         disabled = frozenset({_BAROMETER, _Hygrometer.name, "write_file", "learn_about_runtime"})
         await loop.sessions.state.get(key)
-        await loop.sessions.state.set_policy(key, SessionPolicy(disabled_tools=disabled))
+        await set_session_policy(loop.sessions.state, key, SessionPolicy(disabled_tools=disabled))
         await loop.process_direct("Try the disabled tools.", session_key=key)
         initial, after_search, final = provider.requests
         assert set(initial.by_name()) == (set(loop.tools.tool_names) - disabled - {allowed.name}) | _GATEWAYS
@@ -244,7 +244,7 @@ async def test_policy_and_gateway_exposure_boundaries(tmp_path):
             key = "cli:direct-tools"
             disabled = frozenset({disabled_gateway, "write_file"})
             await loop.sessions.state.get(key)
-            await loop.sessions.state.set_policy(key, SessionPolicy(disabled_tools=disabled))
+            await set_session_policy(loop.sessions.state, key, SessionPolicy(disabled_tools=disabled))
             await loop.process_direct("Read the sensors directly.", session_key=key)
             initial, final = provider.requests
             assert set(initial.by_name()) == set(loop.tools.tool_names) - disabled - {_BAROMETER}, disabled_gateway
@@ -486,7 +486,7 @@ async def test_parallel_runs_enforce_their_own_tool_policies_without_search(tmp_
         loop.tools.register(_sensor(client, "humidity"))
         for key, denied in (("cli:pressure", "mcp_lab_humidity"), ("cli:humidity", _BAROMETER)):
             await loop.sessions.state.get(key)
-            await loop.sessions.state.set_policy(key, SessionPolicy(disabled_tools=frozenset({denied})))
+            await set_session_policy(loop.sessions.state, key, SessionPolicy(disabled_tools=frozenset({denied})))
         humidity = _ScriptedProvider(responses)
         await asyncio.gather(
             loop.process_direct("Find pressure.", session_key="cli:pressure"),

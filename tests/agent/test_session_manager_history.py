@@ -1,3 +1,5 @@
+import pytest
+
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_HISTORY_META,
     RuntimeContextBlock,
@@ -220,7 +222,7 @@ def test_get_history_summary_checkpoint_and_hidden_messages(tmp_path):
     session.add_message("assistant", "done")
     session.commit_summary_checkpoint("The task is complete.")
     manager.save(session)
-    manager.invalidate(session.key)
+    manager.state.forget_transient(session.key)
 
     reloaded = manager.get_or_create(session.key)
     assert reloaded.messages[-1]["content"] == SUMMARY_CONTINUATION_TEXT
@@ -501,7 +503,8 @@ def test_get_history_extend_to_user_window_boundaries():
     _assert_no_orphans(newer_history)
 
 
-def test_fork_session_prefix_metadata_and_validation(tmp_path):
+@pytest.mark.asyncio
+async def test_fork_session_prefix_metadata_and_validation(tmp_path):
     from nanobot.goal.runtime import GOAL_GENERATION_VOLATILE_KEYS
 
     # Prefix copy preserves non-volatile metadata, strips title/volatile goal keys, and saves.
@@ -522,7 +525,10 @@ def test_fork_session_prefix_metadata_and_validation(tmp_path):
     source.add_message("user", "round3 must not appear")
     manager.save(source)
 
-    forked = manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+    try:
+        forked = await manager.state.fork("websocket:source", "websocket:fork", 1)
+    finally:
+        await manager.state.aclose()
     assert forked is not None
     assert [m["content"] for m in forked.messages] == ["round1", "answer1"]
     assert forked.metadata["webui"] is True
@@ -544,16 +550,20 @@ def test_fork_session_prefix_metadata_and_validation(tmp_path):
     single.add_message("assistant", "answer1")
     bounds_manager.save(single)
 
-    assert bounds_manager.fork_session_before_user_index("websocket:source", "websocket:x", -1) is None
-    assert bounds_manager.fork_session_before_user_index("websocket:missing", "websocket:x", 0) is None
-    assert bounds_manager.fork_session_before_user_index("websocket:source", "websocket:x", 2) is None
+    try:
+        assert await bounds_manager.state.fork("websocket:source", "websocket:x", -1) is None
+        assert await bounds_manager.state.fork("websocket:missing", "websocket:x", 0) is None
+        assert await bounds_manager.state.fork("websocket:source", "websocket:x", 2) is None
 
-    full_fork = bounds_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+        full_fork = await bounds_manager.state.fork("websocket:source", "websocket:fork", 1)
+    finally:
+        await bounds_manager.state.aclose()
     assert full_fork is not None
     assert [m["content"] for m in full_fork.messages] == ["round1", "answer1"]
 
 
-def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
+@pytest.mark.asyncio
+async def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     # Forking strips persisted runtime context while retaining cli_apps attachment breadcrumbs.
     ctx_dir = tmp_path / "runtime_context"
     ctx_dir.mkdir()
@@ -575,7 +585,10 @@ def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     ctx_source.add_message("assistant", "answer1")
     ctx_manager.save(ctx_source)
 
-    ctx_forked = ctx_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+    try:
+        ctx_forked = await ctx_manager.state.fork("websocket:source", "websocket:fork", 1)
+    finally:
+        await ctx_manager.state.aclose()
     assert ctx_forked is not None
     assert ctx_forked.messages[0]["content"] == "round1"
     assert RUNTIME_CONTEXT_HISTORY_META not in ctx_forked.messages[0]
@@ -602,7 +615,10 @@ def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     anchor_source.metadata["_last_summary"] = {"text": "round1 and round2"}
     anchor_manager.save(anchor_source)
 
-    anchor_forked = anchor_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 2)
+    try:
+        anchor_forked = await anchor_manager.state.fork("websocket:source", "websocket:fork", 2)
+    finally:
+        await anchor_manager.state.aclose()
     assert anchor_forked is not None
     assert [message["content"] for message in anchor_forked.messages] == [
         "round1",
@@ -629,7 +645,10 @@ def test_fork_session_runtime_context_and_archive_checkpoints(tmp_path):
     inside_source.metadata["_last_summary"] = {"text": "round2 fork me and answer2"}
     inside_manager.save(inside_source)
 
-    inside_forked = inside_manager.fork_session_before_user_index("websocket:source", "websocket:fork", 1)
+    try:
+        inside_forked = await inside_manager.state.fork("websocket:source", "websocket:fork", 1)
+    finally:
+        await inside_manager.state.aclose()
     assert inside_forked is not None
     assert [m["content"] for m in inside_forked.messages] == ["round1", "answer1"]
     assert inside_forked.last_archived == 0

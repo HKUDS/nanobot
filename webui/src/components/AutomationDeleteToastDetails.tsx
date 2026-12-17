@@ -11,7 +11,7 @@ import { fmtDateTime } from "@/lib/format-time";
 import type { SessionAutomationJob, SessionDeleteItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export interface AutomationDeleteSessionGroup {
+interface AutomationDeleteSessionGroup {
   item: SessionDeleteItem;
   jobs: SessionAutomationJob[];
 }

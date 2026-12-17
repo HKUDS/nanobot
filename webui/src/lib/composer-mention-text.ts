@@ -25,7 +25,7 @@ export function composerMentionLabel(segment: CapabilityMentionSegment): string 
 }
 
 type MentionRange = { start: number; end: number; displayStart: number; displayEnd: number };
-export interface ComposerMentionText {
+interface ComposerMentionText {
   raw: string;
   display: string;
   mentions: MentionRange[];

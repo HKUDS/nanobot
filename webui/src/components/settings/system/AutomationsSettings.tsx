@@ -1238,7 +1238,7 @@ function isValidCronField(field: string, min: number, max: number, names?: Set<s
   });
 }
 
-export function isValidCronExpression(expr: string): boolean {
+function isValidCronExpression(expr: string): boolean {
   const parts = expr.trim().split(/\s+/);
   if (parts.length !== 5) return false;
   return isValidCronField(parts[0], 0, 59)

@@ -33,7 +33,7 @@ type CalendarCopy = {
   system: string;
 };
 
-export interface AutomationCalendarRunProps {
+interface AutomationCalendarRunProps {
   job: SessionAutomationJob;
   run: AutomationRunRecord;
   locale: string;

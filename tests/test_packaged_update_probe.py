@@ -158,9 +158,9 @@ async def test_native_history_fixture_reopens_without_mixing_model_and_display_d
     for key in ("websocket:mixed-history", "websocket:canonical-only"):
         assert sessions.read_session_file(key)["messages"] == [{"role": "user", "content": "配置和聊天不能丢失"}]
     assert sessions.read_session_file("websocket:display-only")["messages"] == []
-    assert sessions.project_history("websocket:canonical-only", lambda history: history.all_facts()) == []
+    assert sessions._store.project_history("websocket:canonical-only", lambda history: history.all_facts()) == []
     for key in ("websocket:mixed-history", "websocket:display-only"):
-        response = sessions.project_history(key, lambda history, key=key: build_webui_thread_response(key, history=history))
+        response = sessions._store.project_history(key, lambda history, key=key: build_webui_thread_response(key, history=history))
         assert response["completed_turn_ids"] == ["fixture-" + key.split(":", 1)[1]]
         assert {event.get("text") for event in response["events"]} >= {"配置和聊天不能丢失", "独立验收数据"}
     assert canonical_records(sessions.sessions_dir / "sessions.sqlite3") == records

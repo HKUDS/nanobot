@@ -179,13 +179,6 @@ class SessionHistoryReader:
             lambda: self._complete_search(query, candidates, matches, names, limit, cancelled),
         ))
 
-    def search(
-        self, query: str, limit: int, *, exclude_session_key: str | None = None,
-        cancelled: threading.Event | None = None,
-    ) -> list[SessionMatch]:
-        _, matches = self._start_search(query, limit, exclude_session_key, cancelled)
-        return [match for _, _, match in matches]
-
     def _start_search(
         self, query: str, limit: int, exclude_session_key: str | None,
         cancelled: threading.Event | None,

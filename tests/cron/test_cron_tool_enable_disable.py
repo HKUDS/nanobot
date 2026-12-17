@@ -3,6 +3,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pytest
+from agent.session_helpers import run_cron_job
 
 from nanobot.agent.tools.cron import CronTool
 from nanobot.agent.tools.registry import ToolRegistry
@@ -30,7 +31,7 @@ async def test_pause_resume_preserves_job_and_history(tmp_path: Path) -> None:
         origin_channel="websocket",
         origin_chat_id="chat-1",
     )
-    await service.run_job(job.id, force=True)
+    await run_cron_job(service, job.id, force=True)
     job = service.get_job(job.id)
     assert job is not None and job.state.run_history
     original = (job.id, asdict(job.schedule), asdict(job.payload), list(job.state.run_history))

@@ -103,7 +103,7 @@ export function createSendingMessage(content: string, images?: SendAttachment[],
   } satisfies UIMessage;
 }
 
-export interface SubmittedTurn {
+interface SubmittedTurn {
   delivery?: Promise<void>;
   turnId: string;
   sideChannel: boolean;

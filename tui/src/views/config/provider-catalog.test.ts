@@ -33,7 +33,6 @@ function provider(overrides: Partial<SettingsProvider>): SettingsProvider {
     adapterRequestApis: ["chat_completions"],
     api: null,
     providerApiConfigurable: false,
-    modelApiConfigurable: false,
     codexFastModeSupported: false,
     codexUltrafastModels: [],
     advancedFields: [],

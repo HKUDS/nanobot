@@ -176,7 +176,7 @@ async def test_client_cannot_resume_owner_scope(tmp_path, stored, selection):
 
 
 async def test_legacy_frames_cannot_inherit_owner_scope(tmp_path):
-    async with _running_gateway(tmp_path) as (channel, uri, workspace, project, bus):
+    async with _running_gateway(tmp_path) as (channel, uri, workspace, _project, bus):
         gateway = channel.gateway
         token = gateway.tokens.issue_token(60)
         async with WsTestClient(uri, token=token) as client:

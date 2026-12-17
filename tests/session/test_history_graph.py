@@ -4,6 +4,7 @@ import threading
 import zlib
 
 import pytest
+from agent.session_helpers import append_session_history
 
 from nanobot.session.display_history import HistoryFact, HistoryKind
 from nanobot.session.history_graph import (
@@ -135,8 +136,8 @@ def test_graph_byte_limits_and_oversized_rejection(tmp_path, monkeypatch):
     oversized = graph(1)
     oversized["nodes"][0]["name"] = "a" * (8 * 1024 * 1024)
     with pytest.raises(ValueError, match="8 MiB"):
-        sessions.append_history(key, [HistoryFact(HistoryKind.MODEL_REQUEST, {"context_graph": oversized})])
-    assert sessions.project_history(key, lambda history: list(history.all_facts())) == []
+        append_session_history(sessions, key, [HistoryFact(HistoryKind.MODEL_REQUEST, {"context_graph": oversized})])
+    assert sessions._store.project_history(key, lambda history: list(history.all_facts())) == []
 
 
 async def test_off_loop_graph_compression_and_recorder_batch(tmp_path, monkeypatch):

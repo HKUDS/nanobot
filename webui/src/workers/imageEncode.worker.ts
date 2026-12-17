@@ -7,7 +7,7 @@
 /// <reference lib="webworker" />
 
 
-export type EncodeInput = {
+type EncodeInput = {
   id: string;
   file: File;
   maxBytes?: number;

@@ -34,7 +34,7 @@ export interface ZoomableImageHandle {
   isErrored: () => boolean;
 }
 
-export interface ZoomableImageProps {
+interface ZoomableImageProps {
   src: string;
   alt: string;
   controllerRef?: MutableRefObject<ZoomableImageHandle | null>;

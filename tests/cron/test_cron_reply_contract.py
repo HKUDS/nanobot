@@ -4,7 +4,7 @@ from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import make_agent_loop, run_cron_job
 
 from nanobot.agent.tools.context import RequestContext, current_request_context, request_context
 from nanobot.agent.tools.cron import CronTool
@@ -385,11 +385,11 @@ async def test_results_share_a_parent_reply_only_for_the_same_destination(tmp_pa
         async with asyncio.timeout(5):
             if mid_reply:
                 # Two results arrive while the parent is reporting the first city.
-                assert await cron.run_job(schedule("Tokyo", 42 if same_topic else 41).id)
+                assert await run_cron_job(cron, schedule("Tokyo", 42 if same_topic else 41).id)
                 await agent._dispatch_inbound(await bus.consume_inbound())
                 await first_report.wait()
             a, b = schedule("Beijing", 42), schedule("Nanjing", 42 if same_topic else 43)
-            assert all(await asyncio.gather(cron.run_job(a.id), cron.run_job(b.id)))
+            assert all(await asyncio.gather(run_cron_job(cron, a.id), run_cron_job(cron, b.id)))
             assert bus.inbound_size == 2
             for job in CronService(cron.store_path).list_jobs():
                 run, = job.state.run_history

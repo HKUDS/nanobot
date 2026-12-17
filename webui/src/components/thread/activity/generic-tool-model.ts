@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import { compactActivityPath, redactActivityText } from "./activity-text";
 
 export type GenericToolStatus = "running" | "done" | "error";
-export type ToolFamily = "content-search" | "file-search" | "list" | "read" | "memory" | "generic";
+type ToolFamily = "content-search" | "file-search" | "list" | "read" | "memory" | "generic";
 
 interface ToolField {
   key:
@@ -28,7 +28,7 @@ interface ToolField {
   value: string;
 }
 
-export interface GenericToolTrace {
+interface GenericToolTrace {
   name: string;
   family: ToolFamily;
   groupKey: string;
@@ -42,7 +42,7 @@ export interface GenericToolRunItem {
   error?: string;
 }
 
-export interface GenericToolPresentation {
+interface GenericToolPresentation {
   status: GenericToolStatus;
   label: string;
   detail: string;
