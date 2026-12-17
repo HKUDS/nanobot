@@ -38,9 +38,12 @@ describe("sheet close button", () => {
     );
 
     const dialog = screen.getByRole("dialog", { name: "Providers" });
-    expect(dialog).toHaveClass("mt-auto", "overflow-y-auto");
+    expect(dialog).toHaveClass("bottom-0", "mt-auto", "overflow-y-auto");
     expect(dialog.style.maxHeight).toBe("min(85dvh, var(--app-viewport-height, 100dvh))");
-    expect(dialog.parentElement?.style.top).toBe("var(--app-viewport-top, 0px)");
-    expect(dialog.parentElement?.style.height).toBe("var(--app-viewport-height, 100%)");
+    expect(dialog.parentElement).toHaveClass(
+      "top-[var(--app-viewport-top,0px)]",
+      "h-[var(--app-viewport-height,100%)]",
+      "bottom-auto",
+    );
   });
 });

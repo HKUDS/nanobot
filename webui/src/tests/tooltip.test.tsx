@@ -441,6 +441,31 @@ it("keeps disabled HoverHint triggers keyboard-focusable and toggles them on tou
   expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 });
 
+it("preserves HoverHint button DOM identity when disabled toggles", () => {
+  const renderHint = (disabled: boolean) => (
+    <TooltipProvider>
+      <HoverHint content="Resend message">
+        <button type="button" disabled={disabled}>Resend</button>
+      </HoverHint>
+    </TooltipProvider>
+  );
+  const { rerender } = render(renderHint(false));
+  const button = screen.getByRole("button", { name: "Resend" });
+  const wrapper = button.parentElement as HTMLElement;
+  expect(button).toBeEnabled();
+  expect(wrapper).not.toHaveAttribute("tabindex");
+
+  rerender(renderHint(true));
+  expect(screen.getByRole("button", { name: "Resend" })).toBe(button);
+  expect(button).toBeDisabled();
+  expect(wrapper).toHaveAttribute("tabindex", "0");
+
+  rerender(renderHint(false));
+  expect(screen.getByRole("button", { name: "Resend" })).toBe(button);
+  expect(button).toBeEnabled();
+  expect(wrapper).not.toHaveAttribute("tabindex");
+});
+
 it("makes TruncatedTextTooltip keyboard-focusable by default and toggleable by touch when overflowing", () => {
   render(
     <TooltipProvider>

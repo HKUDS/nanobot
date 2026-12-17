@@ -127,12 +127,16 @@
   }
 
   .touch-target-hit,
-  [data-testid="file-edit-diff-toggle"] {
+  [data-testid="file-edit-diff-toggle"],
+  [role="tab"],
+  .settings-control > button.settings-hover {
     position: relative;
   }
 
   .touch-target-hit::before,
-  [data-testid="file-edit-diff-toggle"]::before {
+  [data-testid="file-edit-diff-toggle"]::before,
+  [role="tab"]::before,
+  .settings-control > button.settings-hover::before {
     content: "";
     position: absolute;
     top: 50%;
@@ -140,12 +144,6 @@
     width: max(100%, 2.75rem);
     height: max(100%, 2.75rem);
     transform: translate(-50%, -50%);
-  }
-
-  [role="tab"],
-  .settings-control > button.settings-hover {
-    min-width: 2.5rem;
-    min-height: 2.5rem;
   }
 }
 

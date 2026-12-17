@@ -67,8 +67,9 @@ describe("touch form typography", () => {
 
     expect(selectors.some((s) => s.includes(".touch-target-hit::before"))).toBe(true);
     expect(selectors.some((s) => s.includes(".icon-action:not(.thread-composer-round-action)::before"))).toBe(true);
-    expect(selectors.some((s) => s.includes('[role="tab"]'))).toBe(true);
-    expect(selectors.some((s) => s.includes(".segmented-control > button"))).toBe(true);
+    expect(selectors.some((s) => s.includes('[role="tab"]::before'))).toBe(true);
+    expect(selectors.some((s) => s.includes(".settings-control > button.settings-hover::before"))).toBe(true);
+    expect(selectors.some((s) => s.includes(".segmented-control > button::before"))).toBe(true);
     expect(hasUnconditionalGlassFieldRing).toBe(true);
     expect(hasReducedTransparencyCustomBg).toBe(true);
     expect(hasWebkitBackdrop).toBe(true);

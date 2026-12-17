@@ -40,7 +40,7 @@ const sheetVariants = cva(
           "data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
         ),
         bottom: cn(
-          "relative mt-auto w-full overflow-y-auto overscroll-contain liquid-glass-modal",
+          "relative bottom-0 mt-auto w-full overflow-y-auto overscroll-contain liquid-glass-modal",
           "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
         ),
         left: cn(
@@ -77,12 +77,7 @@ const SheetBottomPositionedContent = React.forwardRef<
 >(({ overlayClassName, style, ...props }, ref) => (
   <SheetOverlay forceMount className={overlayClassName}>
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-clip overscroll-contain"
-      style={{
-        top: "var(--app-viewport-top, 0px)",
-        height: "var(--app-viewport-height, 100%)",
-        bottom: "auto",
-      }}
+      className="fixed inset-x-0 bottom-auto top-[var(--app-viewport-top,0px)] z-50 flex h-[var(--app-viewport-height,100%)] items-start justify-center overflow-clip overscroll-contain"
     >
       <DialogPrimitive.Content
         ref={ref}

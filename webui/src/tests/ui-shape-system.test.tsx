@@ -58,8 +58,14 @@ describe("UI shape system", () => {
       </AlertDialog>,
     );
     const alertDialog = screen.getByRole("alertdialog", { name: "Confirm action" });
-    expect(alertDialog.parentElement).toHaveClass("items-start", "overflow-y-auto", "overscroll-contain");
-    expect(alertDialog.parentElement?.style.height).toBe("var(--app-viewport-height, 100%)");
+    expect(alertDialog.parentElement).toHaveClass(
+      "items-start",
+      "overflow-y-auto",
+      "overscroll-contain",
+      "top-[var(--app-viewport-top,0px)]",
+      "h-[var(--app-viewport-height,100%)]",
+      "bottom-auto",
+    );
     expect(alertDialog.parentElement?.parentElement).toHaveAttribute("data-state", "open");
     expect(alertDialog).toHaveClass("my-auto");
   });
@@ -150,7 +156,7 @@ describe("UI shape system", () => {
     const chevron = container.querySelector('svg[data-icon="chevron-down"]');
     expect(chevron).toHaveAttribute("viewBox", "0 0 16 16");
     const searchInput = screen.getByRole("textbox", { name: "Search topics" });
-    expect(searchInput).toHaveClass("placeholder:text-muted-foreground");
+    expect(searchInput).toHaveClass("placeholder:text-foreground/70", "dark:placeholder:text-foreground/85");
     expect(searchInput).not.toHaveClass("placeholder:text-foreground");
     expect(searchInput.parentElement).toHaveClass("focus-within:ring-2");
     expect(screen.getByRole("tooltip").parentElement).toHaveClass("z-[100]");

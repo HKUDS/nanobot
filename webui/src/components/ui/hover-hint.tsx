@@ -92,7 +92,11 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, touchTo
   if (!idRef.current) idRef.current = Symbol("hover-hint");
   const id = idRef.current;
 
-  const isDisabledChild = Boolean((children.props as { disabled?: boolean } | null)?.disabled);
+  const childProps = children.props as { disabled?: boolean; className?: string } | null;
+  const isDisabledChild = Boolean(childProps?.disabled);
+  const childClassName = typeof childProps?.className === "string" ? childProps.className : "";
+  const hasDisabledProp = Boolean(childProps && Object.prototype.hasOwnProperty.call(childProps, "disabled"));
+  const wrapDisabledHost = hasDisabledProp && !shouldOpen && !/\babsolute\b/.test(childClassName);
   const allowTouchToggle = touchToggle || isDisabledChild;
 
   const [open, setOpen] = React.useState(false);
@@ -313,10 +317,14 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, touchTo
     openNow(true);
   }, [allowTouchToggle, checkCanOpen, closeNow, group, id, openNow]);
 
-  const triggerChild = enabled && isDisabledChild ? (
+  const triggerChild = wrapDisabledHost ? (
     <span
-      tabIndex={0}
-      className="inline-flex max-w-full shrink-0 items-center rounded-control outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&>:disabled]:pointer-events-none"
+      tabIndex={enabled && isDisabledChild ? 0 : undefined}
+      className={cn(
+        "inline-flex max-w-full shrink-0 items-center rounded-control outline-none [&>:disabled]:pointer-events-none",
+        enabled && isDisabledChild && "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        /\bpointer-events-auto\b/.test(childClassName) && "pointer-events-auto",
+      )}
     >
       {children}
     </span>
