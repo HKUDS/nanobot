@@ -234,6 +234,7 @@ class EmailChannel(BaseChannel):
                             content=item["content"],
                             media=item.get("media") or None,
                             metadata=item.get("metadata", {}),
+                            allow_debounce=False,
                         )
                     except Exception:
                         self.logger.exception("Error delivering email from {}", sender)

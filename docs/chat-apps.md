@@ -73,7 +73,7 @@ For example, queue requests by default and wait 800 ms for Telegram text fragmen
 
 Use `/status` to see how many requests are queued. `/stop` cancels the active turn and clears queued and buffered requests for the whole session, including other senders in a shared chat.
 
-The gateway does not batch commands, attachments or WebUI turns. WebUI can still combine text in its local **Waiting to send** draft. **Send now** submits the draft immediately, but with `queue` it still waits its turn.
+The gateway does not batch commands, attachments, emails or WebUI turns. WebUI can still combine text in its local **Waiting to send** draft. **Send now** submits the draft immediately, but with `queue` it still waits its turn.
 
 ## Manual Setup Pattern
 

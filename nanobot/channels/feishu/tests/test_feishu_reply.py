@@ -20,6 +20,7 @@ from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.feishu.runtime import FeishuChannel, FeishuConfig
+from nanobot.channels.input_buffer import InputBuffer
 from nanobot.command.results import command_result, line
 
 
@@ -455,6 +456,24 @@ async def test_on_message_parent_metadata_and_reply_context() -> None:
 
 
 @pytest.mark.asyncio
+async def test_debounce_keeps_feishu_reply_targets_separate() -> None:
+    channel = _make_feishu_channel()
+    channel.input_buffer = InputBuffer(channel.bus)
+    channel.input_policy.debounce_ms = 5000
+    channel._add_reaction = AsyncMock(return_value=None)
+    channel._get_message_content_sync = MagicMock(return_value=None)
+    for i, (parent, text) in enumerate((("a", "keep"), ("b", "delete"), ("b", "this one"))):
+        await channel._on_message(_make_feishu_event(
+            message_id=f"om_{i}", parent_id=parent, root_id="root", content=json.dumps({"text": text}),
+        ))
+    await channel._on_message(_make_feishu_event(message_id="om_status", content='{"text": "/status"}'))
+    messages = [channel.bus.inbound.get_nowait() for _ in range(channel.bus.inbound_size)]
+    assert [(m.metadata["parent_id"], m.content) for m in messages] == [
+        ("a", "keep"), ("b", "delete\nthis one"), (None, "/status"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_on_message_new_command_divider_and_bot_mentions() -> None:
     # /new divider sent only in p2p
     for chat_type, group_policy, should_send in (("p2p", "mention", True), ("group", "open", False)):
@@ -542,7 +561,8 @@ async def test_inbound_post_files_and_audio_media_handling(monkeypatch, tmp_path
 
     # Post folder and failed file reported without media
     ch_fail = _make_feishu_channel()
-    ch_fail._processed_message_ids.clear()
+    ch_fail.input_buffer = InputBuffer(ch_fail.bus)
+    ch_fail.input_policy.debounce_ms = 5000
     ch_fail._add_reaction = AsyncMock(return_value=None)
     ch_fail._download_file_sync = MagicMock(return_value=(None, None))
     fail_payload = {
@@ -555,7 +575,7 @@ async def test_inbound_post_files_and_audio_media_handling(monkeypatch, tmp_path
     await ch_fail._on_message(_make_feishu_event(
         message_id="om_post_failure", msg_type="post", content=json.dumps(fail_payload),
     ))
-    fail_inbound = await asyncio.wait_for(ch_fail.bus.consume_inbound(), timeout=1)
+    fail_inbound = ch_fail.bus.inbound.get_nowait()
     ch_fail._download_file_sync.assert_called_once_with("om_post_failure", "file_bad", "file")
     assert fail_inbound.media == []
     assert "project" in fail_inbound.content

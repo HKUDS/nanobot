@@ -252,6 +252,7 @@ async def test_debounce_clears_reactions_for_merged_and_stopped_messages() -> No
         await channel._on_message(update, None)
         await channel._forward_command(_make_telegram_update(chat_type="private", text="/stop"), None)
         assert channel.bus.inbound.get_nowait().content == "/stop"
+        await asyncio.gather(*channel._reaction_tasks)
         channel._remove_reaction.assert_awaited_with(msg.chat_id, 3)
 
         # A failed download leaves a text marker, not a plain text fragment.
@@ -262,6 +263,41 @@ async def test_debounce_clears_reactions_for_merged_and_stopped_messages() -> No
         assert channel.bus.inbound.get_nowait().content == "[voice: download failed]"
     finally:
         await channel.stop()
+
+
+@pytest.mark.asyncio
+async def test_debounce_stop_does_not_wait_for_telegram_reaction_cleanup() -> None:
+    channel = _make_channel()
+    channel.input_buffer = InputBuffer(channel.bus)
+    channel.input_policy.debounce_ms = 100
+    channel._running = True
+    channel._start_typing = Mock()
+    channel._add_reaction = AsyncMock()
+    removing = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def slow_remove(chat_id, message_id):
+        removing.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    channel._remove_reaction = slow_remove
+    try:
+        for i, text in enumerate(("review", "PR A", "/stop"), 1):
+            update = _make_telegram_update(chat_type="private", text=text)
+            update.message.message_id = i
+            handler = channel._forward_command if text == "/stop" else channel._on_message
+            await handler(update, None)
+        async with asyncio.timeout(2):
+            await removing.wait()
+            assert (await channel.bus.consume_inbound()).content == "/stop"
+            assert not channel.input_buffer.pending
+            assert not channel.bus.inbound_size
+    finally:
+        await channel.stop()
+    assert cancelled.is_set()
 
 
 def _assert_code_blocks_render_balanced(chunks: list[str]) -> None:

@@ -48,6 +48,8 @@ class BaseChannel(ABC):
     display_name: str = "Base"
     # Opt-in construction capability, not a channel configuration field.
     uses_shared_proxy: bool = False
+    # Additional reply identity within one chat and session, in adapter metadata.
+    debounce_target_fields: tuple[str, ...] = ("thread_id", "reply_to", "reply_to_message_id")
     send_progress: bool = True
     send_tool_hints: bool = True
     show_reasoning: bool = True
@@ -396,10 +398,12 @@ class BaseChannel(ABC):
         session_generation: str | None = None,
         *,
         assign_input_id: bool = True,
+        allow_debounce: bool = True,
     ) -> bool:
         """Handle a message after checking its authorization subject.
 
         Return True once the gateway accepts the message, including buffered text.
+        Set ``allow_debounce=False`` when acceptance must mean delivery to the bus.
         Return False for a denied message, including when a pairing reply was sent.
         Delivery errors propagate; callers must not acknowledge on an exception.
 
@@ -438,20 +442,21 @@ class BaseChannel(ABC):
             require_existing_session=require_existing_session,
         )
 
-        await self._publish_inbound(msg)
+        await self._publish_inbound(msg, allow_debounce=allow_debounce)
         return True
 
-    async def _publish_inbound(self, msg: InboundMessage) -> None:
+    async def _publish_inbound(self, msg: InboundMessage, *, allow_debounce: bool = True) -> None:
         """Apply input policy only after the channel has authorized this message."""
         if self.input_policy.busy_policy == "queue":
             msg.metadata = {**msg.metadata, INBOUND_META_SEPARATE_TURN: True}
         if self.input_buffer is None:
             await self.bus.publish_inbound(msg)
         else:
-            await self.input_buffer.publish(msg, self.input_policy.debounce_ms, self._discard_buffered_input)
+            delay = self.input_policy.debounce_ms if allow_debounce else 0
+            await self.input_buffer.publish(msg, delay, self.debounce_target_fields, self._discard_buffered_input)
 
-    async def _discard_buffered_input(self, msg: InboundMessage) -> None:
-        """Clear transport feedback for a fragment that was merged or cancelled."""
+    def _discard_buffered_input(self, msg: InboundMessage) -> None:
+        """Schedule transport cleanup without blocking the next inbound message."""
 
     @classmethod
     def default_config(cls) -> dict[str, Any]:

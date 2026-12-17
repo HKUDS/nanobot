@@ -984,6 +984,7 @@ class FeishuChannel(BaseChannel):
 
     name = "feishu"
     display_name = "Feishu"
+    debounce_target_fields = ("thread_id", "root_id", "parent_id")
 
     _STREAM_EDIT_INTERVAL = 0.5
 
@@ -2627,6 +2628,7 @@ class FeishuChannel(BaseChannel):
             except json.JSONDecodeError:
                 content_json = {}
             content_json = content_json or {}
+            text_only = msg_type == "text"
 
             if msg_type == "text":
                 text = content_json.get("text", "")
@@ -2649,6 +2651,7 @@ class FeishuChannel(BaseChannel):
                     content_parts.append(content_text)
                 # Some posts include files alongside the text and images.
                 post_files, post_folders = _extract_post_attachments(content_json)
+                text_only = not (image_keys or post_files or post_folders)
                 for folder_name in post_folders:
                     content_parts.append(
                         f"[folder: {folder_name} — folder attachments cannot be downloaded; "
@@ -2747,6 +2750,7 @@ class FeishuChannel(BaseChannel):
                 },
                 session_key=session_key,
                 is_dm=chat_type == "p2p",
+                allow_debounce=text_only,
             )
 
         except Exception:

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from nanobot.bus.delivery import DeliveryRejectedError
-from nanobot.bus.events import OutboundMessage
+from nanobot.bus.events import INBOUND_META_SEPARATE_TURN, OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, outbound_message_for_event
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
@@ -573,7 +573,7 @@ def test_apply_post_actions_batch_delete_move_and_fallback(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_start_consent_and_post_action_delivery_gating(monkeypatch) -> None:
+async def test_start_consent_and_post_action_delivery_gating(monkeypatch, tmp_path) -> None:
     # start() returns immediately without consent and never fetches.
     no_consent_cfg = _make_config(consent_granted=False)
     no_consent_ch = EmailChannel(no_consent_cfg, MessageBus())
@@ -589,9 +589,14 @@ async def test_start_consent_and_post_action_delivery_gating(monkeypatch) -> Non
     assert no_consent_ch.is_running is False
     assert fetched_flag["called"] is False
 
-    # Post-action runs only after successful delivery.
-    calls: list[str] = []
-    ok_ch = EmailChannel(_make_config(post_action="delete"), MessageBus())
+    # Even with global debounce, bus acceptance must precede IMAP acknowledgement.
+    config = Config(channels={
+        "busyPolicy": "queue", "debounceMs": 5000, "websocket": {"enabled": False},
+        "email": _make_config(post_action="delete").model_dump(by_alias=True),
+    })
+    manager = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json")
+    ok_ch = manager.channels["email"]
+    calls = []
     single_fetched = ([
         {
             "sender": "alice@example.com",
@@ -609,22 +614,14 @@ async def test_start_consent_and_post_action_delivery_gating(monkeypatch) -> Non
 
         return _inner
 
-    async def _deliver_ok(**_kwargs):
-        calls.append("delivered")
-        return True
-
-    def _batch_ok(actions):
-        assert calls == ["delivered"]
-        assert actions == ["123"]
-        calls.append("post_action")
-
     with monkeypatch.context() as mp:
         mp.setattr(ok_ch, "_fetch_new_messages", _fetch_once(ok_ch, single_fetched))
-        mp.setattr(ok_ch, "_handle_message", _deliver_ok)
-        mp.setattr(ok_ch, "_mark_seen_batch", lambda _uids: None)
-        mp.setattr(ok_ch, "_apply_post_actions_batch", _batch_ok)
+        mp.setattr(ok_ch, "_mark_seen_batch", lambda ids: calls.append(("seen", ids, ok_ch.bus.inbound_size)))
+        mp.setattr(ok_ch, "_apply_post_actions_batch", lambda ids: calls.append(("delete", ids, ok_ch.bus.inbound_size)))
         await ok_ch.start()
-    assert calls == ["delivered", "post_action"]
+    await manager.stop_all()
+    assert calls == [("seen", ["123"], 1), ("delete", ["123"], 1)]
+    assert ok_ch.bus.inbound.get_nowait().metadata[INBOUND_META_SEPARATE_TURN] is True
 
     # Post-action is skipped when delivery fails.
     fail_called = {"post_action": False}

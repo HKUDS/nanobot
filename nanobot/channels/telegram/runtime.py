@@ -613,6 +613,7 @@ class TelegramChannel(BaseChannel):
     name = "telegram"
     display_name = "Telegram"
     uses_shared_proxy = True
+    debounce_target_fields = ("message_thread_id", "reply_to_message_id")
 
     _MENU_COMMANDS = (
         "start", "new", "compact", "stop", "restart", "status", "goal", "cancel_goal",
@@ -648,6 +649,7 @@ class TelegramChannel(BaseChannel):
         self._proxy = self.network.resolve_proxy(self.config.use_proxy)
         self._app: TelegramApplication | None = None
         self._typing_tasks: dict[str, asyncio.Task[None]] = {}
+        self._reaction_tasks: set[asyncio.Task[None]] = set()
         self._media_group_buffers: dict[str, dict[str, Any]] = {}
         self._media_group_tasks: dict[str, asyncio.Task[None]] = {}
         self._message_threads: dict[tuple[str, int], int] = {}
@@ -984,6 +986,10 @@ class TelegramChannel(BaseChannel):
             task.cancel()
         self._inbound_workers.clear()
         self._inbound_buffers.clear()
+
+        for task in self._reaction_tasks:
+            task.cancel()
+        await asyncio.gather(*self._reaction_tasks, return_exceptions=True)
 
         if self._app:
             self.logger.info("Stopping bot...")
@@ -2260,8 +2266,6 @@ class TelegramChannel(BaseChannel):
 
         str_chat_id = str(chat_id)
         metadata = self._build_message_metadata(message, user)
-        if current_media_parts and not current_media_paths:
-            metadata["has_attachments"] = True  # Download failure left only a text marker.
         session_key = self._derive_topic_session_key(message)
 
         if self.config.auto_topic_title and message.chat.type == "private" and message.message_thread_id:
@@ -2300,6 +2304,7 @@ class TelegramChannel(BaseChannel):
             media=media_paths,
             metadata=metadata,
             session_key=session_key,
+            allow_debounce=not current_media_parts,  # Includes download failures with no local path.
         )
 
     async def _flush_media_group(self, key: str) -> None:
@@ -2313,6 +2318,7 @@ class TelegramChannel(BaseChannel):
                 content=content, media=list(dict.fromkeys(buf["media"])),
                 metadata=buf["metadata"],
                 session_key=buf.get("session_key"),
+                allow_debounce=False,
             )
         finally:
             self._media_group_tasks.pop(key, None)
@@ -2338,9 +2344,11 @@ class TelegramChannel(BaseChannel):
         except Exception as e:
             self.logger.debug("reaction failed: {}", e)
 
-    async def _discard_buffered_input(self, msg: InboundMessage) -> None:
+    def _discard_buffered_input(self, msg: InboundMessage) -> None:
         if self.config.react_emoji and (message_id := msg.metadata.get("message_id")):
-            await self._remove_reaction(msg.chat_id, int(message_id))
+            task = asyncio.create_task(self._remove_reaction(msg.chat_id, int(message_id)))
+            self._reaction_tasks.add(task)
+            task.add_done_callback(self._reaction_tasks.discard)
 
     async def _remove_reaction(self, chat_id: str, message_id: int) -> None:
         if not self._app:
