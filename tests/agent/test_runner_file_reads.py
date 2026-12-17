@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from copy import deepcopy
 from unittest.mock import AsyncMock, MagicMock
 
@@ -157,6 +158,36 @@ async def test_same_file_read_contract_under_two_tool_names(tmp_path):
             "[File unchanged since last read: data.txt]"
         )
     assert await run("inspect_file", "missing-result", "data.txt") == first
+
+
+async def test_file_contents_and_directory_walk_can_progress_together(tmp_path, monkeypatch):
+    tools = _tools(tmp_path)
+    listing = ListDirTool(workspace=tmp_path)
+    tools.register(listing)
+    reader = tools.get("read_file")
+    both_running = threading.Barrier(2, timeout=5)
+
+    def gated(operation):
+        def run(*args, **kwargs):
+            both_running.wait()
+            return operation(*args, **kwargs)
+        return run
+
+    monkeypatch.setattr(reader, "_read_text", gated(reader._read_text))
+    monkeypatch.setattr(listing._files, "list_directory", gated(listing._files.list_directory))
+    settled = []
+    await execute_tool_calls(
+        tools, [
+            ToolCallRequest("read", "read_file", {"path": "data.txt"}),
+            ToolCallRequest("list", "list_dir", {"path": "."}),
+        ],
+        concurrent=True, external_lookup_counts={}, workspace_violation_counts={},
+        hook=AgentHook(), context=AgentHookContext(iteration=0, messages=[]),
+        on_settled=AsyncMock(side_effect=settled.extend),
+    )
+    assert "1| alpha" in settled[0].result
+    assert "data.txt" in settled[1].result
+    assert reader._file_states.get(tmp_path / "data.txt").call_id == "read"
 
 
 @pytest.mark.parametrize("operation", ["list_dir", "first_read", "forced_read", "repeat_batch"])
