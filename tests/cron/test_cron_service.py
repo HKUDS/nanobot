@@ -1,5 +1,6 @@
 import asyncio
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -1299,3 +1300,163 @@ async def test_restart_and_reregister_keep_pending_every_job_run(tmp_path, monke
     assert await boot(t0 + 100 * minute, 60 * minute) == t0 + 160 * minute
     assert await boot(t0 + 110 * minute, 60 * minute) == t0 + 160 * minute
     assert await boot(t0 + 170 * minute, 60 * minute) == t0 + 230 * minute
+
+
+@pytest.mark.asyncio
+async def test_burst_checks_bounded_concurrency_and_coalesced_async_save(tmp_path) -> None:
+    store_path = tmp_path / "cron" / "jobs.json"
+    loop_thread = threading.get_ident()
+    active = 0
+    peak = 0
+    write_threads: list[int] = []
+
+    async def on_job(_job: CronJob) -> None:
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.005)
+        active -= 1
+
+    service = CronService(store_path, on_job=on_job, max_concurrent_checks=6)
+    real_atomic_write = service._atomic_write
+
+    def tracked_write(path: Path, content: str) -> None:
+        write_threads.append(threading.get_ident())
+        real_atomic_write(path, content)
+
+    service._atomic_write = tracked_write  # type: ignore[method-assign]
+    await service.start()
+    try:
+        for idx in range(40):
+            service.add_job(
+                name=f"burst-{idx}",
+                schedule=CronSchedule(kind="every", every_ms=3_600_000),
+                message=f"Check {idx}",
+                **_bound_chat(f"chat-{idx}"),
+            )
+        assert service._store is not None
+        for job in service._store.jobs:
+            job.state.next_run_at_ms = 1
+        service._save_store()
+        write_threads.clear()
+
+        await service._on_timer()
+        assert len(service._checks) == 40
+        await asyncio.gather(*service._checks.values())
+
+        assert peak <= 6
+        assert peak >= 2
+        assert write_threads, "expected durable async store write"
+        assert all(tid != loop_thread for tid in write_threads), "jobs.json fsync must run off the event loop"
+        assert len(write_threads) <= 6, f"expected coalesced writes, got {len(write_threads)}"
+
+        reloaded = CronService(store_path).list_jobs(include_disabled=True)
+        assert len(reloaded) == 40
+        assert all(job.state.last_status == "ok" and len(job.state.run_history) == 1 for job in reloaded)
+    finally:
+        await service.aclose()
+
+
+@pytest.mark.asyncio
+async def test_async_save_does_not_overwrite_newer_sync_save(tmp_path) -> None:
+    """A stale queued async jobs.json write must never overwrite a newer sync _save_store()."""
+    store_path = tmp_path / "cron" / "jobs.json"
+    service = CronService(store_path)
+    await service.start()
+    try:
+        service.add_job(
+            name="initial",
+            schedule=CronSchedule(kind="every", every_ms=3_600_000),
+            message="initial",
+            **_bound_chat("init"),
+        )
+        worker_entered = threading.Event()
+        allow_worker = threading.Event()
+        real_write_serialized = service._write_serialized
+        first_async_blocked = True
+
+        def gated_write_serialized(content: str, *, generation: int | None = None) -> bool:
+            nonlocal first_async_blocked
+            if first_async_blocked and threading.get_ident() != loop_thread:
+                first_async_blocked = False
+                worker_entered.set()
+                assert allow_worker.wait(timeout=5.0)
+            return real_write_serialized(content, generation=generation)
+
+        loop_thread = threading.get_ident()
+        service._write_serialized = gated_write_serialized  # type: ignore[method-assign]
+
+        async_save = asyncio.create_task(service._save_store_async(coalesce=False))
+        assert await asyncio.to_thread(worker_entered.wait, 5.0)
+
+        # While the stale async worker is paused before _io_lock, a sync mutation commits a newer snapshot.
+        newer = service.add_job(
+            name="sync-newer",
+            schedule=CronSchedule(kind="every", every_ms=3_600_000),
+            message="newer",
+            **_bound_chat("newer"),
+        )
+        assert service._store_dirty is False
+
+        # Releasing the stale async worker must skip overwriting jobs.json with the older generation.
+        allow_worker.set()
+        await asyncio.wait_for(async_save, timeout=3.0)
+
+        reloaded = CronService(store_path).list_jobs(include_disabled=True)
+        assert {job.name for job in reloaded} == {"initial", "sync-newer"}
+        assert CronService(store_path).get_job(newer.id) is not None
+    finally:
+        await service.aclose()
+
+
+@pytest.mark.asyncio
+async def test_async_save_settles_waiters_on_serialize_error_cancellation_and_sync_flush(
+    tmp_path, monkeypatch,
+) -> None:
+    store_path = tmp_path / "cron" / "jobs.json"
+    service = CronService(store_path)
+    await service.start()
+    try:
+        service.add_job(
+            name="job-1",
+            schedule=CronSchedule(kind="every", every_ms=3_600_000),
+            message="hello",
+            **_bound_chat(),
+        )
+
+        # 1. Serialization failure must reject waiters immediately instead of hanging.
+        with monkeypatch.context() as mp:
+            mp.setattr(
+                service,
+                "_serialize_store",
+                lambda _store: (_ for _ in ()).throw(TypeError("unserializable")),
+            )
+            with pytest.raises(TypeError, match="unserializable"):
+                await asyncio.wait_for(service._save_store_async(coalesce=False), timeout=1.0)
+        assert service._store_dirty is True
+
+        # Subsequent valid save recovers cleanly.
+        await asyncio.wait_for(service._save_store_async(coalesce=False), timeout=1.0)
+        assert service._store_dirty is False
+
+        # Cancelling the first writer must leave the snapshot dirty and let another save proceed.
+        service._checks_executing.add("other-running-job")
+        waiter_task = asyncio.create_task(service._save_store_async())
+        await asyncio.sleep(0)
+        assert service._store_dirty
+        waiter_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(waiter_task, timeout=1.0)
+        assert service._store_dirty
+
+        # 3. Sync _save_store() during initial yield wakes waiters immediately without sleeping 5s.
+        service._SAVE_COALESCE_SECONDS = 5.0  # type: ignore[misc]
+        t0 = time.monotonic()
+        coalesced = asyncio.create_task(service._save_store_async(coalesce=True))
+        await asyncio.sleep(0)  # Let the first writer enter the coalescing window.
+        service._save_store()
+        await asyncio.wait_for(coalesced, timeout=1.0)
+        assert time.monotonic() - t0 < 0.5
+    finally:
+        service._checks_executing.clear()
+        await service.aclose()

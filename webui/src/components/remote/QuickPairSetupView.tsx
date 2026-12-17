@@ -1,5 +1,5 @@
 import { useId, useRef, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { AlertCircle, ArrowLeft, Check, ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -109,14 +109,14 @@ export function QuickPairSetupView({
             <BlurMorph contentKey={`${title}:${showCopied}`} className="gap-2">
               {showCopied ? (
                 allowed ? (
-                  <motion.span
+                  <m.span
                     initial={{ scale: 0.5, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     transition={MOTION_SPRINGS.bouncy}
                     className="inline-flex shrink-0 text-emerald-600 dark:text-emerald-400"
                   >
                     <Check aria-hidden="true" className="h-5 w-5 shrink-0" />
-                  </motion.span>
+                  </m.span>
                 ) : (
                   <Check aria-hidden="true" className="h-5 w-5 shrink-0" />
                 )
@@ -212,7 +212,7 @@ function RemoteConnectionIllustration({ active = false }: { active?: boolean }) 
   return <svg viewBox="0 0 208 88" width="184" height="78" aria-hidden="true" focusable="false" className="mx-auto mb-4 shrink-0 text-foreground/70" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M78 51 C111 65 114 28 146 36" className="text-muted-foreground/50" strokeWidth="2.5" />
     {animateCable ? (
-      <motion.path
+      <m.path
         d="M78 51 C111 65 114 28 146 36"
         className="text-emerald-500/85 dark:text-emerald-400/85"
         strokeWidth="2.5"
@@ -233,7 +233,7 @@ function RemoteConnectionIllustration({ active = false }: { active?: boolean }) 
     <path d="M146 53 H196 M146 66 H196 M152 60 H177 M152 73 H177 M152 80 V83 H158 V80 M184 80 V83 H190 V80" />
     {animateCable ? (
       <>
-        <motion.circle
+        <m.circle
           cx="188"
           cy="60"
           r="1.8"
@@ -241,7 +241,7 @@ function RemoteConnectionIllustration({ active = false }: { active?: boolean }) 
           animate={{ opacity: [0.4, 1, 0.4] }}
           transition={{ duration: 1.75, repeat: Infinity, ease: "easeInOut" }}
         />
-        <motion.circle
+        <m.circle
           cx="188"
           cy="73"
           r="1.8"

@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { m } from "motion/react";
 
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { cn } from "@/lib/utils";
@@ -44,12 +44,12 @@ export function PlayPauseIcon({
       <g className="play-pause-group">
         {motionAllowed ? (
           <>
-            <motion.path
+            <m.path
               initial={false}
               animate={{ d: leftPath }}
               transition={MORPH_TRANSITION}
             />
-            <motion.path
+            <m.path
               initial={false}
               animate={{ d: rightPath }}
               transition={MORPH_TRANSITION}

@@ -1,14 +1,24 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { FilePreviewPanel } from "@/components/FilePreviewPanel";
-import { PreviewPane } from "@/components/PreviewPane";
-import { FileActionsProvider } from "@/components/FileActions";
+import { FileActionsProvider } from "@/components/file-actions-context";
 import { LocalToastViewport, ToastProvider } from "@/components/ui/toast";
 import { useFilePreviewState, type FilePreviewState, type FilePreviewStore } from "@/hooks/useFilePreviewState";
 import { useFilePreviewResize } from "@/hooks/useFilePreviewResize";
 import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { useClient } from "@/providers/ClientProvider";
 import { useThreadFiles } from "./useThreadFiles";
+
+const FilePreviewPanel = lazyWithPreload(() =>
+  import("@/components/FilePreviewPanel").then(({ FilePreviewPanel: component }) => ({ default: component })),
+);
+const PreviewPane = lazyWithPreload(() =>
+  import("@/components/PreviewPane").then(({ PreviewPane: component }) => ({ default: component })),
+);
+
+export function preloadThreadPreviewPane(): Promise<void[]> {
+  return Promise.all([FilePreviewPanel.preload(), PreviewPane.preload()]);
+}
 
 const FILE_PREVIEW_CLOSE_ANIMATION_MS = 320;
 
@@ -145,29 +155,31 @@ export function useThreadPane({
   const previewPane = activePreview && previewSessionKey ? (
     <ToastProvider key={previewSessionKey} scopeKey={previewSessionKey}>
       <FileActionsProvider value={fileActions}>
-        <PreviewPane
-          tabs={visiblePreview.tabs}
-          activeId={activePreview.id}
-          width={filePreviewWidth}
-          isClosing={filePreviewClosing}
-          onSelect={selectTab}
-          onCloseTab={handleClosePreviewTab}
-          onClose={handleCloseFilePreview}
-          panelRef={previewPanelRef}
-          onResizeStart={handleFilePreviewResizeStart}
-        >
-          <LocalToastViewport surface="preview" />
-          <FilePreviewPanel
-            key={activePreview.id}
-            sessionKey={previewSessionKey}
-            path={activePreview.value}
-            token={token}
-            loadPreview={filePreviews.load}
-            initialPreview={filePreviews.peek(activePreview.value)}
-            onOpenFilePreview={openFilePreview}
-            onResolvePath={resolveFile}
-          />
-        </PreviewPane>
+        <Suspense fallback={null}>
+          <PreviewPane
+            tabs={visiblePreview.tabs}
+            activeId={activePreview.id}
+            width={filePreviewWidth}
+            isClosing={filePreviewClosing}
+            onSelect={selectTab}
+            onCloseTab={handleClosePreviewTab}
+            onClose={handleCloseFilePreview}
+            panelRef={previewPanelRef}
+            onResizeStart={handleFilePreviewResizeStart}
+          >
+            <LocalToastViewport surface="preview" />
+            <FilePreviewPanel
+              key={activePreview.id}
+              sessionKey={previewSessionKey}
+              path={activePreview.value}
+              token={token}
+              loadPreview={filePreviews.load}
+              initialPreview={filePreviews.peek(activePreview.value)}
+              onOpenFilePreview={openFilePreview}
+              onResolvePath={resolveFile}
+            />
+          </PreviewPane>
+        </Suspense>
       </FileActionsProvider>
     </ToastProvider>
   ) : null;

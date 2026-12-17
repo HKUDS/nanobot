@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { hasInteractiveUpdateDialog, type UpdateMethod } from "@/lib/api";
+import { hasInteractiveUpdateDialog, type UpdateMethod } from "@/lib/endpoints/updates";
 
 export function UpdateNotice({ version, collapsed = false, placement = "sidebar", onOpen, onDismiss, onRequestUpdate, installationMethod }: {
   version: string;

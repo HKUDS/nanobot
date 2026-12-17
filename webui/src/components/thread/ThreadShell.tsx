@@ -1,41 +1,39 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import { FilePreviewAvailabilityProvider } from "@/components/FilePreviewAvailabilityContext";
-import { LinkPreviewProvider } from "@/components/LinkPreview";
-import { FileActionsProvider } from "@/components/FileActions";
+import { LinkPreviewProvider } from "@/components/link-preview-context";
+import { FileActionsProvider } from "@/components/file-actions-context";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
-import { PromptNavigator } from "@/components/thread/PromptNavigator";
-import { SandboxNotice } from "@/components/thread/SandboxNotice";
 import { useSandboxNotice } from "@/components/thread/useSandboxNotice";
-import { RecoveryNotice } from "@/components/thread/RecoveryNotice";
 import {
-  SubagentTasksProvider,
-  type SubagentComposerSlotProps,
-  type SubagentHandoffMessage,
+  SubagentTasksContext,
+  type SubagentTasksContextValue,
+} from "@/components/thread/subagent-tasks-context";
+import type {
+  SubagentComposerSlotProps,
+  SubagentHandoffMessage,
 } from "@/components/thread/SubagentTasks";
-import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
 import { latestSubagentInputKey, resolveParentSession } from "@/lib/subagent-tasks";
-import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
 import type { ComposerDraftStore, DraftQuote } from "@/lib/composer-draft";
-import { SelectionToolbarContext } from "./AssistantSelectionAction";
+import { SelectionToolbarContext } from "./selection-toolbar-context";
 import { QuoteHighlights, revealQuote } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ShakeBox } from "@/components/ui/motion-primitives";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
-import { ComposerUsagePopover, type ComposerUsageControl } from "@/components/thread/ComposerUsagePopover";
+import { ComposerUsagePopover, preloadContextInspector, type ComposerUsageControl } from "@/components/thread/ComposerUsagePopover";
 import { toModelBadgeInfo } from "@/components/thread/model-preset";
 import { ThreadHeader, ThreadHeaderActions } from "@/components/thread/ThreadHeader";
 import { ThreadLoadingSkeleton } from "@/components/thread/ThreadLoadingSkeleton";
-import { StreamErrorNotice } from "@/components/thread/StreamErrorNotice";
 import { PersistentToast, ThreadToastViewport, ToastProvider, useToast } from "@/components/ui/toast";
 import { modelFailureLine } from "@/lib/model-request-failure";
-import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/ThreadViewport";
+import type { ThreadViewportHandle } from "@/components/thread/ThreadViewport";
+import { WelcomeThreadViewport } from "@/components/thread/WelcomeThreadViewport";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
 import type { FilePreviewStore } from "@/hooks/useFilePreviewState";
-import type { SearchMessageTarget } from "@/lib/api";
+import type { SearchMessageTarget } from "@/lib/history-search";
 import { McpCatalogContext } from "@/hooks/useMcpPresetCatalog";
 import type { StreamError } from "@/lib/nanobot-client";
 import type {
@@ -47,14 +45,14 @@ import type {
   WorkspacesPayload,
 } from "@/lib/types";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
-import { MessageEditingProvider } from "@/components/thread/MessageEditing";
 import { providerDisplayLabel } from "@/lib/provider-brand";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
 import { useClient } from "@/providers/ClientProvider";
 import { useThreadUsage } from "./useThreadUsage";
 import { useThreadMentionCatalogs, useThreadSlashCommands } from "./useThreadCatalogs";
 import { useThreadFileAvailability } from "./useThreadFiles";
-import { useThreadPane } from "./useThreadPane";
+import { useThreadPane, preloadThreadPreviewPane } from "./useThreadPane";
 import { useThreadPaneLayout, usePromptNavigatorTrigger } from "./useThreadPaneLayout";
 import { useThreadModel } from "./useThreadModel";
 import { useThreadHistoryRefresh } from "./useThreadHistory";
@@ -62,7 +60,46 @@ import { useThreadDelivery, type FirstMessageOptions } from "./useThreadDelivery
 import { useThreadDraft } from "./useThreadDraft";
 import { useThreadSession, useThreadQueueCompletions } from "./useThreadSession";
 import { useThreadWorkspace } from "./useThreadWorkspace";
-import { useThreadGoal } from "./useThreadGoal";
+import { useThreadGoal, preloadGoalIsland } from "./useThreadGoal";
+import { LazyThreadConversationViewport } from "./lazy-thread-viewport";
+
+const SubagentTasksHost = lazyWithPreload(() =>
+  import("@/components/thread/SubagentTasks").then(({ SubagentTasksHost: component }) => ({ default: component })),
+);
+const SubagentTaskDock = lazyWithPreload(() =>
+  import("@/components/thread/SubagentTaskDock").then(({ SubagentTaskDock: component }) => ({ default: component })),
+);
+const SessionInfoPopover = lazyWithPreload(() =>
+  import("@/components/thread/SessionInfoPopover").then(({ SessionInfoPopover: component }) => ({ default: component })),
+);
+const PromptNavigator = lazyWithPreload(() =>
+  import("@/components/thread/PromptNavigator").then(({ PromptNavigator: component }) => ({ default: component })),
+);
+const RecoveryNotice = lazyWithPreload(() =>
+  import("@/components/thread/RecoveryNotice").then(({ RecoveryNotice: component }) => ({ default: component })),
+);
+const StreamErrorNotice = lazyWithPreload(() =>
+  import("@/components/thread/StreamErrorNotice").then(({ StreamErrorNotice: component }) => ({ default: component })),
+);
+const SandboxNotice = lazyWithPreload(() =>
+  import("@/components/thread/SandboxNotice").then(({ SandboxNotice: component }) => ({ default: component })),
+);
+
+export function preloadThreadShellSubtrees(): Promise<unknown> {
+  return Promise.all([
+    LazyThreadConversationViewport.preload(),
+    SubagentTasksHost.preload(),
+    SubagentTaskDock.preload(),
+    SessionInfoPopover.preload(),
+    PromptNavigator.preload(),
+    RecoveryNotice.preload(),
+    StreamErrorNotice.preload(),
+    SandboxNotice.preload(),
+    preloadContextInspector(),
+    preloadGoalIsland(),
+    preloadThreadPreviewPane(),
+  ]);
+}
 
 function hasInlineDeliveryError(
   messages: UIMessage[],
@@ -237,6 +274,7 @@ function ThreadShellContent({
   });
   const [selectionToolbar, setSelectionToolbar] = useState<HTMLDivElement | null>(null);
   const [conversationElement, setConversationElement] = useState<HTMLDivElement | null>(null);
+  const [subagentContext, setSubagentContext] = useState<SubagentTasksContextValue | null>(null);
   const viewportRef = useRef<ThreadViewportHandle | null>(null);
   const anchorMessageEdit = useCallback((messageId: string) => {
     viewportRef.current?.cancelAutoScroll();
@@ -430,12 +468,18 @@ function ThreadShellContent({
     workspaceScope,
   ]);
 
+  const subagentsEnabled = !temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1");
+  const hasSubagentDockTasks = subagentsEnabled && Boolean(subagentContext?.available && subagentContext.tasks.length > 0);
   const composer = (renderContextUsage: ComposerUsageControl | undefined) => (
     <ShakeBox
       trigger={restoreRevision}
       className={composerVariant === "hero" ? "thread-composer-stack is-hero" : "thread-composer-stack"}
     >
-      <SubagentTaskDock inputKey={subagentInputKey} />
+      {hasSubagentDockTasks ? (
+        <Suspense fallback={null}>
+          <SubagentTaskDock inputKey={subagentInputKey} />
+        </Suspense>
+      ) : null}
       <ThreadComposer
         key={session ? `${draftKey}:${restoreRevision}` : draftKey}
         draftKey={draftKey}
@@ -523,17 +567,21 @@ function ThreadShellContent({
     </>
   );
   const sessionInfoAction = session && historyKey && !channelSession ? (
-    <SessionInfoPopover client={client} sessionKey={historyKey} token={token} />
+    <Suspense fallback={null}>
+      <SessionInfoPopover client={client} sessionKey={historyKey} token={token} />
+    </Suspense>
   ) : undefined;
   const showPromptNavigatorTrigger = usePromptNavigatorTrigger(conversationElement);
   const promptNavigatorAction = session && historyKey ? (
-    <PromptNavigator
-      hideTrigger={!showPromptNavigatorTrigger}
-      shortcutEnabled={composerActive}
-      messages={displayMessages}
-      prompts={promptNavigation.prompts}
-      onJumpToPrompt={(promptId) => viewportRef.current?.jumpToUserPrompt(promptId)}
-    />
+    <Suspense fallback={null}>
+      <PromptNavigator
+        hideTrigger={!showPromptNavigatorTrigger}
+        shortcutEnabled={composerActive}
+        messages={displayMessages}
+        prompts={promptNavigation.prompts}
+        onJumpToPrompt={(promptId) => viewportRef.current?.jumpToUserPrompt(promptId)}
+      />
+    </Suspense>
   ) : undefined;
 
   const actionsPortaled = actionsPortalTarget !== undefined;
@@ -583,25 +631,79 @@ function ThreadShellContent({
     return resolved ? { ...resolved, navigable: resolved.navigable && Boolean(onSelectSession) } : null;
   }, [onSelectSession, session, sessions]);
 
+  // Fetch the viewport in parallel with history, but don't replace a live
+  // loading skeleton with a second copy when the code arrives first.
+  const waitingForHistory = initialHistoryLoading && viewportMessages.length === 0;
+  const [coldStart, setColdStart] = useState(waitingForHistory);
+  if (coldStart && !waitingForHistory) setColdStart(false);
+  useEffect(() => {
+    if (coldStart) void LazyThreadConversationViewport.preload().catch(() => {});
+  }, [coldStart]);
+  const useWelcomeViewport = coldStart || (!session && !openingHistoryKey && showHeroComposer);
+
+  const toastViewport = (
+    <ThreadToastViewport>
+      {opening && connectionOffline && (
+        <PersistentToast tone="info" message={t("thread.composer.waitingForConnection")} />
+      )}
+      {initialHistoryFailed && (
+        <PersistentToast
+          tone="error"
+          message={t("thread.history.loadFailed")}
+          detail={historyError ?? undefined}
+          action={{ label: t("common.retry"), run: refreshHistory }}
+        />
+      )}
+      {promptNavigation.operation === "search" && promptNavigation.error && (
+        <PersistentToast tone="error" message={promptNavigation.error}
+          action={promptNavigation.searchRetryable ? { label: t("common.retry"), run: promptNavigation.retry } : undefined}
+          secondaryAction={{ label: t("recovery.dismiss"), run: promptNavigation.cancel }} />
+      )}
+      {session && messagesReady && (recoveryNeedsDecision && recoveryState ? (
+        <Suspense fallback={null}>
+          <RecoveryNotice key={chatId} state={recoveryState} onContinue={continueRecovery} onDismiss={dismissRecovery}
+            onOpenSettings={onOpenModelSettings} onInspectImagePreset={inspectImagePreset} imageInputBlocked={imageInputBlocked}
+            providerLabel={recoveryState.failure_provider
+              ? providerDisplayLabel(settings?.providers ?? [], recoveryState.failure_provider)
+              : undefined} />
+        </Suspense>
+      ) : failureLine ? (
+        <PersistentToast tone="error" message={failureLine} secondaryAction={{ label: t("recovery.dismiss"), run: dismissStreamError }} />
+      ) : null)}
+      {streamError && !failureLine && !imageRequestError && !hasInlineDeliveryError(messages, streamError) ? (
+        <Suspense fallback={null}>
+          <StreamErrorNotice
+            error={streamError}
+            onDismiss={dismissStreamError}
+            onOpenSettings={onOpenModelSettings}
+          />
+        </Suspense>
+      ) : null}
+      {fallbackNotice}
+      {sandboxNotice.issue && onOpenSandboxSettings && !streamError && !recoveryNeedsDecision ? (
+        <Suspense fallback={null}>
+          <SandboxNotice issue={sandboxNotice.issue} onDismiss={sandboxNotice.dismiss}
+            backend={settingsSnapshot?.advanced.exec_sandbox_status?.supported_backend}
+            onOpenSettings={() => onOpenSandboxSettings(
+              sandboxNotice.issue === "missing" || sandboxNotice.issue === "path" ? "sandbox-launcher" : "sandbox",
+            )} />
+        </Suspense>
+      ) : null}
+    </ThreadToastViewport>
+  );
+
+  const welcomeViewport = (
+    <WelcomeThreadViewport
+      toastViewport={toastViewport}
+      emptyState={viewportMessages.length ? <ThreadLoadingSkeleton /> : emptyState}
+      composer={inlineComposerHost}
+      initialLoading={!showHeroComposer}
+      onComposerLayoutChange={alignSidebar}
+    />
+  );
+
   return (
-    <SubagentTasksProvider
-      client={client}
-      token={token}
-      sessionKey={session?.key ?? null}
-      historyEnabled={webuiCapabilities.includes("webui.subagents.history.v1")}
-      windowReady={messagesReady && (!initialHistoryLoading || displayMessages.length > 0)}
-      active={composerActive}
-      sidebarHost={contextSidebarHost}
-      forceDrawer={multiplePanes}
-      dismissToken={subagentDismissToken}
-      cliApps={cliApps}
-      mcpPresets={mcpPresets}
-      onOpenFilePreview={previewSessionKey ? openFilePreview : undefined}
-      onDetailOpenChange={handleSubagentSidebarOpenChange}
-      onOpenPromotedChat={!temporary ? onOpenSubagentChat : undefined}
-      renderComposer={!temporary ? renderSubagentComposer : undefined}
-      enabled={!temporary && !!session?.key.startsWith("websocket:") && webuiCapabilities.includes("webui.subagents.v1")}
-    >
+    <SubagentTasksContext.Provider value={subagentsEnabled ? subagentContext : null}>
     <section ref={setSidebarHost} data-preview-open={sidebarOpen || undefined} data-temporary-readonly={temporaryReadOnly || undefined} className="thread-preview-layout relative flex min-h-0 flex-1 overflow-hidden">
       <div ref={setConversationElement} data-active-thread={composerActive ? "" : undefined} className={cn(
         "thread-conversation relative flex min-w-0 flex-1 flex-col overflow-hidden",
@@ -641,96 +743,62 @@ function ThreadShellContent({
         >
           <FileActionsProvider value={previewSessionKey ? fileActions : undefined}>
           <McpCatalogContext.Provider value={toolsCatalog}>
-          <MessageEditingProvider chatId={chatId} busy={turnActive} historyVersion={historyVersion} lastMessage={displayMessages.at(-1)} refreshHistory={refreshHistory}
-            onBegin={anchorMessageEdit}
-            enabled={!!chatId && !temporary && messagesReady && historyKey === `websocket:${chatId}`}>
           <ExecSessionCommandsContext.Provider value={sessionCommands}>
           <LinkPreviewProvider token={webuiCapabilities.includes("webui.link-preview.v1") ? token : undefined}>
           <SelectionToolbarContext.Provider value={selectionToolbar}>
-          <ThreadViewport
-            ref={viewportRef}
-            toastViewport={<ThreadToastViewport>
-              {opening && connectionOffline && (
-                <PersistentToast tone="info" message={t("thread.composer.waitingForConnection")} />
-              )}
-              {initialHistoryFailed && (
-                <PersistentToast
-                  tone="error"
-                  message={t("thread.history.loadFailed")}
-                  detail={historyError ?? undefined}
-                  action={{ label: t("common.retry"), run: refreshHistory }}
-                />
-              )}
-              {promptNavigation.operation === "search" && promptNavigation.error && (
-                <PersistentToast tone="error" message={promptNavigation.error}
-                  action={promptNavigation.searchRetryable ? { label: t("common.retry"), run: promptNavigation.retry } : undefined}
-                  secondaryAction={{ label: t("recovery.dismiss"), run: promptNavigation.cancel }} />
-              )}
-              {session && messagesReady && (recoveryNeedsDecision && recoveryState ? (
-                <RecoveryNotice key={chatId} state={recoveryState} onContinue={continueRecovery} onDismiss={dismissRecovery}
-                  onOpenSettings={onOpenModelSettings} onInspectImagePreset={inspectImagePreset} imageInputBlocked={imageInputBlocked}
-                  providerLabel={recoveryState.failure_provider
-                    ? providerDisplayLabel(settings?.providers ?? [], recoveryState.failure_provider)
-                    : undefined} />
-              ) : failureLine ? (
-                <PersistentToast tone="error" message={failureLine} secondaryAction={{ label: t("recovery.dismiss"), run: dismissStreamError }} />
-              ) : null)}
-              {streamError && !failureLine && !imageRequestError && !hasInlineDeliveryError(messages, streamError) ? (
-                <StreamErrorNotice
-                  error={streamError}
-                  onDismiss={dismissStreamError}
-                  onOpenSettings={onOpenModelSettings}
-                />
-              ) : null}
-              {fallbackNotice}
-              {sandboxNotice.issue && onOpenSandboxSettings && !streamError && !recoveryNeedsDecision ? (
-                <SandboxNotice issue={sandboxNotice.issue} onDismiss={sandboxNotice.dismiss}
-                  backend={settingsSnapshot?.advanced.exec_sandbox_status?.supported_backend}
-                  onOpenSettings={() => onOpenSandboxSettings(
-                    sandboxNotice.issue === "missing" || sandboxNotice.issue === "path" ? "sandbox-launcher" : "sandbox",
-                  )} />
-              ) : null}
-            </ThreadToastViewport>}
-            messages={viewportMessages}
-            messagesKey={messagesKey}
-            fromWelcome={landingChat}
-            navigation={promptNavigation}
-            navigationFrame={navigationFrame}
-            temporary={temporary || (opening && temporaryChatEnabled)}
-            isStreaming={firstPrompt ? !connectionOffline && !openingMessage?.options?.sideChannel : turnActive}
-            runStartedAt={currentRunStartedAt}
-            retryStatus={retryStatus}
-            emptyState={emptyState}
-            initialLoading={initialHistoryLoading}
-            initialError={historyError}
-            onRetryInitial={refreshHistory}
-            composer={inlineComposerHost}
-            onComposerLayoutChange={alignSidebar}
-            activeTurnId={firstPrompt?.turnId ?? viewportTurnId}
-            submittedPromptTurnId={firstPrompt?.turnId ?? submittedViewportTurnId}
-            conversationKey={historyKey}
-            conversationReady={messagesReady}
-            showScrollToBottomButton={!!session}
-            cliApps={cliApps}
-            mcpPresets={mcpPresets}
-            slashCommands={availableSlashCommands}
-            forkBoundaryMessageCount={forkBoundaryMessageCount}
-            hasMoreBefore={hasMoreBefore}
-            loadingOlder={loadingOlder}
-            olderError={olderError}
-            userMessageOffset={userMessageOffset}
-            onLoadOlder={loadOlder}
-            traceDetailScope={historyKey}
-            onLoadTraceDetails={messagesReady ? loadTraceDetails : undefined}
-            onOpenFilePreview={previewSessionKey ? openFilePreview : undefined}
-            onForkFromMessage={session && onForkChat && !channelSession ? handleForkFromMessage : undefined}
-            quotedUnits={quotedUnits}
-            onQuoteSelection={session ? handleQuoteSelection : undefined}
-          />
+          {useWelcomeViewport ? welcomeViewport : (
+            <Suspense fallback={welcomeViewport}>
+              <LazyThreadConversationViewport
+                ref={viewportRef}
+                editingChatId={chatId}
+                editingBusy={turnActive}
+                editingHistoryVersion={historyVersion}
+                editingLastMessage={displayMessages.at(-1)}
+                editingRefreshHistory={refreshHistory}
+                editingOnBegin={anchorMessageEdit}
+                editingEnabled={!!chatId && !temporary && messagesReady && historyKey === `websocket:${chatId}`}
+                toastViewport={toastViewport}
+                messages={viewportMessages}
+                messagesKey={messagesKey}
+                fromWelcome={landingChat}
+                navigation={promptNavigation}
+                navigationFrame={navigationFrame}
+                temporary={temporary || (opening && temporaryChatEnabled)}
+                isStreaming={firstPrompt ? !connectionOffline && !openingMessage?.options?.sideChannel : turnActive}
+                runStartedAt={currentRunStartedAt}
+                retryStatus={retryStatus}
+                emptyState={emptyState}
+                initialLoading={initialHistoryLoading}
+                initialError={historyError}
+                onRetryInitial={refreshHistory}
+                composer={inlineComposerHost}
+                onComposerLayoutChange={alignSidebar}
+                activeTurnId={firstPrompt?.turnId ?? viewportTurnId}
+                submittedPromptTurnId={firstPrompt?.turnId ?? submittedViewportTurnId}
+                conversationKey={historyKey}
+                conversationReady={messagesReady}
+                showScrollToBottomButton={!!session}
+                cliApps={cliApps}
+                mcpPresets={mcpPresets}
+                slashCommands={availableSlashCommands}
+                forkBoundaryMessageCount={forkBoundaryMessageCount}
+                hasMoreBefore={hasMoreBefore}
+                loadingOlder={loadingOlder}
+                olderError={olderError}
+                userMessageOffset={userMessageOffset}
+                onLoadOlder={loadOlder}
+                traceDetailScope={historyKey}
+                onLoadTraceDetails={messagesReady ? loadTraceDetails : undefined}
+                onOpenFilePreview={previewSessionKey ? openFilePreview : undefined}
+                onForkFromMessage={session && onForkChat && !channelSession ? handleForkFromMessage : undefined}
+                quotedUnits={quotedUnits}
+                onQuoteSelection={session ? handleQuoteSelection : undefined}
+              />
+            </Suspense>
+          )}
           </SelectionToolbarContext.Provider>
           </LinkPreviewProvider>
           </ExecSessionCommandsContext.Provider>
-            </MessageEditingProvider>
           </McpCatalogContext.Provider>
           </FileActionsProvider>
         </FilePreviewAvailabilityProvider>
@@ -770,6 +838,29 @@ function ThreadShellContent({
       </ComposerUsagePopover>
       {pane.previewPane}
     </section>
-    </SubagentTasksProvider>
+    {subagentsEnabled ? (
+      <Suspense fallback={null}>
+        <SubagentTasksHost
+          client={client}
+          token={token}
+          sessionKey={session?.key ?? null}
+          historyEnabled={webuiCapabilities.includes("webui.subagents.history.v1")}
+          windowReady={messagesReady && (!initialHistoryLoading || displayMessages.length > 0)}
+          active={composerActive}
+          sidebarHost={contextSidebarHost}
+          forceDrawer={multiplePanes}
+          dismissToken={subagentDismissToken}
+          cliApps={cliApps}
+          mcpPresets={mcpPresets}
+          onOpenFilePreview={previewSessionKey ? openFilePreview : undefined}
+          onDetailOpenChange={handleSubagentSidebarOpenChange}
+          onOpenPromotedChat={!temporary ? onOpenSubagentChat : undefined}
+          renderComposer={!temporary ? renderSubagentComposer : undefined}
+          enabled={subagentsEnabled}
+          onContextChange={setSubagentContext}
+        />
+      </Suspense>
+    ) : null}
+    </SubagentTasksContext.Provider>
   );
 }

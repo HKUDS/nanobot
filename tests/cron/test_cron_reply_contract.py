@@ -1,5 +1,6 @@
 import asyncio
 import json
+import threading
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock
 
@@ -473,3 +474,111 @@ async def test_joined_result_blocks_scheduling_only_in_the_receiving_turn(tmp_pa
             assert "Created job" in await CronTool(cron).execute(action="add", message="user request", every_seconds=60)
     finally:
         await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_bound_cron_burst_offloads_records_and_preserves_child_history(tmp_path):
+    workspace = tmp_path / "workspace"
+    sessions = SessionManager(workspace)
+    bus = MessageBus()
+    cron = CronService(tmp_path / "cron/jobs.json", admission=bus.admission)
+    parent = "websocket:burst"
+    await sessions.state.get_header(parent)
+    await sessions.state.update_metadata(parent, {"webui": True})
+    agent = make_agent_loop(
+        bus=bus,
+        provider=MagicMock(aclose=AsyncMock()),
+        model="test-model",
+        workspace=workspace,
+        session_manager=sessions,
+        cron_service=cron,
+    )
+
+    async def complete(msg):
+        agent.subagents.complete_turn(msg, final_content="NO_NOTIFY", stop_reason="completed")
+
+    agent.subagents._enqueue_turn = complete
+
+    loop_thread = threading.get_ident()
+    record_threads: list[int] = []
+    real_write_record = cron.write_run_record
+
+    def tracked_write_record(run_id, record):
+        record_threads.append(threading.get_ident())
+        real_write_record(run_id, record)
+
+    cron.write_run_record = tracked_write_record  # type: ignore[method-assign]
+    cron.on_job = lambda job: run_bound_cron_job(job, agent=agent, cron=cron)
+
+    await cron.start()
+    try:
+        for i in range(80):
+            cron.add_job(
+                f"check-{i}",
+                CronSchedule(kind="every", every_ms=3_600_000),
+                f"Check {i}",
+                session_key=parent,
+                origin_channel="websocket",
+                origin_chat_id="burst",
+            )
+        assert cron._store is not None
+        for job in cron._store.jobs:
+            job.state.next_run_at_ms = 1
+        cron._save_store()
+
+        await cron._on_timer()
+        assert len(cron._checks) == 80
+        await asyncio.gather(*cron._checks.values())
+
+        jobs = cron.list_jobs(include_disabled=True)
+        assert len(jobs) == 80
+        assert [j.state.last_error for j in jobs if j.state.last_status != "ok"] == []
+        assert len(record_threads) == 160
+        assert all(tid != loop_thread for tid in record_threads), "run record writes must not block event loop"
+        assert len(sessions._store.child_session_keys(parent)) == 80
+    finally:
+        await cron.aclose()
+        await agent.aclose()
+
+
+@pytest.mark.asyncio
+async def test_bound_cron_cancel_during_queued_write_drains_and_settles_record(tmp_path):
+    cron = CronService(tmp_path / "cron/jobs.json")
+    job = cron.add_job(
+        "Check",
+        CronSchedule(kind="every", every_ms=60_000),
+        "Check status",
+        session_key="websocket:room",
+        origin_channel="websocket",
+        origin_chat_id="room",
+    )
+    agent = MagicMock()
+    agent.subagents.run_scheduled_task = AsyncMock(return_value=MagicMock(session_key="child", content="ok"))
+
+    queued_entered = threading.Event()
+    allow_queued = threading.Event()
+    real_write = cron.write_run_record
+    statuses: list[str] = []
+
+    def gated_write(run_id, record):
+        statuses.append(record["status"])
+        if record["status"] == "queued":
+            queued_entered.set()
+            assert allow_queued.wait(timeout=5.0)
+        real_write(run_id, record)
+
+    cron.write_run_record = gated_write  # type: ignore[method-assign]
+
+    task = asyncio.create_task(run_bound_cron_job(job, agent=agent, cron=cron))
+    assert await asyncio.to_thread(queued_entered.wait, 5.0)
+    task.cancel()
+    allow_queued.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=3.0)
+
+    assert statuses == ["queued", "error"]
+    agent.subagents.run_scheduled_task.assert_not_awaited()
+    run_files = list((tmp_path / "cron/runs").glob("*.json"))
+    assert len(run_files) == 1
+    persisted = json.loads(run_files[0].read_text(encoding="utf-8"))
+    assert persisted["status"] == "error"

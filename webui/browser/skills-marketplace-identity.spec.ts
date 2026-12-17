@@ -36,8 +36,10 @@ test("marketplace source states remain distinct across widths, themes, and local
           await expect(page.getByRole("button", { name: `${labels.installed} agent-browser`, exact: true })).toHaveCount(1);
           await expect(page.getByRole("button", { name: `${labels.conflict} agent-browser` })).toHaveCount(2);
           await expect(page.getByText(labels.unknown, { exact: true })).toBeVisible();
+          const trending = page.getByRole("heading", { name: labels.trending });
+          await expect(trending).toHaveCount(1);
           await page.getByRole("textbox", { name: labels.search }).fill("agent-browser");
-          await expect(page.getByRole("heading", { name: labels.trending })).toHaveCount(0);
+          await expect(trending).toHaveCount(0);
           const installLabel = `${labels.install} agent-browser`;
           const install = page.getByRole("button", { name: installLabel, exact: true });
           await install.hover();

@@ -2,10 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/components/remote/HostSwitcher", () => ({
-  HostSwitcher: () => <button type="button" aria-label="Switch host">Host</button>,
-  HostSwitcherMenuItem: () => null,
-  HostSwitcherSheet: () => null,
+vi.mock("@/components/remote/LazyHostSwitcher", () => ({
+  LazyHostSwitcher: () => <button type="button" aria-label="Switch host">Host</button>,
+  LazyHostSwitcherMenuItem: () => null,
+  LazyHostSwitcherSheet: () => null,
 }));
 
 vi.mock("@/components/thread/lazy-thread-shell", () => ({ preloadThreadShellOnIntent: vi.fn() }));

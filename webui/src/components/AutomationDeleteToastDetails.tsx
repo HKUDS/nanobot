@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { MessageSquare } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -31,7 +31,7 @@ export function AutomationDeleteToastDetails({
     <div className="max-h-64 divide-y divide-border/60 overflow-y-auto overscroll-contain">
       <AnimatePresence mode="popLayout" initial={false}>
         {groups.map(({ item, jobs }) => (
-          <motion.section
+          <m.section
             key={item.key}
             layout={motionAllowed}
             initial={false}
@@ -95,7 +95,7 @@ export function AutomationDeleteToastDetails({
                 );
               })}
             </ul>
-          </motion.section>
+          </m.section>
         ))}
       </AnimatePresence>
     </div>

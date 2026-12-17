@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import type { FormEvent, ReactNode } from "react";
 import type { TFunction } from "i18next";
@@ -309,9 +309,8 @@ function AutomationsSettingsInner({
                 "settings.automations.createPrompt",
                 "What would you like nanobot to automate?",
               )}
-              variant="thread"
+              autoFocus={false}
               expandable={false}
-              compactWhenIdle
               modelLabel={modelBadgeLabel}
               modelDetail={modelBadge.model}
               modelPreset={activeModelPreset}
@@ -344,7 +343,7 @@ function AutomationsSettingsInner({
             {motionAllowed ? (
               <AnimatePresence mode="popLayout" initial={false}>
                 {view === "calendar" ? (
-                  <motion.h2
+                  <m.h2
                     key="calendar-month-heading"
                     initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
                     animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
@@ -355,7 +354,7 @@ function AutomationsSettingsInner({
                     <BlurMorph contentKey={`${month.getFullYear()}-${month.getMonth()}`} inline>
                       {new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(month)}
                     </BlurMorph>
-                  </motion.h2>
+                  </m.h2>
                 ) : null}
               </AnimatePresence>
             ) : view === "calendar" ? (
@@ -367,7 +366,7 @@ function AutomationsSettingsInner({
             {motionAllowed ? (
               <AnimatePresence mode="popLayout" initial={false}>
                 {view === "calendar" ? (
-                  <motion.div
+                  <m.div
                     key="calendar-navigation"
                     initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
                     animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
@@ -389,7 +388,7 @@ function AutomationsSettingsInner({
                       onClick={() => setMonth((value) => new Date(value.getFullYear(), value.getMonth() + 1, 1))}>
                       <span className="text-lg leading-none" aria-hidden>›</span>
                     </Button>
-                  </motion.div>
+                  </m.div>
                 ) : null}
               </AnimatePresence>
             ) : view === "calendar" ? (

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import {
   AlertCircle,
@@ -410,7 +410,7 @@ export function RemoteConnectionsPage({
               {allowed ? (
                 <AnimatePresence initial={false}>
                   {groups.map(({ id: groupId, profile, connections: entries }) => (
-                    <motion.div
+                    <m.div
                       key={groupId}
                       layout="position"
                       initial={{ opacity: 0, height: 0 }}
@@ -439,14 +439,14 @@ export function RemoteConnectionsPage({
                             </span>}
                         </span>
                         {connections.activeHostId === profile.id ? (
-                          <motion.span
+                          <m.span
                             initial={{ scale: 0.6, opacity: 0 }}
                             animate={{ scale: 1, opacity: 1 }}
                             transition={MOTION_SPRINGS.bouncy}
                             className="inline-flex shrink-0"
                           >
                             <Check aria-label={t("remote.current")} className="h-4 w-4 shrink-0 text-muted-foreground" />
-                          </motion.span>
+                          </m.span>
                         ) : (
                           <ArrowUpRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0" />
                         )}
@@ -461,7 +461,7 @@ export function RemoteConnectionsPage({
                           {entries.length > 1 ? <DropdownMenuItem onSelect={() => { setDetails(groupId); setDetailsOpen(true); }}>{t("remote.sameInstance.details")}</DropdownMenuItem> : connectionActions(profile)}
                         </DropdownMenuContent>
                       </DropdownMenu>
-                    </motion.div>
+                    </m.div>
                   ))}
                 </AnimatePresence>
               ) : (
@@ -602,7 +602,7 @@ export function RemoteConnectionsPage({
               </li>
               <li aria-hidden="true" className="relative h-px w-6 overflow-hidden rounded-full bg-border">
                 {allowed ? (
-                  <motion.span
+                  <m.span
                     className="absolute inset-0 origin-left bg-foreground/75"
                     initial={false}
                     animate={{ scaleX: locationStep ? 1 : 0 }}

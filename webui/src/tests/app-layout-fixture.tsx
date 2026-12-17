@@ -14,7 +14,15 @@ import {
   consumeUrlBootstrapSecret, deriveWsUrl, fetchBootstrap,
   loadSavedSecret,
 } from "@/lib/bootstrap";
-import App from "@/App";
+import { preloadPairingCodePopup } from "@/components/pairing/ChannelPairing";
+import { preloadHostSwitcherViews } from "@/components/remote/LazyHostSwitcher";
+import { preloadRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnectionsPage";
+import { preloadHostCompatibilityDialog } from "@/components/remote/RemoteInstances";
+import { SettingsView } from "@/components/shell/useShellNavigation";
+import { LazyThreadShell } from "@/components/thread/lazy-thread-shell";
+import { preloadThreadShellSubtrees } from "@/components/thread/ThreadShell";
+import { preloadUpdateFlowDialog } from "@/providers/UpdateFlowProvider";
+import App, { MissionControlView, preloadAuthForm } from "@/App";
 
 (window as unknown as HappyWindow).happyDOM.settings.disableIframePageLoading = true;
 
@@ -480,6 +488,18 @@ export async function resetAppScenario(): Promise<void> {
 }
 
 beforeEach(async () => {
+  await Promise.all([
+    preloadPairingCodePopup(),
+    preloadHostSwitcherViews(),
+    preloadHostCompatibilityDialog(),
+    preloadRemoteConnectionsPage(),
+    preloadAuthForm(),
+    preloadUpdateFlowDialog(),
+    SettingsView.preload(),
+    MissionControlView.preload(),
+    LazyThreadShell.preload(),
+    preloadThreadShellSubtrees(),
+  ]);
   await resetAppScenario();
 });
 

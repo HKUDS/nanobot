@@ -5,6 +5,7 @@ import {
   channelLocaleNamespaces,
   channelLocaleResources,
 } from "@/channel-plugins/locale-registry";
+import { loadCommandPaletteLocale } from "./command-palette";
 
 import {
   applyDocumentLocale,
@@ -55,7 +56,7 @@ export async function loadLocaleResources(
   const loader = commonLoaders.get(locale);
   if (!loader) throw new Error(`No common locale loader registered for '${locale}'`);
 
-  const pending = Promise.all([loader(), channelLocaleResources(locale)])
+  const pending = Promise.all([loader(), channelLocaleResources(locale), loadCommandPaletteLocale(locale)])
     .then(([common, channels]) => {
       const resource: LocaleResource = { common: common.default, ...channels };
       resources[locale] = resource;

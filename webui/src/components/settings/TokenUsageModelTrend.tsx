@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
@@ -133,7 +133,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
                   isDimmed && "opacity-40",
                 )}
               >
-                <motion.span
+                <m.span
                   initial={motionAllowed ? { scaleY: 0, opacity: 0.4 } : false}
                   animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
                   transition={{
@@ -157,7 +157,7 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
                       style={{ height: `${value / column.total * 100}%` }}
                     />
                   ))}
-                </motion.span>
+                </m.span>
               </span>
             </TooltipTrigger>
             <TooltipContent className="w-[27rem] max-w-[90vw] select-none p-3">

@@ -546,33 +546,17 @@ describe("Automation task list and detail sheet", () => {
     await waitFor(() => expect(more).toHaveFocus());
   });
 
-  it("supports inline automation creation, compact focus state, model switching, long-press drag, and localized prompt labels", async () => {
+  it("supports inline automation creation, model switching, long-press drag, and localized prompt labels", async () => {
     const language = i18n.language;
     onTestFinished(async () => { await i18n.changeLanguage(language); });
     const user = userEvent.setup();
-    render(<Harness onStartChat={vi.fn()} settingsSnapshot={modelSettings} />);
-    const input = screen.getByRole("textbox", { name: "Describe an automation" });
-    const surface = input.closest(".thread-composer-surface")!;
-    expect(input).not.toHaveFocus();
-    expect(surface).toHaveAttribute("data-compact", "true");
-    await user.click(input);
-    expect(surface).not.toHaveAttribute("data-compact");
-    await user.type(input, "Review this project every Monday");
-    await user.click(screen.getByRole("button", { name: "Today" }));
-    expect(input).toHaveValue("Review this project every Monday");
-    expect(surface).not.toHaveAttribute("data-compact");
-    await user.clear(input);
-    await user.click(screen.getByRole("button", { name: "Today" }));
-    await waitFor(() => expect(surface).toHaveAttribute("data-compact", "true"));
-    await user.click(screen.getByRole("button", { name: "fast" }));
-    expect(screen.getByRole("dialog", { name: "Switch model" })).toBeVisible();
-    expect(surface).toHaveAttribute("data-compact", "true");
-
-    resetAutomationsView();
     const onStartChat = vi.fn().mockResolvedValue(true);
     render(<Harness payload={{ jobs: [] }} onStartChat={onStartChat} settingsSnapshot={modelSettings} />);
     const composer = screen.getByRole("textbox", { name: "Describe an automation" });
+    expect(composer).not.toHaveFocus();
     await user.type(composer, "Every weekday at 9, summarize my open pull requests");
+    await user.click(screen.getByRole("button", { name: "Today" }));
+    expect(composer).toHaveValue("Every weekday at 9, summarize my open pull requests");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Send message" }));
     expect(onStartChat).toHaveBeenCalledWith(

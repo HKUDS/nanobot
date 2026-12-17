@@ -2,7 +2,7 @@ import { Check, ChevronDown, Info, Trash2, TriangleAlert, type IconComponent } f
 import { Children, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -538,14 +538,14 @@ export function ToastProvider({ children, scopeKey }: { children: ReactNode; sco
     else if (reason === "expired") current.onExpire?.();
   }, [live]);
   const cards = [...live.values()].map((entry) => (
-    <motion.div
+    <m.div
       key={entry.id}
       layout="position"
       transition={MOTION_SPRINGS.smooth}
       className="max-w-full"
     >
       <TimedToast entry={entry} finish={finish} update={update} dismiss={dismiss} />
-    </motion.div>
+    </m.div>
   ));
   return <ToastContext.Provider value={show}>
     {scopeKey === undefined ? <>{children}<ToastViewport>{cards}</ToastViewport></>

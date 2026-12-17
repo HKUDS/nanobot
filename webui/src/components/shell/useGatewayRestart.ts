@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RESTART_ROUTE_KEY, RESTART_STARTED_KEY, rememberRestartRoute } from "@/shell-route";
 import type { useToast } from "@/components/ui/toast";
 import type { ChatSummary, SettingsPayload } from "@/lib/types";
-import { fetchSettings } from "@/lib/api";
+import { fetchSettings } from "@/lib/endpoints/settings";
 import type { TFunction } from "i18next";
 import type { NanobotClient } from "@/lib/nanobot-client";
 

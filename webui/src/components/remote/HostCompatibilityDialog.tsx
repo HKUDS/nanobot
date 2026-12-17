@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { Check, ChevronDown, CircleAlert, ExternalLink } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,7 @@ function CompatibilityDetailsDisclosure({ summary, text }: { summary: string; te
         <span>{summary}</span>
       </summary>
       {allowed ? (
-        <motion.div
+        <m.div
           initial={false}
           animate={open ? { height: "auto", opacity: 1, y: 0 } : { height: 0, opacity: 0, y: -4 }}
           transition={{ duration: 0.22, ease: MOTION_EASE }}
@@ -53,7 +53,7 @@ function CompatibilityDetailsDisclosure({ summary, text }: { summary: string; te
           className="overflow-hidden"
         >
           <p className="mt-2 text-pretty">{text}</p>
-        </motion.div>
+        </m.div>
       ) : (
         <p className="mt-2 text-pretty">{text}</p>
       )}

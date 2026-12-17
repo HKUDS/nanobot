@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
+import { cancelLayout, scheduleLayout } from "@/lib/layout-batch";
+
 // A mouse and a trackpad can both report pointerType="mouse". Measure the
 // browser's native gutter instead, isolated from the app's scrollbar CSS.
 function observeNativeGutter() {
@@ -23,6 +25,23 @@ function observeNativeGutter() {
 
 let users = 0;
 let stopObserving: () => void;
+
+// Only overflowing horizontal tracks depend on document direction. Watch it once.
+const horizontalTracks = new Set<() => void>();
+let directionChanges: MutationObserver | undefined;
+
+function watchDirection(measure: () => void, overflow: boolean) {
+  if (overflow) {
+    if (!directionChanges) {
+      directionChanges = new MutationObserver(() => horizontalTracks.forEach(update => update()));
+      directionChanges.observe(document.documentElement, { attributes: true, attributeFilter: ["dir"] });
+    }
+    horizontalTracks.add(measure);
+  } else if (horizontalTracks.delete(measure) && !horizontalTracks.size) {
+    directionChanges?.disconnect();
+    directionChanges = undefined;
+  }
+}
 
 interface ScrollbarProps {
   /** An external viewport fills the same positioned parent, e.g. a textarea. */
@@ -52,37 +71,66 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
     let hideTimer: number;
     let drag: number | null = null;
 
-    const position = () => {
-      const offset = travel * Math.min(1, Math.max(0, direction * node[scroll] / range));
-      thumb.style.transform = `translate${horizontal ? "X" : "Y"}(${direction * offset}px)`;
-    };
-    const measure = () => {
-      const visible = horizontal ? node.clientWidth : node.clientHeight;
-      // Shrink the track before reading scrollHeight. Otherwise its old height
-      // can keep a filtered list scrollable after the last few rows disappear.
-      if (inside) {
-        const style = getComputedStyle(node);
-        rail.style.insetInlineEnd = `-${style.paddingInlineEnd}`;
-        rail.style.height = `${visible - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 8}px`;
+    let resized = true, scrolled = false;
+    const read = () => {
+      const position = node[scroll];
+      const resizing = resized, scrolling = scrolled;
+      resized = scrolled = false;
+      let inset = "", length = 0, size = 0;
+      if (resizing) {
+        const visible = horizontal ? node.clientWidth : node.clientHeight;
+        const total = horizontal ? node.scrollWidth : node.scrollHeight;
+        range = total - visible;
+        const overflow = range > 1 && visible >= 32;
+        if (horizontal) watchDirection(measure, overflow);
+        if (!overflow) {
+          travel = 0;
+          return () => { if (!rail.hidden) rail.hidden = true; };
+        }
+        if (horizontal) {
+          const dir = node.style.direction || node.closest<HTMLElement>("[dir]")?.dir;
+          direction = (dir && dir !== "auto" ? dir : getComputedStyle(node).direction) === "rtl" ? -1 : 1;
+        }
+        if (inside) {
+          const style = getComputedStyle(node);
+          inset = `-${style.paddingInlineEnd}`;
+          length = visible - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0) - 8;
+        } else {
+          // A hidden track has no box. Use the same insets as the stylesheet on first paint.
+          const parent = rail.parentElement!;
+          const bottom = parseFloat(parent.style.getPropertyValue("--scrollbar-bottom")) || 0;
+          length = horizontal ? rail.clientWidth || (parent.clientWidth || visible) - 8
+            : rail.clientHeight || (parent.clientHeight || visible) - 8 - bottom;
+        }
+        const maximum = compact ? length * 0.6 : length - 4;
+        size = Math.max(0, Math.min(maximum, Math.max(28, length * visible / total)));
+        travel = Math.max(0, length - size);
       }
-      const total = horizontal ? node.scrollWidth : node.scrollHeight;
-      range = total - visible;
-      rail.hidden = range <= 1 || visible < 32;
-      if (rail.hidden) return;
-      if (horizontal) direction = getComputedStyle(node).direction === "rtl" ? -1 : 1;
-      const length = horizontal ? rail.clientWidth : rail.clientHeight;
-      const maximum = compact ? length * 0.6 : length - 4;
-      const size = Math.min(maximum, Math.max(28, length * visible / total));
-      travel = length - size;
-      thumb.style[dimension] = `${size}px`;
-      position();
+      if (!travel) return null;
+      const offset = travel * Math.min(1, Math.max(0, direction * position / range));
+      const transform = `translate${horizontal ? "X" : "Y"}(${direction * offset}px)`;
+      return () => {
+        if (resizing) {
+          if (inside) {
+            // A previously taller track can inflate scrollHeight until the next frame.
+            if (parseFloat(rail.style.height) > length) measure();
+            rail.style.insetInlineEnd = inset;
+            rail.style.height = `${length}px`;
+          }
+          if (rail.hidden) rail.hidden = false;
+          thumb.style[dimension] = `${size}px`;
+        }
+        if (thumb.style.transform !== transform) thumb.style.transform = transform;
+        if (scrolling) reveal();
+      };
     };
+    const measure = () => { resized = true; scheduleLayout(read); };
     const reveal = () => {
       rail.toggleAttribute("data-scrolling", true);
       clearTimeout(hideTimer);
       hideTimer = window.setTimeout(() => rail.removeAttribute("data-scrolling"), 900);
     };
-    const onScroll = () => { if (range > 1) { position(); reveal(); } };
+    const onScroll = () => { scrolled = true; scheduleLayout(read); };
     const coordinate = (event: PointerEvent) => horizontal ? event.clientX : event.clientY;
     rail.onpointerdown = event => {
       if (event.button !== 0 || event.pointerType === "touch" || !travel) return;
@@ -122,6 +170,7 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
       resize.observe(node);
       if (viewport) resize.observe(rail);
       for (const child of node.children) if (child !== rail.parentElement) resize.observe(child);
+      measure();
     };
     observe();
     // A table or a code block keeps one content element, even while streaming.
@@ -131,6 +180,8 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
     node.addEventListener("input", measure);
     return () => {
       if (--users === 0) stopObserving();
+      cancelLayout(read);
+      if (horizontal) watchDirection(measure, false);
       children?.disconnect();
       resize.disconnect();
       clearTimeout(hideTimer);

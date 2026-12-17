@@ -2,7 +2,7 @@ import { useEffect, useState, type ComponentPropsWithRef, type RefObject } from 
 import { useTranslation } from "react-i18next";
 import { flushSync } from "react-dom";
 import type { KeyboardEvent, MouseEventHandler } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { Search, X } from "@/icons";
 import { SearchInput } from "@/components/ui/input";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
@@ -25,7 +25,7 @@ export function IconSearchField({ inputRef, containerClassName, className, place
       {motionAllowed ? (
         <AnimatePresence initial={false}>
           {showClear ? (
-            <motion.button
+            <m.button
               key="clear"
               type="button"
               aria-label={clearName}
@@ -37,7 +37,7 @@ export function IconSearchField({ inputRef, containerClassName, className, place
               className={clearButtonClass}
             >
               <X aria-hidden className="h-3.5 w-3.5" />
-            </motion.button>
+            </m.button>
           ) : null}
         </AnimatePresence>
       ) : showClear ? (
@@ -117,7 +117,7 @@ export function DialogSearchRow({ inputRef, label, onClear, hasResults, placehol
     {motionAllowed ? (
       <AnimatePresence initial={false}>
         {hasValue ? (
-          <motion.span
+          <m.span
             key="clear"
             initial={{ opacity: 0, scale: 0.75 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -126,7 +126,7 @@ export function DialogSearchRow({ inputRef, label, onClear, hasResults, placehol
             className="inline-flex shrink-0"
           >
             <ClearSearch icon tabIndex={hasResults ? -1 : undefined} onClick={onClear} />
-          </motion.span>
+          </m.span>
         ) : null}
       </AnimatePresence>
     ) : hasValue ? (

@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useTranslation } from "react-i18next";
-import { channelPlatformLabel } from "@/channel-plugins/registry";
+import { channelPlatformLabel } from "@/channel-plugins/metadata";
 
 import {
   AutomationProtectedBadge,

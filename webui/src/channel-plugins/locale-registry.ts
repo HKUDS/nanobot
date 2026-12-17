@@ -1,57 +1,22 @@
+import { channels, localeLoaders } from "virtual:nanobot-channel-locale-manifest";
 import type { ChannelMessages } from "@/channel-plugins/i18n";
 import { channelNamespace } from "@/channel-plugins/i18n";
-import {
-  supportedLocales,
-  type SupportedLocale,
-} from "@/i18n/config";
+import type { SupportedLocale } from "@/i18n/config";
 
-type ChannelMessagesModule = {
-  default?: ChannelMessages;
-};
-
-type ChannelMessagesLoader = () => Promise<ChannelMessagesModule>;
-
-const modules = import.meta.glob<ChannelMessagesModule>(
-  "../../../nanobot/channels/*/webui/locales/*.json",
-);
-
-const loadersByChannel = new Map<
-  string,
-  Map<SupportedLocale, ChannelMessagesLoader>
->();
 const translationsByChannel = new Map<string, Map<SupportedLocale, ChannelMessages>>();
-const supportedLocaleCodes = new Set<string>(supportedLocales.map(({ code }) => code));
-
-for (const [modulePath, loader] of Object.entries(modules)) {
-  const match = modulePath.match(/nanobot\/channels\/([^/]+)\/webui\/locales\/([^/]+)\.json$/);
-  if (!match) {
-    throw new Error(`Cannot derive channel locale identity from '${modulePath}'`);
-  }
-  const [, channel, locale] = match;
-  if (!supportedLocaleCodes.has(locale)) {
-    throw new Error(`Channel '${channel}' has unsupported locale '${locale}'`);
-  }
-  const loaders = loadersByChannel.get(channel) ?? new Map();
-  if (loaders.has(locale as SupportedLocale)) {
-    throw new Error(`Channel '${channel}' registers locale '${locale}' more than once`);
-  }
-  loaders.set(locale as SupportedLocale, loader);
-  loadersByChannel.set(channel, loaders);
-}
+const loadedLocales = new Map<SupportedLocale, Promise<Record<string, ChannelMessages>>>();
 
 export function channelLocaleNamespaces(): string[] {
-  return [...loadersByChannel.keys()].map(channelNamespace);
+  return channels.map(channelNamespace);
 }
 
 export async function channelLocaleResources(
   locale: SupportedLocale,
 ): Promise<Record<string, ChannelMessages>> {
-  return Object.fromEntries(await Promise.all(
-    [...loadersByChannel.keys()].map(async (channel) => [
-      channelNamespace(channel),
-      await loadChannelLocale(channel, locale),
-    ]),
-  ));
+  const byChannel = await loadChannelLocaleBundle(locale);
+  return Object.fromEntries(
+    channels.map((channel) => [channelNamespace(channel), byChannel[channel]]),
+  );
 }
 
 export function channelLocaleMessages(
@@ -69,29 +34,39 @@ export function registeredChannelLocales(): ReadonlyMap<
   return translationsByChannel;
 }
 
-async function loadChannelLocale(
-  channel: string,
+async function loadChannelLocaleBundle(
   locale: SupportedLocale,
-): Promise<ChannelMessages> {
-  // Get-or-create the shared per-channel map synchronously so concurrent locale
-  // loads append to one Map instead of replacing each other's registration.
-  let translations = translationsByChannel.get(channel);
-  if (!translations) {
-    translations = new Map();
-    translationsByChannel.set(channel, translations);
-  }
-  const loaded = translations.get(locale);
-  if (loaded) return loaded;
+): Promise<Record<string, ChannelMessages>> {
+  const existing = loadedLocales.get(locale);
+  if (existing) return existing;
 
-  const loaders = loadersByChannel.get(channel);
-  const loader = loaders?.get(locale) ?? loaders?.get("en");
+  const loader = localeLoaders[locale] ?? localeLoaders.en;
   if (!loader) {
-    throw new Error(`Channel '${channel}' has no locale loader for '${locale}' or 'en'`);
+    throw new Error(`No channel locale bundle registered for '${locale}' or 'en'`);
   }
-  const messages = (await loader()).default;
-  if (!messages) {
-    throw new Error(`Channel '${channel}' locale '${locale}' has no default export`);
-  }
-  translations.set(locale, messages);
-  return messages;
+
+  const pending = loader()
+    .then(({ default: bundle }) => {
+      for (const channel of channels) {
+        const messages = bundle[channel];
+        if (!messages) {
+          throw new Error(`Channel '${channel}' locale '${locale}' has no messages`);
+        }
+        // Get-or-create the shared per-channel map synchronously so concurrent locale
+        // loads append to one Map instead of replacing each other's registration.
+        let translations = translationsByChannel.get(channel);
+        if (!translations) {
+          translations = new Map();
+          translationsByChannel.set(channel, translations);
+        }
+        translations.set(locale, messages);
+      }
+      return bundle;
+    })
+    .catch((error) => {
+      loadedLocales.delete(locale);
+      throw error;
+    });
+  loadedLocales.set(locale, pending);
+  return pending;
 }

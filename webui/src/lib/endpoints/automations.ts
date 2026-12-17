@@ -12,7 +12,7 @@ export async function fetchSessionAutomations(
   return request(`${base}/api/sessions/${encodeURIComponent(key)}/automations`, token);
 }
 
-export const fetchAutomations = readEndpoint<AutomationsPayload>("/api/webui/automations");
+export const fetchAutomations = /*#__PURE__*/ readEndpoint<AutomationsPayload>("/api/webui/automations");
 
 export async function fetchSessionAutomationCounts(token: string, signal: AbortSignal): Promise<ReadonlyMap<string, number>> {
   const { counts } = await request<{ counts: Record<string, number> }>(

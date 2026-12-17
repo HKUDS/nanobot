@@ -28,7 +28,7 @@ import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import { UpdateNotice } from "@/components/UpdateNotice";
 import { HostNavigationContext } from "@/components/remote/host-navigation";
-import { HostSwitcher, HostSwitcherMenuItem, HostSwitcherSheet } from "@/components/remote/HostSwitcher";
+import { LazyHostSwitcher, LazyHostSwitcherMenuItem, LazyHostSwitcherSheet } from "@/components/remote/LazyHostSwitcher";
 import { MutedHandleBadge, SessionStatusDot } from "@/components/session/SessionVisuals";
 import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
@@ -56,7 +56,7 @@ import {
 } from "@/lib/session-intelligence";
 import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
 import { sidebarShortcutAria, sidebarShortcutLabel } from "@/lib/sidebar-shortcuts";
-import type { UpdateMethod } from "@/lib/api";
+import type { UpdateMethod } from "@/lib/endpoints/updates";
 import { resolveParentSession } from "@/lib/subagent-tasks";
 import type { ChatSummary, SessionHandle } from "@/lib/types";
 import type { ShellView } from "@/shell-route";
@@ -997,7 +997,7 @@ export function WorkspaceTopBar({
             <UpdateNotice {...availableUpdate} onOpen={onOpenUpdates} collapsed placement="topbar" />
           ) : null}
 
-          <HostSwitcher
+          <LazyHostSwitcher
             collapsed
             menuSide="bottom"
             className="!min-h-0 !min-w-0 hidden h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.09] md:inline-flex [&_span[aria-hidden]]:ring-background [&_svg]:h-4 [&_svg]:w-4"
@@ -1170,7 +1170,7 @@ export function WorkspaceTopBar({
                   </kbd>
                 ) : null}
               </DropdownMenuItem>
-              <HostSwitcherMenuItem onOpenSheet={() => setHostSheetOpen(true)} />
+              <LazyHostSwitcherMenuItem onOpenSheet={() => setHostSheetOpen(true)} />
 
               <DropdownMenuSeparator />
 
@@ -1180,7 +1180,7 @@ export function WorkspaceTopBar({
               </DropdownMenuItem>
             </GlobalMenuContent>
           </DropdownMenu>
-          <HostSwitcherSheet open={hostSheetOpen} onOpenChange={setHostSheetOpen} />
+          <LazyHostSwitcherSheet open={hostSheetOpen} onOpenChange={setHostSheetOpen} />
         </div>
         </div>
       </div>
