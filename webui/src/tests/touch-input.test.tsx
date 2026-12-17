@@ -36,4 +36,42 @@ describe("touch form typography", () => {
     expect(compact).toHaveLength(4);
     expect(baseline).toBeGreaterThan(Math.max(...compact));
   });
+
+  it("emits coarse-pointer touch target expansions, unconditional glass-field focus rings, and custom-background accessibility overrides", async () => {
+    const css = await compiledGlobalCss('class="touch-target-hit icon-action glass-field segmented-control text-muted-foreground/60"');
+    const selectors: string[] = [];
+    let hasReducedTransparencyCustomBg = false;
+    let hasWebkitBackdrop = false;
+    let hasUnconditionalGlassFieldRing = false;
+
+    css.walkRules((rule) => {
+      selectors.push(rule.selector);
+      if (rule.selector === ".glass-field:focus-visible") {
+        const hasShadow = rule.nodes.some((node) => node.type === "decl" && node.prop === "box-shadow");
+        if (hasShadow) hasUnconditionalGlassFieldRing = true;
+      }
+      if (
+        rule.parent?.type === "atrule"
+        && rule.parent.name === "media"
+        && rule.parent.params.includes("prefers-reduced-transparency: reduce")
+        && rule.selector.includes("html[data-custom-background]")
+      ) {
+        hasReducedTransparencyCustomBg = true;
+      }
+      if (rule.selector.includes("html[data-custom-background]")) {
+        if (rule.nodes.some((node) => node.type === "decl" && node.prop === "-webkit-backdrop-filter")) {
+          hasWebkitBackdrop = true;
+        }
+      }
+    });
+
+    expect(selectors.some((s) => s.includes(".touch-target-hit::before"))).toBe(true);
+    expect(selectors.some((s) => s.includes(".icon-action:not(.thread-composer-round-action)::before"))).toBe(true);
+    expect(selectors.some((s) => s.includes('[role="tab"]::before'))).toBe(true);
+    expect(selectors.some((s) => s.includes(".settings-control > button.settings-hover::before"))).toBe(true);
+    expect(selectors.some((s) => s.includes(".segmented-control > button::before"))).toBe(true);
+    expect(hasUnconditionalGlassFieldRing).toBe(true);
+    expect(hasReducedTransparencyCustomBg).toBe(true);
+    expect(hasWebkitBackdrop).toBe(true);
+  });
 });

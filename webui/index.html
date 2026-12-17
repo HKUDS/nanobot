@@ -188,7 +188,12 @@
           if (!raw) return "en";
           if (copy[raw]) return raw;
           var lower = raw.toLowerCase();
-          if (lower === "zh" || lower.indexOf("zh-cn") === 0 || lower.indexOf("zh-sg") === 0) {
+          if (
+            lower === "zh" ||
+            lower.indexOf("zh-cn") === 0 ||
+            lower.indexOf("zh-sg") === 0 ||
+            lower.indexOf("zh-hans") === 0
+          ) {
             return "zh-CN";
           }
           if (
@@ -203,6 +208,7 @@
             return "pt-BR";
           }
           var base = lower.split("-")[0];
+          if (base === "iw") return "he";
           return copy[base] ? base : "en";
         }
 
@@ -216,6 +222,7 @@
           var locale = normalizeLocale(detected);
           var localized = copy[locale] || copy.en;
           document.documentElement.lang = locale;
+          document.documentElement.dir = locale === "he" ? "rtl" : "ltr";
           var description = document.querySelector('[data-i18n-meta=\"description\"]');
           if (description) description.setAttribute("content", localized.description);
           var boot = document.querySelector("[data-boot-copy]");

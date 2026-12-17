@@ -235,7 +235,7 @@ export function AssistantSelectionAction({
   if (!floating) return null;
   return createPortal(<>
     {floating.ink?.overlay}
-    <div className="fixed z-[80]" style={{
+    <div className="fixed z-40" style={{
       left: floating.left,
       top: floating.top,
       transform: floating.above ? "translate(-50%, -100%)" : "translateX(-50%)",
