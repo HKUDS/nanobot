@@ -19,6 +19,7 @@ from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import ModelPresetConfig
 from nanobot.providers.base import (
+    GenerationSettings,
     LLMProvider,
     LLMResponse,
     LLMUsage,
@@ -725,3 +726,73 @@ async def test_compaction_survives_stop_restore_and_sdk_ephemeral(transport, tmp
                 assert current is None
         finally:
             await bot.aclose()
+
+
+async def test_persistent_budget_survives_tool_and_native_compaction(transport, tmp_path, monkeypatch):
+    from nanobot.providers.oauth_catalog_cache import OAuthModelCatalogSnapshot
+    from nanobot.providers.openai_codex_provider import _parse_openai_codex_models
+
+    models = _parse_openai_codex_models({"models": [{
+        "slug": "gpt-5.6-sol", "supported_reasoning_levels": ["high", "persistent"],
+        "model_messages": {
+            "persistent_instructions": "Verify the result.",
+            "persistent_turn_budget": {
+                "instructions": "Use clock.curr_time.", "deadline_template": "Finish by {{ deadline }}.",
+                "budget_seconds": 3600, "refresh_interval_seconds": 1800,
+            },
+        },
+    }]})
+    monkeypatch.setattr(
+        "nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog",
+        lambda _: OAuthModelCatalogSnapshot(models, "remote", 0),
+    )
+    provider = OpenAICodexProvider()
+    provider.generation = GenerationSettings(reasoning_effort="persistent")
+    loop = make_agent_loop(
+        bus=MessageBus(), provider=provider, workspace=tmp_path,
+        model=provider.default_model, context_window_tokens=200_000,
+    )
+    bodies, behavior = transport
+    behavior["tool_call"] = ToolCallRequest("time-1", "clock", {})
+    try:
+        await loop.process_direct("Check the time", session_key="cli:budget")
+        first = bodies[0]
+        assert first["reasoning"]["effort"] == "disabled"
+        assert "Verify the result." in first["instructions"]
+        assert any(tool.get("name") == "clock" for tool in first["tools"])
+        _, compact, last, summary = bodies
+        assert compact["input"][-1].get("type") == "compaction_trigger"
+        assert "<persistent_mode>" not in compact["instructions"]
+        assert "<persistent_mode>" not in summary["instructions"]
+        assert first["instructions"] == last["instructions"]
+        assert "Finish by " in last["instructions"] and "{{ deadline }}" not in last["instructions"]
+        assert "clock.curr_time" not in last["instructions"]
+        outputs = [item["output"] for item in last["input"] if item.get("type") == "function_call_output"]
+        assert len(outputs) == 1 and "UTC" in outputs[0]
+        assert not loop.tools.has("clock")
+    finally:
+        await loop.aclose()
+
+
+async def test_turn_clock_wait_can_be_interrupted_without_consuming_input():
+    from nanobot.agent.tools.clock import ClockTool
+    from nanobot.agent.tools.tool_search import tool_view
+
+    pending = asyncio.Queue()
+    source = ToolRegistry()
+    clock = ClockTool(pending.empty)
+    tools = tool_view(source, extra=(clock,))
+    assert not source.has("clock")
+    assert not tools.excluding(frozenset({"clock"})).has("clock")
+    assert clock.validate_params({"sleep_seconds": -1})
+    assert clock.validate_params({"sleep_seconds": 3601})
+    wait = asyncio.create_task(tools.execute("clock", {"sleep_seconds": 600}))
+    await asyncio.sleep(0)
+    pending.put_nowait("change direction")
+    assert "Interrupted" in await asyncio.wait_for(wait, 3)
+    assert pending.get_nowait() == "change direction"
+    wait = asyncio.create_task(tools.execute("clock", {"sleep_seconds": 600}))
+    await asyncio.sleep(0)
+    wait.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await wait

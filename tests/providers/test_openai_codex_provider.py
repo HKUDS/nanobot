@@ -1402,3 +1402,84 @@ async def test_codex_native_compaction_terminal_survives_cancellation(monkeypatc
                 assert all(notice.reason == "provider_native" for notice in notices)
                 assert len({notice.compaction_id for notice in notices}) == 1
                 assert requests == (["compaction", "generation"] if cancel_during == "generation" else ["compaction"])
+
+
+@pytest.mark.asyncio
+async def test_persistent_time_is_turn_local_and_not_a_transcript_instruction(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from nanobot.providers import codex_persistent
+    from nanobot.providers.model_options import ModelOptions
+
+    _mock_codex_token(monkeypatch)
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(codex_persistent, "utc_now", lambda: now)
+    models = _parse_openai_codex_models({"models": [{
+        "slug": "test", "supported_reasoning_levels": ["high", "persistent"],
+        "model_messages": {
+            "persistent_instructions": "Ask via {{ async_message_tool }}.",
+            "persistent_turn_budget": {
+                "instructions": "Verify before finishing.", "deadline_template": "Until {{ deadline }}",
+                "budget_seconds": 120, "refresh_interval_seconds": 60,
+            },
+        },
+    }]})
+    monkeypatch.setattr(
+        "nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog",
+        lambda _: OAuthModelCatalogSnapshot(models, "remote", 0),
+    )
+    provider = OpenAICodexProvider(default_model="test")
+    bodies = []
+
+    async def capture(_url, _headers, body, **_kwargs):
+        bodies.append(body)
+        return provider_base.LLMResponse(content="done")
+
+    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", capture)
+    messages = [{"role": "system", "content": "Existing instructions"}, {"role": "user", "content": "hello"}]
+    clock = codex_persistent.TurnClock()
+
+    async def send(turn, effort="persistent"):
+        result = await provider.chat(messages, provider_context=provider_base.ProviderCallContext(
+            model_options=ModelOptions(effort), turn_clock=turn,
+        ))
+        assert result.content == "done"
+        return bodies[-1]
+
+    first = await send(clock)
+    assert first["instructions"].startswith("Existing instructions\n")
+    assert "Until 2026-01-01 00:02:00 UTC" in first["instructions"]
+    assert "{{" not in first["instructions"]
+    assert "<persistent_mode>" not in json.dumps(first["input"])
+    now += timedelta(seconds=59)
+    messages.append({"role": "user", "content": "additional constraint"})
+    followup = await send(clock)
+    assert first["instructions"] == followup["instructions"]
+    assert "00:00:59 UTC" in followup["input"][-1]["content"]
+    other = await send(codex_persistent.TurnClock())
+    assert "00:02:59 UTC" in other["instructions"]
+    now += timedelta(seconds=1)
+    renewed = await send(clock)
+    assert "00:03:00 UTC" in renewed["instructions"]
+    assert await send(clock) == renewed
+    for ordinary in (await send(clock, "high"), await send(None)):
+        assert ordinary["instructions"] == "Existing instructions"
+        assert "current_time_reminder" not in json.dumps(ordinary)
+    await provider.aclose()
+
+
+def test_codex_budget_fields_are_optional_and_cannot_renew_by_accident():
+    from datetime import timedelta
+
+    from nanobot.providers.codex_persistent import PersistentMode, TurnBudget, TurnClock
+
+    fields = {"instructions": "Verify", "deadline_template": "By {{ deadline }}", "budget_seconds": 30}
+    clock = TurnClock()
+    for refresh in (None, 0, -1, True, "15"):
+        budget = TurnBudget.parse({**fields, "refresh_interval_seconds": refresh})
+        assert budget is not None
+        assert clock.deadline(budget, clock.anchor + timedelta(seconds=45)) == clock.anchor + timedelta(seconds=30)
+    for seconds in (None, 0, True, -10, 2**32):
+        assert TurnBudget.parse({**fields, "budget_seconds": seconds}) is None
+    mode = PersistentMode.parse({"persistent_instructions": "", "persistent_turn_budget": {}})
+    assert mode.instructions == "" and mode.budget is None

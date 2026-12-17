@@ -35,6 +35,7 @@ from nanobot.agent.pending_inputs import PendingInputs
 from nanobot.agent.runner import AgentCheckpoint, AgentRunner, AgentRunResult, AgentRunSpec
 from nanobot.agent.session_inbox import SessionExecutionClosedError, SessionInbox, SessionInboxes
 from nanobot.agent.subagent import SUBAGENT_RUN_META, SubagentService
+from nanobot.agent.tools.clock import ClockTool
 from nanobot.agent.tools.context import (
     BACKGROUND_CHECK_META,
     RequestContext,
@@ -80,6 +81,7 @@ from nanobot.events import NO_EVENTS, AgentEvent, EventSink
 from nanobot.execution.files import exclude_file_paths
 from nanobot.llm_usage.context import source_from_request
 from nanobot.providers.base import LLMProvider, LLMUsage, ProviderConversationState
+from nanobot.providers.codex_persistent import TurnClock
 from nanobot.providers.factory import ProviderSnapshot
 from nanobot.providers.model_options import ModelOptions
 from nanobot.runtime_admission import RuntimeMaintenanceError
@@ -1130,7 +1132,17 @@ class AgentLoop:
             session_metadata=_prompt_scope_metadata(session.metadata) if session is not None else None,
         )
         include_memory = session is None or session.policy.persist
-        effective_tools = tool_view(self._session_tools(tools, session))
+        turn_clock = None
+        if (
+            (runtime.generation.reasoning_effort or "").strip().lower() == "persistent"
+            and runtime.provider.provider_name == "openai_codex"
+            and request_ctx.channel != "subagent" and not request_metadata.get(BACKGROUND_CHECK_META)
+        ):
+            turn_clock = TurnClock()
+        effective_tools = tool_view(
+            self._session_tools(tools, session),
+            extra=(ClockTool(pending_queue.empty if pending_queue is not None else None),) if turn_clock else (),
+        )
         has_cron = effective_tools.has("cron")
 
         workspace = effective_scope.project_path if request_context is None else request_ctx.workspace
@@ -1245,6 +1257,7 @@ class AgentLoop:
                     ) else None
                 ),
                 tools=effective_tools,
+                turn_clock=turn_clock,
                 runtime=runtime,
                 max_iterations=settings.max_tool_iterations,
                 max_tool_result_chars=settings.max_tool_result_chars,
