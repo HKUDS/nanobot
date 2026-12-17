@@ -309,9 +309,8 @@ function AutomationsSettingsInner({
                 "settings.automations.createPrompt",
                 "What would you like nanobot to automate?",
               )}
-              variant="thread"
+              autoFocus={false}
               expandable={false}
-              compactWhenIdle
               modelLabel={modelBadgeLabel}
               modelDetail={modelBadge.model}
               modelPreset={activeModelPreset}

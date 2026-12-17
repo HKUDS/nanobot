@@ -227,7 +227,7 @@ describe("ThreadComposer", () => {
       const { container } = render(
         <ComposerUsagePopover context={{ contextTokens: 500, contextWindowTokens: 1000 }} rounds={[]}>
           {(renderContextUsage) => <ThreadComposer
-            variant={variant} compactWhenIdle onSend={onSend} modelLabel="codex"
+            variant={variant} onSend={onSend} modelLabel="codex"
             workspaceScope={{ project_path: "/tmp/project", project_name: "project", access_mode: "full", restrict_to_workspace: false }}
             onWorkspaceScopeChange={onWorkspaceScopeChange} renderContextUsage={renderContextUsage}
           />}
@@ -239,7 +239,6 @@ describe("ThreadComposer", () => {
       const primary = container.querySelector(".thread-composer-footer-primary")!;
       const actions = container.querySelector(".thread-composer-footer-actions")!;
       expect(form, variant).toHaveAttribute("data-compact-controls", "true");
-      expect(container.querySelector(".thread-composer-surface"), variant).not.toHaveAttribute("data-compact");
       expect(primary, variant).toContainElement(access);
       expect(container.querySelector(".thread-composer-meta"), variant).toBeNull();
       expect(actions, variant).toContainElement(screen.getByTestId("composer-context-usage"));

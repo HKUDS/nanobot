@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { TFunction } from "i18next";
 
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { onFontsReady } from "@/lib/fonts-ready";
-import type { WorkspaceScopePayload } from "@/lib/types";
 
 const COMPACT_CONTROLS_WIDTH_PX = 512;
 const NARROW_USAGE_META_WIDTH_PX = 360;
@@ -138,38 +137,4 @@ export function useComposerDraftMeasurement(
     // The parent projects typography tokens in its layout effect; measure after it.
     measureDraft();
   }, [readingTextSize, customReadingTextSize, measureDraft]);
-}
-
-export function useComposerToolbarWidth(
-  formRef: RefObject<HTMLFormElement>,
-  { compactControls, compactWhenIdle, modelLabel, isRecording, workspaceScope, targetPaneControl }: {
-    compactControls: boolean;
-    compactWhenIdle: boolean;
-    modelLabel: string | null;
-    isRecording: boolean;
-    workspaceScope: WorkspaceScopePayload | null;
-    targetPaneControl: ReactNode;
-  },
-) {
-  useLayoutEffect(() => {
-    if (!compactWhenIdle || compactControls) return;
-    const form = formRef.current;
-    const primary = form?.querySelector<HTMLElement>(".thread-composer-footer-primary");
-    const actions = form?.querySelector<HTMLElement>(".thread-composer-footer-actions");
-    if (!form || !primary || !actions) return;
-    const controls = Array.from(primary.children).filter((child) => getComputedStyle(child).display !== "none");
-    // Reserve the real toolbar width, including translated model labels, while
-    // the footer slides beneath the input. Neither control is remounted.
-    const measure = () => {
-      const gap = parseFloat(getComputedStyle(primary).columnGap) || 0;
-      const width = controls.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
-        + Math.max(0, controls.length - 1) * gap + actions.getBoundingClientRect().width;
-      form.style.setProperty("--composer-compact-controls-width", `${width}px`);
-    };
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    controls.forEach((control) => observer?.observe(control));
-    observer?.observe(actions);
-    return () => observer?.disconnect();
-  }, [compactControls, compactWhenIdle, modelLabel, isRecording, workspaceScope, targetPaneControl]);
 }
