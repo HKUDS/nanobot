@@ -2110,7 +2110,8 @@
         "contextTitle": "Context",
         "cacheHitRate": "Cache hit rate",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Generation time"
+        "duration": "Generation time",
+        "resetZoom": "Reset zoom"
       },
       "queued": {
         "label": "Waiting to send",
@@ -2195,10 +2196,25 @@
       "pasteOutsideWorkspace": "Path is outside the current workspace; kept as plain text."
     },
     "scrollToBottom": "Scroll to bottom",
+    "returnToLive": "Return to live",
     "history": {
       "loading": "Loading earlier messages",
       "exhausted": "No earlier messages",
-      "retryLabel": "Loading failed. Retry"
+      "retryLabel": "Loading failed. Retry",
+      "loadingNewer": "Loading newer messages",
+      "jumping": "Jumping to message",
+      "loadFailed": "Could not load conversation history",
+      "errors": {
+        "changed": "History changed; select the message again",
+        "unavailable": "History is no longer available",
+        "cursorStalled": "History cursor did not advance",
+        "placeEvent": "Could not place earlier transcript event",
+        "missingCursor": "Earlier history did not include a page cursor",
+        "earlierCursorStalled": "Earlier history cursor did not advance",
+        "changedDuringLoad": "History changed during loading",
+        "bridgeMissing": "Could not bridge the missing history records",
+        "placeHistory": "Could not place earlier history"
+      }
     },
     "forkedFromHistory": "Forked from history",
     "promptNavigator": {
@@ -2207,7 +2223,8 @@
       "search": "Search messages",
       "noResults": "No matching messages",
       "jumpTo": "Jump to message: {{label}}",
-      "railAria": "My message navigation"
+      "railAria": "My message navigation",
+      "promptFallback": "Prompt {{index}}"
     }
   },
   "message": {

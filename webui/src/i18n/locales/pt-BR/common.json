@@ -2110,7 +2110,8 @@
         "contextTitle": "Contexto",
         "cacheHitRate": "Taxa de acertos de cache",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Tempo de geração"
+        "duration": "Tempo de geração",
+        "resetZoom": "Redefinir zoom"
       },
       "queued": {
         "label": "Aguardando envio",
@@ -2195,10 +2196,25 @@
       "pasteOutsideWorkspace": "O caminho está fora do diretório de trabalho atual; mantido como texto simples."
     },
     "scrollToBottom": "Rolar para o final",
+    "returnToLive": "Voltar ao vivo",
     "history": {
       "loading": "Carregando mensagens anteriores",
       "exhausted": "Não há mensagens anteriores",
-      "retryLabel": "Falha ao carregar. Tentar novamente"
+      "retryLabel": "Falha ao carregar. Tentar novamente",
+      "loadingNewer": "Carregando mensagens mais recentes",
+      "jumping": "Indo para a mensagem",
+      "loadFailed": "Não foi possível carregar o histórico da conversa",
+      "errors": {
+        "changed": "O histórico mudou; selecione a mensagem novamente",
+        "unavailable": "O histórico não está mais disponível",
+        "cursorStalled": "O cursor do histórico não avançou",
+        "placeEvent": "Não foi possível posicionar um evento anterior da transcrição",
+        "missingCursor": "O histórico anterior não incluiu um cursor de página",
+        "earlierCursorStalled": "O cursor do histórico anterior não avançou",
+        "changedDuringLoad": "O histórico mudou durante o carregamento",
+        "bridgeMissing": "Não foi possível conectar os registros de histórico ausentes",
+        "placeHistory": "Não foi possível posicionar o histórico anterior"
+      }
     },
     "forkedFromHistory": "Bifurcado a partir do histórico",
     "promptNavigator": {
@@ -2207,7 +2223,8 @@
       "search": "Buscar mensagens",
       "noResults": "Nenhuma mensagem correspondente",
       "jumpTo": "Ir à mensagem: {{label}}",
-      "railAria": "Navegação das minhas mensagens"
+      "railAria": "Navegação das minhas mensagens",
+      "promptFallback": "Mensagem {{index}}"
     }
   },
   "message": {

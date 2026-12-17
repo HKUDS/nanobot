@@ -2110,7 +2110,8 @@
         "contextTitle": "컨텍스트",
         "cacheHitRate": "캐시 적중률",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "생성 시간"
+        "duration": "생성 시간",
+        "resetZoom": "확대/축소 재설정"
       },
       "queued": {
         "label": "전송 대기 중",
@@ -2195,10 +2196,25 @@
       "pasteOutsideWorkspace": "경로가 현재 작업 디렉터리 밖에 있어 일반 텍스트로 유지했습니다."
     },
     "scrollToBottom": "맨 아래로 스크롤",
+    "returnToLive": "실시간 대화로 돌아가기",
     "history": {
       "loading": "이전 메시지를 불러오는 중",
       "exhausted": "이전 메시지가 없습니다",
-      "retryLabel": "불러오지 못했습니다. 다시 시도"
+      "retryLabel": "불러오지 못했습니다. 다시 시도",
+      "loadingNewer": "최신 메시지를 불러오는 중",
+      "jumping": "메시지로 이동하는 중",
+      "loadFailed": "대화 기록을 불러오지 못했습니다",
+      "errors": {
+        "changed": "기록이 변경되었습니다. 메시지를 다시 선택하세요",
+        "unavailable": "기록을 더 이상 사용할 수 없습니다",
+        "cursorStalled": "기록 커서가 진행되지 않았습니다",
+        "placeEvent": "이전 대화 기록 이벤트를 배치하지 못했습니다",
+        "missingCursor": "이전 기록에 페이지 커서가 포함되어 있지 않습니다",
+        "earlierCursorStalled": "이전 기록 커서가 진행되지 않았습니다",
+        "changedDuringLoad": "불러오는 중 기록이 변경되었습니다",
+        "bridgeMissing": "누락된 기록을 연결하지 못했습니다",
+        "placeHistory": "이전 기록을 배치하지 못했습니다"
+      }
     },
     "forkedFromHistory": "기록에서 분기됨",
     "promptNavigator": {
@@ -2207,7 +2223,8 @@
       "search": "메시지 검색",
       "noResults": "일치하는 메시지가 없습니다",
       "jumpTo": "메시지로 이동: {{label}}",
-      "railAria": "내 메시지 탐색"
+      "railAria": "내 메시지 탐색",
+      "promptFallback": "메시지 {{index}}"
     }
   },
   "message": {

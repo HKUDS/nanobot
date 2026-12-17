@@ -2110,7 +2110,8 @@
         "contextTitle": "上下文",
         "cacheHitRate": "缓存命中率",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "生成耗时"
+        "duration": "生成耗时",
+        "resetZoom": "重置缩放"
       },
       "queued": {
         "label": "等待发送",
@@ -2195,10 +2196,25 @@
       "pasteOutsideWorkspace": "路径不在当前工作目录内，保留为纯文本。"
     },
     "scrollToBottom": "滚动到底部",
+    "returnToLive": "回到实时对话",
     "history": {
       "loading": "正在加载更早的消息",
       "exhausted": "没有更早的消息",
-      "retryLabel": "加载失败，重试"
+      "retryLabel": "加载失败，重试",
+      "loadingNewer": "正在加载更新的消息",
+      "jumping": "正在跳转到消息",
+      "loadFailed": "无法加载会话历史",
+      "errors": {
+        "changed": "历史记录已变更，请重新选择该消息",
+        "unavailable": "历史记录已不可用",
+        "cursorStalled": "历史分页游标未前进",
+        "placeEvent": "无法定位更早的会话记录事件",
+        "missingCursor": "更早的历史记录缺少分页游标",
+        "earlierCursorStalled": "更早历史记录的分页游标未前进",
+        "changedDuringLoad": "加载期间历史记录已变更",
+        "bridgeMissing": "无法衔接缺失的历史记录",
+        "placeHistory": "无法定位更早的历史记录"
+      }
     },
     "forkedFromHistory": "从历史消息分叉",
     "promptNavigator": {
@@ -2207,7 +2223,8 @@
       "search": "搜索消息",
       "noResults": "没有匹配的消息",
       "jumpTo": "跳转到消息：{{label}}",
-      "railAria": "我的消息导航"
+      "railAria": "我的消息导航",
+      "promptFallback": "第 {{index}} 条消息"
     }
   },
   "message": {

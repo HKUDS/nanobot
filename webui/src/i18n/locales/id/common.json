@@ -2110,7 +2110,8 @@
         "contextTitle": "Konteks",
         "cacheHitRate": "Rasio cache hit",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Waktu pembuatan"
+        "duration": "Waktu pembuatan",
+        "resetZoom": "Atur ulang zoom"
       },
       "queued": {
         "label": "Menunggu dikirim",
@@ -2195,10 +2196,25 @@
       "pasteOutsideWorkspace": "Jalur berada di luar direktori kerja saat ini; dipertahankan sebagai teks biasa."
     },
     "scrollToBottom": "Gulir ke bawah",
+    "returnToLive": "Kembali ke siaran langsung",
     "history": {
       "loading": "Memuat pesan sebelumnya",
       "exhausted": "Tidak ada pesan sebelumnya",
-      "retryLabel": "Gagal memuat. Coba lagi"
+      "retryLabel": "Gagal memuat. Coba lagi",
+      "loadingNewer": "Memuat pesan lebih baru",
+      "jumping": "Menuju ke pesan",
+      "loadFailed": "Gagal memuat riwayat percakapan",
+      "errors": {
+        "changed": "Riwayat berubah; pilih pesan lagi",
+        "unavailable": "Riwayat tidak lagi tersedia",
+        "cursorStalled": "Kursor riwayat tidak maju",
+        "placeEvent": "Tidak dapat menempatkan peristiwa transkrip sebelumnya",
+        "missingCursor": "Riwayat sebelumnya tidak menyertakan kursor halaman",
+        "earlierCursorStalled": "Kursor riwayat sebelumnya tidak maju",
+        "changedDuringLoad": "Riwayat berubah saat memuat",
+        "bridgeMissing": "Tidak dapat menyambungkan catatan riwayat yang hilang",
+        "placeHistory": "Tidak dapat menempatkan riwayat sebelumnya"
+      }
     },
     "forkedFromHistory": "Cabang dari riwayat",
     "promptNavigator": {
@@ -2207,7 +2223,8 @@
       "search": "Cari pesan",
       "noResults": "Tidak ada pesan yang cocok",
       "jumpTo": "Ke pesan: {{label}}",
-      "railAria": "Navigasi pesan saya"
+      "railAria": "Navigasi pesan saya",
+      "promptFallback": "Pesan {{index}}"
     }
   },
   "message": {

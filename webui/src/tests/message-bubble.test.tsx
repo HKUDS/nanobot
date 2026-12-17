@@ -499,6 +499,15 @@ describe("MessageBubble", () => {
     expect(tooltip).toHaveTextContent("Message too large");
     expect(tooltip).toHaveTextContent("The server rejected your last message because it exceeded the size limit.");
     expect(screen.getByRole("alert")).toHaveClass("sr-only");
+
+    fireEvent.click(failedStatus);
+    const dialog = await screen.findByRole("dialog", { name: "Message too large" });
+    expect(dialog).toHaveTextContent("Message too large");
+    expect(dialog).toHaveTextContent("The server rejected your last message because it exceeded the size limit.");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Message too large" })).not.toBeInTheDocument());
   });
 
   it("highlights slash commands, shell prefixes, and skill references while leaving invalid tokens plain", () => {

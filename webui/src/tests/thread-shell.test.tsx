@@ -616,6 +616,9 @@ describe("ThreadShell", () => {
     const actions = await findSideActions("First question");
     fireEvent.click(within(actions).getByRole("button", { name: "Edit message" }));
     const editor = screen.getByRole("textbox", { name: "Edit message" });
+    const replaceWarning = screen.getByText("Replaces the conversation from here.");
+    expect(replaceWarning).toBeVisible();
+    expect(replaceWarning).not.toHaveClass("sr-only");
     fireEvent.change(editor, { target: { value: "   " } });
     expect(screen.getByRole("button", { name: "Resend" })).toBeDisabled();
     fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
@@ -1105,7 +1108,7 @@ describe("ThreadShell", () => {
       await screen.findByText("latest answer");
       fireEvent.keyDown(window, { key: "f", ctrlKey: true });
       const navDialog = await screen.findByRole("dialog");
-      fireEvent.click(within(navDialog).getByRole("button", { name: "Jump to message: Old question" }));
+      fireEvent.click(within(navDialog).getByRole("option", { name: "Jump to message: Old question" }));
       await screen.findByText("old answer");
       fireEvent.click(screen.getByRole("button", { name: /^Worked/ }));
       await waitFor(() => {
@@ -4963,6 +4966,136 @@ describe("ThreadShell", () => {
         await resetThreadSubtest();
       }
     }
+  });
+
+  it("keeps thread layout with an actionable retry toast on cold-start history load failure", async () => {
+    const client = makeClient();
+    let historyCalls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("websocket%3Acold-fail-chat/webui-thread")) {
+        historyCalls += 1;
+        if (historyCalls === 1) return new Response("Server unavailable", { status: 500 });
+        return httpJson(transcriptFromSimpleMessages([
+          { role: "user", content: "Restored question" },
+          { role: "assistant", content: "Restored answer" },
+        ]));
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+    render(wrap(client, <ThreadShell session={session("cold-fail-chat")} title="Cold fail chat" onToggleSidebar={() => {}} />));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load conversation history");
+    expect(screen.getByTestId("thread-composer-motion").closest("[data-layout]")).toHaveAttribute("data-layout", "thread");
+    expect(screen.queryByTestId("thread-welcome-layout")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Restored answer")).toBeInTheDocument();
+    expect(historyCalls).toBe(2);
+    expect(screen.queryByText("Could not load conversation history")).not.toBeInTheDocument();
+  });
+
+  it("shows the header PromptNavigator trigger on narrow desktop containers where PromptRail hides", async () => {
+    const observations: Array<{ target: Element; callback: ResizeObserverCallback }> = [];
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    vi.stubGlobal("ResizeObserver", class {
+      private callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) { this.callback = callback; }
+      observe(target: Element) { observations.push({ target, callback: this.callback }); }
+      unobserve(target: Element) {
+        for (let i = observations.length - 1; i >= 0; i -= 1) {
+          if (observations[i].callback === this.callback && observations[i].target === target) observations.splice(i, 1);
+        }
+      }
+      disconnect() {
+        for (let i = observations.length - 1; i >= 0; i -= 1) {
+          if (observations[i].callback === this.callback) observations.splice(i, 1);
+        }
+      }
+    });
+    const client = makeClient();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("websocket%3Anarrow-desktop-rail/webui-thread")) {
+        return httpJson(transcriptFromSimpleMessages([
+          { role: "user", content: "Prompt one" },
+          { role: "assistant", content: "Answer one" },
+        ]));
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+    try {
+      const { container } = render(wrap(
+        client,
+        <ThreadShell session={session("narrow-desktop-rail")} title="Narrow desktop" onToggleSidebar={() => {}} />,
+      ));
+      await screen.findByText("Answer one");
+      const conversation = container.querySelector<HTMLElement>(".thread-conversation")!;
+      const notifyWidth = (width: number) => {
+        const entry = { target: conversation, contentRect: { width, height: 800 } } as unknown as ResizeObserverEntry;
+        for (const item of observations) {
+          if (item.target === conversation) item.callback([entry], {} as ResizeObserver);
+        }
+      };
+
+      act(() => notifyWidth(1100));
+      expect(container.querySelector("[data-prompt-navigator-trigger]")).toBeNull();
+
+      act(() => notifyWidth(720));
+      expect(await screen.findByRole("button", { name: "Message navigation" })).toHaveAttribute("data-prompt-navigator-trigger");
+    } finally {
+      vi.stubGlobal("ResizeObserver", OriginalResizeObserver);
+    }
+  });
+
+  it("restores active SandboxNotice once recovery_state settles past awaiting_user", async () => {
+    const client = makeClient();
+    const openSettings = vi.fn();
+    const settings = modelSettings("test-model", "deepseek");
+    settings.advanced.exec_sandbox_status = {
+      state: "unavailable",
+      reason: "launcher_missing",
+      launcher: null,
+      revision: "gateway-launcher",
+      supported_backend: "bwrap",
+    };
+    render(wrap(
+      client,
+      <ThreadShell
+        session={session("sandbox-recovery")}
+        title="Sandbox recovery"
+        onToggleSidebar={() => {}}
+        settingsSnapshot={settings}
+        onOpenSandboxSettings={openSettings}
+      />,
+      undefined,
+      "tok",
+      ["webui.sandbox-settings.v1"],
+    ));
+    await screen.findByLabelText("Message input");
+    act(() => {
+      client._emitChat("sandbox-recovery", {
+        event: "user_message", chat_id: "sandbox-recovery", turn_id: "t1", starts_turn: true, text: "Run command",
+      });
+      client._emitChat("sandbox-recovery", {
+        event: "message", chat_id: "sandbox-recovery", text: "", turn_id: "t1", kind: "progress",
+        tool_events: [{ name: "exec", phase: "error", error_code: "sandbox_launcher_missing", call_id: "c1" }],
+      });
+    });
+    expect(await screen.findByRole("button", { name: "Configure bwrap path" })).toBeInTheDocument();
+
+    act(() => {
+      client._emitChat("sandbox-recovery", {
+        event: "recovery_state", chat_id: "sandbox-recovery", recovery_id: "rec-1", status: "awaiting_user",
+      });
+    });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Configure bwrap path" })).not.toBeInTheDocument());
+
+    act(() => {
+      client._emitChat("sandbox-recovery", {
+        event: "recovery_state", chat_id: "sandbox-recovery", recovery_id: "rec-1", status: "recovered",
+      });
+    });
+    expect(await screen.findByRole("button", { name: "Configure bwrap path" })).toBeInTheDocument();
   });
 
 });

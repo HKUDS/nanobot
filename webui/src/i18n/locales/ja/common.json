@@ -2110,7 +2110,8 @@
         "contextTitle": "コンテキスト",
         "cacheHitRate": "キャッシュヒット率",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "生成時間"
+        "duration": "生成時間",
+        "resetZoom": "ズームをリセット"
       },
       "queued": {
         "label": "送信待ち",
@@ -2195,10 +2196,25 @@
       "pasteOutsideWorkspace": "パスが現在の作業ディレクトリ外のため、プレーンテキストとして保持しました。"
     },
     "scrollToBottom": "一番下へスクロール",
+    "returnToLive": "最新表示に戻る",
     "history": {
       "loading": "以前のメッセージを読み込み中",
       "exhausted": "これより前のメッセージはありません",
-      "retryLabel": "読み込みに失敗しました。再試行"
+      "retryLabel": "読み込みに失敗しました。再試行",
+      "loadingNewer": "新しいメッセージを読み込み中",
+      "jumping": "メッセージへ移動中",
+      "loadFailed": "会話履歴を読み込めませんでした",
+      "errors": {
+        "changed": "履歴が変更されました。メッセージをもう一度選択してください",
+        "unavailable": "履歴は利用できなくなりました",
+        "cursorStalled": "履歴の読み込み位置が進みませんでした",
+        "placeEvent": "以前の会話イベントを配置できませんでした",
+        "missingCursor": "以前の履歴にページカーソルが含まれていませんでした",
+        "earlierCursorStalled": "以前の履歴カーソルが進みませんでした",
+        "changedDuringLoad": "読み込み中に履歴が変更されました",
+        "bridgeMissing": "不足している履歴レコードを補完できませんでした",
+        "placeHistory": "以前の履歴を配置できませんでした"
+      }
     },
     "forkedFromHistory": "履歴から分岐",
     "promptNavigator": {
@@ -2207,7 +2223,8 @@
       "search": "メッセージを検索",
       "noResults": "一致するメッセージはありません",
       "jumpTo": "メッセージへ移動：{{label}}",
-      "railAria": "自分のメッセージのナビゲーション"
+      "railAria": "自分のメッセージのナビゲーション",
+      "promptFallback": "メッセージ {{index}}"
     }
   },
   "message": {

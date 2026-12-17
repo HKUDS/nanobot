@@ -2110,7 +2110,8 @@
         "contextTitle": "上下文",
         "cacheHitRate": "快取命中率",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "生成耗時"
+        "duration": "生成耗時",
+        "resetZoom": "重設縮放"
       },
       "queued": {
         "label": "等待傳送",
@@ -2195,10 +2196,25 @@
       "pasteOutsideWorkspace": "路徑不在目前工作目錄內，已保留為純文字。"
     },
     "scrollToBottom": "捲動到底部",
+    "returnToLive": "回到即時對話",
     "history": {
       "loading": "正在載入更早的訊息",
       "exhausted": "沒有更早的訊息",
-      "retryLabel": "載入失敗，重試"
+      "retryLabel": "載入失敗，重試",
+      "loadingNewer": "正在載入更新的訊息",
+      "jumping": "正在跳轉至訊息",
+      "loadFailed": "無法載入對話歷史",
+      "errors": {
+        "changed": "歷史記錄已變更，請重新選擇該訊息",
+        "unavailable": "歷史記錄已不可用",
+        "cursorStalled": "歷史分頁游標未前進",
+        "placeEvent": "無法定位更早的對話記錄事件",
+        "missingCursor": "更早的歷史記錄缺少分頁游標",
+        "earlierCursorStalled": "更早歷史記錄的分頁游標未前進",
+        "changedDuringLoad": "載入期間歷史記錄已變更",
+        "bridgeMissing": "無法銜接缺失的歷史記錄",
+        "placeHistory": "無法定位更早的歷史記錄"
+      }
     },
     "forkedFromHistory": "從歷史訊息建立分支",
     "promptNavigator": {
@@ -2207,7 +2223,8 @@
       "search": "搜尋訊息",
       "noResults": "沒有匹配的訊息",
       "jumpTo": "跳轉到訊息：{{label}}",
-      "railAria": "我的訊息導航"
+      "railAria": "我的訊息導航",
+      "promptFallback": "第 {{index}} 則訊息"
     }
   },
   "message": {

@@ -2110,7 +2110,8 @@
         "contextTitle": "Contexte",
         "cacheHitRate": "Taux de réussite du cache",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Temps de génération"
+        "duration": "Temps de génération",
+        "resetZoom": "Réinitialiser le zoom"
       },
       "queued": {
         "label": "En attente d’envoi",
@@ -2195,10 +2196,25 @@
       "pasteOutsideWorkspace": "Le chemin se trouve hors du répertoire de travail actuel ; conservé en texte brut."
     },
     "scrollToBottom": "Faire défiler vers le bas",
+    "returnToLive": "Revenir au direct",
     "history": {
       "loading": "Chargement des messages précédents",
       "exhausted": "Aucun message plus ancien",
-      "retryLabel": "Échec du chargement. Réessayer"
+      "retryLabel": "Échec du chargement. Réessayer",
+      "loadingNewer": "Chargement des messages plus récents",
+      "jumping": "Accès au message",
+      "loadFailed": "Impossible de charger l'historique de la conversation",
+      "errors": {
+        "changed": "L'historique a changé ; sélectionnez à nouveau le message",
+        "unavailable": "L'historique n'est plus disponible",
+        "cursorStalled": "Le curseur d'historique n'a pas avancé",
+        "placeEvent": "Impossible de placer un événement antérieur de la transcription",
+        "missingCursor": "L'historique antérieur n'incluait pas de curseur de page",
+        "earlierCursorStalled": "Le curseur de l'historique antérieur n'a pas avancé",
+        "changedDuringLoad": "L'historique a changé pendant le chargement",
+        "bridgeMissing": "Impossible de raccorder les enregistrements d'historique manquants",
+        "placeHistory": "Impossible de placer l'historique antérieur"
+      }
     },
     "forkedFromHistory": "Bifurqué depuis l'historique",
     "promptNavigator": {
@@ -2207,7 +2223,8 @@
       "search": "Rechercher des messages",
       "noResults": "Aucun message correspondant",
       "jumpTo": "Aller au message : {{label}}",
-      "railAria": "Navigation de mes messages"
+      "railAria": "Navigation de mes messages",
+      "promptFallback": "Message {{index}}"
     }
   },
   "message": {

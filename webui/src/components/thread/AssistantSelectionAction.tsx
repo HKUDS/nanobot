@@ -96,11 +96,17 @@ export function AssistantSelectionAction({
 
   useEffect(() => {
     if (!onQuoteSelection) return;
+    let pointerDragging = false;
 
     const updateFromSelection = () => {
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+      if (pointerDragging) {
+        frameRef.current = null;
+        return;
+      }
       frameRef.current = requestAnimationFrame(() => {
         frameRef.current = null;
+        if (pointerDragging) return;
         const container = containerRef.current;
         const selection = window.getSelection();
         if (!container || !selection || selection.isCollapsed || selection.rangeCount === 0) {
@@ -144,16 +150,33 @@ export function AssistantSelectionAction({
 
     const listeners = new AbortController();
     const { signal } = listeners;
+    const dismiss = () => {
+      if (frameRef.current !== null) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+      setAction(null);
+    };
     document.addEventListener("selectionchange", updateFromSelection, { signal });
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") setAction(null);
+      if (event.key === "Escape") dismiss();
     }, { signal });
     if (!toolbar) {
-      const dismiss = () => setAction(null);
+      const onPointerEnd = () => {
+        if (!pointerDragging) return;
+        pointerDragging = false;
+        updateFromSelection();
+      };
       document.addEventListener("pointerdown", (event) => {
         if (event.target instanceof Element && actionRef.current?.contains(event.target)) return;
+        if (event.pointerType !== "touch" && event.button === 0) pointerDragging = true;
         dismiss();
       }, { capture: true, signal });
+      document.addEventListener("pointerup", onPointerEnd, { capture: true, signal });
+      document.addEventListener("pointercancel", onPointerEnd, { capture: true, signal });
+      window.addEventListener("pointerup", onPointerEnd, { capture: true, signal });
+      window.addEventListener("pointercancel", onPointerEnd, { capture: true, signal });
+      window.addEventListener("blur", () => { pointerDragging = false; }, { signal });
       document.addEventListener("scroll", dismiss, { capture: true, signal });
       window.addEventListener("resize", dismiss, { signal });
       window.visualViewport?.addEventListener("resize", dismiss, { signal });

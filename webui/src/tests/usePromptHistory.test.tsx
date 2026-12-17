@@ -10,6 +10,8 @@ import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/T
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
+import { userPromptAnchors } from "@/components/thread/promptNavigation";
+import { setAppLanguage } from "@/i18n";
 
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof api>(), fetchPromptIndex: vi.fn(), fetchWebuiThread: vi.fn() }));
 const index = Array.from({ length: 2000 }, (_, i) => ({
@@ -767,4 +769,27 @@ it("reuses the directory across streaming updates and merges legacy, transport, 
   byInput.rerender({ messages, version: 2 });
   await waitFor(() => expect(byInput.result.current.prompts.map((prompt) => prompt.id)).toEqual(["persisted-0", "persisted-1"]));
   expect(byInput.result.current.prompts.map((prompt) => prompt.answerPreview)).toEqual(["Original answer", "Session answer"]);
+});
+
+it("localizes history errors and empty prompt fallback labels in non-English locales", async () => {
+  try {
+    await act(async () => { await setAppLanguage("zh-CN"); });
+    vi.mocked(api.fetchPromptIndex).mockResolvedValueOnce({
+      prompts: [{ id: "blank-1", preview: "   ", answerPreview: "", createdAt: 1, cursor: "0", turnId: "turn-blank-1" }],
+      revision: "localized",
+    });
+    const { result } = renderHook(() => usePromptHistory("a", 1, []), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.prompts).toHaveLength(1));
+    expect(result.current.prompts[0].label).toBe("第 1 条消息");
+
+    vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce(null);
+    await act(async () => result.current.jump("blank-1"));
+    expect(result.current.error).toBe("历史记录已不可用");
+
+    const localAnchors = userPromptAnchors([{ id: "u-empty", role: "user", content: "", createdAt: 1 }]);
+    expect(localAnchors[0].label).toBe("第 1 条消息");
+    expect(localAnchors[0].preview).toBe("第 1 条消息");
+  } finally {
+    await act(async () => { await setAppLanguage("en"); });
+  }
 });

@@ -35,10 +35,45 @@ describe("Context inspector", () => {
     expect(screen.queryByText("About 100 tokens")).not.toBeInTheDocument();
     await user.click(node);
     expect(await screen.findByText("About 100 tokens")).toBeVisible();
+    expect(screen.getByText("/a.md")).toBeVisible();
     expect(open).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Open file" }));
     expect(open).toHaveBeenCalledWith("/a.md");
     expect(snapshots[1].graph.nodes[1].state).toBe("discovered");
+  });
+
+  it("exposes clickable/focusable token breakdown, graph zoom controls, and direct Tab flow into node details", async () => {
+    const open = vi.fn();
+    const user = userEvent.setup();
+    render(<ContextInspector context={null} rounds={[]} snapshots={snapshots} onOpenFile={open} />);
+
+    // Token breakdown opens on focus and click/tap (not hover-only) while keeping progressbar outside the button.
+    const meter = screen.getByRole("button", { name: "Open context usage" });
+    expect(screen.getByRole("progressbar").closest("button")).toBeNull();
+    act(() => meter.focus());
+    expect(screen.getByText("2k / 10k")).toBeVisible();
+    await user.click(meter);
+    const breakdownDialog = await screen.findByRole("dialog", { name: "Context usage" });
+    expect(breakdownDialog).toHaveTextContent("2k / 10k");
+    expect(breakdownDialog).toHaveTextContent("40%");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Context usage" })).not.toBeInTheDocument());
+
+    // Graph provides explicit zoom controls for touch/keyboard users.
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zoom out" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toBeInTheDocument();
+
+    // Pressing Tab from a selected node enters its popover action directly before moving to the next node.
+    const firstNode = await screen.findByRole("button", { name: "a.md" });
+    act(() => firstNode.focus());
+    await user.keyboard("{Enter}");
+    const openButton = await screen.findByRole("button", { name: "Open file" });
+    expect(screen.getByText("/a.md")).toBeVisible();
+    await user.tab();
+    expect(openButton).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(firstNode).toHaveFocus();
   });
 });
 
