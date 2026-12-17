@@ -3151,7 +3151,7 @@ describe("AgentActivityCluster", () => {
     expect(screen.getByTestId("file-edit-diff")).toBeInTheDocument();
   });
 
-  it("keeps +N file-read chip outside overflow-hidden, preserves popover on keyboard focus, expands clipped short commands, and makes CommitRowLine keyboard focusable", () => {
+  it("keeps +N file-read chip outside overflow-hidden, preserves popover on keyboard focus, expands clipped short commands, and makes CommitRowLine keyboard focusable", async () => {
     vi.useFakeTimers();
     try {
       const readPaths = [
@@ -3260,6 +3260,11 @@ describe("AgentActivityCluster", () => {
             onExpandedChange={() => {}}
           />,
         );
+        await act(async () => {
+          const nextFrame = new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()); });
+          vi.advanceTimersToNextFrame();
+          await nextFrame;
+        });
         expect(screen.getByTestId("trajectory-terminal-toggle")).toBeInTheDocument();
         fireEvent.click(document.querySelector<HTMLElement>("[data-trajectory-command]")!);
         expect(screen.getByTestId("trajectory-terminal-drawer")).toHaveTextContent(

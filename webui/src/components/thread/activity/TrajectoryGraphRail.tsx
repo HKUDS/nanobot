@@ -82,6 +82,10 @@ export function TrajectoryGraphRail({
 }: TrajectoryGraphRailProps) {
   const gradId = useId();
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  // Historical turns mount with active=false and render settled static paths without stroke animations.
+  const animateRef = useRef(active);
+  if (active) animateRef.current = true;
+  const shouldAnimate = !reducedMotion && animateRef.current;
   const committedRef = useRef<CommittedRailState>({
     ready: false,
     seenRowIds: new Set(),
@@ -116,16 +120,16 @@ export function TrajectoryGraphRail({
 
   const initialSweepMs = Math.min(520, Math.max(320, 280 + rows.length * 20));
   const initialDelayForRow = (idx: number) =>
-    reducedMotion ? 0 : Math.round((idx / Math.max(1, rows.length - 1)) * (initialSweepMs * 0.68));
+    !shouldAnimate ? 0 : Math.round((idx / Math.max(1, rows.length - 1)) * (initialSweepMs * 0.68));
 
   const forkDelayForLane = (lane: number, rowIdx: number) => {
-    if (reducedMotion) return 0;
+    if (!shouldAnimate) return 0;
     if (isInitialPaint) return initialDelayForRow(rowIdx) + Math.max(0, lane - 1) * 35;
     const rank = Math.max(0, newForkLanes.indexOf(lane));
     return (hasNewLane0 ? 45 : 0) + rank * 50;
   };
   const mergeDelayForLane = (lane: number) =>
-    reducedMotion || maxSettlingLane < 0 ? 0 : Math.max(0, maxSettlingLane - lane) * 55;
+    !shouldAnimate || maxSettlingLane < 0 ? 0 : Math.max(0, maxSettlingLane - lane) * 55;
 
   // Latch causal bloom delays per row.id so settled commits never re-animate.
   const nextNodeDelays = new Map<string, number>();
@@ -137,7 +141,7 @@ export function TrajectoryGraphRail({
       nextNodeDelays.set(row.id, latched);
       continue;
     }
-    if (reducedMotion || rowY[idx] === undefined) {
+    if (!shouldAnimate || rowY[idx] === undefined) {
       nextNodeDelays.set(row.id, 0);
       continue;
     }
@@ -206,9 +210,11 @@ export function TrajectoryGraphRail({
           <stop offset="88%" stopColor="var(--traj-trunk)" stopOpacity="1" />
           <stop offset="100%" stopColor="var(--traj-trunk)" stopOpacity={stopped ? "1" : hasBodyBelow ? "0.2" : "0.35"} />
         </linearGradient>
-        <filter id={`${gradId}-glow`} x="-60%" y="-20%" width="220%" height="140%">
-          <feGaussianBlur stdDeviation="1.6" />
-        </filter>
+        {shouldAnimate ? (
+          <filter id={`${gradId}-glow`} x="-60%" y="-20%" width="220%" height="140%">
+            <feGaussianBlur stdDeviation="1.6" />
+          </filter>
+        ) : null}
       </defs>
 
       {/* 1. Main Agent Context Trunk (Lane 0) — single continuous path with incremental frontier growth */}
@@ -218,7 +224,7 @@ export function TrajectoryGraphRail({
           growthKey={`trunk:${frontierKey}`}
           delayMs={0}
           durationMs={isInitialPaint ? initialSweepMs : undefined}
-          reducedMotion={reducedMotion}
+          animate={shouldAnimate}
           stroke={`url(#${gradId}-trunk)`}
           strokeWidth="1.5"
           strokeLinecap="round"
@@ -272,9 +278,9 @@ export function TrajectoryGraphRail({
               key={edge.id}
               d={syncPath}
               growthKey="sync"
-              delayMs={reducedMotion ? 0 : isInitialPaint ? initialDelayForRow(edge.fromRow) : 20}
+              delayMs={!shouldAnimate ? 0 : isInitialPaint ? initialDelayForRow(edge.fromRow) : 20}
               durationMs={340}
-              reducedMotion={reducedMotion}
+              animate={shouldAnimate}
               stroke={stroke}
               strokeOpacity={0.78}
               strokeWidth="1.5"
@@ -337,7 +343,7 @@ export function TrajectoryGraphRail({
                 growthKey={isSettledParallel ? "settled" : "fork"}
                 delayMs={delayMs}
                 durationMs={mergingNow ? 360 : 380}
-                reducedMotion={reducedMotion}
+                animate={shouldAnimate}
                 stroke={stroke}
                 strokeOpacity={baseStrokeOpacity}
                 strokeWidth="1.5"
@@ -420,7 +426,7 @@ export function TrajectoryGraphRail({
         const delayMs = mergingNow
           ? mergeDelayForLane(edge.lane)
           : extendingNow
-            ? (reducedMotion ? 0 : Math.min(96, edge.lane * 34))
+            ? (!shouldAnimate ? 0 : Math.min(96, edge.lane * 34))
             : forkDelayForLane(edge.lane, Math.max(0, edge.fromRow));
 
         return (
@@ -432,7 +438,7 @@ export function TrajectoryGraphRail({
                 delayMs={delayMs}
                 durationMs={mergingNow ? 380 : extendingNow ? undefined : 380}
                 clampStartFromEnd={mergingNow ? Math.hypot(xB - x0, mergeDy) * 1.12 : undefined}
-                reducedMotion={reducedMotion}
+                animate={shouldAnimate}
                 stroke={stroke}
                 strokeOpacity={!isMergedAsync && isLiveOpen ? 0.58 : baseStrokeOpacity}
                 strokeWidth="1.5"
@@ -500,6 +506,9 @@ export function TrajectoryGraphRail({
         const isError = row.status === "error";
         const delayMs = nextNodeDelays.get(row.id) ?? 0;
         const delay = `${delayMs}ms`;
+        const nodeGrowStyle = shouldAnimate
+          ? { animationDelay: delay }
+          : { animation: "none", animationDelay: "0ms" };
         const pulseDelay = `${delayMs + 170}ms`;
 
         if (row.kind === "file-edit") {
@@ -518,7 +527,7 @@ export function TrajectoryGraphRail({
                   style={{ animationDelay: pulseDelay }}
                 />
               ) : null}
-              <g className="trajectory-node-grow" style={{ animationDelay: delay }}>
+              <g className="trajectory-node-grow" style={nodeGrowStyle}>
                 <path
                   d={`M ${cx} ${cy - 4.1} L ${cx + 4.1} ${cy} L ${cx} ${cy + 4.1} L ${cx - 4.1} ${cy} Z`}
                   fill={fill}
@@ -532,7 +541,7 @@ export function TrajectoryGraphRail({
         if (row.kind === "command-merge" || row.kind === "subagent-merge" || row.kind === "subagent-send") {
           const color = isError ? "var(--traj-error)" : branchCssColor(row.mergeColor ?? row.branchColor);
           return (
-            <g key={row.id} data-trajectory-node={row.id} className="trajectory-node-grow" style={{ animationDelay: delay }}>
+            <g key={row.id} data-trajectory-node={row.id} className="trajectory-node-grow" style={nodeGrowStyle}>
               <circle
                 cx={cx}
                 cy={cy}
@@ -562,7 +571,7 @@ export function TrajectoryGraphRail({
                   style={{ animationDelay: pulseDelay }}
                 />
               ) : null}
-              <g className="trajectory-node-grow" style={{ animationDelay: delay }}>
+              <g className="trajectory-node-grow" style={nodeGrowStyle}>
                 <circle
                   cx={cx}
                   cy={cy}
@@ -600,7 +609,7 @@ export function TrajectoryGraphRail({
                   style={{ animationDelay: pulseDelay }}
                 />
               ) : null}
-              <g className="trajectory-node-grow" style={{ animationDelay: delay }}>
+              <g className="trajectory-node-grow" style={nodeGrowStyle}>
                 <circle cx={cx} cy={cy} r={r} fill={fill} className="trajectory-node-shape" />
               </g>
             </g>
@@ -630,7 +639,7 @@ export function TrajectoryGraphRail({
                 style={{ animationDelay: pulseDelay }}
               />
             ) : null}
-            <g className="trajectory-node-grow" style={{ animationDelay: delay }}>
+            <g className="trajectory-node-grow" style={nodeGrowStyle}>
               <circle cx={cx} cy={cy} r="3.3" fill={fill} className="trajectory-node-shape" />
             </g>
           </g>
@@ -640,13 +649,79 @@ export function TrajectoryGraphRail({
   );
 }
 
+function cubicBezierLength(
+  x0: number, y0: number,
+  x1: number, y1: number,
+  x2: number, y2: number,
+  x3: number, y3: number,
+): number {
+  const steps = 8;
+  let len = 0;
+  let px = x0;
+  let py = y0;
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps;
+    const mt = 1 - t;
+    const mt2 = mt * mt;
+    const t2 = t * t;
+    const x = mt2 * mt * x0 + 3 * mt2 * t * x1 + 3 * mt * t2 * x2 + t2 * t * x3;
+    const y = mt2 * mt * y0 + 3 * mt2 * t * y1 + 3 * mt * t2 * y2 + t2 * t * y3;
+    len += Math.hypot(x - px, y - py);
+    px = x;
+    py = y;
+  }
+  return len;
+}
+
+const SVG_CMD_RE = /([MLC])([^MLC]*)/g;
+const SVG_NUM_RE = /-?\d+(?:\.\d+)?/g;
+
+/** Pure-JS length estimator for M/L/C trajectory paths (avoids synchronous SVGPathElement.getTotalLength layout flushes). */
+export function estimateSvgPathLength(d: string): number {
+  let total = 0;
+  let cx = 0;
+  let cy = 0;
+  SVG_CMD_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = SVG_CMD_RE.exec(d)) !== null) {
+    const cmd = match[1];
+    const nums = match[2].match(SVG_NUM_RE);
+    if (!nums) continue;
+    if (cmd === "M" && nums.length >= 2) {
+      cx = Number(nums[0]);
+      cy = Number(nums[1]);
+    } else if (cmd === "L") {
+      for (let i = 0; i + 1 < nums.length; i += 2) {
+        const x = Number(nums[i]);
+        const y = Number(nums[i + 1]);
+        total += Math.hypot(x - cx, y - cy);
+        cx = x;
+        cy = y;
+      }
+    } else if (cmd === "C") {
+      for (let i = 0; i + 5 < nums.length; i += 6) {
+        const x1 = Number(nums[i]);
+        const y1 = Number(nums[i + 1]);
+        const x2 = Number(nums[i + 2]);
+        const y2 = Number(nums[i + 3]);
+        const x3 = Number(nums[i + 4]);
+        const y3 = Number(nums[i + 5]);
+        total += cubicBezierLength(cx, cy, x1, y1, x2, y2, x3, y3);
+        cx = x3;
+        cy = y3;
+      }
+    }
+  }
+  return total;
+}
+
 interface GrowingPathProps {
   d: string;
   growthKey: string;
   delayMs: number;
   durationMs?: number;
   clampStartFromEnd?: number;
-  reducedMotion: boolean;
+  animate: boolean;
   stroke: string;
   strokeOpacity?: number;
   strokeWidth?: string | number;
@@ -661,26 +736,31 @@ interface GrowingPathProps {
   edgeId?: string;
 }
 
-/** Single continuous SVG stroke with WAAPI incremental frontier drawing and phase-locked leading glow. */
+/** Single continuous SVG stroke with normalized pathLength="1" WAAPI frontier drawing (zero getTotalLength layout flushes). */
 function GrowingPath({
-  d, growthKey, delayMs, durationMs, clampStartFromEnd, reducedMotion,
+  d, growthKey, delayMs, durationMs, clampStartFromEnd, animate,
   stroke, strokeOpacity, strokeWidth = "1.5", strokeLinecap = "round", strokeLinejoin,
   className, cometColor, cometHighlight, cometOpacity = 0.85, glowFilterId, strokeKind, edgeId,
 }: GrowingPathProps) {
   const baseRef = useRef<SVGPathElement>(null);
   const bloomRef = useRef<SVGPathElement>(null);
   const coreRef = useRef<SVGPathElement>(null);
-  const prevRef = useRef<{ key: string; len: number; anim: Animation | null } | null>(null);
+  const prevRef = useRef<{ key: string; len: number; startOffset: number; anim: Animation | null } | null>(null);
 
   useLayoutEffect(() => {
+    if (!animate) {
+      prevRef.current?.anim?.cancel();
+      prevRef.current = null;
+      return;
+    }
     const el = baseRef.current;
-    if (!el || typeof el.getTotalLength !== "function") return;
-    const total = el.getTotalLength();
+    if (!el) return;
+    const total = estimateSvgPathLength(d);
     const prev = prevRef.current;
 
-    if (reducedMotion || total <= 0.5 || typeof el.animate !== "function") {
+    if (total <= 0.5 || typeof el.animate !== "function") {
       prev?.anim?.cancel();
-      prevRef.current = { key: growthKey, len: total, anim: null };
+      prevRef.current = { key: growthKey, len: total, startOffset: 0, anim: null };
       return;
     }
     if (prev?.key === growthKey) {
@@ -691,40 +771,52 @@ function GrowingPath({
     let from = 0;
     if (prev) {
       const running = prev.anim?.playState === "running";
-      const liveOffset = running ? parseFloat(getComputedStyle(el).strokeDashoffset || "0") : 0;
-      from = running && Number.isFinite(liveOffset) ? Math.max(0, prev.len - liveOffset) : prev.len;
+      let liveOffset = prev.startOffset;
+      if (running) {
+        const progress = prev.anim?.effect?.getComputedTiming?.().progress;
+        if (typeof progress === "number" && Number.isFinite(progress)) {
+          liveOffset = prev.startOffset * (1 - progress);
+        }
+      }
+      from = running ? Math.max(0, prev.len * (1 - liveOffset)) : prev.len;
       prev.anim?.cancel();
     }
     if (clampStartFromEnd !== undefined) from = Math.min(from, Math.max(0, total - clampStartFromEnd));
     from = Math.max(0, Math.min(from, total));
     const delta = total - from;
     if (delta <= 0.75) {
-      prevRef.current = { key: growthKey, len: total, anim: null };
+      prevRef.current = { key: growthKey, len: total, startOffset: 0, anim: null };
       return;
     }
 
+    const fromRatio = Math.max(0, Math.min(1, from / total));
+    const startOffset = 1 - fromRatio;
     const dur = durationMs ?? Math.round(Math.min(390, Math.max(260, 240 + delta * 1.3)));
-    const dash = `${total.toFixed(2)} ${(total + 8).toFixed(2)}`;
+    const dash = "1 2";
     const anim = el.animate(
-      [{ strokeDasharray: dash, strokeDashoffset: `${(total - from).toFixed(2)}px` }, { strokeDasharray: dash, strokeDashoffset: "0px" }],
+      [
+        { strokeDasharray: dash, strokeDashoffset: `${startOffset.toFixed(4)}` },
+        { strokeDasharray: dash, strokeDashoffset: "0" },
+      ],
       { duration: dur, delay: delayMs, easing: GROWTH_EASING, fill: "backwards" },
     );
-    prevRef.current = { key: growthKey, len: total, anim };
+    prevRef.current = { key: growthKey, len: total, startOffset, anim };
 
     if (delta >= 4 && cometColor) {
-      for (const [tip, tail, peak] of [
+      for (const [tip, tailPx, peak] of [
         [bloomRef.current, Math.min(30, Math.max(9, delta * 0.74)), cometOpacity * 0.58],
         [coreRef.current, Math.min(12, Math.max(4, delta * 0.34)), cometOpacity * 0.94],
       ] as const) {
         if (!tip || typeof tip.animate !== "function") continue;
         tip.getAnimations?.().forEach((a) => a.cancel());
-        const gap = total + tail + 8;
+        const tail = Math.min(1, tailPx / total);
+        const gap = 1 + tail + 0.1;
         const period = tail + gap;
-        const tipDash = `${tail.toFixed(2)} ${gap.toFixed(2)}`;
+        const tipDash = `${tail.toFixed(4)} ${gap.toFixed(4)}`;
         tip.animate(
           [
-            { strokeDasharray: tipDash, strokeDashoffset: `${(period + tail - from).toFixed(2)}px` },
-            { strokeDasharray: tipDash, strokeDashoffset: `${(period + tail - total).toFixed(2)}px` },
+            { strokeDasharray: tipDash, strokeDashoffset: `${(period + tail - fromRatio).toFixed(4)}` },
+            { strokeDasharray: tipDash, strokeDashoffset: `${(period + tail - 1).toFixed(4)}` },
           ],
           { duration: dur, delay: delayMs, easing: GROWTH_EASING, fill: "none" },
         );
@@ -734,10 +826,10 @@ function GrowingPath({
         );
       }
     }
-  }, [d, growthKey, delayMs, durationMs, clampStartFromEnd, reducedMotion, cometColor, cometOpacity]);
+  }, [d, growthKey, delayMs, durationMs, clampStartFromEnd, animate, cometColor, cometOpacity]);
 
-  return (
-    <g>
+  if (!animate) {
+    return (
       <path
         ref={baseRef}
         d={d}
@@ -750,10 +842,28 @@ function GrowingPath({
         data-trajectory-stroke={strokeKind}
         data-trajectory-edge-id={edgeId}
       />
-      {!reducedMotion && cometColor ? (
+    );
+  }
+
+  return (
+    <g>
+      <path
+        ref={baseRef}
+        d={d}
+        pathLength={1}
+        stroke={stroke}
+        strokeOpacity={strokeOpacity}
+        strokeWidth={strokeWidth}
+        strokeLinecap={strokeLinecap}
+        strokeLinejoin={strokeLinejoin}
+        className={className}
+        data-trajectory-stroke={strokeKind}
+        data-trajectory-edge-id={edgeId}
+      />
+      {cometColor ? (
         <>
-          <path ref={bloomRef} d={d} stroke={cometColor} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin={strokeLinejoin} filter={glowFilterId ? `url(#${glowFilterId})` : undefined} style={{ opacity: 0 }} />
-          <path ref={coreRef} d={d} stroke={cometHighlight ?? cometColor} strokeWidth="1.65" strokeLinecap="round" strokeLinejoin={strokeLinejoin} style={{ opacity: 0 }} />
+          <path ref={bloomRef} d={d} pathLength={1} stroke={cometColor} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin={strokeLinejoin} filter={glowFilterId ? `url(#${glowFilterId})` : undefined} style={{ opacity: 0 }} />
+          <path ref={coreRef} d={d} pathLength={1} stroke={cometHighlight ?? cometColor} strokeWidth="1.65" strokeLinecap="round" strokeLinejoin={strokeLinejoin} style={{ opacity: 0 }} />
         </>
       ) : null}
     </g>
