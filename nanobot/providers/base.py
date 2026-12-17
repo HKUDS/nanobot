@@ -318,6 +318,9 @@ class ProviderCallContext:
         default=None, repr=False, compare=False,
     )
 
+    # Optional compaction can defer generation only while the caller can retry it.
+    retry_available: bool = field(default=False, repr=False, compare=False)
+
     @property
     def accepted_compaction(self) -> NativeCompaction | None:
         initial = self.conversation_state
@@ -1601,10 +1604,6 @@ class LLMProvider(ABC):
         should_retry_guard: Callable[[], bool] | None = None,
         on_stream_recover: Callable[[], Awaitable[None]] | None = None,
     ) -> LLMResponse:
-        response = await call(**kw)
-        if response.finish_reason != "error":
-            return response
-
         attempt = 1
         delays = self._CHAT_RETRY_DELAYS
         if isinstance(retry_mode, RetryBudget):
@@ -1613,6 +1612,14 @@ class LLMProvider(ABC):
         max_attempts = None if persistent else len(delays) + 1
         last_error_key: str | None = None
         identical_error_count = 0
+
+        def _has_retry_budget(repeats: int) -> bool:
+            if max_attempts is None:
+                return repeats < self._PERSISTENT_IDENTICAL_ERROR_LIMIT
+            return attempt < max_attempts and (
+                not isinstance(retry_mode, RetryBudget) or retry_mode.remaining > 0
+            )
+
         async def _finish_retry_status(
             state: Literal["recovered", "cleared", "exhausted"],
             result: LLMResponse,
@@ -1625,7 +1632,18 @@ class LLMProvider(ABC):
                     error_kind=self.public_error_kind(result),
                 ))
 
+        context = kw.get("provider_context")
         while True:
+            if isinstance(context, ProviderCallContext) and context.conversation_state is not None:
+                kw["provider_context"] = replace(
+                    context, retry_available=_has_retry_budget(identical_error_count + 1),
+                )
+            response = await call(**kw)
+            if response.finish_reason != "error":
+                if attempt > 1:
+                    await _finish_retry_status("recovered", response)
+                return response
+
             if should_retry_guard is not None and not should_retry_guard():
                 is_timeout = (response.error_kind or "").lower() == "timeout"
                 if is_timeout:
@@ -1661,12 +1679,10 @@ class LLMProvider(ABC):
                 await _finish_retry_status("cleared", response)
                 return response
 
-            if (
-                persistent and identical_error_count >= self._PERSISTENT_IDENTICAL_ERROR_LIMIT
-                or not persistent and attempt > len(delays)
-                or isinstance(retry_mode, RetryBudget) and not retry_mode.take()
-            ):
+            if not _has_retry_budget(identical_error_count):
                 break
+            if isinstance(retry_mode, RetryBudget):
+                retry_mode.take()
 
             retry_after = self._extract_retry_after_from_response(response)
             base_delay = delays[min(attempt - 1, len(delays) - 1)]
@@ -1693,10 +1709,6 @@ class LLMProvider(ABC):
                 on_retry_status=on_retry_status,
             )
             attempt += 1
-            response = await call(**kw)
-            if response.finish_reason != "error":
-                await _finish_retry_status("recovered", response)
-                return response
 
         if persistent:
             logger.warning(
