@@ -536,7 +536,8 @@ describe("App layout", () => {
         forgetOptimisticChats: vi.fn(() => new Set<string>()),
       });
       render(<App />);
-      const main = await screen.findByRole("main");
+      await screen.findByTestId("workspace-top-bar");
+      const main = screen.getByRole("main");
       expect(main.querySelector('[data-startup-surface="overview"][aria-busy="true"]')).not.toBeNull();
     }
 
