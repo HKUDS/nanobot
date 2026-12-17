@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Collection
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from nanobot.utils.helpers import atomic_write_text
 
@@ -102,9 +102,10 @@ def prune_job_run_records(
             continue
         if not isinstance(data, dict):
             continue
-        if data.get("job_id") != job_id:
+        record = cast(dict[str, object], data)
+        if record.get("job_id") != job_id:
             continue
-        if data.get("run_id") in keep_id_set or data.get("status") == "queued":
+        if record.get("run_id") in keep_id_set or record.get("status") == "queued":
             continue
         verified.append((ts, mtime, path))
 

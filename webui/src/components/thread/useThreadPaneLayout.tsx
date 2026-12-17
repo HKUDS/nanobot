@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 interface ThreadPaneLayout {
@@ -14,16 +14,27 @@ export function useThreadPaneLayout({
 }: ThreadPaneLayout) {
   const [localComposerHost, setLocalComposerHost] = useState<HTMLDivElement | null>(null);
   const [composerMount] = useState(() => document.createElement("div"));
+  const detachedFocus = useRef<HTMLElement | null>(null);
+  const setInlineHost = useCallback((host: HTMLDivElement | null) => {
+    // Capture focus before React removes the loading viewport's inline host.
+    if (!host) {
+      const active = document.activeElement;
+      detachedFocus.current = active instanceof HTMLElement && composerMount.contains(active) ? active : null;
+    }
+    setLocalComposerHost(host);
+  }, [composerMount]);
   const inlineComposer = composerPortalTarget === undefined || (!multiplePanes && sidebarOpen && composerActive);
   const composerDestination = inlineComposer ? localComposerHost : composerPortalTarget;
   useLayoutEffect(() => {
     // The inline host ref arrives on the next render. Keep the focused input
     // attached until that destination is ready.
+    const previousFocus = detachedFocus.current;
+    detachedFocus.current = null;
     if (!composerDestination) { if (!inlineComposer) composerMount.remove(); return; }
     if (composerMount.parentElement === composerDestination) return;
     // Move the host, not the React subtree, to preserve the input and its draft.
-    const focused = document.activeElement instanceof HTMLElement && composerMount.contains(document.activeElement)
-      ? document.activeElement : null;
+    const active = document.activeElement === document.body ? previousFocus : document.activeElement;
+    const focused = active instanceof HTMLElement && composerMount.contains(active) ? active : null;
     const selection = document.getSelection();
     const range = focused && selection?.rangeCount && composerMount.contains(selection.getRangeAt(0).commonAncestorContainer)
       ? selection.getRangeAt(0).cloneRange() : null;
@@ -54,8 +65,8 @@ export function useThreadPaneLayout({
     return () => observer.disconnect();
   }, [alignSidebar, contextSidebarHost, sidebarOpen, inlineComposer, composerDestination, composerMount, composerSurface]);
   const inlineComposerHost = useMemo(
-    () => (inlineComposer ? <div ref={setLocalComposerHost} /> : null),
-    [inlineComposer],
+    () => (inlineComposer ? <div ref={setInlineHost} /> : null),
+    [inlineComposer, setInlineHost],
   );
   return { composerMount, inlineComposerHost, setComposerSurface, alignSidebar };
 }

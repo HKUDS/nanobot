@@ -631,11 +631,15 @@ function ThreadShellContent({
     return resolved ? { ...resolved, navigable: resolved.navigable && Boolean(onSelectSession) } : null;
   }, [onSelectSession, session, sessions]);
 
-  const useWelcomeViewport = !session
-    && !openingHistoryKey
-    && viewportMessages.length === 0
-    && !initialHistoryLoading
-    && !initialHistoryFailed;
+  // Fetch the viewport in parallel with history, but don't replace a live
+  // loading skeleton with a second copy when the code arrives first.
+  const waitingForHistory = initialHistoryLoading && viewportMessages.length === 0;
+  const [coldStart, setColdStart] = useState(waitingForHistory);
+  if (coldStart && !waitingForHistory) setColdStart(false);
+  useEffect(() => {
+    if (coldStart) void LazyThreadConversationViewport.preload().catch(() => {});
+  }, [coldStart]);
+  const useWelcomeViewport = coldStart || (!session && !openingHistoryKey && showHeroComposer);
 
   const toastViewport = (
     <ThreadToastViewport>
@@ -691,9 +695,9 @@ function ThreadShellContent({
   const welcomeViewport = (
     <WelcomeThreadViewport
       toastViewport={toastViewport}
-      emptyState={emptyState}
+      emptyState={viewportMessages.length ? <ThreadLoadingSkeleton /> : emptyState}
       composer={inlineComposerHost}
-      initialLoading={initialHistoryLoading}
+      initialLoading={!showHeroComposer}
       onComposerLayoutChange={alignSidebar}
     />
   );
