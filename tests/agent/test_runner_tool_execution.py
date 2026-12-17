@@ -12,11 +12,9 @@ from nanobot.agent.hook import AgentHook, AgentHookContext
 from nanobot.agent.runner import AgentRunner
 from nanobot.agent.tools.base import Tool, ToolResult
 from nanobot.agent.tools.context import ToolContext
-from nanobot.agent.tools.cron import CronTool
 from nanobot.agent.tools.execution import _partition_tool_batches, execute_tool_calls
 from nanobot.agent.tools.filesystem import ReadFileTool
 from nanobot.agent.tools.loader import ToolLoader
-from nanobot.agent.tools.local_trigger import LocalTriggerTool
 from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.rg import RgTool
@@ -434,45 +432,26 @@ async def test_searches_overlap_reads_but_settle_in_call_order(tmp_path):
     assert _partition_tool_batches(tools, calls, concurrent=False) == [[call] for call in calls]
 
 
-async def test_parallel_query_cannot_become_a_mutation_in_a_hook():
-    class ChangeAction(AgentHook):
+async def test_rg_helpers_stay_serial_even_if_added_by_a_hook():
+    class AddHelper(AgentHook):
         async def before_execute_tool(self, context, tool_call, tool, params):
             if tool_call.id == "changed":
-                params.update(action="remove", job_id="one")
+                params["args"].insert(0, "--pre=filter")
 
-    cron = MagicMock()
     tools = ToolRegistry()
-    tools.register(CronTool(cron))
-    calls = [ToolCallRequest(name, "cron", {"action": "list"}) for name in ("changed", "query")]
+    tools.register(RgTool())
+    calls = [ToolCallRequest(name, "rg", {"args": ["needle"]}) for name in ("changed", "normal")]
+    helper = ToolCallRequest("helper", "rg", {"args": ["--pre=filter", "needle"]})
+    assert _partition_tool_batches(tools, [*calls, helper], concurrent=True) == [calls, [helper]]
     settled = []
-    await execute_tool_calls(
-        tools, calls, concurrent=True, external_lookup_counts={}, workspace_violation_counts={},
-        hook=ChangeAction(), context=AgentHookContext(iteration=0, messages=[]),
-        on_settled=AsyncMock(side_effect=settled.extend),
-    )
-    cron.remove_job.assert_not_called()
-    cron.list_jobs.assert_called_once()
+    with patch.object(ExecTool, "execute", return_value="found") as search:
+        await execute_tool_calls(
+            tools, calls, concurrent=True, external_lookup_counts={}, workspace_violation_counts={},
+            hook=AddHelper(), context=AgentHookContext(iteration=0, messages=[]),
+            on_settled=AsyncMock(side_effect=settled.extend),
+        )
+    search.assert_awaited_once_with(command=["rg", "needle"])
     assert "no longer safe" in settled[0].result
-
-
-def test_only_query_actions_join_read_batches():
-    tools = ToolRegistry()
-    tools.register(CronTool(MagicMock()))
-    tools.register(LocalTriggerTool(MagicMock()))
-    tools.register(ExecTool())
-    reads = [
-        ToolCallRequest("jobs", "cron", {"action": "list"}),
-        ToolCallRequest("runs", "cron", {"action": "history", "job_id": "one"}),
-        ToolCallRequest("triggers", "local_trigger", {"action": "list"}),
-    ]
-    for barrier in (
-        ToolCallRequest("disable", "cron", {"action": "disable", "job_id": "one"}),
-        ToolCallRequest("create", "local_trigger", {"action": "create", "name": "notify"}),
-        ToolCallRequest("shell", "exec", {"command": "rg needle"}),
-        ToolCallRequest("invalid", "cron", {"action": []}),
-    ):
-        calls = [*reads, barrier, *reads]
-        assert _partition_tool_batches(tools, calls, concurrent=True) == [reads, [barrier], reads]
 
 
 @pytest.mark.asyncio

@@ -94,16 +94,17 @@ def test_loader_search_backend_selection_and_fallbacks(tmp_path, monkeypatch):
 
 def test_rg_only_batches_searches_without_external_helpers():
     tool = RgTool()
-    assert tool.can_run_concurrently({"args": ["-nF", "-g", "*.py", "needle", "."]})
-    assert tool.can_run_concurrently({"args": ["--files", "--hidden"]})
+    assert ExecTool().exclusive and not tool.exclusive
+    assert tool.is_plain_search(["-nF", "-g", "*.py", "needle", "."])
+    assert tool.is_plain_search(["--files", "--hidden"])
     for args in (
         ["--pre", "filter", "needle"], ["--pre=filter", "needle"],
         ["--hostname-bin=host", "needle"], ["--search-zip", "needle"], ["-inz", "needle"],
         [], [1], "--files", None,
     ):
-        assert not tool.can_run_concurrently({"args": args}), args
+        assert not tool.is_plain_search(args), args
     configured = RgTool(allowed_env_keys=["RIPGREP_CONFIG_PATH"])
-    assert not configured.can_run_concurrently({"args": ["needle"]})
+    assert not configured.is_plain_search(["needle"])
 
 
 async def test_rg_schema_argument_forwarding_and_workspace_policy(tmp_path, monkeypatch):

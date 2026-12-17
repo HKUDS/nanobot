@@ -1,12 +1,10 @@
 # pyright: reportPrivateUsage=false, reportUnusedFunction=false
 
-import asyncio
 import codecs
 import hashlib
 import mimetypes
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -225,12 +223,6 @@ def _decode_error_message(error: UnicodeDecodeError, offset: int) -> str:
     return f"'{error.encoding}' codec can't decode {where}: {error.reason}"
 
 
-@dataclass(frozen=True, slots=True)
-class _TextRead:
-    content: str
-    content_hash: str
-
-
 @tool_parameters(
     tool_parameters_schema(
         path=StringSchema("The file path to read"),
@@ -293,7 +285,7 @@ class ReadFileTool(_FsTool):
                 return ToolResult.error("Error reading file: Unknown path")
 
             try:
-                source = await asyncio.to_thread(self._files.read_file, path)
+                source = self._files.read_file(path)
             except FileNotFoundError:
                 return ToolResult.error(f"Error: File not found: {path}")
             fp = source.path
@@ -301,37 +293,16 @@ class ReadFileTool(_FsTool):
                 return self._file_too_large(source.size)
 
             if fp.suffix.lower() == ".pdf":
-                return await asyncio.to_thread(self._read_pdf, source, pages)
+                return self._read_pdf(source, pages)
 
             if fp.suffix.lower() in {".docx", ".xlsx", ".pptx"}:
-                return await asyncio.to_thread(self._read_office_doc, source, offset, limit)
+                return self._read_office_doc(source, offset, limit)
 
-            # Keep session receipts on the event loop. A cancelled worker cannot publish a read.
-            previous = None if force else self._file_states.visible_read_hash(fp, offset=offset, limit=limit)
-            result = await asyncio.to_thread(self._read_content, source, path, offset, limit, previous)
-            if isinstance(result, _TextRead):
-                self._file_states.record_read(
-                    fp, offset=max(1, offset), limit=limit,
-                    content_hash=result.content_hash, result=result.content,
-                )
-                return result.content
-            return result
-        except NotRegularFileError:
-            return ToolResult.error(f"Error: Not a file: {path}")
-        except PermissionError as e:
-            return ToolResult.error(f"Error: {e}")
-        except Exception as e:
-            return ToolResult.error(f"Error reading file: {e}")
-
-    def _read_content(
-        self, source: ReadableFile, path: str, offset: int, limit: int | None, previous_hash: str | None,
-    ) -> str | _TextRead | list[dict[str, Any]]:
-        fp = source.path
-        try:
             with source.open() as (stream, opened_size):
                 if opened_size > self._MAX_FILE_SIZE_BYTES:
                     return self._file_too_large(opened_size)
 
+                check_previous = not force
                 while True:
                     first = stream.read(min(max(16, self._READ_CHUNK_SIZE), self._MAX_FILE_SIZE_BYTES + 1))
                     if not first:
@@ -359,6 +330,10 @@ class ReadFileTool(_FsTool):
                         del chunks
                         return build_image_content_blocks(raw, mime, str(fp), f"(Image file: {path})")
 
+                    previous_hash = (
+                        self._file_states.visible_read_hash(fp, offset=offset, limit=limit)
+                        if check_previous else None
+                    )
                     if previous_hash is None:
                         return self._read_text(stream, first, fp, path, mime, offset, limit)
                     digest = hashlib.sha256(first)
@@ -375,9 +350,13 @@ class ReadFileTool(_FsTool):
                     # Re-detect the file after rewinding: it may have changed
                     # type while the previous receipt was being checked.
                     stream.seek(0)
-                    previous_hash = None
-        except FileNotFoundError:
-            return ToolResult.error(f"Error: File not found: {path}")
+                    check_previous = False
+        except NotRegularFileError:
+            return ToolResult.error(f"Error: Not a file: {path}")
+        except PermissionError as e:
+            return ToolResult.error(f"Error: {e}")
+        except Exception as e:
+            return ToolResult.error(f"Error reading file: {e}")
 
     def _file_too_large(self, size: int) -> str:
         size_mib = size / (1024 * 1024)
@@ -389,7 +368,7 @@ class ReadFileTool(_FsTool):
     def _read_text(
         self, stream: BinaryIO, first: bytes, fp: Path, path: str, mime: str | None,
         offset: int, limit: int | None,
-    ) -> str | _TextRead:
+    ) -> str:
         from nanobot.utils.document import _is_text_extension
 
         bom_length = 0
@@ -482,7 +461,10 @@ class ReadFileTool(_FsTool):
             result += f"\n\n(Showing lines {offset}-{end} of {total}. Use offset={end + 1} to continue.)"
         else:
             result += f"\n\n(End of file — {total} lines total)"
-        return _TextRead(result, content_hash)
+        self._file_states.record_read(
+            fp, offset=offset, limit=limit, content_hash=content_hash, result=result,
+        )
+        return result
 
     def _read_pdf(self, source: ReadableFile, pages: str | None) -> str:
         from nanobot.utils.document import PdfPageRangeError
@@ -679,8 +661,8 @@ class ListDirTool(_FsTool):
                 raise ValueError("Unknown path")
             cap = max_entries or self._DEFAULT_MAX
             try:
-                listing = await asyncio.to_thread(
-                    self._files.list_directory, path, recursive=recursive, ignored=self._IGNORE_DIRS, limit=cap,
+                listing = self._files.list_directory(
+                    path, recursive=recursive, ignored=self._IGNORE_DIRS, limit=cap,
                 )
             except FileNotFoundError:
                 return ToolResult.error(f"Error: Directory not found: {path}")

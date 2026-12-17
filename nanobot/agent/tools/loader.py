@@ -168,9 +168,6 @@ class _LegacyErrorPrefixTool(Tool):
     def concurrency_safe(self) -> bool:
         return self._wrapped.concurrency_safe
 
-    def can_run_concurrently(self, params: dict[str, Any]) -> bool:
-        return self._wrapped.can_run_concurrently(params)
-
     @property
     def config_key(self) -> str:
         return getattr(self._wrapped, "config_key", "")

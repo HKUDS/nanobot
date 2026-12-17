@@ -123,14 +123,6 @@ class ToolRegistry:
 
         return self._cached_definitions
 
-    def can_run_concurrently(self, name: str, params: Any) -> bool:
-        """Use the same argument shape as prepare_call without binding context or validating twice."""
-        tool = self.get(name)
-        if tool is None:
-            return False
-        params = self._coerce_params(tool, params)
-        return isinstance(params, dict) and tool.can_run_concurrently(cast(dict[str, Any], params))
-
     def prepare_call(
         self,
         name: str,
@@ -152,7 +144,7 @@ class ToolRegistry:
         if isinstance(tool, ContextAware) and (ctx := current_request_context()) is not None:
             tool.set_context(ctx)
 
-        params = self._coerce_params(tool, params)
+        params = self.coerce_params(tool, params)
         if not isinstance(params, dict):
             return tool, params, (
                 ToolResult.error(
@@ -192,7 +184,7 @@ class ToolRegistry:
         return parsed
 
     @classmethod
-    def _coerce_params(cls, tool: Tool, params: Any) -> Any:
+    def coerce_params(cls, tool: Tool, params: Any) -> Any:
         params = cls._coerce_argument_value(params)
         return cls._unwrap_arguments_payload(tool, params)
 

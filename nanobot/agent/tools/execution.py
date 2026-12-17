@@ -9,10 +9,11 @@ from typing import Any, cast
 from loguru import logger
 
 from nanobot.agent.hook import AgentHook, AgentHookContext
-from nanobot.agent.tools.base import ToolResult
+from nanobot.agent.tools.base import Tool, ToolResult
 from nanobot.agent.tools.context import tool_log_content_allowed
 from nanobot.agent.tools.file_state import file_read_context
 from nanobot.agent.tools.registry import ToolRegistry, is_tool_error_result, with_tool_error_hint
+from nanobot.agent.tools.rg import RgTool
 from nanobot.agent.tools.tool_search import discovery_target
 from nanobot.providers.base import ToolCallRequest
 from nanobot.utils.runtime import (
@@ -208,7 +209,7 @@ async def _execute_tool_call_inner(
             current, _ = discovery_target(run_tools, wire_call)
             if current is not tools or (binding is not None and tools.get(tool_call.name) is not binding):
                 result = ToolResult.error("Tool availability changed before execution. Check the available tools again.")
-            elif parallel and tool is not None and not tool.can_run_concurrently(params):
+            elif parallel and tool is not None and not _can_batch(tool, params):
                 # Hooks can change arguments, and a reconnect can replace a tool after batching.
                 result = ToolResult.error("Tool call is no longer safe to run in parallel. Retry it separately.")
             elif tool is not None:
@@ -332,6 +333,15 @@ def _event_detail(prefix: str, text: str, limit: int = 160) -> str:
     return (prefix + text.replace("\n", " ").strip())[:limit]
 
 
+def _can_batch(tool: Tool | None, params: Any) -> bool:
+    if isinstance(tool, RgTool):
+        params = ToolRegistry.coerce_params(tool, params)
+        if tool.exclusive or not isinstance(params, dict):
+            return False
+        return tool.is_plain_search(cast(dict[str, Any], params).get("args"))
+    return bool(tool and tool.concurrency_safe)
+
+
 def _partition_tool_batches(
     tools: ToolRegistry,
     tool_calls: list[ToolCallRequest],
@@ -345,7 +355,8 @@ def _partition_tool_batches(
     current: list[ToolCallRequest] = []
     for tool_call in tool_calls:
         effective_tools, effective_call = discovery_target(tools, tool_call)
-        if effective_tools.can_run_concurrently(effective_call.name, effective_call.arguments):
+        tool = effective_tools.get(effective_call.name)
+        if _can_batch(tool, effective_call.arguments):
             current.append(tool_call)
             continue
         if current:

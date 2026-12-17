@@ -33,8 +33,12 @@ class RgTool(ExecTool):
             "Accepts native rg arguments as an array of strings."
         )
 
-    def can_run_concurrently(self, params: dict[str, Any]) -> bool:
-        args = params.get("args")
+    @property
+    def exclusive(self) -> bool:
+        # Unlike arbitrary shell commands, only some rg invocations need to run alone.
+        return False
+
+    def is_plain_search(self, args: object) -> bool:
         if not isinstance(args, list) or not args:
             return False
         # Config files can supply the same external helpers as explicit flags.
