@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import type { IconComponent } from "@/icons";
 
 import { MOTION_EASE } from "@/components/ui/motion-presets";
@@ -205,7 +205,7 @@ export function ActivityStep({
 
   if (animateEnter && motionAllowed) {
     return (
-      <motion.div
+      <m.div
         data-testid="activity-step"
         aria-label={ariaLabel}
         initial={{ opacity: 0, y: 4, filter: "blur(2px)" }}
@@ -215,7 +215,7 @@ export function ActivityStep({
         style={style}
       >
         {content}
-      </motion.div>
+      </m.div>
     );
   }
 

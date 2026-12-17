@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
 
-import { commandLabel } from "../../../../packages/client-events/command-result";
+import { commandPaletteLabel } from "@/i18n/command-palette";
 import { requestSkillsRefresh } from "@/lib/skill-events";
 import type { GoalStateWsPayload, SlashCommand, SkillSummary } from "@/lib/types";
 import { skillSourceBucket, type SkillPaletteItem, type SlashPaletteCommand } from "./ComposerPalette";
@@ -173,8 +173,8 @@ export function useComposerCommands(
         ) {
           return [];
         }
-        const title = commandLabel(command.command, "title", locale) ?? command.title;
-        const description = commandLabel(command.command, "description", locale) ?? command.description;
+        const title = commandPaletteLabel(command.command, "title", locale) ?? command.title;
+        const description = commandPaletteLabel(command.command, "description", locale) ?? command.description;
         const matchRank = slashCommandMatchRank(command, title, description, slashQuery);
         if (matchRank === null) return [];
         let detail = description;

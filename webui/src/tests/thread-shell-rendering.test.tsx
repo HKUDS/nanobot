@@ -193,7 +193,6 @@ describe("ThreadShell", () => {
     }
 
     const client = makeClient();
-    const scrollTo = vi.fn();
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes("websocket%3Achat-a/webui-thread")) {
         return httpJson(transcriptFromSimpleMessages([
@@ -203,21 +202,25 @@ describe("ThreadShell", () => {
       }
       return { ok: false, status: 404, json: async () => ({}) };
     }));
-    const { container, rerender } = render(wrap(client, <ThreadShell session={null} title="nanobot" onToggleSidebar={() => {}} />));
-    expect(screen.getByTestId("thread-welcome-layout")).toHaveAttribute("data-layout", "hero");
-    const scroller = container.querySelector(".thread-viewport-scrollbar") as HTMLElement;
-    Object.defineProperties(scroller, {
-      scrollHeight: { configurable: true, value: 2400 },
-      clientHeight: { configurable: true, value: 600 },
-      scrollTop: { configurable: true, writable: true, value: 0 },
-      scrollTo: { configurable: true, value: scrollTo },
+    const scrollHeightSpy = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("thread-viewport-scrollbar") ? 2400 : 0;
     });
-    scrollTo.mockClear();
-    await act(async () => {
-      rerender(wrap(client, <ThreadShell session={session("chat-a")} title="Chat chat-a" onToggleSidebar={() => {}} />));
+    const clientHeightSpy = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("thread-viewport-scrollbar") ? 600 : 0;
     });
-    await waitFor(() => expect(screen.getByText("loaded answer")).toBeInTheDocument());
-    await waitFor(() => expect(scroller.scrollTop).toBe(1800));
+    try {
+      const { rerender } = render(wrap(client, <ThreadShell session={null} title="nanobot" onToggleSidebar={() => {}} />));
+      expect(screen.getByTestId("thread-welcome-layout")).toHaveAttribute("data-layout", "hero");
+      await act(async () => {
+        rerender(wrap(client, <ThreadShell session={session("chat-a")} title="Chat chat-a" onToggleSidebar={() => {}} />));
+      });
+      await waitFor(() => expect(screen.getByText("loaded answer")).toBeInTheDocument());
+      const messageScroller = screen.getByTestId("thread-message-region");
+      await waitFor(() => expect(messageScroller.scrollTop).toBe(1800));
+    } finally {
+      scrollHeightSpy.mockRestore();
+      clientHeightSpy.mockRestore();
+    }
   });
 
   it("does not re-render ThreadComposer or PromptRail across 40 consecutive assistant streaming delta flushes", async () => {

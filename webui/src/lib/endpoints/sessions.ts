@@ -121,4 +121,4 @@ export async function fetchWorkspaceDirectories(
   return request(`/api/workspaces/directories?${params}`, token);
 }
 
-export const fetchSidebarState = readEndpoint<SidebarStatePayload>("/api/webui/sidebar-state");
+export const fetchSidebarState = /*#__PURE__*/ readEndpoint<SidebarStatePayload>("/api/webui/sidebar-state");

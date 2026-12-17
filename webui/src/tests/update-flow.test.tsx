@@ -5,7 +5,7 @@ import * as api from "@/lib/api";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { ConnectionStatus } from "@/lib/types";
-import { UpdateFlowProvider, useUpdateFlow } from "@/providers/UpdateFlowProvider";
+import { preloadUpdateFlowDialog, UpdateFlowProvider, useUpdateFlow } from "@/providers/UpdateFlowProvider";
 import { VersionCheckProvider, useVersionCheck } from "@/providers/VersionCheckProvider";
 import { ClientProvider } from "@/providers/ClientProvider";
 import { AboutSettings } from "@/components/settings/overview/OverviewSettings";
@@ -55,7 +55,10 @@ function resetScenario() {
   vi.mocked(api.executeUpdate).mockResolvedValue({ job: job("checking", "confirmed") });
   vi.mocked(api.checkVersion).mockResolvedValue({ updateAvailable: null });
 }
-beforeEach(resetScenario);
+beforeEach(async () => {
+  await preloadUpdateFlowDialog();
+  resetScenario();
+});
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.useRealTimers(); });
 
 describe("Real update consent and recovery", () => {

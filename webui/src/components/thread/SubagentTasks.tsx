@@ -97,7 +97,9 @@ interface SubagentTasksProviderProps {
   children: ReactNode;
 }
 
-export function SubagentTasksProvider({
+type SubagentTasksControllerProps = Omit<SubagentTasksProviderProps, "children">;
+
+function useSubagentTasksController({
   client,
   sessionKey,
   token,
@@ -114,8 +116,7 @@ export function SubagentTasksProvider({
   onDetailOpenChange,
   onOpenPromotedChat,
   renderComposer,
-  children,
-}: SubagentTasksProviderProps) {
+}: SubagentTasksControllerProps) {
   const { t } = useTranslation("common");
   const showToast = useToast();
   const pageVisible = usePageVisibility();
@@ -499,10 +500,29 @@ export function SubagentTasksProvider({
     ) : null
   ) : null;
 
+  return { value, detailSurface };
+}
+
+export function SubagentTasksProvider({ children, ...props }: SubagentTasksProviderProps) {
+  const { value, detailSurface } = useSubagentTasksController(props);
   return <SubagentTasksContext.Provider value={value}>
     {children}
     {detailSurface}
   </SubagentTasksContext.Provider>;
+}
+
+export function SubagentTasksHost({
+  onContextChange,
+  ...props
+}: SubagentTasksControllerProps & {
+  onContextChange: (value: SubagentTasksContextValue | null) => void;
+}) {
+  const { value, detailSurface } = useSubagentTasksController(props);
+  useEffect(() => {
+    onContextChange(value);
+  }, [onContextChange, value]);
+  useEffect(() => () => onContextChange(null), [onContextChange]);
+  return detailSurface;
 }
 
 function SubagentPanelHeader({

@@ -17,7 +17,7 @@ import {
   Ungroup,
   X,
 } from "@/icons";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { OverviewRowsSkeleton } from "@/components/StartupConversation";
@@ -973,7 +973,7 @@ export function MissionControlView({
       {/* Floating Concentric Pill Bar for Batch Selection */}
       {tab === "open" && hasSelection ? (
         <div className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
-          <motion.div
+          <m.div
             data-testid="mission-control-batch-bar"
             layout={motionAllowed}
             initial={motionAllowed ? { opacity: 0, y: 14, scale: 0.96, filter: "blur(4px)" } : false}
@@ -1096,7 +1096,7 @@ export function MissionControlView({
             >
               <X className="size-4 sm:size-3.5" aria-hidden />
             </button>
-          </motion.div>
+          </m.div>
         </div>
       ) : null}
     </div>

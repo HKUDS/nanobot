@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -190,7 +190,7 @@ export function SettingsSidebarSearch({
   const placeholder = t("settings.search.placeholder");
 
   const resultsList = (
-    <motion.div
+    <m.div
       initial={false}
       animate={
         motionAllowed && listHeight !== null
@@ -236,7 +236,7 @@ export function SettingsSidebarSearch({
                 )}
               >
                 {motionAllowed && active ? (
-                  <motion.span
+                  <m.span
                     layoutId={`settings-search-pill-${pillId}`}
                     aria-hidden
                     transition={MOTION_SPRINGS.snappy}
@@ -255,7 +255,7 @@ export function SettingsSidebarSearch({
             }
 
             return (
-              <motion.li
+              <m.li
                 key={item.id}
                 role="none"
                 layout="position"
@@ -265,12 +265,12 @@ export function SettingsSidebarSearch({
                 transition={{ layout: MOTION_SPRINGS.smooth }}
               >
                 {rowContent}
-              </motion.li>
+              </m.li>
             );
           })}
         </AnimatePresence>
       </ul>
-    </motion.div>
+    </m.div>
   );
 
   const updateQuery = (nextValue: string) => {
@@ -292,7 +292,7 @@ export function SettingsSidebarSearch({
   };
 
   const searchInputRow = (
-    <motion.div
+    <m.div
       initial={motionAllowed && !mobile ? { width: 36, opacity: 0.75 } : false}
       animate={motionAllowed && !mobile ? { width: "100%", opacity: 1 } : undefined}
       transition={MOTION_SPRINGS.smooth}
@@ -323,7 +323,7 @@ export function SettingsSidebarSearch({
       />
       <AnimatePresence initial={false}>
         {query ? (
-          <motion.button
+          <m.button
             key="clear"
             type="button"
             tabIndex={-1}
@@ -342,10 +342,10 @@ export function SettingsSidebarSearch({
             className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
           >
             <X className="h-3 w-3" aria-hidden />
-          </motion.button>
+          </m.button>
         ) : null}
       </AnimatePresence>
-    </motion.div>
+    </m.div>
   );
 
   const iconTrigger = (
@@ -390,7 +390,7 @@ export function SettingsSidebarSearch({
           {searchInputRow}
           <AnimatePresence initial={false}>
             {hasMatches ? (
-              <motion.div
+              <m.div
                 key="mobile-results"
                 initial={motionAllowed ? { opacity: 0, height: 0 } : false}
                 animate={motionAllowed ? { opacity: 1, height: "auto" } : undefined}
@@ -399,7 +399,7 @@ export function SettingsSidebarSearch({
                 className="mt-1 overflow-hidden"
               >
                 {resultsList}
-              </motion.div>
+              </m.div>
             ) : null}
           </AnimatePresence>
         </PopoverContent>

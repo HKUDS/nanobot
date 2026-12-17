@@ -35,7 +35,7 @@ import {
   SettingsStatusMessage,
   StatusPill,
 } from "@/components/settings/shared/SettingsControls";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
@@ -1058,7 +1058,7 @@ export function ModelsSettings({
                                 {motionAllowed ? (
                                   <AnimatePresence mode="popLayout" initial={false}>
                                     {primary ? (
-                                      <motion.span
+                                      <m.span
                                         key="primary"
                                         initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
                                         animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
@@ -1067,9 +1067,9 @@ export function ModelsSettings({
                                         className="shrink-0 whitespace-nowrap"
                                       >
                                         <StatusPill tone="success">{t("settings.models.primary")}</StatusPill>
-                                      </motion.span>
+                                      </m.span>
                                     ) : !ordered ? (
-                                      <motion.span
+                                      <m.span
                                         key="disabled"
                                         initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
                                         animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
@@ -1078,7 +1078,7 @@ export function ModelsSettings({
                                         className="shrink-0 text-[11px] leading-5 text-muted-foreground"
                                       >
                                         {t("settings.models.disabled")}
-                                      </motion.span>
+                                      </m.span>
                                     ) : null}
                                   </AnimatePresence>
                                 ) : primary ? (

@@ -20,8 +20,8 @@ import {
   floatingItemFocusClassName,
   useFloatingListEnd,
 } from "@/components/ui/floating-surface";
-import { animate, LayoutGroup } from "motion/react";
-import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
+import { LayoutGroup } from "motion/react";
+import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -679,14 +679,16 @@ function PresetPill({
     prevLabelRef.current = label;
     if (prev === label || !motionAllowed || offset !== undefined || needsSetup) return;
     const node = labelRef.current;
-    if (!node) return;
-    const controls = animate(
-      node,
-      { opacity: [0, 1], filter: ["blur(2px)", "blur(0px)"] },
-      BLUR_MORPH_TRANSITION,
+    if (!node || typeof node.animate !== "function") return;
+    const animation = node.animate(
+      [
+        { opacity: 0, filter: "blur(2px)" },
+        { opacity: 1, filter: "blur(0px)" },
+      ],
+      { duration: 160, easing: `cubic-bezier(${MOTION_EASE.join(", ")})` },
     );
     return () => {
-      controls.stop();
+      animation.cancel();
     };
   }, [label, motionAllowed, needsSetup, offset]);
   const inferredProvider = needsSetup

@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import type { TFunction } from "i18next";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 
 import { AttachmentCard, AttachmentTypeFace, attachmentCardActionClassName } from "@/components/AttachmentCard";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -127,7 +127,7 @@ export function ComposerAttachmentTray({ tray, upload, motionAllowed, t }: {
     >
       <AnimatePresence mode="popLayout" initial={false}>
         {images.map((img) => (
-          <motion.div
+          <m.div
             key={img.id}
             layout={motionAllowed ? "position" : false}
             initial={motionAllowed ? { opacity: 0, scale: 0.94 } : false}
@@ -155,7 +155,7 @@ export function ComposerAttachmentTray({ tray, upload, motionAllowed, t }: {
                 else chipRefs.current.delete(img.id);
               }}
             />
-          </motion.div>
+          </m.div>
         ))}
       </AnimatePresence>
     </div>

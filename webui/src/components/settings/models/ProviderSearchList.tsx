@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, type RefObject } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { PlusLargeIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { Scrollbar } from "@/components/ui/scrollbar";
@@ -82,7 +82,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
       <Scrollbar compact />
       <div className="space-y-4">
         {groups.map((group) => (
-          <motion.div
+          <m.div
             key={group.id}
             role="group"
             aria-labelledby={`${groupId}-${group.id}`}
@@ -101,7 +101,7 @@ export function ProviderSearchList({ providers, showBrandLogos, query, onQueryCh
                 <TruncatedLabelsHint><span className="min-w-0 flex-1 truncate"><SearchMark text={provider.label} query={search.query} /></span></TruncatedLabelsHint>
               </ComboboxOption>)}
             </div>
-          </motion.div>
+          </m.div>
         ))}
       </div>
       <AnimatedPresencePanel open={filtered.length === 0}>

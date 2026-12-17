@@ -1,16 +1,17 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactElement, type ReactNode, type SyntheticEvent } from "react";
+import { useContext, useEffect, useState, type ReactElement, type SyntheticEvent } from "react";
 import { Globe2 } from "@/icons";
+import { LinkPreviewContext, LinkPreviewProvider, type LoadLinkPreview as LoadPreview } from "@/components/link-preview-context";
 import { floatingSurfaceMotionClassName } from "@/components/ui/floating-surface";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph } from "@/components/ui/motion-primitives";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip-primitives";
-import { fetchLinkPreview, type LinkPreviewData } from "@/lib/api";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip-primitives";
+import type { LinkPreviewData } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-type LoadPreview = (url: string) => Promise<LinkPreviewData | null>;
+export { LinkPreviewProvider };
+
 type ImageMode = "banner" | "thumb" | "small-thumb" | "error";
 
-const PreviewContext = createContext<LoadPreview | null>(null);
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|webp|gif);base64,/;
 
 function safeHost(href: string): string {
@@ -21,25 +22,8 @@ function safeHost(href: string): string {
   }
 }
 
-export function LinkPreviewProvider({ token, children }: { token?: string; children: ReactNode }) {
-  const load = useMemo((): LoadPreview | null => {
-    if (!token) return null;
-    const cache = new Map<string, { expires: number; data: ReturnType<LoadPreview> }>();
-    return (url) => {
-      const recent = cache.get(url);
-      if (recent && recent.expires > Date.now()) return recent.data;
-      cache.delete(url);
-      if (cache.size >= 24) cache.delete(cache.keys().next().value!);
-      const data = fetchLinkPreview(token, url).catch(() => null);
-      cache.set(url, { data, expires: Date.now() + 60_000 });
-      return data;
-    };
-  }, [token]);
-  return <PreviewContext.Provider value={load}><TooltipProvider>{children}</TooltipProvider></PreviewContext.Provider>;
-}
-
 export function LinkPreview({ href, children }: { href: string; children: ReactElement }) {
-  const load = useContext(PreviewContext);
+  const load = useContext(LinkPreviewContext);
   return load ? <PreviewTrigger load={load} href={href}>{children}</PreviewTrigger> : children;
 }
 

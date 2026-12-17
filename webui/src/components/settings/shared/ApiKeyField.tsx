@@ -1,5 +1,5 @@
 import type { InputHTMLAttributes } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { Eye, EyeOff, Pencil } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -36,7 +36,7 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
       {motionAllowed ? (
         <AnimatePresence mode="popLayout" initial={false}>
           {onEdit ? (
-            <motion.div
+            <m.div
               key="masked"
               initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
@@ -45,9 +45,9 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
               className={maskedClass}
             >
               {maskedText}
-            </motion.div>
+            </m.div>
           ) : (
-            <motion.div
+            <m.div
               key="editing"
               initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
@@ -55,7 +55,7 @@ export function ApiKeyField({ value, hint, visible, onChange, onToggle, onEdit, 
               transition={BLUR_MORPH_TRANSITION}
             >
               {inputField}
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       ) : onEdit ? (

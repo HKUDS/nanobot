@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { MessageCircleMore, Plus } from "@/icons";
 import { HoverHint } from "@/components/ui/tooltip";
@@ -7,12 +7,13 @@ import { useTranslation } from "react-i18next";
 
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
+import { SelectionToolbarContext } from "./selection-toolbar-context";
 import { selectionInk } from "./SelectionInk";
 
 const MAX_QUOTED_CONTEXT_CHARS = 4_000;
 
 export type QuoteSelection = (text: string, source: QuoteSource, focus: boolean) => void;
-export const SelectionToolbarContext = createContext<HTMLElement | null>(null);
+export { SelectionToolbarContext };
 
 interface SelectionActionState {
   text: string;

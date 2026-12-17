@@ -2,8 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import {
   AnimatePresence,
   MotionGlobalConfig,
-  motion,
-  useAnimationControls,
+  m,
   useReducedMotion,
   type Transition,
 } from "motion/react";
@@ -15,8 +14,11 @@ import {
   MOTION_EASE,
   MOTION_SPRINGS,
   SHAKE_KEYFRAMES,
-  SHAKE_TRANSITION,
 } from "@/components/ui/motion-presets";
+
+/** Lazy-loads the Motion DOM feature bundle after first paint so entry JS stays lightweight. */
+export const loadMotionFeatures = () =>
+  import("@/components/ui/motion-features").then((module) => module.default);
 
 /** True when interactive Motion transitions should animate (respects OS reduced-motion). */
 export function useMotionAllowed(): boolean {
@@ -60,7 +62,7 @@ export function BlurMorph({
     );
   }
 
-  const Tag = inline ? motion.span : motion.div;
+  const Tag = inline ? m.span : m.div;
   return (
     <AnimatePresence mode="popLayout" initial={false}>
       <Tag
@@ -172,7 +174,7 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
             className="relative inline-flex overflow-hidden align-baseline"
           >
             <AnimatePresence mode="popLayout" initial={false}>
-              <motion.span
+              <m.span
                 key={char}
                 initial={{
                   y: direction > 0 ? "80%" : "-80%",
@@ -189,7 +191,7 @@ export function RollingNumber({ value, numericValue, className }: RollingNumberP
                 className="inline-block"
               >
                 {char}
-              </motion.span>
+              </m.span>
             </AnimatePresence>
           </span>
         );
@@ -222,7 +224,7 @@ export function AnimatedPresencePanel({
   return (
     <AnimatePresence initial={false}>
       {open ? (
-        <motion.div
+        <m.div
           initial={{ height: 0, opacity: 0, y: -4 }}
           animate={{ height: "auto", opacity: 1, y: 0 }}
           exit={{ height: 0, opacity: 0, y: -4 }}
@@ -230,7 +232,7 @@ export function AnimatedPresencePanel({
           className={cn("overflow-hidden", className)}
         >
           <div className={innerClassName}>{children}</div>
-        </motion.div>
+        </m.div>
       ) : null}
     </AnimatePresence>
   );
@@ -246,23 +248,28 @@ interface ShakeBoxProps {
 /** Tactile horizontal shake container for invalid OTP codes, blocked saves, and form errors. */
 export function ShakeBox({ trigger, children, className }: ShakeBoxProps) {
   const allowed = useMotionAllowed();
-  const controls = useAnimationControls();
+  const boxRef = useRef<HTMLDivElement>(null);
   const prevTrigger = useRef(trigger);
 
   useEffect(() => {
     const changed = prevTrigger.current !== trigger;
     prevTrigger.current = trigger;
     if (!changed || !trigger || !allowed) return;
-    void controls.start({
-      x: [...SHAKE_KEYFRAMES],
-      transition: SHAKE_TRANSITION,
-    });
-  }, [allowed, controls, trigger]);
+    const node = boxRef.current;
+    if (!node || typeof node.animate !== "function") return;
+    const animation = node.animate(
+      SHAKE_KEYFRAMES.map((x) => ({ transform: `translateX(${x}px)` })),
+      { duration: 340, easing: "ease-in-out" },
+    );
+    return () => {
+      animation.cancel();
+    };
+  }, [allowed, trigger]);
 
   return (
-    <motion.div animate={controls} className={className}>
+    <div ref={boxRef} className={className}>
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -283,7 +290,7 @@ export function SegmentedHighlight({
     return <span aria-hidden className={className} />;
   }
   return (
-    <motion.span
+    <m.span
       aria-hidden
       layoutId={layoutId}
       transition={transition}
@@ -314,7 +321,7 @@ export function SlideSwap({
   return (
     <div className="relative overflow-x-clip">
       <AnimatePresence mode="popLayout" initial={false}>
-        <motion.div
+        <m.div
           key={contentKey}
           initial={{ opacity: 0, x: shift, filter: "blur(2px)" }}
           animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
@@ -323,7 +330,7 @@ export function SlideSwap({
           className={className}
         >
           {children}
-        </motion.div>
+        </m.div>
       </AnimatePresence>
     </div>
   );

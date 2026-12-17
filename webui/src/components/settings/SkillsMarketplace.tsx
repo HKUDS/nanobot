@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Check, ExternalLink, Info, PackagePlus, ShieldAlert } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -698,14 +698,14 @@ function TrendSparkline({ values }: { values?: number[] }) {
       aria-label={trendLabel}
     >
       <title>{trendLabel}</title>
-      <motion.path
+      <m.path
         d={area}
         fill="currentColor"
         initial={motionAllowed ? { opacity: 0 } : false}
         animate={{ opacity: 0.06 }}
         transition={{ duration: 0.5, delay: 0.15, ease: MOTION_EASE }}
       />
-      <motion.path
+      <m.path
         d={line}
         fill="none"
         stroke="currentColor"

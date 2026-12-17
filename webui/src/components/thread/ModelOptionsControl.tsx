@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -65,7 +65,7 @@ export function ThinkingSummary({ options }: { options: ThinkingOptions }) {
     <span className="thinking-summary" data-pending={pending || undefined} data-failed={failed || undefined}>
       {editable && selected && scale.includes(selected) && (
         <span className="thinking-ticks" aria-hidden>
-          {scale.map((level) => <motion.i key={level} layoutId={animate ? level : undefined}
+          {scale.map((level) => <m.i key={level} layoutId={animate ? level : undefined}
             transition={MOTION_SPRINGS.smooth} data-current={level === selected || undefined} />)}
         </span>
       )}
@@ -189,7 +189,7 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
                   // Pointerup owns the gesture, even if a canceled touch synthesizes a click.
                   onClick={(event) => { if (event.detail === 0) choose(level); }}>
                   <span aria-hidden data-filled={i < index || undefined}>
-                    <motion.i layoutId={animate ? level : undefined} transition={MOTION_SPRINGS.smooth} />
+                    <m.i layoutId={animate ? level : undefined} transition={MOTION_SPRINGS.smooth} />
                   </span>
                   {short}
                 </button>
