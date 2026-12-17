@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChannelLogo } from "@/components/settings/channels/ChannelIdentity";
 import { channelUiOwner, channelUiPresentation } from "@/channel-plugins/registry";
@@ -52,6 +52,7 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState<{ target: AutomationChat; previous: AutomationChat } | null>(null);
+  const messageErrorId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const returning = useRef(false);
@@ -85,6 +86,7 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
   };
   const identity = (chat: AutomationChat) => <ChatIdentity chat={chat} title={chatTitle(chat)} showBrandLogos={showBrandLogos} />;
   const targetUnavailable = Boolean(draft && data && !data.chats.some(chat => chat.id === draft.target.id && !chat.unavailable));
+  const messageEmpty = Boolean(draft?.editingMessage && !draft.message.trim());
   const picker = (review: boolean) => <Select value={review ? draft?.target.id : current?.id ?? "current"}
     disabled={pickerDisabled} onValueChange={id => {
       const target = data?.chats.find(chat => chat.id === id);
@@ -170,9 +172,17 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
             <BlurMorph contentKey={draft.editingMessage ? "edit" : "preview"} variant="block">
               {draft.editingMessage ? <>
                 <Textarea autoFocus aria-label={tx("message")} rows={3} value={draft.message} disabled={saving}
+                  aria-invalid={messageEmpty || undefined}
+                  aria-describedby={messageEmpty ? messageErrorId : undefined}
                   onChange={event => setDraft({ ...draft, message: event.target.value })}
-                  className="min-h-20 resize-y text-base leading-6 sm:text-[13px] sm:leading-5" />
-                <p className="mt-2 text-[12px] leading-5 text-muted-foreground">{tx("editInstructionsHint")}</p>
+                  className={`min-h-20 resize-y text-base leading-6 sm:text-[13px] sm:leading-5${messageEmpty ? " border-destructive/70 focus-visible:border-destructive focus-visible:ring-destructive/25" : ""}`} />
+                {messageEmpty ? (
+                  <p id={messageErrorId} role="alert" className="mt-2 text-[12px] leading-5 text-destructive">
+                    {t("settings.automations.validation.messageRequired", { defaultValue: "Enter a task message." })}
+                  </p>
+                ) : (
+                  <p className="mt-2 text-[12px] leading-5 text-muted-foreground">{tx("editInstructionsHint")}</p>
+                )}
               </> : <p className="whitespace-pre-wrap break-words text-[13px] leading-5 [overflow-wrap:anywhere]">{draft.message}</p>}
             </BlurMorph>
           </div>

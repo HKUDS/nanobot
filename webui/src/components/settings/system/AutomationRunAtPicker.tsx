@@ -29,6 +29,29 @@ function parseDay(value: string): Date | null {
   return year > 0 && dateKey(date) === value ? date : null;
 }
 
+const ISO_DATETIME_RE = /^\s*(\d{4}-\d{2}-\d{2})[T\s]+(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\s*$/i;
+
+function applyDateFieldChange(raw: string, fallbackTime: string): string {
+  const iso = ISO_DATETIME_RE.exec(raw);
+  if (iso) return `${iso[1]}T${iso[2]}`;
+  const separator = raw.search(/[T\s]/);
+  if (separator >= 0) {
+    const candidateDate = raw.slice(0, separator).trim();
+    const candidateTime = raw.slice(separator + 1).replace(/T/gi, "").trim();
+    if (candidateDate && candidateTime) return `${candidateDate}T${candidateTime}`;
+    if (candidateDate) return `${candidateDate}T${fallbackTime}`;
+  }
+  return `${raw.replace(/T/gi, "")}T${fallbackTime}`;
+}
+
+function applyTimeFieldChange(raw: string, currentDate: string): string {
+  const iso = ISO_DATETIME_RE.exec(raw);
+  if (iso) return `${iso[1]}T${iso[2]}`;
+  const trimmed = raw.trim();
+  const hms = /^(\d{2}:\d{2}):\d{2}(?:\.\d+)?$/.exec(trimmed);
+  return `${currentDate}T${(hms ? hms[1] : raw).replace(/T/gi, "")}`;
+}
+
 export function parseAutomationRunAt(value: string): Date | null {
   const [day, time, extra] = value.split("T");
   const date = parseDay(day);
@@ -117,9 +140,9 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
           <label htmlFor={`${id}-date`} className="sr-only">{t("settings.automations.fields.runDate")}</label>
           <Input id={`${id}-date`} type="text" value={dateValue} placeholder="YYYY-MM-DD"
             aria-describedby={errorId}
-            aria-invalid={dateValue !== "" && !parseDay(dateValue) || undefined}
+            aria-invalid={Boolean(errorId) || (dateValue !== "" && !parseDay(dateValue)) || undefined}
             autoComplete="off" spellCheck={false} className="pe-11 text-[16px] tabular-nums sm:text-[13px]"
-            onChange={(event) => onChange(`${event.target.value}T${timeValue}`)} />
+            onChange={(event) => onChange(applyDateFieldChange(event.target.value, timeValue))} />
           <Popover open={open} onOpenChange={(next) => {
             setOpen(next);
             if (next) setFocusedDay(parseDay(dateValue) ?? new Date());
@@ -210,9 +233,9 @@ export function AutomationRunAtPicker({ value, onChange, disabled = false, error
           <Clock3 className="pointer-events-none absolute start-3 top-3 z-10 h-4 w-4 text-muted-foreground" aria-hidden />
           <Input id={`${id}-time`} type="text" value={timeValue} placeholder="HH:mm"
             aria-describedby={errorId}
-            aria-invalid={timeValue !== "" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeValue) || undefined}
+            aria-invalid={Boolean(errorId) || (timeValue !== "" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeValue)) || undefined}
             autoComplete="off" spellCheck={false} className="ps-9 text-[16px] tabular-nums sm:text-[13px]"
-            onChange={(event) => onChange(`${dateValue}T${event.target.value}`)} />
+            onChange={(event) => onChange(applyTimeFieldChange(event.target.value, dateValue))} />
         </div>
       </div>
     </fieldset>

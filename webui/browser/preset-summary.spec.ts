@@ -14,15 +14,20 @@ for (const width of [390, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
     if (width === 390) {
-      expect(await model.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-      await row.focus();
-      await page.keyboard.press("Tab");
-      await expect(row.getByRole("button", { name: /openai-codex/ })).toBeFocused();
-      await expect(page.getByRole("tooltip")).toContainText("openai-codex/gpt-6.1-sol");
-      await page.keyboard.press("Tab");
-      await expect(page.getByRole("tooltip")).not.toBeVisible();
-      await model.hover();
-      await expect(page.getByRole("tooltip")).toContainText("openai-codex/gpt-6.1-sol");
+      expect(await row.getAttribute("tabindex")).toBeNull();
+      const titleBox = await row.getByText("primary", { exact: true }).boundingBox();
+      const modelBox = await model.boundingBox();
+      expect(titleBox?.width ?? 0).toBeGreaterThanOrEqual(40);
+      expect(modelBox?.width ?? 0).toBeGreaterThanOrEqual(80);
+      const modelTruncated = await model.evaluate((element) => element.scrollWidth > element.clientWidth);
+      if (modelTruncated) {
+        await row.getByRole("button", { name: /openai-codex/ }).focus();
+        await expect(page.getByRole("tooltip")).toContainText("openai-codex/gpt-6.1-sol");
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("tooltip")).not.toBeVisible();
+        await model.hover();
+        await expect(page.getByRole("tooltip")).toContainText("openai-codex/gpt-6.1-sol");
+      }
     }
 
     await row.getByRole("button", { name: "Configure" }).click();

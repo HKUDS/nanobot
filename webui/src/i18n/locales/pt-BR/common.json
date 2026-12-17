@@ -759,7 +759,9 @@
       "standard": "Padrão",
       "persistent": "Contínuo",
       "unavailable": "Atualize o gateway para editar estas configurações.",
-      "advancedOptions": "Opções avançadas"
+      "advancedOptions": "Opções avançadas",
+      "numberMinError": "Digite um número inteiro maior ou igual a {{min}}.",
+      "numberRangeError": "Digite um número inteiro entre {{min}} e {{max}}."
     },
     "backToChat": "Voltar para a conversa",
     "sidebar": {
@@ -861,7 +863,17 @@
       "providerNotConfigured": "Configure este provedor antes de carregar modelos.",
       "autoProviderCustomOnly": "Digite um ID de modelo para usar a seleção automática de provedor.",
       "catalogAuthError": "Falha na autenticação. Verifique sua chave de API.",
-      "presetCreated": "Predefinição salva"
+      "presetCreated": "Predefinição salva",
+      "modelRequired": "Selecione ou digite um modelo.",
+      "presetNameRequired": "Digite um nome para a predefinição.",
+      "presetNameReserved": "“default” é um nome de predefinição reservado.",
+      "presetNameTooLong": "O nome da predefinição deve ter no máximo 48 caracteres.",
+      "presetNameUnsupported": "O nome da predefinição contém caracteres não suportados.",
+      "reorderPreset": "Reordenar {{name}}. Use as setas para cima ou para baixo.",
+      "reorderedAnnouncement": "{{name}} movido para a posição {{position}} de {{total}}.",
+      "savePresetBeforeParameters": "Salve as alterações pendentes da predefinição antes de editar os parâmetros da solicitação.",
+      "temperatureError": "Digite uma temperatura entre {{min}} e {{max}}.",
+      "temperatureHint": "Intervalo permitido: {{min}} a {{max}}."
     },
     "notifications": {
       "scope": "Este navegador",
@@ -1006,7 +1018,9 @@
       "readyCopied": "Copiado",
       "readyPrompt": "Peça ao nanobot para usar @{{name}} nesta tarefa.",
       "openChat": "Abrir conversa",
-      "unavailable": "Indisponível"
+      "unavailable": "Indisponível",
+      "uninstallConfirmTitle": "Desinstalar {{name}}?",
+      "uninstallConfirmDescription": "Isso desinstalará o aplicativo CLI {{name}} do nanobot."
     },
     "about": {
       "updateNotice": "Atualização disponível",
@@ -1124,7 +1138,12 @@
         "linear": "Encontre e gerencie issues, projetos e comentários.",
         "github": "Gerencie repositórios, issues e PRs.",
         "supabase": "Veja e gerencie projetos."
-      }
+      },
+      "removeConfirmTitle": "Remover {{name}}?",
+      "removeConfirmDescription": "Isso desconectará {{name}} e removerá sua configuração MCP salva.",
+      "saveAndReconnect": "Salvar e reconectar",
+      "unsavedToolsTitle": "Alterações de ferramentas não salvas",
+      "unsavedToolsDescription": "Você tem alterações não salvas nas ferramentas ativadas. Deseja salvá-las antes de continuar ou descartá-las?"
     },
     "values": {
       "light": "Claro",
@@ -1177,7 +1196,9 @@
       "open": "Abrir",
       "export": "Exportar",
       "opening": "Abrindo",
-      "exporting": "Exportando"
+      "exporting": "Exportando",
+      "copyPath": "Copiar caminho",
+      "discardChanges": "Descartar alterações"
     },
     "byok": {
       "apiKey": "Chave de API",
@@ -1201,7 +1222,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Adicione a credencial necessária antes de salvar.",
         "saveHint": "As alterações se aplicam a novas requisições de busca na web."
-      }
+      },
+      "editApiKey": "Editar chave de API",
+      "keepExistingKey": "Manter atual"
     },
     "overview": {
       "model": "Modelo atual",
@@ -1433,7 +1456,8 @@
       "pluginSkillCount": "{{count}} incluídas",
       "searchPluginSkills": "Pesquisar habilidades",
       "noMatchingPluginSkills": "Nenhuma habilidade encontrada",
-      "viewAllSkills": "Ver todas"
+      "viewAllSkills": "Ver todas",
+      "loadFailed": "Não foi possível carregar as ferramentas."
     },
     "channels": {
       "help": "Ajuda",
@@ -1776,7 +1800,8 @@
         "intervalRequired": "O intervalo deve ser um número positivo.",
         "cronRequired": "A expressão cron é obrigatória.",
         "timeRequired": "O horário de execução é obrigatório.",
-        "futureRequired": "O horário de execução deve estar no futuro."
+        "futureRequired": "O horário de execução deve estar no futuro.",
+        "cronInvalid": "Digite uma expressão Cron válida de 5 campos (por exemplo, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1805,7 +1830,10 @@
       "openChatGPT": "Abrir ChatGPT",
       "pasteCallbackToContinue": "Cole a URL de callback para continuar.",
       "waitingForCallback": "Aguardando a conclusão do login",
-      "finishSignIn": "Concluir login"
+      "finishSignIn": "Concluir login",
+      "signOutConfirmTitle": "Sair de {{provider}}?",
+      "signOutConfirmDescription": "As credenciais OAuth salvas de {{provider}} serão revogadas. Você precisará entrar novamente para usar os modelos deste provedor.",
+      "signingOut": "Saindo"
     },
     "skills": {
       "views": "Visualizações de habilidades",

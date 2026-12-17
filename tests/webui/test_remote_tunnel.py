@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 import socket
 import sys
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from websockets.asyncio.client import connect
@@ -29,6 +29,7 @@ def ssh_child(monkeypatch):
     children = []
     state = {"script": ECHO, "port": 0, "gate": None, "started": asyncio.Event()}
     monkeypatch.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
+    monkeypatch.setattr(remote_ssh.SSHMaster, "arguments", AsyncMock(side_effect=lambda channel: channel))
 
     async def spawn(*args, **kwargs):
         assert args[-3:] == ("-W", "127.0.0.1:8765", "fixture.test")

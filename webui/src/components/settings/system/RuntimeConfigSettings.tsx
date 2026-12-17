@@ -12,7 +12,7 @@ import { ShellRuntimeControl } from "@/components/settings/system/ShellRuntimeCo
 import { IdleCompactionControl } from "@/components/settings/system/IdleCompactionControl";
 import { SandboxSettings } from "@/components/settings/system/SandboxSettings";
 import { Input } from "@/components/ui/input";
-import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS, type RuntimeConfigField, type RuntimeConfigPage } from "@/components/settings/system/runtime-config-fields";
+import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS, SANDBOX_LAUNCHER_GROUP, type RuntimeConfigField, type RuntimeConfigPage } from "@/components/settings/system/runtime-config-fields";
 import { updateRuntimeConfigSettings } from "@/lib/api";
 import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
 import type { NanobotClient } from "@/lib/nanobot-client";
@@ -30,7 +30,7 @@ function displayValue(value: RuntimeConfigValue | undefined): Draft {
 function sectionForGroup(groupId: string): SettingsSectionKey {
   const page = RUNTIME_CONFIG_GROUPS.find((group) => group.id === groupId)?.page;
   return page === "runtime" || groupId === "observability" ? "runtime"
-    : page === "advanced" ? "advanced" : "capabilities";
+    : page === "advanced" || groupId === SANDBOX_LAUNCHER_GROUP ? "advanced" : "capabilities";
 }
 
 export function useRuntimeConfigSettings(
@@ -38,11 +38,13 @@ export function useRuntimeConfigSettings(
   client: NanobotClient,
   applyPayload: ApplySettingsPayload,
 ) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [invalidField, setInvalidField] = useState<string | null>(null);
+  const [invalidFocusSeq, setInvalidFocusSeq] = useState(0);
+  const focusInvalidRef = useRef(false);
   const [saved, setSaved] = useState<Record<string, boolean>>({});
   const live = useRef({ settings, drafts, errors });
   live.current = { settings, drafts, errors };
@@ -50,13 +52,21 @@ export function useRuntimeConfigSettings(
   const timer = useRef<number | null>(null);
   const queue = useRef<{ tail: Promise<boolean>; inFlight: string[] }>({ tail: Promise.resolve(true), inFlight: [] });
   const latest = useRef<{
-    save: (group: string) => Promise<boolean>;
-    flushAuto: (options?: { section?: SettingsSectionKey; skipErrored?: boolean }) => Promise<boolean>;
+    save: (group: string, edits?: Record<string, Draft>, options?: { focusOnError?: boolean }) => Promise<boolean>;
+    flushAuto: (options?: { section?: SettingsSectionKey; skipErrored?: boolean; focusOnError?: boolean }) => Promise<boolean>;
     pending: string[];
   }>({ save: async () => true, flushAuto: async () => true, pending: [] });
   useEffect(() => {
-    if (invalidField && saving === null) document.getElementById(`runtime-${invalidField}`)?.focus();
-  }, [invalidField, saving]);
+    if (invalidField && saving === null && focusInvalidRef.current) {
+      focusInvalidRef.current = false;
+      document.getElementById(`runtime-${invalidField}`)?.focus();
+    }
+  }, [invalidField, invalidFocusSeq, saving]);
+  const setInvalidFieldState = (path: string | null, focus = false) => {
+    focusInvalidRef.current = Boolean(path && focus);
+    setInvalidField(path);
+    if (path && focus) setInvalidFocusSeq((seq) => seq + 1);
+  };
   const clearTimer = () => {
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
@@ -82,7 +92,7 @@ export function useRuntimeConfigSettings(
     live.current.drafts = strip(live.current.drafts);
     setDrafts(strip);
     setGroupError(group, "");
-    setInvalidField(null);
+    setInvalidFieldState(null);
   };
   const change = (field: RuntimeConfigField, next: Draft) => {
     delay.current = ["boolean", "toggle", "select", "preset"].includes(field.kind) ? 0 : 600;
@@ -90,14 +100,18 @@ export function useRuntimeConfigSettings(
     setDrafts((prev) => ({ ...prev, [field.path]: next }));
     setSaved((prev) => ({ ...prev, [field.group]: false }));
     setGroupError(field.group, "");
-    setInvalidField(null);
+    setInvalidFieldState(null);
   };
-  const reject = (field: RuntimeConfigField, message: string) => {
+  const reject = (field: RuntimeConfigField, message: string, focus = true) => {
     setSaved((prev) => ({ ...prev, [field.group]: false }));
     setGroupError(field.group, message);
-    setInvalidField(field.path);
+    setInvalidFieldState(field.path, focus);
   };
-  const runSave = async (group: string, edits: Record<string, Draft> = {}): Promise<boolean> => {
+  const runSave = async (
+    group: string,
+    edits: Record<string, Draft> = {},
+    { focusOnError = true }: { focusOnError?: boolean } = {},
+  ): Promise<boolean> => {
     const current = live.current.settings;
     if (!current?.runtime_config) return true;
     const editedValue = (field: RuntimeConfigField) => edits[field.path] ?? value(field.path);
@@ -111,7 +125,7 @@ export function useRuntimeConfigSettings(
       submitted[field.path] = raw;
       if (field.kind === "idle-compaction") {
         if (!/^\d+$/.test(String(raw)) || !Number.isSafeInteger(Number(raw))) {
-          reject(field, t("settings.runtimeConfig.idleCompaction.numberError"));
+          reject(field, t("settings.runtimeConfig.idleCompaction.numberError"), focusOnError);
           return false;
         }
         values[field.path] = Number(raw);
@@ -122,8 +136,18 @@ export function useRuntimeConfigSettings(
           || !Number.isInteger(parsed)
           || (field.min !== undefined && parsed < field.min)
           || (maximum !== undefined && parsed > maximum)) {
-          setGroupError(group, t("settings.runtimeConfig.numberError"));
-          setInvalidField(field.path);
+          const message = field.min !== undefined && maximum !== undefined
+            ? t("settings.runtimeConfig.numberRangeError", {
+                min: field.min.toLocaleString(i18n.language),
+                max: maximum.toLocaleString(i18n.language),
+              })
+            : field.min !== undefined
+              ? t("settings.runtimeConfig.numberMinError", {
+                  min: field.min.toLocaleString(i18n.language),
+                })
+              : t("settings.runtimeConfig.numberError");
+          setGroupError(group, message);
+          setInvalidFieldState(field.path, focusOnError);
           return false;
         }
         values[field.path] = parsed;
@@ -152,14 +176,22 @@ export function useRuntimeConfigSettings(
       const sandboxReason = message.match(/sandbox_launcher_([a-z_]+)/)?.[1];
       setGroupError(group, sandboxReason
         ? t(`settings.sandbox.reasons.${sandboxReason}`, { defaultValue: t("settings.sandbox.saveError") }) : message);
-      setInvalidField(sandboxReason ? "tools.exec.sandbox_launcher" : changed.find((field) => message.startsWith(field.path))?.path ?? null);
+      const failedPath = sandboxReason
+        ? "tools.exec.sandbox_launcher"
+        : changed.find((field) => message.startsWith(field.path))?.path
+          ?? (changed.length === 1 ? changed[0].path : null);
+      setInvalidFieldState(failedPath, focusOnError);
       return false;
     } finally {
       setSaving(null);
     }
   };
-  const save = (group: string, edits: Record<string, Draft> = {}): Promise<boolean> => {
-    const run = () => runSave(group, edits);
+  const save = (
+    group: string,
+    edits: Record<string, Draft> = {},
+    options?: { focusOnError?: boolean },
+  ): Promise<boolean> => {
+    const run = () => runSave(group, edits, options);
     const next = queue.current.tail.then(run, run);
     queue.current.inFlight.push(group);
     queue.current.tail = next;
@@ -179,19 +211,26 @@ export function useRuntimeConfigSettings(
       && (!skipErrored || !live.current.errors[field.group]) && !manualGroups.has(field.group),
     ).map((field) => field.group))];
   };
-  const saveGroups = async (groups: () => string[]): Promise<string | null> => {
+  const saveGroups = async (
+    groups: () => string[],
+    options?: { focusOnError?: boolean },
+  ): Promise<string | null> => {
     if (queue.current.inFlight.length > 0 && !(await queue.current.tail)) return "";
     // A field can change again while its previous value is being saved.
     while (live.current.settings?.runtime_config) {
       const [group] = groups();
       if (!group) break;
-      if (!(await save(group))) return group;
+      if (!(await save(group, {}, options))) return group;
     }
     return null;
   };
-  const flushAuto = async ({ section, skipErrored = false }: { section?: SettingsSectionKey; skipErrored?: boolean } = {}) => {
+  const flushAuto = async ({
+    section,
+    skipErrored = false,
+    focusOnError = true,
+  }: { section?: SettingsSectionKey; skipErrored?: boolean; focusOnError?: boolean } = {}) => {
     clearTimer();
-    return (await saveGroups(() => autoPendingGroups(section, skipErrored))) === null;
+    return (await saveGroups(() => autoPendingGroups(section, skipErrored), { focusOnError })) === null;
   };
   const editOwner = (section: SettingsSectionKey) => ({
     needsCompletion: () => queue.current.inFlight.some((group) => sectionForGroup(group) === section)
@@ -210,12 +249,12 @@ export function useRuntimeConfigSettings(
     const id = window.setTimeout(() => {
       timer.current = null;
       const group = latest.current.pending[0];
-      if (group) void latest.current.save(group);
+      if (group) void latest.current.save(group, {}, { focusOnError: false });
     }, delay.current);
     timer.current = id;
     return clearTimer;
   }, [drafts, saving]);
-  useEffect(() => () => { void latest.current.flushAuto({ skipErrored: true }); }, []);
+  useEffect(() => () => { void latest.current.flushAuto({ skipErrored: true, focusOnError: false }); }, []);
   const saveList = async (field: RuntimeConfigField, next: string) => {
     const payload = await updateRuntimeConfigSettings(client, {
       [field.path]: next.split("\n").map((line) => line.trim()).filter(Boolean),
@@ -274,7 +313,9 @@ export function RuntimeConfigSettings({
   </div>;
   const groups = RUNTIME_CONFIG_GROUPS.filter((group) => group.page === page);
   const restartPending = RUNTIME_CONFIG_FIELDS.some((field) =>
-    groups.some((group) => group.id === field.group) && settings.restart_required_reasons.includes(field.path));
+    (groups.some((group) => group.id === field.group)
+      || (page === "advanced" && field.group === SANDBOX_LAUNCHER_GROUP))
+    && settings.restart_required_reasons.includes(field.path));
   return (
     <div className="settings-stack">
       {restartPending && onRestart ? <RestartRequiredNotice message={t("settings.status.savedRestartApply")}
@@ -284,12 +325,23 @@ export function RuntimeConfigSettings({
         if (group.enabledBy && state.value(group.enabledBy) === false && !sandbox) return null;
         if (group.id === "chat") return <div key={group.id}>{children}</div>;
         const fields = RUNTIME_CONFIG_FIELDS.filter((field) => field.group === group.id
-          && field.path !== "tools.exec.sandbox_launcher" && (!sandbox || field.path !== "tools.exec.sandbox"));
+          && (!sandbox || field.path !== "tools.exec.sandbox"));
         const saving = state.saving === group.id;
         const dirty = fields.filter(state.visible).some(state.dirty);
         const title = tr(`groups.${group.id}.title`);
         const errorId = `runtime-error-${group.id}`;
-        const inlineError = fields.some((field) => field.kind === "duration" && state.invalidField === field.path);
+        const visibleFields = fields.filter(state.visible);
+        const fieldHasInlineError = (field: RuntimeConfigField) =>
+          field.path !== "network.proxy"
+          && field.kind !== "idle-compaction"
+          && field.kind !== "boolean"
+          && field.kind !== "toggle"
+          && field.kind !== "list";
+        const inlineError = Boolean(
+          state.errors[group.id]
+          && visibleFields.some((field) => state.invalidField === field.path && fieldHasInlineError(field)),
+        );
+        const sandboxOwnsError = Boolean(sandbox && state.invalidField === "tools.exec.sandbox");
         const section = (
           <section key={group.id} aria-label={title}>
             {!sandbox ? <SettingsSectionTitle>{group.id === "proxy"
@@ -370,16 +422,21 @@ export function RuntimeConfigSettings({
                             ) : (
                               <Input {...common} disabled={locked || (saving && field.manual)} type={field.kind === "number" ? "number" : "text"}
                                 min={field.min} max={field.max} step={1}
-                                value={String(current)} className="h-9 rounded-full text-[13px]" autoComplete="off"
+                                value={String(current)} className="h-9 rounded-full text-[13px] aria-[invalid=true]:border-destructive" autoComplete="off"
                                 onChange={(event) => state.change(field, event.target.value)} />
                             )}
+                            {field.kind !== "duration" && state.invalidField === field.path && state.errors[group.id] ? (
+                              <p id={errorId} role="alert" className="mt-1.5 break-words text-[12px] leading-4 text-destructive">
+                                {state.errors[group.id]}
+                              </p>
+                            ) : null}
                           </div>
                         )}
                       </SettingsRow>
                     );
                   })}
                   <RestartSettingsFooter autoSave={!fields.some((field) => field.manual && state.dirty(field))} dirty={dirty} saving={saving}
-                    error={Boolean(state.errors[group.id])}
+                    error={Boolean(state.errors[group.id] && !sandboxOwnsError)}
                     disabled={saving || isRestarting}
                     pendingRestart={false}
                     message={state.saved[group.id] && !dirty ? tr("saved") : undefined}
@@ -387,7 +444,7 @@ export function RuntimeConfigSettings({
                     onRestart={onRestart} isRestarting={isRestarting} />
                 </SettingsGroup>
               </fieldset>
-              {state.errors[group.id] && !inlineError && !sandbox ? <p id={errorId} role="alert" className="mt-2 break-words px-1 text-[12px] text-destructive">{state.errors[group.id]}</p> : null}
+              {state.errors[group.id] && !inlineError && !sandboxOwnsError ? <p id={errorId} role="alert" className="mt-2 break-words px-1 text-[12px] text-destructive">{state.errors[group.id]}</p> : null}
             </form>
           </section>
         );

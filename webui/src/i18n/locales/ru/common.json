@@ -759,7 +759,9 @@
       "standard": "Стандартный",
       "persistent": "Постоянный",
       "unavailable": "Обновите шлюз, чтобы изменить эти настройки.",
-      "advancedOptions": "Дополнительные параметры"
+      "advancedOptions": "Дополнительные параметры",
+      "numberMinError": "Введите целое число не меньше {{min}}.",
+      "numberRangeError": "Введите целое число от {{min}} до {{max}}."
     },
     "backToChat": "Вернуться в чат",
     "sidebar": {
@@ -861,7 +863,17 @@
       "autoProviderCustomOnly": "При автоматическом выборе провайдера введите ID модели вручную.",
       "availableCount": "Доступно моделей: {{count}}",
       "catalogAuthError": "Не удалось пройти аутентификацию. Проверьте API-ключ.",
-      "presetCreated": "Пресет сохранён"
+      "presetCreated": "Пресет сохранён",
+      "modelRequired": "Выберите или введите модель.",
+      "presetNameRequired": "Введите название пресета.",
+      "presetNameReserved": "«default» является зарезервированным именем пресета.",
+      "presetNameTooLong": "Название пресета не должно превышать 48 символов.",
+      "presetNameUnsupported": "Название пресета содержит неподдерживаемые символы.",
+      "reorderPreset": "Изменить порядок {{name}}. Используйте стрелки вверх и вниз.",
+      "reorderedAnnouncement": "Элемент {{name}} перемещён на позицию {{position}} из {{total}}.",
+      "savePresetBeforeParameters": "Сохраните незавершённые изменения пресета перед редактированием параметров запроса.",
+      "temperatureError": "Введите значение температуры от {{min}} до {{max}}.",
+      "temperatureHint": "Допустимый диапазон: от {{min}} до {{max}}."
     },
     "notifications": {
       "scope": "Этот браузер",
@@ -1006,7 +1018,9 @@
       "readyCopied": "Скопировано",
       "readyPrompt": "Попросите nanobot использовать @{{name}} для этой задачи.",
       "openChat": "Открыть чат",
-      "unavailable": "Недоступно"
+      "unavailable": "Недоступно",
+      "uninstallConfirmTitle": "Удалить {{name}}?",
+      "uninstallConfirmDescription": "CLI-приложение {{name}} будет удалено из nanobot."
     },
     "about": {
       "updateNotice": "Доступно обновление",
@@ -1124,7 +1138,12 @@
         "linear": "Поиск и управление задачами, проектами и комментариями.",
         "github": "Управление репозиториями, задачами и пул-реквестами.",
         "supabase": "Просмотр и управление проектами."
-      }
+      },
+      "removeConfirmTitle": "Удалить {{name}}?",
+      "removeConfirmDescription": "Подключение {{name}} будет разорвано, а сохранённая конфигурация MCP удалена.",
+      "saveAndReconnect": "Сохранить и переподключить",
+      "unsavedToolsTitle": "Несохранённые изменения инструментов",
+      "unsavedToolsDescription": "Есть несохранённые изменения включённых инструментов. Сохранить их перед продолжением или отменить?"
     },
     "values": {
       "light": "Светлая",
@@ -1177,7 +1196,9 @@
       "open": "Открыть",
       "export": "Экспорт",
       "opening": "Открытие",
-      "exporting": "Экспорт"
+      "exporting": "Экспорт",
+      "copyPath": "Скопировать путь",
+      "discardChanges": "Отменить изменения"
     },
     "byok": {
       "apiKey": "Ключ API",
@@ -1201,7 +1222,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Перед сохранением добавьте необходимые учётные данные.",
         "saveHint": "Изменения применяются к новым запросам веб-поиска."
-      }
+      },
+      "editApiKey": "Изменить API-ключ",
+      "keepExistingKey": "Оставить текущий"
     },
     "overview": {
       "model": "Текущая модель",
@@ -1433,7 +1456,8 @@
       "pluginSkillCount": "В комплекте: {{count}}",
       "searchPluginSkills": "Поиск навыков",
       "noMatchingPluginSkills": "Нет подходящих навыков",
-      "viewAllSkills": "Показать все"
+      "viewAllSkills": "Показать все",
+      "loadFailed": "Не удалось загрузить инструменты."
     },
     "channels": {
       "loading": "Загрузка каналов",
@@ -1776,7 +1800,8 @@
         "intervalRequired": "Введите положительное целое число для интервала.",
         "cronRequired": "Введите выражение Cron.",
         "timeRequired": "Выберите время запуска.",
-        "futureRequired": "Выберите время в будущем."
+        "futureRequired": "Выберите время в будущем.",
+        "cronInvalid": "Введите корректное 5-польное выражение Cron (например, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1805,7 +1830,10 @@
       "openChatGPT": "Открыть ChatGPT",
       "pasteCallbackToContinue": "Вставьте URL-адрес обратного вызова, чтобы продолжить.",
       "waitingForCallback": "Ожидание завершения входа",
-      "finishSignIn": "Завершить вход"
+      "finishSignIn": "Завершить вход",
+      "signOutConfirmTitle": "Выйти из {{provider}}?",
+      "signOutConfirmDescription": "Сохранённые учётные данные OAuth для {{provider}} будут отозваны. Чтобы снова использовать модели этого провайдера, потребуется войти повторно.",
+      "signingOut": "Выход"
     },
     "skills": {
       "views": "Разделы навыков",

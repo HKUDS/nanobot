@@ -759,7 +759,9 @@
       "standard": "Standard",
       "persistent": "Continu",
       "unavailable": "Mettez à jour la passerelle pour modifier ces paramètres.",
-      "advancedOptions": "Options avancées"
+      "advancedOptions": "Options avancées",
+      "numberMinError": "Saisissez un nombre entier supérieur ou égal à {{min}}.",
+      "numberRangeError": "Saisissez un nombre entier compris entre {{min}} et {{max}}."
     },
     "backToChat": "Retour au chat",
     "sidebar": {
@@ -983,7 +985,9 @@
       "open": "Ouvrir",
       "export": "Exporter",
       "opening": "Ouverture",
-      "exporting": "Exportation"
+      "exporting": "Exportation",
+      "copyPath": "Copier le chemin",
+      "discardChanges": "Ignorer les modifications"
     },
     "byok": {
       "apiKey": "Clé API",
@@ -1007,7 +1011,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Ajoutez l'identifiant requis avant d'enregistrer.",
         "saveHint": "Les changements s’appliquent aux nouvelles requêtes de recherche web."
-      }
+      },
+      "editApiKey": "Modifier la clé API",
+      "keepExistingKey": "Conserver l'existant"
     },
     "overview": {
       "model": "Modèle actuel",
@@ -1256,7 +1262,17 @@
       "providerNotConfigured": "Configurez ce fournisseur avant de charger les modèles.",
       "autoProviderCustomOnly": "Saisissez un ID de modèle pour utiliser la sélection automatique du fournisseur.",
       "catalogAuthError": "Échec de l’authentification. Vérifiez votre clé API.",
-      "presetCreated": "Préréglage enregistré"
+      "presetCreated": "Préréglage enregistré",
+      "modelRequired": "Sélectionnez ou saisissez un modèle.",
+      "presetNameRequired": "Saisissez un nom de préréglage.",
+      "presetNameReserved": "« default » est un nom de préréglage réservé.",
+      "presetNameTooLong": "Le nom du préréglage doit comporter 48 caractères ou moins.",
+      "presetNameUnsupported": "Le nom du préréglage contient des caractères non pris en charge.",
+      "reorderPreset": "Réorganiser {{name}}. Utilisez les flèches Haut ou Bas.",
+      "reorderedAnnouncement": "{{name}} déplacé à la position {{position}} sur {{total}}.",
+      "savePresetBeforeParameters": "Enregistrez les modifications en attente du préréglage avant de modifier les paramètres de requête.",
+      "temperatureError": "Saisissez une température comprise entre {{min}} et {{max}}.",
+      "temperatureHint": "Plage autorisée : {{min}} à {{max}}."
     },
     "timezone": {
       "select": "Choisir un fuseau horaire"
@@ -1272,7 +1288,9 @@
       "update": "Mettre à jour l’outil CLI",
       "uninstall": "Désinstaller l’outil CLI",
       "install": "Installer l’outil CLI",
-      "unavailable": "Indisponible"
+      "unavailable": "Indisponible",
+      "uninstallConfirmTitle": "Désinstaller {{name}} ?",
+      "uninstallConfirmDescription": "L'application CLI {{name}} sera désinstallée de nanobot."
     },
     "about": {
       "updateNotice": "Mise à jour disponible",
@@ -1390,7 +1408,12 @@
         "linear": "Recherchez et gérez les tickets, projets et commentaires.",
         "github": "Gérez les dépôts, issues et PR.",
         "supabase": "Consultez et gérez les projets."
-      }
+      },
+      "removeConfirmTitle": "Supprimer {{name}} ?",
+      "removeConfirmDescription": "Cela déconnectera {{name}} et supprimera sa configuration MCP enregistrée.",
+      "saveAndReconnect": "Enregistrer et reconnecter",
+      "unsavedToolsTitle": "Modifications d'outils non enregistrées",
+      "unsavedToolsDescription": "Vous avez des modifications non enregistrées pour les outils activés. Voulez-vous les enregistrer ou les ignorer avant de continuer ?"
     },
     "observability": {
       "title": "Traces d’exécution",
@@ -1433,7 +1456,8 @@
       "pluginSkillCount": "{{count}} incluses",
       "searchPluginSkills": "Rechercher des compétences",
       "noMatchingPluginSkills": "Aucune compétence correspondante",
-      "viewAllSkills": "Tout afficher"
+      "viewAllSkills": "Tout afficher",
+      "loadFailed": "Impossible de charger les outils."
     },
     "channels": {
       "help": "Aide",
@@ -1776,7 +1800,8 @@
         "intervalRequired": "L’intervalle doit être un nombre positif.",
         "cronRequired": "L’expression cron est obligatoire.",
         "timeRequired": "L’heure d’exécution est obligatoire.",
-        "futureRequired": "L’heure d’exécution doit être dans le futur."
+        "futureRequired": "L’heure d’exécution doit être dans le futur.",
+        "cronInvalid": "Saisissez une expression Cron valide à 5 champs (par exemple, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1805,7 +1830,10 @@
       "openChatGPT": "Ouvrir ChatGPT",
       "pasteCallbackToContinue": "Collez l’URL de rappel pour continuer.",
       "waitingForCallback": "En attente de la fin de la connexion",
-      "finishSignIn": "Terminer la connexion"
+      "finishSignIn": "Terminer la connexion",
+      "signOutConfirmTitle": "Se déconnecter de {{provider}} ?",
+      "signOutConfirmDescription": "Les identifiants OAuth enregistrés pour {{provider}} seront révoqués. Vous devrez vous reconnecter pour utiliser les modèles de ce fournisseur.",
+      "signingOut": "Déconnexion"
     },
     "skills": {
       "views": "Vues des compétences",
