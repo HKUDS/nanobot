@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useClient } from "@/providers/ClientProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
+import { useLocalPreferences } from "@/hooks/useLocalPreferences";
 import { fetchWithTimeout } from "@/lib/http";
 
 interface BackgroundContextValue {
@@ -30,6 +31,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   const hasToken = !!token;
   const [image, setImage] = useState<Blob | null>(null);
   const imageUrl = useObjectUrl(image);
+  const { themeStyle } = useLocalPreferences();
   const [blur, setBlurState] = useState(5);
   const [veil, setVeilState] = useState(88);
   const [busy, setBusy] = useState(false);
@@ -83,16 +85,18 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     };
   }, [hasToken, refresh]);
 
-  useEffect(() => {
-    if (!imageUrl) return;
+  useLayoutEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty("--custom-background-image", `url("${imageUrl}")`);
-    root.setAttribute("data-custom-background", "");
+    // Keep the uploaded image available for its thumbnail while a local style is active.
+    if (imageUrl) root.style.setProperty("--custom-background-image", `url("${imageUrl}")`);
+    if (themeStyle !== "default") root.dataset.themeStyle = themeStyle;
+    else if (imageUrl) root.dataset.customBackground = "";
     return () => {
       root.style.removeProperty("--custom-background-image");
-      root.removeAttribute("data-custom-background");
+      delete root.dataset.customBackground;
+      delete root.dataset.themeStyle;
     };
-  }, [imageUrl]);
+  }, [imageUrl, themeStyle]);
 
   useEffect(() => {
     const root = document.documentElement;

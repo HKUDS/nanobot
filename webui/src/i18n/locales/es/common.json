@@ -818,6 +818,9 @@
     "appearance": {
       "background": "Imagen de fondo",
       "backgroundChoose": "Elegir imagen",
+      "style": "Estilo",
+      "paper": "Papel",
+      "sunset": "Atardecer",
       "backgroundTooLarge": "La imagen no puede superar 6 MiB.",
       "backgroundFade": "Atenuar fondo",
       "backgroundBlur": "Desenfoque",

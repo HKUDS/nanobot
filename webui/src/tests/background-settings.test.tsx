@@ -47,7 +47,8 @@ it("keeps the draft open when saving fails", async () => {
 
 it("retries style without uploading the image again after a partial save", async () => {
   background.setStyle.mockImplementationOnce(async () => { background.error = true; return false; });
-  const { container } = render(<BackgroundSettings />);
+  const onApply = vi.fn();
+  const { container } = render(<BackgroundSettings onApply={onApply} />);
   fireEvent.click(screen.getByRole("button", { name: "Background" }));
   fireEvent.change(container.ownerDocument.querySelector('input[type="file"]')!, {
     target: { files: [new File(["image"], "new.png", { type: "image/png" })] },
@@ -55,10 +56,12 @@ it("retries style without uploading the image again after a partial save", async
   fireEvent.change(screen.getByRole("slider", { name: "Blur" }), { target: { value: "12" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Image change saved"));
+  expect(onApply).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(background.upload).toHaveBeenCalledOnce();
   expect(background.setStyle).toHaveBeenCalledTimes(2);
+  expect(onApply).toHaveBeenCalledOnce();
 });
 
 it("allows saving a valid draft after selecting an oversized image", () => {

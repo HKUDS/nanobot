@@ -55,6 +55,12 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     helpKeys: ["settings.appearance.system", "settings.values.light", "settings.values.dark"],
   },
   {
+    id: "appearance:style",
+    section: "appearance",
+    labelKey: "settings.appearance.style",
+    helpKeys: ["settings.appearance.paper", "settings.appearance.sunset"],
+  },
+  {
     id: "appearance:reading-size",
     section: "appearance",
     labelKey: "settings.rows.readingTextSize",

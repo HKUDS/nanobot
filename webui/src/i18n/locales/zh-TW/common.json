@@ -818,6 +818,9 @@
     "appearance": {
       "background": "背景圖片",
       "backgroundChoose": "選擇圖片",
+      "style": "風格",
+      "paper": "紙張",
+      "sunset": "日落",
       "backgroundTooLarge": "圖片不能超過 6 MiB",
       "backgroundFade": "背景淡化",
       "backgroundBlur": "模糊程度",
