@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from nanobot.agent import skills as agent_skills
-from nanobot.agent.context import ContextBuilder
+from nanobot.agent.context import ContextBuilder, TranscriptInput
 from nanobot.agent.skills import SkillsLoader
 from nanobot.agent.tools.filesystem import ListDirTool, WriteFileTool
 from nanobot.agent.tools.search import GrepTool
@@ -393,7 +393,9 @@ def test_prompt_and_context_skill_reads_cache_refresh_and_aliases(
 
         def build_prompt():
             if explicit:
-                messages = builder.build_messages(history=[], current_message="Use $alpha and $beta")
+                messages = builder.build_transcript(
+                    TranscriptInput(history=[], current_message="Use $alpha and $beta")
+                )
                 return "\n".join(message["content"] for message in messages)
             return builder.build_system_prompt()
 

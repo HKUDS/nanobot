@@ -4,6 +4,7 @@ import threading
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from agent.session_helpers import append_session_history
 from aiohttp.test_utils import make_mocked_request
 
 from nanobot.bus.queue import MessageBus
@@ -59,7 +60,7 @@ async def test_cold_visible_body_and_fragment_locator(search_api, monkeypatch):
         {'event': 'user', 'text': 'new unrelated prompt'},
         {'event': 'message', 'text': 'private command', 'turn_id': 'webui-system:test'},
     ]
-    manager.append_history(key, [fact_from_record(row) for row in rows])
+    append_session_history(manager, key, [fact_from_record(row) for row in rows])
     identify = Mock(wraps=projection_event_id)
     monkeypatch.setattr('nanobot.webui.session_search.projection_event_id', identify)
     assert (await post('private', ['cold'])) == (200, {'matches': []})
@@ -71,7 +72,7 @@ async def test_cold_visible_body_and_fragment_locator(search_api, monkeypatch):
         assert status == 200
         match, = data['matches']
         assert match['chatId'] == 'cold' and match['preview'] == excerpt
-        page = manager.project_history(key, lambda history: build_webui_thread_response(
+        page = manager._store.project_history(key, lambda history: build_webui_thread_response(
             key, history=history, after=match['cursor'], limit=24))
         assert any(row['projection_id'] == match['messageId'] for row in page['events'])
         assert page['page']['history_generation'] == match['generation']
@@ -96,7 +97,7 @@ async def test_cold_channel_body_search_returns_only_visible_text_and_replay_loc
     session.add_message('user', 'Please fix ![logo](diagram-v2.svg)')
     session.add_message('user', 'Latest unrelated prompt')
     manager.save(session)
-    manager.append_history(key, [fact_from_record({'event': 'message', 'text': 'private channel display fact'})])
+    append_session_history(manager, key, [fact_from_record({'event': 'message', 'text': 'private channel display fact'})])
     monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 2)
     assert await post('private', [alias]) == (200, {'matches': []})
     for query, preview in [('蓝鲸灯塔', '地点代号是 蓝鲸灯塔。'), ('Opening', 'Opening prompt'),
@@ -161,7 +162,7 @@ async def test_mixed_search_delivers_native_hits_before_reading_channel_history(
         session.add_message('user', f'channel target {n}')
         manager.save(session)
         aliases.append(channel_session_chat_id(key))
-    manager.append_history('websocket:native', [fact_from_record({'event': 'user', 'text': 'native target'})])
+    append_session_history(manager, 'websocket:native', [fact_from_record({'event': 'user', 'text': 'native target'})])
     with monkeypatch.context() as mp:
         mp.setattr(HistoryReader, 'canonical_messages', lambda *a, **kw: pytest.fail('blocked on channel history'))
         status, data = await post('target', [aliases[0], 'native', *aliases[1:]])
@@ -284,9 +285,9 @@ async def test_recovered_turn_does_not_return_a_withdrawn_answer(search_api, mon
         session.add_message(message['role'], message['content'])
     manager.save(session)
     for session_key in (key, 'websocket:display-only'):
-        manager.append_history(session_key, [fact_from_record(row) for row in rows])
+        append_session_history(manager, session_key, [fact_from_record(row) for row in rows])
     monkeypatch.setattr('nanobot.webui.transcript._MAX_TRANSCRIPT_PAGE_RECORDS', 3)
-    page = manager.project_history(key, lambda history: build_webui_thread_response(
+    page = manager._store.project_history(key, lambda history: build_webui_thread_response(
         key, history=history, session_messages=messages, limit=24))
     assert [event['text'] for event in page['events'] if event['event'] == 'message'] == ['canonical replacement']
     match, = (await post('needle', ['recovered']))[1]['matches']
@@ -307,7 +308,7 @@ async def test_search_requires_auth_checks_catalog_scope_before_body_reads(searc
         session.metadata.update(metadata)
         session.add_message('assistant', 'not a persisted display body')
         manager.save(session)
-        manager.append_history(key, [fact_from_record({'event': 'user', 'text': 'first needle'}),
+        append_session_history(manager, key, [fact_from_record({'event': 'user', 'text': 'first needle'}),
                                      fact_from_record({'event': 'message', 'text': 'second needle'})])
     scope = ['private', 'slack:foreign', 'draft', 'missing', 'shown', 'shown']
     reads = []
@@ -335,7 +336,7 @@ async def test_search_order_result_bound_and_early_exit(search_api, monkeypatch)
     manager, post = search_api
     ids = [f'scope-{i}' for i in range(111)]
     for chat in reversed(ids):
-        manager.append_history('websocket:' + chat, [fact_from_record({'event': 'user', 'text': 'x' * 800 + 'NEEDLE' + 'z' * 800})])
+        append_session_history(manager, 'websocket:' + chat, [fact_from_record({'event': 'user', 'text': 'x' * 800 + 'NEEDLE' + 'z' * 800})])
     original = HistoryReader.message_bodies
 
     def bounded(self, *args):
@@ -356,7 +357,7 @@ async def test_invalidate_on_append_reset_and_delete(search_api):
     manager, post = search_api
     key = 'websocket:history'
     fact = fact_from_record({'event': 'message', 'text': 'first version'})
-    manager.append_history(key, [fact])
+    append_session_history(manager, key, [fact])
     first, = (await post('version', ['history']))[1]['matches']
     await manager.state.append_history(key, [fact_from_record({'event': 'message', 'text': 'second version'})], expected_generation=None)
     second, = (await post('version', ['history']))[1]['matches']
@@ -373,7 +374,7 @@ async def test_invalidate_on_append_reset_and_delete(search_api):
 @pytest.mark.parametrize('stop', ['cancel', 'disconnect', 'timeout'])
 async def test_stop_worker_before_releasing_admission(search_api, monkeypatch, stop):
     manager, post = search_api
-    manager.append_history('websocket:slow', [fact_from_record({'event': 'user', 'text': 'hello'})])
+    append_session_history(manager, 'websocket:slow', [fact_from_record({'event': 'user', 'text': 'hello'})])
     started, drained = threading.Event(), threading.Event()
     transport = Mock()
     transport.is_closing.return_value = False
@@ -403,7 +404,7 @@ async def test_over_capacity_filters_reject_without_skipping_new_or_unicode_bodi
     manager, post = search_api
     ids = [f'filter-{i}' for i in range(8)]
     for chat in ids:
-        manager.append_history('websocket:' + chat, [fact_from_record({'event': 'user', 'text': '旧匹配 İSTANBUL v1'})])
+        append_session_history(manager, 'websocket:' + chat, [fact_from_record({'event': 'user', 'text': '旧匹配 İSTANBUL v1'})])
     monkeypatch.setattr('nanobot.webui.session_search._CACHE_BYTES', 2048)
     assert (await post('first miss', ids))[1]['matches'] == []
     assert (await post('second miss', ids))[1]['matches'] == []
@@ -427,7 +428,7 @@ async def test_refining_search_does_not_reread_evicted_newer_pages(search_api, m
     ids = ['long']
     rows = [{'event': 'user', 'text': text} for text in
             ['目标完整', '目标旧', 'different at the top', 'latest']]
-    manager.append_history('websocket:long', [fact_from_record(row) for row in rows])
+    append_session_history(manager, 'websocket:long', [fact_from_record(row) for row in rows])
     monkeypatch.setattr('nanobot.webui.session_search._PAGE_ROWS', 1)
     monkeypatch.setattr('nanobot.webui.session_search._CACHE_BYTES', 1024)
     assert (await post('目', ids))[1]['matches'][0]['preview'] == '目标旧'

@@ -39,7 +39,7 @@ const PUBLIC_BASE_URL_KEY = "channels.linear.publicBaseUrl";
 const WEBHOOK_PATH_KEY = "channels.linear.webhookPath";
 const CALLBACK_PATH_KEY = "channels.linear.oauthCallbackPath";
 
-export interface LinearPanelState {
+interface LinearPanelState {
   busy: boolean;
   dirty: boolean;
   saving: boolean;
@@ -50,7 +50,7 @@ export interface LinearPanelState {
   notice: string | null;
 }
 
-export interface LinearPanelWorkspaces {
+interface LinearPanelWorkspaces {
   installations: LinearInstallationSummary[] | null;
   logos: Record<string, string | null>;
   webhookUrl?: string;
@@ -62,7 +62,7 @@ export interface LinearPanelWorkspaces {
   error: string | null;
 }
 
-export interface LinearPanelViewProps {
+interface LinearPanelViewProps {
   feature: ChannelPluginPanelProps["feature"];
   showBrandLogos: boolean;
   fields: ChannelConfigField[];

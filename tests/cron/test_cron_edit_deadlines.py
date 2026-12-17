@@ -3,6 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from agent.session_helpers import run_cron_job
 
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronSchedule
@@ -104,7 +105,7 @@ async def test_reschedule_during_execution_preserves_new_occurrence(
         origin_chat_id="report",
         delete_after_run=delete_after_run,
     )
-    pending = asyncio.create_task(service.run_job(job.id))
+    pending = asyncio.create_task(run_cron_job(service, job.id))
     entry = asyncio.create_task(entered.wait())
     try:
         done, _ = await asyncio.wait((pending, entry), timeout=2, return_when=asyncio.FIRST_COMPLETED)

@@ -546,14 +546,6 @@ class AgentLoop:
         )
         return runtime
 
-    def set_runtime_model(self, model: str) -> LLMRuntime:
-        """Select a model on the current provider for future turns."""
-        return self.runtime_resolver.select_model(model)
-
-    def set_runtime_context_window(self, context_window_tokens: int) -> LLMRuntime:
-        """Select a context limit for future turns."""
-        return self.runtime_resolver.select_context_window(context_window_tokens)
-
     def _register_default_tools(
         self,
         *,

@@ -281,7 +281,6 @@ FEISHU_MANAGEMENT = ChannelManagementSpec(
 __all__ = [
     "DEFAULT_INSTANCE_ID",
     "FEISHU_MANAGEMENT",
-    "canonical_feishu_section",
     "feishu_app_identity_key",
     "feishu_instance_specs",
     "remove_feishu_instance",

@@ -11,9 +11,11 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from nanobot.providers.oauth_model_catalog import (
+from nanobot.providers.oauth_catalog_cache import (
     OAuthCatalogAuthRequiredError,
     OAuthModelCatalog,
+)
+from nanobot.providers.oauth_model_catalog import (
     get_oauth_model_catalog,
     invalidate_oauth_model_catalog,
 )
@@ -41,8 +43,8 @@ def test_provider_remote_catalogs_and_api_routing(
     tmp_path: Path,
 ) -> None:
     from nanobot.config.schema import Config, ModelPresetConfig
-    from nanobot.providers.factory import resolve_automatic_model_api
     from nanobot.providers.github_copilot_provider import GitHubCopilotProvider
+    from nanobot.providers.routing import resolve_automatic_model_api
 
     original_client = httpx.Client
 

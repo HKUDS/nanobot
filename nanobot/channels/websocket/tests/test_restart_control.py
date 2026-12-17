@@ -178,7 +178,7 @@ async def test_settings_restart_does_not_create_or_change_chat_history(history, 
     fresh = SessionManager(sessions.workspace)
     assert list_webui_sessions(fresh) == before_rows
     if existing in {"canonical", "both"}:
-        restored = fresh.get_existing(key)
+        restored = fresh.read_session_snapshot(key)
         assert restored is not None and restored.messages[0]["content"] == "Keep my conversation"
         assert restored.metadata["title"] == "Keep this title"
     await channel._cleanup_connection(connection)

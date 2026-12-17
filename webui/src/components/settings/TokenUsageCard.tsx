@@ -29,7 +29,7 @@ import {
 } from "@/components/settings/usage-activity";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
-export type UsageActivityMode = "daily" | "weekly";
+type UsageActivityMode = "daily" | "weekly";
 
 function showLatestWeek(viewport: HTMLDivElement | null) {
   if (!viewport) return;

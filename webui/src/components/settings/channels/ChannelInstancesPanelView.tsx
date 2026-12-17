@@ -43,7 +43,7 @@ export type ChannelInstancesPanelCustomization = {
   footer?: ReactNode;
 };
 
-export type ChannelInstanceActionResult = { applyIssue?: string | null } | void;
+type ChannelInstanceActionResult = { applyIssue?: string | null } | void;
 
 export type ChannelInstancesPanelViewProps = {
   feature: NanobotFeatureInfo;

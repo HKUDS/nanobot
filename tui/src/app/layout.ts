@@ -55,7 +55,7 @@ interface LayoutHandlers {
   onPaste(event: PasteEvent): void
 }
 
-export interface AppLayout {
+interface AppLayout {
   shell: BoxRenderable
   title: BoxRenderable
   composerFrame: BoxRenderable

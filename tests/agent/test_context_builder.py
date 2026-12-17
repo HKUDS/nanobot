@@ -16,47 +16,6 @@ def _subdir(tmp_path: Path, name: str) -> Path:
     return path
 
 
-class TestMergeMessageContent:
-    def test_merge_message_content_combinations(self):
-        assert ContextBuilder._merge_message_content("hello", "world") == "hello\n\nworld"
-        assert ContextBuilder._merge_message_content("", "world") == "world"
-
-        list_plus_list = ContextBuilder._merge_message_content(
-            [{"type": "text", "text": "a"}],
-            [{"type": "text", "text": "b"}],
-        )
-        assert len(list_plus_list) == 2
-        assert list_plus_list[0]["text"] == "a"
-        assert list_plus_list[1]["text"] == "b"
-
-        str_plus_list = ContextBuilder._merge_message_content(
-            "hello",
-            [{"type": "text", "text": "b"}],
-        )
-        assert len(str_plus_list) == 2
-        assert str_plus_list[0]["text"] == "hello"
-        assert str_plus_list[1]["text"] == "b"
-
-        list_plus_str = ContextBuilder._merge_message_content(
-            [{"type": "text", "text": "a"}],
-            "world",
-        )
-        assert len(list_plus_str) == 2
-        assert list_plus_str[0]["text"] == "a"
-        assert list_plus_str[1]["text"] == "world"
-
-        assert ContextBuilder._merge_message_content(None, "hello") == [
-            {"type": "text", "text": "hello"}
-        ]
-        assert ContextBuilder._merge_message_content("hello", None) == [
-            {"type": "text", "text": "hello"}
-        ]
-        assert ContextBuilder._merge_message_content(None, None) == []
-        assert ContextBuilder._merge_message_content(["raw_item"], None) == [
-            {"type": "text", "text": "raw_item"}
-        ]
-
-
 class TestLoadBootstrapFiles:
     def test_workspace_bootstrap_loading_and_filtering(self, tmp_path):
         # No bootstrap files
@@ -292,8 +251,8 @@ class TestBuildSystemPrompt:
         assert "\n\n---\n\n" in combined
 
 
-class TestBuildMessages:
-    def test_keyword_only_args_and_role_merging_compatibility(self, tmp_path):
+class TestBuildTranscript:
+    def test_keyword_only_args_and_role_handling(self, tmp_path):
         from nanobot.agent import ContextBuilder as PublicContextBuilder
 
         builder = _builder(tmp_path)
@@ -301,52 +260,43 @@ class TestBuildMessages:
         # Optional arguments are keyword-only
         with pytest.raises(TypeError):
             builder.build_system_prompt(["legacy-skill"])
-        with pytest.raises(TypeError):
-            builder.build_messages([], "hello", ["legacy-skill"])
 
         # Empty history & no default runtime context injection
-        basic = builder.build_messages([], "hello")
+        basic = builder.build_transcript(TranscriptInput(history=[], current_message="hello"))
         assert len(basic) == 2
         assert basic[0]["role"] == "system"
         assert basic[1]["role"] == "user"
         assert "hello" in str(basic[1]["content"])
 
-        cli_messages = builder.build_messages([], "hello", channel="cli")
+        cli_messages = builder.build_transcript(
+            TranscriptInput(history=[], current_message="hello"), channel="cli",
+        )
         assert str(cli_messages[-1]["content"]) == "hello"
 
-        # Consecutive same role merged; different role appended
-        same_role = builder.build_messages(
-            [{"role": "user", "content": "previous user message"}], "new message"
-        )
-        assert len(same_role) == 2
-        assert "previous user message" in str(same_role[1]["content"])
-        assert "new message" in str(same_role[1]["content"])
-
-        diff_role = builder.build_messages(
-            [{"role": "assistant", "content": "previous response"}], "new message"
+        diff_role = builder.build_transcript(
+            TranscriptInput(
+                history=[{"role": "assistant", "content": "previous response"}],
+                current_message="new message",
+            )
         )
         assert len(diff_role) == 3
 
-        # Public builder preserves assistant role compatibility without user-only runtime context
-        assistant_msgs = PublicContextBuilder(tmp_path).build_messages(
-            history=[{"role": "assistant", "content": "previous result"}],
-            current_message="subagent result",
-            current_role="assistant",
-            runtime_context_blocks=[
-                RuntimeContextBlock(source="test", content="user-only runtime context"),
-            ],
+        # Public builder preserves assistant role without user-only runtime context
+        assistant_msgs = PublicContextBuilder(tmp_path).build_transcript(
+            TranscriptInput(
+                history=[{"role": "assistant", "content": "previous result"}],
+                current_message="subagent result",
+                current_role="assistant",
+                runtime_context_blocks=[
+                    RuntimeContextBlock(source="test", content="user-only runtime context"),
+                ],
+            )
         )
-        assert len(assistant_msgs) == 2
+        assert len(assistant_msgs) == 3
         assert assistant_msgs[-1]["role"] == "assistant"
-        assert assistant_msgs[-1]["content"] == "previous result\n\nsubagent result"
+        assert assistant_msgs[-1]["content"] == "subagent result"
         assert "user-only runtime context" not in assistant_msgs[-1]["content"]
         assert "_meta" not in assistant_msgs[-1]
-
-        # Compatibility builder merges system role without history
-        system_msgs = builder.build_messages([], "system event", current_role="system")
-        assert len(system_msgs) == 1
-        assert system_msgs[0]["role"] == "system"
-        assert str(system_msgs[0]["content"]).endswith("system event")
 
     def test_explicit_skills_and_runtime_context_blocks(self, tmp_path):
         skill_dir = tmp_path / "skills" / "review"
@@ -362,8 +312,12 @@ class TestBuildMessages:
         builder = _builder(tmp_path)
 
         # Explicit skill reference loads full instructions once for this turn
-        messages = builder.build_messages([], "Please $review this patch and use $review carefully.")
-        plain_messages = builder.build_messages([], "Please review this patch carefully.")
+        messages = builder.build_transcript(
+            TranscriptInput(history=[], current_message="Please $review this patch and use $review carefully.")
+        )
+        plain_messages = builder.build_transcript(
+            TranscriptInput(history=[], current_message="Please review this patch carefully.")
+        )
         system_prompt = messages[0]["content"]
         user_prompt = messages[-1]["content"]
         assert system_prompt == plain_messages[0]["content"]
@@ -376,7 +330,9 @@ class TestBuildMessages:
         assert messages[-1]["_meta"]["runtime_context"]["sources"] == ["explicit_skills"]
 
         # Unknown skill reference leaves active skills unchanged
-        unknown_msgs = builder.build_messages([], "Keep the shell literal $HOME.")
+        unknown_msgs = builder.build_transcript(
+            TranscriptInput(history=[], current_message="Keep the shell literal $HOME.")
+        )
         assert "# Active Skills" not in unknown_msgs[0]["content"]
 
         # Pre-resolved or internal continuation turns can opt out of explicit skill scanning
@@ -390,15 +346,17 @@ class TestBuildMessages:
         assert "[Active Skills — instructions for this user turn]" not in unexpanded[-1]["content"]
 
         # Explicit runtime context blocks are appended after user text
-        attached = builder.build_messages(
-            [],
-            "please use @zoom tonight",
-            runtime_context_blocks=[
-                RuntimeContextBlock(
-                    source="cli_apps",
-                    content="CLI App Attachment: @zoom (installed; tool=run_cli_app).",
-                ),
-            ],
+        attached = builder.build_transcript(
+            TranscriptInput(
+                history=[],
+                current_message="please use @zoom tonight",
+                runtime_context_blocks=[
+                    RuntimeContextBlock(
+                        source="cli_apps",
+                        content="CLI App Attachment: @zoom (installed; tool=run_cli_app).",
+                    ),
+                ],
+            )
         )
         user_msg = str(attached[-1]["content"])
         assert "CLI App Attachment: @zoom" in user_msg
@@ -437,10 +395,12 @@ class TestBuildMessages:
         # Media with history produces multimodal user content
         png = tmp_path / "img.png"
         png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
-        media_msgs = builder.build_messages(
-            [{"role": "assistant", "content": "see this"}],
-            "check image",
-            media=[str(png)],
+        media_msgs = builder.build_transcript(
+            TranscriptInput(
+                history=[{"role": "assistant", "content": "see this"}],
+                current_message="check image",
+                media=[str(png)],
+            )
         )
         user_msg = media_msgs[-1]["content"]
         assert isinstance(user_msg, list)

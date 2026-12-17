@@ -181,8 +181,10 @@ def test_from_config_errors_defaults_and_workspace_setup(tmp_path, monkeypatch) 
     assert bot._loop is not None
     assert bot._loop.workspace == workspace
     assert bot._loop.sessions.sessions_dir.parent == config_path.parent / "sessions"
-    messages = bot._loop.context.build_messages(
-        history=[], current_message="hi", channel="telegram.work"
+    from nanobot.agent.context import TranscriptInput
+
+    messages = bot._loop.context.build_transcript(
+        TranscriptInput(history=[], current_message="hi"), channel="telegram.work",
     )
     assert "messaging app" in messages[0]["content"]
 
@@ -1675,7 +1677,7 @@ async def test_session_lifecycle_helpers_and_restore_contract(tmp_path):
     source = bot._loop.sessions.get_or_create("sdk:source")
     source.add_message("user", content, **{RUNTIME_CONTEXT_HISTORY_META: marker})
     bot._loop.sessions.save(source)
-    bot._loop.sessions.invalidate("sdk:source")
+    bot._loop.sessions.state.forget_transient("sdk:source")
 
     public = await bot.sessions.get("sdk:source")
     assert public is not None

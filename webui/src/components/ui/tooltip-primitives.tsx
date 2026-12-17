@@ -10,12 +10,12 @@ import { cn } from "@/lib/utils";
 
 const SKIP_DELAY_DURATION_MS = 300;
 
-export type OpenHoverHint = {
+type OpenHoverHint = {
   id: symbol;
   close: () => void;
 };
 
-export type TooltipGroupContextValue = {
+type TooltipGroupContextValue = {
   disableHoverableContent: boolean;
   openHintRef: React.MutableRefObject<OpenHoverHint | null>;
   skipDelayRef: React.MutableRefObject<boolean>;

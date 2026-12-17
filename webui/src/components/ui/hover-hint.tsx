@@ -11,7 +11,6 @@ type HoverHintProps = {
   children: React.ReactElement;
   enabled?: boolean;
   shouldOpen?: () => boolean;
-  touchToggle?: boolean;
   side?: React.ComponentPropsWithoutRef<typeof TooltipContent>["side"];
   align?: React.ComponentPropsWithoutRef<typeof TooltipContent>["align"];
   sideOffset?: number;
@@ -86,7 +85,7 @@ function isOtherHintTrigger(target: EventTarget | null, ownTrigger: HTMLElement 
   return Boolean(trigger && trigger !== ownTrigger);
 }
 
-function HoverHintInner({ content, children, enabled = true, shouldOpen, touchToggle = false, side = "top", align = "center", sideOffset, contentClassName, triggerRef }: HoverHintProps) {
+function HoverHintInner({ content, children, enabled = true, shouldOpen, side = "top", align = "center", sideOffset, contentClassName, triggerRef }: HoverHintProps) {
   const group = useTooltipGroup();
   const idRef = React.useRef<symbol | null>(null);
   if (!idRef.current) idRef.current = Symbol("hover-hint");
@@ -97,7 +96,7 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, touchTo
   const childClassName = typeof childProps?.className === "string" ? childProps.className : "";
   const hasDisabledProp = Boolean(childProps && Object.prototype.hasOwnProperty.call(childProps, "disabled"));
   const wrapDisabledHost = hasDisabledProp && !shouldOpen && !/\babsolute\b/.test(childClassName);
-  const allowTouchToggle = touchToggle || isDisabledChild;
+  const allowTouchToggle = isDisabledChild;
 
   const [open, setOpen] = React.useState(false);
   const [instantOpen, setInstantOpen] = React.useState(false);

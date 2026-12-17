@@ -1353,10 +1353,8 @@ export class NanobotTui {
       return
     }
     if (status === "error") {
-      if (info) {
-        this.ready = false
-        this.invalidateSidebarState()
-      }
+      this.ready = false
+      this.invalidateSidebarState()
       this.setTurnStatus("error")
       this.renderConnectionMessage()
       return
@@ -2306,7 +2304,7 @@ export class NanobotTui {
         this.apiReauthenticator,
       )
     } catch {
-      // Local navigation remains available against older gateways.
+      // Local navigation remains available if command discovery fails.
     }
     const commands = new Map(discovered.map((command) => [command.command, command]))
     this.commandMenu.setCommands([...commands.values()], LOCAL_COMMANDS)

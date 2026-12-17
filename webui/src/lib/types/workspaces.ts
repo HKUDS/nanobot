@@ -33,8 +33,8 @@ export interface WorkspacesPayload {
   };
 }
 
-export type SidebarDensity = "comfortable" | "compact";
-export type SidebarSortMode = "updated_desc" | "created_desc" | "title_asc" | "manual";
+type SidebarDensity = "comfortable" | "compact";
+type SidebarSortMode = "updated_desc" | "created_desc" | "title_asc" | "manual";
 export type WorkbenchLayout = "columns" | "rows" | "grid" | "bsp" | "main-stack";
 
 export interface WorkbenchTabState {
@@ -51,7 +51,7 @@ export interface WorkbenchState {
   tabs: Record<string, WorkbenchTabState>;
 }
 
-export interface SidebarViewState {
+interface SidebarViewState {
   density: SidebarDensity;
   show_archived: boolean;
   sort: SidebarSortMode;

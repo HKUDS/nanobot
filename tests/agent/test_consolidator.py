@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from nanobot.agent.context import TranscriptInput
 from nanobot.agent.context_governance import MeasuredArchivePrefix
 from nanobot.agent.memory import (
     _ARCHIVE_TOOL_RESULT,
@@ -834,7 +835,7 @@ class TestCompactIdleSession:
 
         result = await rc.compact_idle_session("cli:test", runtime=runtime)
         assert result == "Summary of old conversation."
-        rc.sessions.invalidate("cli:test")
+        rc.sessions.state.forget_transient("cli:test")
         reloaded = rc.sessions.get_or_create("cli:test")
         assert len(reloaded.messages) == 41
         assert reloaded.messages[0]["content"] == "user msg 0"
@@ -878,7 +879,7 @@ class TestCompactIdleSession:
         session.add_message("assistant", "old answer")
         session.last_archived = 2
         rc.sessions.save(session)
-        rc.sessions.invalidate("cli:archived-idle")
+        rc.sessions.state.forget_transient("cli:archived-idle")
 
         noop = await rc.compact_idle_session("cli:archived-idle", runtime=runtime)
         assert noop == ""
@@ -1080,9 +1081,8 @@ class TestCompactIdleSession:
             LLMResponse(content="Native summary."),
             LLMResponse(content="Idle summary."),
         ])
-        loop = loop_factory(provider=mock_provider)
+        loop = loop_factory(provider=mock_provider, context_window_tokens=4096)
         try:
-            loop.set_runtime_context_window(4096)
             await loop.process_direct("trigger native compaction", session_key="cli:native-turn")
             saved = await loop.sessions.state.get("cli:native-turn")
             saved_usage = LLMUsage.from_dict(saved.metadata.get("_last_usage"))
@@ -1142,7 +1142,7 @@ class TestCompactIdleSession:
         rc.archive_session = AsyncMock(side_effect=OSError("disk full"))
         with pytest.raises(OSError, match="disk full"):
             await rc.compact_idle_session(session.key, runtime=runtime)
-        rc.sessions.invalidate(session.key)
+        rc.sessions.state.forget_transient(session.key)
         reloaded = rc.sessions.get_or_create(session.key)
         assert reloaded.provider_state == _provider_state()
         assert reloaded.last_archived == 0
@@ -1166,7 +1166,7 @@ class TestCompactIdleSession:
             )
             assert res is None, repr(missing_summary)
             assert [event.phase for event in observed] == ["started", "failed"]
-            rc.sessions.invalidate(session.key)
+            rc.sessions.state.forget_transient(session.key)
             reloaded = rc.sessions.get_or_create(session.key)
             assert reloaded.provider_state == _provider_state()
             assert reloaded.last_archived == 0
@@ -1227,7 +1227,7 @@ class TestCompactIdleSession:
         latest_messages = mock_provider.chat_stream_with_retry.await_args_list[-1].kwargs["messages"]
         assert [m["content"] for m in latest_messages[1:-1]] == ["second user", "second assistant"]
         assert latest_messages[-1]["content"] == _ARCHIVE_PROMPT
-        rc.sessions.invalidate("cli:incremental")
+        rc.sessions.state.forget_transient("cli:incremental")
         reloaded = rc.sessions.get_or_create("cli:incremental")
         assert reloaded.last_archived == 5
         assert reloaded.metadata["_last_summary"]["text"] == second
@@ -1250,7 +1250,7 @@ class TestCompactIdleSession:
         await rc.sessions.state.finish_turn(current)
         nothing_res = await rc.compact_idle_session("cli:nothing-after-summary", runtime=runtime)
         assert nothing_res == "(nothing)"
-        rc.sessions.invalidate("cli:nothing-after-summary")
+        rc.sessions.state.forget_transient("cli:nothing-after-summary")
         reloaded = rc.sessions.get_or_create("cli:nothing-after-summary")
         assert reloaded.last_archived == 5
         assert reloaded.metadata["_last_summary"]["text"] == "(nothing)"
@@ -1437,7 +1437,7 @@ class TestCompactIdleSession:
             await rc.compact_idle_session(session.key, runtime=runtime)
         assert mock_provider.chat_stream_with_retry.await_count == 2
         assert store.read_unprocessed_history(since_cursor=0) == []
-        rc.sessions.invalidate(session.key)
+        rc.sessions.state.forget_transient(session.key)
         reloaded = rc.sessions.get_or_create(session.key)
         assert reloaded.last_archived == 0
         assert reloaded.messages == session.messages
@@ -1468,7 +1468,7 @@ class TestCompactIdleSession:
             await rc.compact_idle_session(session.key, runtime=small_runtime)
         chat.assert_not_awaited()
         assert [e["content"] for e in store.read_unprocessed_history(0)] == [previous]
-        rc.sessions.invalidate(session.key)
+        rc.sessions.state.forget_transient(session.key)
         unchanged = rc.sessions.get_or_create(session.key)
         assert unchanged.last_archived == session.last_archived
         assert unchanged.metadata["_last_summary"]["text"] == previous
@@ -1482,7 +1482,7 @@ class TestCompactIdleSession:
         assert [(m["role"], m["content"]) for m in request[1:-1]] == transcript
         assert budget_res == "Replacement checkpoint."
         assert [e["content"] for e in store.read_unprocessed_history(0)] == [previous, budget_res]
-        rc.sessions.invalidate(session.key)
+        rc.sessions.state.forget_transient(session.key)
         archived = rc.sessions.get_or_create(session.key)
         assert archived.last_archived == len(session.messages)
         assert archived.messages[:archived.last_archived] == session.messages
@@ -1511,7 +1511,7 @@ class TestCompactIdleSession:
         mock_provider.chat_stream_with_retry.side_effect = append_during_archive
         await rc.compact_idle_session("cli:concurrent", runtime=runtime)
 
-        rc.sessions.invalidate("cli:concurrent")
+        rc.sessions.state.forget_transient("cli:concurrent")
         reloaded = rc.sessions.get_or_create("cli:concurrent")
         assert len(reloaded.messages) == 5
         assert reloaded.last_archived == 2
@@ -1566,7 +1566,7 @@ class TestCompactIdleSession:
             await loop.consolidator.compact_idle_session(
                 session.key, runtime=loop.llm_runtime(),
             )
-            loop.sessions.invalidate(session.key)
+            loop.sessions.state.forget_transient(session.key)
             mock_provider.chat_stream_with_retry.reset_mock()
             mock_provider.chat_stream_with_retry.return_value = LLMResponse(
                 content="Next answer.", finish_reason="stop",
@@ -1605,9 +1605,11 @@ class TestCompactIdleSession:
             ws_session.add_message("user", "project question")
             ws_session.add_message("assistant", "project answer")
             ws_loop.sessions.save(ws_session)
-            ordinary_messages = ws_loop.context.build_messages(
-                history=ws_session.get_history(max_messages=0),
-                current_message="next project question",
+            ordinary_messages = ws_loop.context.build_transcript(
+                TranscriptInput(
+                    history=ws_session.get_history(max_messages=0),
+                    current_message="next project question",
+                ),
                 channel="websocket",
                 workspace=project,
                 has_cron=False,

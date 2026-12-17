@@ -36,7 +36,7 @@ function preset(
   values = ["low", "medium", "high"], speed?: ModelOptionsCapability["codex_fast_mode"],
 ): Preset {
   return {
-    name, label: name, active: false, is_default: false, model, provider, resolved_provider: provider,
+    name, active: false, is_default: false, model, provider, resolved_provider: provider,
     max_tokens: 8192, context_window_tokens: 200_000, temperature: 0.1,
     reasoning_effort: effort, reasoning_effort_values: values,
     model_options: { reasoning_effort: { default: effort, values }, ...(speed && { codex_fast_mode: speed }) },
@@ -85,7 +85,7 @@ const settings: SettingsPayload = {
   providers: Object.entries(providers).map(([name, provider]) => ({
     name, configured: true, model_catalog: loadCodexCatalog && name === "openai_codex" ? "hybrid" : "unsupported", ...provider,
   })),
-  model_presets: [{ ...base, name: "default", label: "Default", active: true, is_default: true }, ...group.presets, ...extraPresets],
+  model_presets: [{ ...base, name: "default", active: true, is_default: true }, ...group.presets, ...extraPresets],
   model_call_order: [...group.presets, ...extraPresets].map(({ name }) => name),
 };
 

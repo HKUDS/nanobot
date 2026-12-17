@@ -138,7 +138,7 @@ export function codexSupportsUltrafast(provider: SettingsProvider | null, model:
   return provider.codexUltrafastModels.includes(stripped)
 }
 
-export interface ProviderRequestToggle {
+interface ProviderRequestToggle {
   id: ProviderRequestOptionId
   label: string
   description: string

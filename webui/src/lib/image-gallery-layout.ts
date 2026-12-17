@@ -10,7 +10,7 @@ export function signedImageDimensions(url?: string): ImageDimensions | undefined
   if (match) return { width: Number(match[1]), height: Number(match[2]) };
 }
 
-export interface ImageRow {
+interface ImageRow {
   start: number;
   widths: number[];
   height: number;

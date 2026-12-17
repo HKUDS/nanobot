@@ -57,7 +57,7 @@ export const useToast = () => useContext(ToastContext);
 const ToastHostContext = createContext<{ collisionBoundary: HTMLElement | null; unavailable: boolean; modalTrapped?: boolean }>({ collisionBoundary: null, unavailable: false });
 const LocalToastEntries = createContext<ReactNode>(null);
 type LocalSurface = "thread" | "preview" | "catalog";
-export type ToastSurface = LocalSurface | "global" | "settings-restart";
+type ToastSurface = LocalSurface | "global" | "settings-restart";
 
 const TOAST_FOCUSABLE_SELECTOR = 'button:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
 

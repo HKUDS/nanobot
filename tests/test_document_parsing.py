@@ -1,75 +1,28 @@
+from itertools import islice
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
 
 from nanobot.utils.document import (
+    DocumentExtractionError,
+    DocxSafetyError,
     PdfSafetyError,
     extract_pdf_pages,
-    extract_text,
     open_document_line_source,
 )
 
 
-class TestExtractText:
+def _extract_lines(path: Path) -> str:
+    source = open_document_line_source(path)
+    assert source is not None
+    try:
+        return "\n".join(line.text for line in source.lines)
+    finally:
+        source.close()
 
-    def test_extract_text_errors_images_and_string_path(self, tmp_path: Path):
-        # Unsupported extension returns None
-        unsupported_file = tmp_path / "file.xyz"
-        unsupported_file.write_text("content")
-        assert extract_text(unsupported_file) is None
 
-        # Missing file returns error marker
-        missing_result = extract_text(tmp_path / "nonexistent.txt")
-        assert missing_result is not None
-        assert "[error: file not found:" in missing_result
-
-        # Accepts string path
-        txt_file = tmp_path / "string-path.txt"
-        txt_file.write_text("string path", encoding="utf-8")
-        assert extract_text(str(txt_file)) == "string path"
-
-        # Image files return image marker with filename
-        png_file = tmp_path / "test.png"
-        png_data = (
-            b"\x89PNG\r\n\x1a\n"
-            b"\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-            b"\x08\x02\x00\x00\x00\x90wS\xde"
-            b"\x00\x00\x00\x0cIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01"
-            b"\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
-        )
-        png_file.write_bytes(png_data)
-        img_result = extract_text(png_file)
-        assert img_result is not None
-        assert "[image:" in img_result
-        assert "test.png" in img_result
-
-    def test_extract_text_plain_text_formats_encodings_and_truncation(self, tmp_path: Path):
-        # Plain text formats across extensions
-        content = "Hello, world!\nThis is a test."
-        for idx, suffix in enumerate(["txt", "TXT", "md", "csv", "json", "yaml", "yml", "xml", "html", "htm"]):
-            case_dir = tmp_path / f"fmt_{idx}"
-            case_dir.mkdir()
-            txt_file = case_dir / f"test.{suffix}"
-            txt_file.write_text(content, encoding="utf-8")
-            assert extract_text(txt_file) == content, suffix
-
-        # Unicode BOM encodings
-        unicode_content = "Hello 世界\nSecond line"
-        for idx, encoding in enumerate(["utf-8-sig", "utf-16", "utf-32"]):
-            case_dir = tmp_path / f"bom_{idx}"
-            case_dir.mkdir()
-            txt_file = case_dir / "unicode.txt"
-            txt_file.write_bytes(unicode_content.encode(encoding))
-            assert extract_text(txt_file) == unicode_content, encoding
-
-        # Large plain text truncation
-        large_file = tmp_path / "large.txt"
-        large_file.write_text("x" * 300_000, encoding="utf-8")
-        result = extract_text(large_file)
-        assert len(result) < 300_000
-        assert "(truncated," in result
-        assert "chars total)" in result
+class TestDocumentParsing:
 
     def test_pdf_continuation_and_content_stream_safety(
         self,
@@ -164,8 +117,7 @@ class TestExtractText:
         wb.save(xlsx_file)
         wb.close()
 
-        result = extract_text(xlsx_file)
-        assert result is not None
+        result = _extract_lines(xlsx_file)
         assert "--- Sheet: Sheet1 ---" in result
         assert "--- Sheet: Sheet2 ---" in result
         assert "Alice" in result
@@ -173,7 +125,7 @@ class TestExtractText:
         assert "Widget" in result
         assert "9.99" in result
 
-        # Chartsheet inserted at any index is skipped cleanly for both extract_text and line source
+        # Chartsheet inserted at any index is skipped cleanly
         for chart_index in (0, 1, 2):
             case_dir = tmp_path / f"chart_{chart_index}"
             case_dir.mkdir()
@@ -190,7 +142,7 @@ class TestExtractText:
             workbook.save(report_file)
             workbook.close()
 
-            assert extract_text(report_file) == (
+            assert _extract_lines(report_file) == (
                 "--- Sheet: Sales ---\nRevenue\t42\n\n--- Sheet: Notes ---\nForecast\t50"
             ), chart_index
             source = open_document_line_source(report_file)
@@ -212,7 +164,7 @@ class TestExtractText:
         empty_wb.save(empty_file)
         empty_wb.close()
 
-        empty_result = extract_text(empty_file)
+        empty_result = _extract_lines(empty_file)
         assert empty_result == "--- Sheet: EmptySheet ---" or empty_result == ""
 
     def test_extract_text_office_archive_and_xlsx_streaming_limits(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -224,9 +176,10 @@ class TestExtractText:
             archive.writestr("word/document.xml", "x" * 32)
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.utils.document._MAX_OFFICE_UNCOMPRESSED_SIZE", 16)
-            assert "Office document expands beyond" in (extract_text(office_file) or "")
+            with pytest.raises(DocumentExtractionError, match="Office document expands beyond"):
+                open_document_line_source(office_file)
 
-        # Stops streaming XLSX rows once text limit is reached
+        # Stops streaming XLSX rows once caller stops reading
         xlsx_file = tmp_path / "large.xlsx"
         wb = Workbook(write_only=True)
         ws = wb.create_sheet()
@@ -253,11 +206,14 @@ class TestExtractText:
 
         with monkeypatch.context() as mp:
             mp.setattr("openpyxl.load_workbook", tracked_load_workbook)
-            mp.setattr("nanobot.utils.document._MAX_TEXT_LENGTH", 80)
-            result = extract_text(xlsx_file)
+            source = open_document_line_source(xlsx_file)
+            assert source is not None
+            try:
+                head = list(islice(source.lines, 3))
+            finally:
+                source.close()
 
-        assert result is not None
-        assert "truncated at 80 chars" in result
+        assert len(head) == 3
         assert visited < 100
 
     def test_extract_text_docx_paragraphs_tables_and_empty(self, tmp_path: Path):
@@ -271,8 +227,7 @@ class TestExtractText:
         doc.add_paragraph("This is paragraph two.")
         doc.save(docx_file)
 
-        result = extract_text(docx_file)
-        assert result is not None
+        result = _extract_lines(docx_file)
         assert "Test Document" in result
         assert "This is paragraph one." in result
         assert "This is paragraph two." in result
@@ -289,8 +244,7 @@ class TestExtractText:
         doc.add_paragraph("End of form")
         doc.save(form_file)
 
-        form_result = extract_text(form_file)
-        assert form_result is not None
+        form_result = _extract_lines(form_file)
         assert "Name\tAda Lovelace" in form_result
         assert "Project\tAnalytical Engine" in form_result
         assert form_result.index("Applicant details") < form_result.index("Name\tAda Lovelace")
@@ -307,8 +261,7 @@ class TestExtractText:
         outer_cell.add_paragraph("Preferred contact")
         doc.save(nested_file)
 
-        nested_result = extract_text(nested_file)
-        assert nested_result is not None
+        nested_result = _extract_lines(nested_file)
         assert "Contact" in nested_result
         assert "Email" in nested_result
         assert "ada@example.com" in nested_result
@@ -323,7 +276,7 @@ class TestExtractText:
         # Empty DOCX returns empty string
         empty_file = tmp_path / "empty.docx"
         Document().save(empty_file)
-        assert extract_text(empty_file) == ""
+        assert _extract_lines(empty_file) == ""
 
     def test_extract_text_docx_merges_and_safety_bounds(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -345,7 +298,7 @@ class TestExtractText:
 
         with monkeypatch.context() as mp:
             mp.setattr(_Row, "cells", property(fail_on_expansion))
-            assert extract_text(merged_file) == "Only once"
+            assert _extract_lines(merged_file) == "Only once"
 
         # Keeps vertical merges compact
         vertical_file = tmp_path / "vertical-merge.docx"
@@ -355,7 +308,7 @@ class TestExtractText:
         table.cell(0, 1).text = "First"
         table.cell(1, 1).text = "Second"
         doc.save(vertical_file)
-        assert extract_text(vertical_file) == "Group\tFirst\n\tSecond"
+        assert _extract_lines(vertical_file) == "Group\tFirst\n\tSecond"
 
         # Bounds physical table cell count
         cells_file = tmp_path / "too-many-cells.docx"
@@ -364,9 +317,8 @@ class TestExtractText:
         doc.save(cells_file)
         with monkeypatch.context() as mp:
             mp.setattr(document_utils, "_MAX_DOCX_TABLE_CELLS", 1)
-            cells_result = extract_text(cells_file)
-            assert cells_result is not None
-            assert cells_result.startswith("[error: unsafe DOCX:")
+            with pytest.raises(DocxSafetyError, match="table cells"):
+                _extract_lines(cells_file)
 
         # Bounds table nesting depth
         depth_file = tmp_path / "nested-too-deep.docx"
@@ -376,9 +328,8 @@ class TestExtractText:
         doc.save(depth_file)
         with monkeypatch.context() as mp:
             mp.setattr(document_utils, "_MAX_DOCX_TABLE_DEPTH", 1)
-            depth_result = extract_text(depth_file)
-            assert depth_result is not None
-            assert depth_result.startswith("[error: unsafe DOCX:")
+            with pytest.raises(DocxSafetyError, match="table nesting"):
+                _extract_lines(depth_file)
 
     def test_extract_text_pptx_slides_tables_and_grouped_shapes(self, tmp_path: Path):
         from pptx import Presentation
@@ -397,8 +348,7 @@ class TestExtractText:
         textbox.text_frame.text = "Bullet point content"
         prs.save(pptx_file)
 
-        result = extract_text(pptx_file)
-        assert result is not None
+        result = _extract_lines(pptx_file)
         assert "--- Slide 1 ---" in result
         assert "--- Slide 2 ---" in result
         assert len(result) > 0
@@ -414,8 +364,7 @@ class TestExtractText:
         table.cell(1, 1).text = "Bob"
         prs.save(table_file)
 
-        table_result = extract_text(table_file)
-        assert table_result is not None
+        table_result = _extract_lines(table_file)
         assert "Header A" in table_result
         assert "Header B" in table_result
         assert "Alice" in table_result
@@ -441,7 +390,7 @@ class TestExtractText:
                 table.cell(1, column).text = text
             prs.save(col_file)
 
-            col_result = extract_text(col_file)
+            col_result = _extract_lines(col_file)
             expected_lines = ["--- Slide 1 ---", "Name\tQ1\tQ2"]
             if expected is not None:
                 expected_lines.append(expected)
@@ -456,6 +405,5 @@ class TestExtractText:
         inner.text_frame.text = "Inside group"
         prs.save(grouped_file)
 
-        grouped_result = extract_text(grouped_file)
-        assert grouped_result is not None
+        grouped_result = _extract_lines(grouped_file)
         assert "Inside group" in grouped_result

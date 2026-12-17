@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 export const OPEN_IMAGE_REFERENCE_EVENT = "nanobot:open-image-reference";
 
-export interface OpenImageReferenceDetail {
+interface OpenImageReferenceDetail {
   opener?: HTMLElement | null;
 }
 

@@ -66,7 +66,7 @@ export function DiffSyntaxHighlight(props: DiffSyntaxHighlightProps) {
   );
 }
 
-export function DiffHunkGap({ lineCount }: { lineCount: number }) {
+function DiffHunkGap({ lineCount }: { lineCount: number }) {
   const { t } = useTranslation();
   return (
     <div className="nanobot-diff-gap flex items-center gap-2 bg-muted/35 px-2 text-[11px] text-muted-foreground" data-testid="file-edit-diff-hunk-gap">

@@ -4,7 +4,7 @@ export const FILE_PREVIEW_MIN_WIDTH = 360;
 export const FILE_PREVIEW_MAX_WIDTH = 860;
 const FILE_PREVIEW_MIN_MAIN_WIDTH = 420;
 
-export interface FilePreviewResizeController {
+interface FilePreviewResizeController {
   minWidth: number;
   getMaxWidth: () => number;
   setWidth: (width: number) => void;

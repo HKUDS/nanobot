@@ -21,7 +21,7 @@ export interface LinearWorkspacePayload {
   redirect_uri?: string;
 }
 
-export interface LinearMember {
+interface LinearMember {
   id: string;
   name: string;
   teams: string[];

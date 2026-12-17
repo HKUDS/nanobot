@@ -320,7 +320,7 @@ async def test_webui_subagents_bounds_only_terminal_scheduled_history(
         assert [task["task_id"] for task in json.loads(resp.body)["tasks"]] == [
             *(f"check-{i}" for i in range(29, 9, -1)), "running", "queued", "promoted", "normal",
         ]
-        assert "websocket:check-5" in loop.sessions.child_session_keys(parent)
+        assert "websocket:check-5" in loop.sessions._store.child_session_keys(parent)
         for owner, status in ((parent, 200), (other, 404)):
             thread = await gateway.http.dispatch(
                 connection, Request(f"/api/sessions/{owner}/subagents/check-5/webui-thread", headers),

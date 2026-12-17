@@ -1,5 +1,5 @@
 import {
-  isActiveSubagentTask, isSubagentTask, mergeSubagentTasks,
+  isActiveSubagentTask, mergeSubagentTasks,
   type ObservedSubagentTask, type SubagentTaskSnapshot,
 } from "./subagent-tasks";
 
@@ -149,11 +149,6 @@ export class ClientSubagentTasks {
   private readonly sessions = new Map<string, Session>();
 
   constructor(private readonly host: TaskHost) {}
-
-  observe(key: string, task: unknown) {
-    const session = this.sessions.get(key);
-    if (session && isSubagentTask(task)) session.merge([task]);
-  }
 
   invalidate(key: string) {
     this.sessions.get(key)?.reset();

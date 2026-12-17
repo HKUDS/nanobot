@@ -11,5 +11,5 @@ def test_distinct_keys_roundtrip_independently(tmp_path):
     assert len(manager.list_sessions()) == len(keys)
     for key in keys:
         assert manager.read_session_file(key)["messages"][0]["content"] == key
-    manager.delete_session(keys[0])
+    manager._store.delete(keys[0])
     assert manager.read_session_snapshot(keys[1]) is not None

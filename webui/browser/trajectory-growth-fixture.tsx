@@ -10,7 +10,7 @@ const SESSION_ID = "a1b2c3d4e5f6";
 const ASYNC_RUNNING = `Process running. session_id: ${SESSION_ID}\nRuntime remaining: 120.0s\nElapsed: 1.0s\nInitial wait ended; session remains active.`;
 const EXEC_COMMANDS = new Map([[SESSION_ID, "bun run test src/tests/trajectory-graph-model.test.ts"]]);
 const STAGE_DELAYS_MS = [420, 440, 520, 640, 520, 580, 540, 580, 600, 580, 620, 720, 680, 620];
-export const TRAJECTORY_GROWTH_STAGE_COUNT = STAGE_DELAYS_MS.length + 1;
+const TRAJECTORY_GROWTH_STAGE_COUNT = STAGE_DELAYS_MS.length + 1;
 
 function buildStage(stage: number): { messages: UIMessage[]; active: boolean } {
   const r1: UIMessage = {

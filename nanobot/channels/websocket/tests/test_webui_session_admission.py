@@ -244,7 +244,7 @@ async def test_trigger_control_delivery_idle_and_during_active_stream(
         assert not any(e["event"] == "user_message" for e in frames)
         # The idle session worker emits a separate turn_end. Neither it nor the receipt is history.
         assert any(e["event"] == "turn_end" for e in frames)
-        assert runtime.sessions.project_history(msg.session_key, lambda history: build_webui_thread_response(
+        assert await runtime.sessions.state.project_history(msg.session_key, lambda history: build_webui_thread_response(
             msg.session_key, history=history,
         )) is None
         session = runtime.sessions.read_session_snapshot(msg.session_key)
@@ -285,7 +285,7 @@ async def test_trigger_control_delivery_idle_and_during_active_stream(
                     await task
                 await runtime.deliver_outbound()
 
-        thread = runtime.sessions.project_history(msg.session_key, lambda history: build_webui_thread_response(
+        thread = await runtime.sessions.state.project_history(msg.session_key, lambda history: build_webui_thread_response(
             msg.session_key, history=history,
         ))
         assert thread and all(e.get("turn_id") == "owner" for e in thread["events"])

@@ -17,7 +17,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, TruncatedTextTooltip } from "@/components/ui/tooltip";
+import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
 import { Disclosure } from "@/components/ui/disclosure";
 import { ExpandableText } from "@/components/ui/expandable-text";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
@@ -252,8 +253,16 @@ function Tooltips() {
 
 function TruncatedText() {
   return <div className="space-y-4">
-    <TruncatedTextTooltip tabIndex={0} className="block max-w-48 text-sm" text="A long project name whose full text stays available on focus" />
-    <TruncatedTextTooltip tabIndex={0} className="block max-w-48 text-sm" text="Short name" />
+    <TruncatedLabelsHint>
+      <span tabIndex={0} className="block max-w-48 truncate rounded-sm text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        A long project name whose full text stays available on focus
+      </span>
+    </TruncatedLabelsHint>
+    <TruncatedLabelsHint>
+      <span tabIndex={0} className="block max-w-48 truncate rounded-sm text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        Short name
+      </span>
+    </TruncatedLabelsHint>
   </div>;
 }
 
@@ -377,7 +386,7 @@ export const foundationExamples: ComponentExample[] = [
     code: '<HoverHint content="Add an attachment"><Button size="icon" aria-label="Add attachment"><Plus /></Button></HoverHint>' },
   { title: "controls.truncated.title", files: ["truncated-text-tooltip"], Preview: TruncatedText,
     description: "controls.truncated.description", options: "controls.truncated.options",
-    code: '<TruncatedTextTooltip text={projectName} tabIndex={0} className="block max-w-48" />' },
+    code: '<TruncatedLabelsHint><span tabIndex={0} className="block max-w-48 truncate">{projectName}</span></TruncatedLabelsHint>' },
   { title: "controls.disclosure.title", files: ["disclosure"], Preview: Disclosures,
     description: "controls.disclosure.description", options: "controls.disclosure.options",
     code: '<Disclosure summary="Advanced options"><Input aria-label="Draft" defaultValue="Preserved" /></Disclosure>' },

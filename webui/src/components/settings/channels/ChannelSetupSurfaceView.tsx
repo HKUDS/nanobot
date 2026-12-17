@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import type { ChannelValidationPayload, NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export interface ChannelSetupSurfaceViewProps {
+interface ChannelSetupSurfaceViewProps {
   header: ReactNode;
   feature: NanobotFeatureInfo;
   setup: ChannelSetupPresentation;

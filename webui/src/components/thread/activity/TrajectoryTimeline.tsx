@@ -1690,18 +1690,18 @@ function TrajectorySubagentRow({
   );
 }
 
-function TrajectoryFileEditRow({
-  anchorIndex,
+export function TrajectoryFileEditRow({
+  anchorIndex = 0,
   edit,
   displayMode,
   onOpenFilePreview,
   onLayoutChange,
 }: {
-  anchorIndex: number;
+  anchorIndex?: number;
   edit: FileEditSummary;
   displayMode: FileEditDisplayMode;
   onOpenFilePreview?: (path: string) => void;
-  onLayoutChange: () => void;
+  onLayoutChange?: () => void;
 }) {
   const { t } = useTranslation();
   const path = edit.absolute_path || edit.path;
@@ -1848,7 +1848,6 @@ function TrajectoryFileEditRow({
                 truncated={diff.truncated}
                 previewPath={path}
                 onOpenFilePreview={onOpenFilePreview}
-                embedded
               />
             </div>
           ) : null}

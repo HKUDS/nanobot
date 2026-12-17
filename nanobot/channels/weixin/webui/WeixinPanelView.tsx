@@ -19,7 +19,7 @@ import { ToggleButton } from "@/components/ui/toggle-button";
 import type { NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export type WeixinPanelViewProps = {
+type WeixinPanelViewProps = {
   feature: NanobotFeatureInfo;
   actionKey: string | null;
   showBrandLogos: boolean;

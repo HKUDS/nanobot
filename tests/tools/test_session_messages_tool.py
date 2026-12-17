@@ -25,8 +25,8 @@ def _persist(manager: SessionManager, *keys: str) -> None:
         manager.save(manager.get_or_create(key))
 
 
-def _handle(manager: SessionManager, key: str) -> SessionHandle:
-    handle = SessionHandleResolver(manager).handle_for_session(key)
+async def _handle(manager: SessionManager, key: str) -> SessionHandle:
+    handle = await SessionHandleResolver(manager).ahandle_for_session(key)
     assert handle is not None
     return handle
 
@@ -72,7 +72,7 @@ async def test_schema_send_validation_and_recycled_handle(tmp_path: Path) -> Non
     _persist(sessions, "websocket:source", "telegram:target")
     bus = MessageBus()
     tool = SendSessionMessageTool(sessions=sessions, bus=bus)
-    target = _handle(sessions, "telegram:target")
+    target = await _handle(sessions, "telegram:target")
 
     sent_to = await tool.enqueue(
         source_session_key="websocket:source",
@@ -98,7 +98,7 @@ async def test_schema_send_validation_and_recycled_handle(tmp_path: Path) -> Non
     self_dir.mkdir()
     sessions = SessionManager(self_dir)
     _persist(sessions, "websocket:source")
-    source = _handle(sessions, "websocket:source")
+    source = await _handle(sessions, "websocket:source")
     bus = MessageBus()
     scheduler = _Scheduler()
     tool = SendSessionMessageTool(sessions=sessions, bus=bus, schedule_later=scheduler)
@@ -132,8 +132,8 @@ async def test_schema_send_validation_and_recycled_handle(tmp_path: Path) -> Non
     _persist(sessions, "websocket:source", "websocket:target")
     bus = MessageBus()
     tool = SendSessionMessageTool(sessions=sessions, bus=bus)
-    source = _handle(sessions, "websocket:source")
-    target = _handle(sessions, "websocket:target")
+    source = await _handle(sessions, "websocket:source")
+    target = await _handle(sessions, "websocket:target")
 
     await tool.enqueue(
         source_session_key=source.session_key,
@@ -180,7 +180,7 @@ async def test_rate_limit_rolling_window_and_source_cleanup(tmp_path: Path) -> N
         max_messages_per_minute=1,
         clock=lambda: now,
     )
-    target = _handle(sessions, "websocket:target").name
+    target = (await _handle(sessions, "websocket:target")).name
 
     await tool.enqueue(
         source_session_key="websocket:a",
@@ -221,7 +221,7 @@ async def test_rate_limit_rolling_window_and_source_cleanup(tmp_path: Path) -> N
         max_messages_per_minute=2,
         clock=lambda: now,
     )
-    target = _handle(sessions, "websocket:target").name
+    target = (await _handle(sessions, "websocket:target")).name
 
     for source in ("websocket:a", "websocket:b"):
         await tool.enqueue(
@@ -273,7 +273,7 @@ async def test_reply_timeout_delivery_failure_and_reverse_cancellation(
     bus = MessageBus()
     scheduler = _Scheduler()
     tool = SendSessionMessageTool(sessions=sessions, bus=bus, schedule_later=scheduler)
-    target = _handle(sessions, "websocket:target")
+    target = await _handle(sessions, "websocket:target")
 
     await tool.enqueue(
         source_session_key="websocket:source",
@@ -300,7 +300,7 @@ async def test_reply_timeout_delivery_failure_and_reverse_cancellation(
     bus = MessageBus()
     scheduler = _Scheduler()
     tool = SendSessionMessageTool(sessions=sessions, bus=bus, schedule_later=scheduler)
-    target = _handle(sessions, "websocket:target")
+    target = await _handle(sessions, "websocket:target")
 
     await tool.enqueue(
         source_session_key="websocket:source",
@@ -330,8 +330,8 @@ async def test_reply_timeout_delivery_failure_and_reverse_cancellation(
     bus = MessageBus()
     scheduler = _Scheduler()
     tool = SendSessionMessageTool(sessions=sessions, bus=bus, schedule_later=scheduler)
-    source = _handle(sessions, "websocket:source")
-    target = _handle(sessions, "websocket:target")
+    source = await _handle(sessions, "websocket:source")
+    target = await _handle(sessions, "websocket:target")
 
     await tool.enqueue(
         source_session_key=source.session_key,

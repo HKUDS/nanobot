@@ -2,7 +2,7 @@ import { useDirection } from "@radix-ui/react-direction";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
-import { HoverHint, TooltipProvider, TruncatedTextTooltip } from "@/components/ui/tooltip";
+import { HoverHint, TooltipProvider } from "@/components/ui/tooltip";
 import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
 import { setAppLanguage } from "@/i18n";
 
@@ -272,7 +272,6 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
             <span data-testid="preset-budget" className="truncate">500K max</span>
           </button>
         </TruncatedLabelsHint>
-        <TruncatedTextTooltip tabIndex={0} data-testid="direct-label" text="Short project" />
       </TooltipProvider>,
     );
 
@@ -280,12 +279,10 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
     const title = screen.getByTestId("preset-title");
     const model = screen.getByTestId("preset-model");
     const budget = screen.getByTestId("preset-budget");
-    const direct = screen.getByTestId("direct-label");
 
     setOverflowMetrics(title, 80, 120);
     setOverflowMetrics(model, 90, 120);
     setOverflowMetrics(budget, 50, 120);
-    setOverflowMetrics(direct, 60, 120);
 
     const mouse = { pointerType: "mouse" };
 
@@ -328,18 +325,6 @@ it("checks TruncatedLabelsHint overflow lazily on hover and focus and reflects r
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     expect(activeTargets).toBe(0);
     fireEvent.pointerLeave(row, mouse);
-
-    // Subsequent resize on TruncatedTextTooltip restores eligibility on the next interaction.
-    act(() => vi.advanceTimersByTime(500));
-    fireEvent.focus(direct);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-    fireEvent.blur(direct);
-
-    setOverflowMetrics(direct, 220, 80);
-    fireEvent.focus(direct);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Short project");
-    fireEvent.blur(direct);
-    expect(activeTargets).toBe(0);
   } finally {
     globalThis.ResizeObserver = OriginalResizeObserver;
   }
@@ -469,29 +454,6 @@ it("preserves HoverHint button DOM identity when disabled toggles", () => {
   expect(screen.getByRole("button", { name: "Resend" })).toBe(button);
   expect(button).toBeEnabled();
   expect(wrapper).not.toHaveAttribute("tabindex");
-});
-
-it("makes TruncatedTextTooltip keyboard-focusable by default and toggleable by touch when overflowing", () => {
-  render(
-    <TooltipProvider>
-      <TruncatedTextTooltip data-testid="auto-focus-label" text="Very long truncated heading" />
-    </TooltipProvider>,
-  );
-  const label = screen.getByTestId("auto-focus-label");
-  expect(label).toHaveAttribute("tabindex", "0");
-  setOverflowMetrics(label, 240, 80);
-
-  fireEvent.focus(label);
-  expect(screen.getByRole("tooltip")).toHaveTextContent("Very long truncated heading");
-  fireEvent.blur(label);
-  expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-
-  fireEvent.pointerDown(label, { pointerType: "touch" });
-  fireEvent.click(label);
-  expect(screen.getByRole("tooltip")).toHaveTextContent("Very long truncated heading");
-  fireEvent.pointerDown(label, { pointerType: "touch" });
-  fireEvent.click(label);
-  expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 });
 
 it("toggles SettingsHint cleanly on repeated touch taps and outside taps", () => {

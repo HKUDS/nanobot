@@ -3,7 +3,7 @@ import type { ActiveDialogueGroupBy } from "./active-panel-position";
 
 export type ActiveDialogueStatus = ActiveDialogue["reason"];
 export type SubmenuSide = "left" | "right";
-export type PointerPoint = { x: number; y: number };
+type PointerPoint = { x: number; y: number };
 export type SubmenuGraceIntent = { groupId: string; side: SubmenuSide; area: readonly PointerPoint[] };
 
 const ACTIVE_DIALOGUE_STATUSES: readonly ActiveDialogueStatus[] = [

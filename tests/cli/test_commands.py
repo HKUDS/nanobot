@@ -269,7 +269,9 @@ def _patch_webui_managed_gateway(
         def start_on_demand(self, options):
             from nanobot.gateway import GatewayClientLease
 
-            GatewayClientLease(self, kind="test-webui").mark_ephemeral()
+            lease = GatewayClientLease(self, kind="test-webui")
+            with lease.transition_lock, lease.lifecycle_lock:
+                lease._mark_ephemeral_locked()
             return self.start_background(options)
 
         def status(self):
@@ -1606,7 +1608,9 @@ def test_dream_records_failures_without_delivery(monkeypatch, tmp_path: Path) ->
             dream = AsyncMock(return_value=DreamResult(error=expected_error))
             mp.setattr("nanobot.agent.dream.run_dream", dream)
             expected_status = "error" if expected_error else "ok"
-            assert asyncio.run(cron.run_job("dream"))
+            from agent.session_helpers import run_cron_job
+
+            assert asyncio.run(run_cron_job(cron, "dream"))
             job = CronService(cron.store_path).get_job("dream")
             assert job is not None
             (run,) = job.state.run_history

@@ -64,7 +64,7 @@ const BUILTIN_COMMAND_ICONS: Record<string, IconComponent> = {
 
 export type SlashPalettePlacement = "above" | "below" | "beside";
 export interface SlashPaletteLayout { placement: SlashPalettePlacement; maxHeight: number; }
-export type SkillSourceBucket = "workspace" | "builtin" | "other";
+type SkillSourceBucket = "workspace" | "builtin" | "other";
 
 export interface SlashPaletteCommand {
   command: string;

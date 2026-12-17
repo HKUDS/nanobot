@@ -29,7 +29,6 @@ class ReplayPage(TypedDict):
     has_more_before: bool
     after_cursor: str | None
     has_more_after: bool
-    loaded_event_count: int
     user_message_offset: int
     history_generation: NotRequired[str | None]
     truncated_oversized_turn: NotRequired[bool]
@@ -453,7 +452,7 @@ def select_transcript_page(
     stats.measure_selected(records)
     if not chronological:
         return [], {"before_cursor": None, "has_more_before": False, "after_cursor": None,
-                    "has_more_after": False, "loaded_event_count": 0, "user_message_offset": 0}
+                    "has_more_after": False, "user_message_offset": 0}
     first, last = chronological[0], chronological[-1]
     has_more_before = first.start > 0 or first.ordinal > 0
     has_more_after = last.end < last.total or last.ordinal + 1 < total_turns
@@ -466,7 +465,7 @@ def select_transcript_page(
             encode_page_cursor(last.ordinal, last.end) if last.end < last.total
             else encode_page_cursor(last.ordinal + 1) if has_more_after else None
         ),
-        "has_more_after": has_more_after, "loaded_event_count": 0,
+        "has_more_after": has_more_after,
         "user_message_offset": history.user_count_before(first.ordinal, first.start),
     }
     if first.start > 0 or first.end < first.total:

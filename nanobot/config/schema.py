@@ -21,12 +21,6 @@ from nanobot.agent.tools.cli_apps_config import CliAppsToolConfig
 from nanobot.agent.tools.filesystem_config import FileToolsConfig
 from nanobot.agent.tools.image_generation_config import ImageGenerationToolConfig
 from nanobot.agent.tools.shell_config import ExecToolConfig
-from nanobot.agent.tools.web_config import (
-    WebFetchConfig as WebFetchConfig,
-)
-from nanobot.agent.tools.web_config import (
-    WebSearchConfig as WebSearchConfig,
-)
 from nanobot.agent.tools.web_config import WebToolsConfig
 from nanobot.config.home import get_default_workspace, get_selected_home_path
 from nanobot.config.network import NetworkConfig
@@ -51,7 +45,6 @@ class ChannelsConfig(Base):
     send_tool_hints: bool = True
     show_reasoning: bool = True  # surface model reasoning when channel implements it
     show_compaction_notices: bool = False  # automatic compaction chat notices, not UI lifecycle events
-    extract_document_text: bool = True  # Deprecated and ignored; documents are read on demand
     send_max_retries: int = Field(default=3, ge=0, le=10)  # Max delivery attempts (initial send included)
     transcription_provider: str = "groq"  # Deprecated: use top-level transcription.provider
     transcription_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")  # Deprecated: use top-level transcription.language

@@ -1,4 +1,4 @@
-export type RuntimeFieldKind =
+type RuntimeFieldKind =
   | "boolean"
   | "toggle"
   | "select"
@@ -9,7 +9,7 @@ export type RuntimeFieldKind =
   | "nullable"
   | "list"
 
-export interface RuntimeGroupSpec {
+interface RuntimeGroupSpec {
   id: string
   label: string
   description: string

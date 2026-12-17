@@ -39,7 +39,7 @@ function hasTransferFiles(dt: DataTransfer | null | undefined): boolean {
   return Array.from(dt.types ?? []).includes("Files") || (dt.files?.length ?? 0) > 0;
 }
 
-export interface UseClipboardAndDropApi {
+interface UseClipboardAndDropApi {
   isDragging: boolean;
   onPaste: (
     event: React.ClipboardEvent,

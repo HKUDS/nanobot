@@ -20,7 +20,6 @@ function settingsPayloadWithBackup() {
   const backupPreset = {
     ...base.model_presets[0],
     name: "backup",
-    label: "Backup",
     active: false,
     model: "anthropic/claude-sonnet-4",
     provider: "anthropic",
@@ -593,10 +592,10 @@ describe("Settings models", () => {
   });
 
   it("uses preset name as canonical identity, edits legacy case-conflicting presets, renames presets, and maps 409 conflicts", async () => {
-    // Canonical identity uses preset name rather than label.
+    // Canonical identity uses preset name.
     {
       const payload = settingsPayload();
-      payload.model_presets[0] = { ...payload.model_presets[0], name: "openai", label: "minimax" };
+      payload.model_presets[0] = { ...payload.model_presets[0], name: "openai" };
       payload.model_call_order = ["openai"];
       payload.agent.model_preset = "openai";
       renderSettingsView({ initialSection: "models", initialSettings: payload });
@@ -610,8 +609,8 @@ describe("Settings models", () => {
     // Legacy case-conflicting preset edits without treating own name as rename.
     {
       const payload = settingsPayload();
-      const primary = { ...payload.model_presets[0], name: "Fast", label: "Fast", active: true };
-      const legacyConflict = { ...primary, name: "fast", label: "fast", active: false };
+      const primary = { ...payload.model_presets[0], name: "Fast", active: true };
+      const legacyConflict = { ...primary, name: "fast", active: false };
       const legacyPayload: SettingsPayload = {
         ...payload,
         agent: { ...payload.agent, model_preset: "Fast" },
@@ -640,7 +639,7 @@ describe("Settings models", () => {
       const renamedPayload: SettingsPayload = {
         ...payload,
         agent: { ...payload.agent, model_preset: "Codex" },
-        model_presets: payload.model_presets.map((preset) => ({ ...preset, name: "Codex", label: "Codex" })),
+        model_presets: payload.model_presets.map((preset) => ({ ...preset, name: "Codex" })),
         model_call_order: ["Codex"],
       };
       requestMutationMock.mockResolvedValueOnce(renamedPayload);
@@ -1125,7 +1124,6 @@ describe("Settings models", () => {
       const codexPreset = {
         ...payload.model_presets[0],
         name: "codex",
-        label: "Codex",
         active: false,
         model: "openai-codex/gpt-5.5",
         provider: "openai",
@@ -1200,7 +1198,6 @@ describe("Settings models", () => {
     const writerPreset = {
       ...payload.model_presets[0],
       name: "Writer",
-      label: "Writer",
       supports_images: false,
       active: false,
       model: "openai/gpt-4o-mini",
@@ -1283,7 +1280,7 @@ describe("Settings models", () => {
           ...freshPayload.agent, model: "deepseek-chat", provider: "deepseek", resolved_provider: "deepseek", model_preset: "deepseek-chat",
         },
         model_presets: [{
-          name: "deepseek-chat", label: "deepseek-chat", active: true, is_default: false,
+          name: "deepseek-chat", active: true, is_default: false,
           model: "deepseek-chat", provider: "deepseek", resolved_provider: "deepseek",
           max_tokens: 8192, context_window_tokens: 200000, temperature: 0.1, reasoning_effort: null,
         }],
@@ -1366,7 +1363,7 @@ describe("Settings models", () => {
     // Converts legacy model settings into presets.
     {
       const migratedPayload = settingsPayload();
-      const defaultPreset = { ...migratedPayload.model_presets[0], name: "default", label: "Default", is_default: true };
+      const defaultPreset = { ...migratedPayload.model_presets[0], name: "default", is_default: true };
       const legacyPayload: SettingsPayload = {
         ...migratedPayload,
         agent: { ...migratedPayload.agent, model_preset: "default" },
@@ -1395,7 +1392,7 @@ describe("Settings models", () => {
           resolved_provider: null, has_api_key: false, model_preset: "default",
         },
         model_presets: [{
-          ...base.model_presets[0], name: "default", label: "Default", active: true, is_default: true,
+          ...base.model_presets[0], name: "default", active: true, is_default: true,
           model: "anthropic/claude-opus-4-5", provider: "auto", resolved_provider: null,
         }],
         model_call_order: [],
@@ -1419,11 +1416,11 @@ describe("Settings models", () => {
         },
         model_presets: [
           {
-            ...base.model_presets[0], name: "default", label: "Default", active: false, is_default: true,
+            ...base.model_presets[0], name: "default", active: false, is_default: true,
             model: "openai-codex/gpt-5.5", provider: "openai_codex", resolved_provider: "openai_codex",
           },
           {
-            ...base.model_presets[0], name: "fast", label: "fast", active: true, is_default: false,
+            ...base.model_presets[0], name: "fast", active: true, is_default: false,
             model: "MiniMax-M3", provider: "minimax_anthropic", resolved_provider: "minimax_anthropic",
           },
         ],
@@ -1451,7 +1448,7 @@ describe("Settings models", () => {
     const overviewPayload: SettingsPayload = {
       ...base,
       agent: { ...base.agent, model_preset: "default" },
-      model_presets: [{ ...base.model_presets[0], name: "default", label: "Default", is_default: true }],
+      model_presets: [{ ...base.model_presets[0], name: "default", is_default: true }],
       model_call_order: [],
       model_call_order_editable: false,
       providers: [{ name: "openai", label: "openai", configured: true, api_key_required: true, api_key_hint: "sk-..." }],

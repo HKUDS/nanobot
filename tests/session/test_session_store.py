@@ -56,11 +56,11 @@ def test_metadata_updates_do_not_replace_messages(tmp_path):
     assert manager.read_session_file("cli:test")["messages"] == [{"role": "user", "content": "hello"}]
     assert manager.read_session_metadata("cli:test")["metadata"]["title"] == "new"
     assert not manager.update_session_metadata("cli:missing", {"title": "x"})
-    assert manager.delete_session("cli:test")
+    assert manager._store.delete("cli:test")
     assert manager.read_session_file("cli:test") is None
 
 
-def test_child_headers_select_declared_children_and_preserve_descendant_deletion(tmp_path, monkeypatch):
+async def test_child_headers_select_declared_children_and_preserve_descendant_deletion(tmp_path, monkeypatch):
     manager = SessionManager(tmp_path)
     parent = "chat:项目'\"\\root"
     manager.save(Session(key=parent))
@@ -84,7 +84,7 @@ def test_child_headers_select_declared_children_and_preserve_descendant_deletion
         raise AssertionError("child queries must not materialize unrelated session headers")
 
     monkeypatch.setattr(manager._store, "list_metadata", prohibit_full_listing)
-    assert manager.child_session_keys(parent) == ["extension:child", "subagent:first"]
+    assert manager._store.child_session_keys(parent) == ["extension:child", "subagent:first"]
     rows = manager.list_child_session_metadata(parent)
     assert [row["key"] for row in rows] == ["extension:child", "subagent:first"]
     assert rows[0]["updated_at"] == "2026-01-01T00:00:02"
@@ -98,7 +98,10 @@ def test_child_headers_select_declared_children_and_preserve_descendant_deletion
 
     deleted = []
     manager.set_delete_observer(deleted.append)
-    assert manager.delete_session(parent)
+    try:
+        assert await manager.state.delete(parent)
+    finally:
+        await manager.state.aclose()
     assert set(deleted) == {parent, "subagent:first", "extension:child", "extension:grandchild"}
     assert [row["key"] for row in manager.list_sessions()] == ["chat:unrelated"]
     assert manager.list_child_session_metadata(parent) == []

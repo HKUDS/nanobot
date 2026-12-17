@@ -5,7 +5,7 @@ import { encodeImage, type EncodeFailure } from "@/lib/imageEncode";
 import type { WebUIIngressLimits } from "@/lib/types";
 
 type AttachmentStatus = "encoding" | "ready" | "error";
-export type AttachmentKind = "image" | "video" | "file";
+type AttachmentKind = "image" | "video" | "file";
 
 interface AttachedAttachment {
   id: string;
@@ -27,7 +27,7 @@ interface AttachedAttachment {
 
 export type AttachedImage = AttachedAttachment;
 
-export interface RestoredReadyAttachment {
+interface RestoredReadyAttachment {
   dataUrl?: string;
   local?: LocalAttachment;
   name?: string;
@@ -233,7 +233,7 @@ function mapEncodeFailure(reason: EncodeFailure["reason"]): AttachmentError {
   }
 }
 
-export interface UseAttachedImagesApi {
+interface UseAttachedImagesApi {
   images: AttachedAttachment[];
   /** Enqueue new files. Returns the list of rejected files so the caller can
    * surface inline errors. Files rejected client-side (wrong MIME, limit) are

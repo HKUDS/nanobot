@@ -43,7 +43,7 @@ interface ThreadMessagesProps {
   onQuoteSelection?: QuoteSelection;
 }
 
-export type DisplayUnit = TurnUnit;
+type DisplayUnit = TurnUnit;
 
 export function buildDisplayUnits(messages: UIMessage[]): DisplayUnit[] {
   return projectActivityTimeline(messages);

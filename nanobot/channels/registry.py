@@ -72,11 +72,6 @@ def channel_default_enabled(name: str) -> bool:
         return False
 
 
-def load_channel_class(name: str) -> type[BaseChannel]:
-    """Load the runtime declared by one channel descriptor."""
-    return load_channel_plugin(name).load_channel_class()
-
-
 def discover_enabled(
     enabled_names: set[str],
     *,
@@ -111,7 +106,6 @@ __all__ = [
     "discover_all",
     "discover_enabled",
     "discover_plugins",
-    "load_channel_class",
     "load_channel_plugin",
     "make_reply_format_resolver",
 ]

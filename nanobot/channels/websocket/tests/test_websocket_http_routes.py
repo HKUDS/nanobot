@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
+from agent.session_helpers import append_transcript_object, run_cron_job
 from pydantic_core import ValidationError
 
 from nanobot.agent.skills import SkillsLoader
@@ -31,7 +32,6 @@ from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.webui.gateway_services import GatewayServices, build_gateway_services
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.settings_contracts import MutationParams
-from nanobot.webui.transcript import append_transcript_object
 
 from .ws_test_client import InProcessHttpChannel
 from .ws_test_client import http_get as _http_get
@@ -1214,7 +1214,7 @@ async def test_webui_automations_list_actions_edit_and_result(
     cron_r = CronService(d_res / "cron" / "jobs.json", on_job=execute)
     job_r = cron_r.add_job(name="Reminder", schedule=CronSchedule(kind="every", every_ms=86400000),
                            message="hi", session_key="websocket:abc", origin_channel="websocket", origin_chat_id="abc")
-    assert await cron_r.run_job(job_r.id, force=True)
+    assert await run_cron_job(cron_r, job_r.id, force=True)
     completed = cron_r.get_job(job_r.id)
     assert completed is not None
     run_at = completed.state.run_history[-1].run_at_ms

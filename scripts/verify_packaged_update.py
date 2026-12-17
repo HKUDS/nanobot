@@ -577,12 +577,13 @@ def seed_history(root: Path) -> None:
     for key in ("websocket:mixed-history", "websocket:canonical-only"):
         sessions.save(Session(key=key, metadata={"title": "升级前的聊天"},
                               messages=[{"role": "user", "content": "配置和聊天不能丢失"}]))
+    sessions.save(Session(key="websocket:display-only"))
     for chat_id in ("mixed-history", "display-only"):
-        sessions.append_history("websocket:" + chat_id, [
+        sessions._store.append_history("websocket:" + chat_id, [
             HistoryFact(HistoryKind.INPUT, {"text": "配置和聊天不能丢失"}, turn_id="fixture-" + chat_id),
             HistoryFact(HistoryKind.ANSWER, {"text": "独立验收数据"}, turn_id="fixture-" + chat_id),
             HistoryFact(HistoryKind.COMPLETION, turn_id="fixture-" + chat_id),
-        ])
+        ], expected_generation=None)
 
 
 def seed(root: Path) -> None:

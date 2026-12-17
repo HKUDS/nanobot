@@ -58,7 +58,7 @@ def test_sync_store_conflicts_rollback_and_version_tokens(tmp_path, monkeypatch)
     second = manager.read_session_version(key)
     assert second == (first[0], first[1] + 1)
     assert manager.read_session_metadata(key)["updated_at"] == session.updated_at.isoformat()
-    manager.delete_session(key)
+    manager._store.delete(key)
     assert manager.read_session_version(key) is None
     replacement = manager.get_or_create(key)
     manager.save(replacement)
@@ -251,7 +251,7 @@ async def test_concurrency_locks_owner_isolation_and_worker_offload(tmp_path, mo
     try:
         await state.get("chat:a")
         with pytest.raises(RuntimeError, match="async owner"):
-            manager.delete_session("chat:a")
+            manager.save(Session(key="chat:a"))
         with pytest.raises(RuntimeError, match="async owner"):
             manager.update_session_metadata("chat:a", {"title": "bypass"})
     finally:
@@ -338,7 +338,7 @@ async def test_cancellation_settles_accepted_write_and_read_delete_serialization
             release.set()
             assert await read is not None
             assert await deletion
-        assert state.peek("chat:a") is None
+        assert state.peek_header("chat:a") is None
         assert manager.read_session_snapshot("chat:a") is None
     finally:
         await state.aclose()

@@ -2,6 +2,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from agent.session_helpers import run_cron_job
 
 from nanobot.agent.subagent import ScheduledTaskResult
 from nanobot.cron.bound_runner import run_bound_cron_job
@@ -106,7 +107,7 @@ async def test_new_cron_run_identity_survives_reload(tmp_path: Path) -> None:
     job = service.add_job(name="Reminder", schedule=CronSchedule(kind="every", every_ms=60000),
                           message="hi", session_key="websocket:one", origin_channel="websocket",
                           origin_chat_id="one")
-    assert await service.run_job(job.id, force=True)
+    assert await run_cron_job(service, job.id, force=True)
     reloaded = CronService(tmp_path / "jobs.json").get_job(job.id)
     assert reloaded is not None
     record = reloaded.state.run_history[-1]

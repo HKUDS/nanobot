@@ -1,6 +1,6 @@
 import type { ToolProgressEvent } from "../client"
 
-export interface ToolRenderOptions {
+interface ToolRenderOptions {
   workspace?: string
 }
 

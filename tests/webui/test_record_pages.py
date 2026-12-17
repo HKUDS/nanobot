@@ -130,7 +130,7 @@ def test_record_page_generation_oversized_records_model_requests_and_traces(hist
     first_gen = history.build(key)["page"]["history_generation"]
     history.append(key, {"event": "message", "text": "answer"})
     assert history.build(key)["page"]["history_generation"] == first_gen
-    history.sessions.delete_session(key)
+    history.sessions._store.delete(key)
     history.append(key, {"event": "user", "text": "replacement"})
     assert history.build(key)["page"]["history_generation"] != first_gen
 
@@ -603,7 +603,9 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
                 {"event": "message", "text": "two"},
                 {"event": "turn_end"},
             ):
-                transcript.append_transcript_object(key, record, sessions=sessions)
+                from agent.session_helpers import append_transcript_object
+
+                append_transcript_object(key, record, sessions=sessions)
             gateway = make_gateway(sessions, case_dir)
             path = "/api/sessions/websocket%3Ahttp-pages/webui-thread"
 
@@ -644,12 +646,16 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
                 ]
                 if not legacy:
                     rows.insert(5, {"event": "user", "text": "question"})
+                from agent.session_helpers import append_transcript_object
+
+                from nanobot.session.display_history import record_from_fact
+
                 for row in rows:
-                    transcript.append_transcript_object(key, row, sessions=sessions)
+                    append_transcript_object(key, row, sessions=sessions)
 
                 def read_lines(session_key=key, mgr=sessions):
-                    return mgr.project_history(
-                        session_key, lambda snap: transcript.read_transcript_lines(session_key, history=snap),
+                    return mgr._store.project_history(
+                        session_key, lambda snap: [record_from_fact(fact, session_key) for fact in snap.all_facts()],
                     )
 
                 original = read_lines()

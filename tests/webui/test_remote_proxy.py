@@ -253,11 +253,13 @@ async def test_bootstrap_origin_contract_and_token_issuer_guards(remote):
 
 
 async def test_search_post_direct_and_through_remote_origin(remote, monkeypatch, tmp_path):
+    from agent.session_helpers import append_session_history
+
     from nanobot.session.manager import SessionManager
     from nanobot.webui.history import fact_from_record
 
     sessions = SessionManager(tmp_path / 'search-workspace')
-    sessions.append_history('websocket:old', [fact_from_record({'event': 'user', 'text': 'old needle'})])
+    append_session_history(sessions, 'websocket:old', [fact_from_record({'event': 'user', 'text': 'old needle'})])
     monkeypatch.setattr(remote.services.session_search, 'sessions', sessions)
     issued = await bootstrap(remote)
     local_token = issued['api_token']

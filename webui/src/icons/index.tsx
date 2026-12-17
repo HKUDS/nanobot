@@ -1,7 +1,7 @@
 // Generated from webui/src/icons/svg/*.svg (16x16) and webui/src/icons/svg-24/*.svg (24x24).
 // See ICONS.md at the repository root for construction rules and update pipeline.
 import { createIcon } from "./factory";
-export type { IconComponent, IconProps } from "./factory";
+export type { IconComponent } from "./factory";
 
 export const HardDrive = /*#__PURE__*/ createIcon("hard-drive", <><path d="m2.25 9.5 1.9-5.1c.16-.46.6-.77 1.09-.77h5.52c.49 0 .93.31 1.1.77l1.89 5.1" fill="none"/><rect x="2.25" y="9" width="11.5" height="3.75" rx="1.25"/><path d="M4.4 10.88h2.05" fill="none"/></>);
 
@@ -30,7 +30,6 @@ export const ChevronUp = /*#__PURE__*/ createIcon("chevron-up", <path d="M4.25 9
 export const ArrowRight = /*#__PURE__*/ createIcon("arrow-right", <path d="M2.5 8H12.5M8.75 4.25L12.5 8L8.75 11.75" fill="none"/>);
 export const ArrowDown = /*#__PURE__*/ createIcon("arrow-down", <path d="M8 2.5L8 12.5M11.75 8.75L8 12.5 4.25 8.75" fill="none"/>);
 export const ArrowLeft = /*#__PURE__*/ createIcon("arrow-left", <path d="M13.5 8L3.5 8M7.25 11.75L3.5 8 7.25 4.25" fill="none"/>);
-export const ArrowUp = /*#__PURE__*/ createIcon("arrow-up", <path d="M8 13.5L8 3.5M4.25 7.25L8 3.5 11.75 7.25" fill="none"/>);
 export const ArrowUpRight = /*#__PURE__*/ createIcon("arrow-up-right", <path d="M3.5 12.5L11.75 4.25M6.25 4.25H11.75V9.75" fill="none"/>);
 export const ArrowRightLeft = /*#__PURE__*/ createIcon("arrow-right-left", <path d="M3 5.5H13M10.5 3L13 5.5L10.5 8M13 10.5H3M5.5 8L3 10.5L5.5 13" fill="none"/>);
 export const CornerDownRight = /*#__PURE__*/ createIcon("corner-down-right", <path d="M3.5 3.25V7.5C3.5 8.85 4.2 9.45 5.5 9.45H12.5M9.75 6.7L12.5 9.45L9.75 12.2" fill="none"/>);

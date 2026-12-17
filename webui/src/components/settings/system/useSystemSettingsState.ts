@@ -18,7 +18,7 @@ import type {
   SessionAutomationJob,
 } from "@/lib/types";
 
-export type NanobotFeatureInstallRequest = {
+type NanobotFeatureInstallRequest = {
   feature: NanobotFeatureInfo;
   installOnly: boolean;
 };

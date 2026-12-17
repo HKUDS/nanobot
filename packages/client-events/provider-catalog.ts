@@ -1,10 +1,10 @@
-export const OAUTH_PROVIDER_DISPLAY_ORDER = [
+const OAUTH_PROVIDER_DISPLAY_ORDER = [
   "openai_codex",
   "github_copilot",
   "xai_grok",
 ] as const;
 
-export const PROVIDER_DISPLAY_ORDER = [
+const PROVIDER_DISPLAY_ORDER = [
   "openai",
   "anthropic",
   "gemini",
@@ -108,7 +108,7 @@ export function suggestedPresetName(model: string, existingNames: Iterable<strin
   }
 }
 
-export type HostedSearchToolType = "web_search" | "x_search";
+type HostedSearchToolType = "web_search" | "x_search";
 
 export type ProviderRequestOptionId = "codex_fast" | "openai_search" | "grok_x_search";
 

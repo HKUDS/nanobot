@@ -27,8 +27,9 @@ from nanobot.agent.tools.mcp import (
 from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.web import WebFetchTool, WebSearchTool, _redact_url_for_log
+from nanobot.agent.tools.web_config import WebSearchConfig
 from nanobot.agent.turn_hooks import AgentTurnHookSpec, build_agent_turn_hook
-from nanobot.config.schema import MCPServerConfig, WebSearchConfig
+from nanobot.config.schema import MCPServerConfig
 from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 
 _SECRET = "synthetic-private-detail"

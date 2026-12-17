@@ -214,7 +214,7 @@ describe("ThreadShell", () => {
     settings.providers.push({ name: "companyproxy", label: "Company Proxy", configured: true });
     settings.model_presets.push({
       ...settings.model_presets[0]!,
-      name: "fast", label: "Fast", active: false, is_default: false,
+      name: "fast", active: false, is_default: false,
       model: "companyproxy/gpt-4", provider: "auto", resolved_provider: "companyproxy",
     });
     render(wrap(makeClient(), <ThreadShell session={session("chat-auto", "fast")} title="Auto provider session"
@@ -230,7 +230,7 @@ describe("ThreadShell", () => {
     const settings = settingsWithFastPreset();
     settings.model_presets.push({
       ...settings.model_presets.at(-1)!,
-      name: "extra", label: "Extra", model: "deepseek/extra", provider: "deepseek", active: false, is_default: false,
+      name: "extra", model: "deepseek/extra", provider: "deepseek", active: false, is_default: false,
     });
     settings.model_call_order = ["fast"];
     const view = (preset: string) => wrap(client, (

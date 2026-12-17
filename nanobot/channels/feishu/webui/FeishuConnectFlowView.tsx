@@ -4,7 +4,7 @@ import { channelTranslator } from "@/channel-plugins/i18n";
 import { ChannelQrConnectFlowView, type ChannelQrConnectFlowViewProps, type ChannelQrConnectLabels } from "@/components/settings/channels/ChannelQrConnectFlowView";
 import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
 
-export type FeishuConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels"> & {
+type FeishuConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels"> & {
   scanAgainLabel?: string;
 };
 
