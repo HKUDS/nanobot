@@ -61,7 +61,7 @@ export function AssistantSelectionAction({
   const [action, setAction] = useState<SelectionActionState | null>(null);
   const frameRef = useRef<number | null>(null);
   const actionRef = useRef<HTMLDivElement>(null);
-  useLiquidGlass(actionRef, { rim: "along", refract: true, enabled: !!action?.floating });
+  useLiquidGlass(actionRef, { rim: "along", refract: true, enabled: action !== null });
 
   useLayoutEffect(() => {
     const element = actionRef.current;
@@ -186,16 +186,17 @@ export function AssistantSelectionAction({
       ref={actionRef}
       data-selection-follow-up="true"
       className={cn(
+        "liquid-glass-capsule text-popover-foreground",
         "inline-flex items-center rounded-full text-[13px] font-medium leading-[1.25]",
         toolbar
-          ? "absolute inset-0 m-auto h-7 w-fit max-w-full bg-foreground/5 text-foreground"
-          : "liquid-glass-capsule h-9 max-w-[calc(100vw-24px)] text-popover-foreground motion-safe:animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 duration-150",
+          ? "absolute inset-0 m-auto h-7 w-fit max-w-full"
+          : "h-9 max-w-[calc(100vw-24px)] motion-safe:animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 duration-150",
       )}
       onPointerDown={(event) => event.preventDefault()}
     >
       <button type="button" onClick={() => quote(true)}
         className={cn("flex h-full min-w-0 items-center gap-1.5 rounded-s-full px-3 hover:bg-foreground/5", toolbar && "touch-target")}>
-        <MessageCircleMore className={cn("size-3.5 shrink-0", toolbar && "text-orange-500")} aria-hidden />
+        <MessageCircleMore className="size-3.5 shrink-0" aria-hidden />
         <span className="truncate">{t("message.askAboutSelection")}</span>
       </button>
       <span className="h-4 w-px shrink-0 bg-foreground/15" />

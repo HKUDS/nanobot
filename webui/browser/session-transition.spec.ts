@@ -78,6 +78,9 @@ test.describe("touch message actions", () => {
     await selectText(6);
     await expect(ask).toBeVisible();
     await expect(model).toBeHidden();
+    const capsule = toolbar.locator("[data-selection-follow-up]");
+    await expect(capsule).toHaveCSS("backdrop-filter", /blur\(/);
+    await expect(capsule).toHaveAttribute("data-lg-refract", "");
     expect(await input.boundingBox()).toEqual(before);
     await selectText(19);
     const top = (await line.boundingBox())!.y;
