@@ -518,6 +518,68 @@ describe("App layout", () => {
       expect(screen.getByRole("main")).toHaveAttribute("data-startup-surface", surface);
       expect(screen.getByRole("status")).toHaveTextContent("Loading nanobot");
     }
+
+    // Bare `/` keeps an embedded overview skeleton while initial sessions load instead of flashing blank.
+    await resetAppScenario();
+    {
+      vi.mocked(useSessions).mockReturnValue({
+        sessions: [],
+        archivedKeys: [],
+        archivesLoaded: false,
+        loading: true,
+        initialLoading: true,
+        error: null,
+        refresh: vi.fn().mockResolvedValue(undefined),
+        createChat: vi.fn(),
+        forkChat: vi.fn(),
+        deleteChat: vi.fn(),
+        forgetOptimisticChats: vi.fn(() => new Set<string>()),
+      });
+      render(<App />);
+      await screen.findByTestId("workspace-top-bar");
+      const main = screen.getByRole("main");
+      expect(main.querySelector('[data-startup-surface="overview"][aria-busy="true"]')).not.toBeNull();
+    }
+
+    // Bootstrap HTTP 500 exposes Retry, Reload page, and Sign in recovery actions.
+    await resetAppScenario();
+    {
+      vi.mocked(loadSavedSecret).mockReturnValue("saved-secret");
+      vi.mocked(fetchBootstrap)
+        .mockRejectedValueOnce(new Error("bootstrap failed: HTTP 500"))
+        .mockResolvedValueOnce({
+          token: "tok",
+          api_token: "api-tok",
+          ws_path: "/",
+          expires_in: 300,
+        });
+      const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+      try {
+        render(<App />);
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent("Couldn't reach nanobot");
+        expect(alert).toHaveTextContent("bootstrap failed: HTTP 500");
+
+        fireEvent.click(screen.getByRole("button", { name: "Reload page" }));
+        expect(reload).toHaveBeenCalledOnce();
+
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+        await waitFor(() => expect(fetchBootstrap).toHaveBeenCalledTimes(2));
+        expect(fetchBootstrap).toHaveBeenLastCalledWith("", "saved-secret");
+        await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      } finally {
+        reload.mockRestore();
+      }
+    }
+
+    await resetAppScenario();
+    {
+      vi.mocked(fetchBootstrap).mockRejectedValueOnce(new Error("bootstrap failed: HTTP 500"));
+      render(<App />);
+      await screen.findByRole("alert");
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      expect(await screen.findByRole("heading", { level: 1, name: "Connect to nanobot" })).toBeInTheDocument();
+    }
   });
 
   it("handles auth sign-in form states, language switch, help dialog, and URL bootstrapSecret", async () => {
@@ -1668,6 +1730,43 @@ describe("App layout", () => {
       });
       await waitFor(() => expect(screen.getByRole("button", { name: "Restart" })).toBeEnabled());
       expect(createChatSpy).not.toHaveBeenCalled();
+    }
+
+    // Rejected /restart resets isRestarting, clears restart storage keys, and toasts with Retry.
+    await resetAppScenario();
+    {
+      mockDefaultChatId = "restart-fixture";
+      sendSystemCommandSpy
+        .mockRejectedValueOnce(new Error("Restart rejected"))
+        .mockResolvedValueOnce(undefined);
+      window.history.replaceState(null, "", "/#/settings?section=runtime");
+      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Restart" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not restart nanobot.");
+      expect(alert).toHaveTextContent("Restart rejected");
+      expect(screen.getByRole("button", { name: "Restart" })).toBeEnabled();
+      expect(localStorage.getItem("nanobot-webui.restartStartedAt")).toBeNull();
+      expect(localStorage.getItem("nanobot-webui.restartRoute")).toBeNull();
+
+      fireEvent.click(within(alert.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(sendSystemCommandSpy).toHaveBeenCalledTimes(2));
+    }
+
+    // Missing chatId or disconnected socket fails fast without spinning forever.
+    await resetAppScenario();
+    {
+      mockDefaultChatId = null;
+      window.history.replaceState(null, "", "/#/settings?section=runtime");
+      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Restart" }));
+
+      expect(sendSystemCommandSpy).not.toHaveBeenCalled();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Could not restart nanobot.");
+      expect(screen.getByRole("button", { name: "Restart" })).toBeEnabled();
     }
 
     await resetAppScenario();
@@ -3532,6 +3631,69 @@ describe("App layout", () => {
       }));
       expect(JSON.parse(localStorage.getItem(markersKey)!)).toEqual([]);
     }
+
+    // Bare `/` and Overview suppress false empty states and toast Retry when /api/sessions fails.
+    await resetAppScenario();
+    {
+      const actual = await vi.importActual<typeof import("@/hooks/useSessions")>("@/hooks/useSessions");
+      vi.mocked(useSessions).mockImplementation(actual.useSessions);
+      let failSessions = true;
+      const recoveredSession: ChatSummary = {
+        key: "websocket:recovered-1",
+        channel: "websocket",
+        chatId: "recovered-1",
+        createdAt: "2026-04-16T10:00:00Z",
+        updatedAt: "2026-04-16T10:00:00Z",
+        title: "Recovered topic",
+        preview: "Recovered topic",
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).split("?")[0] === "/api/sessions") {
+          return failSessions
+            ? Response.json({}, { status: 500 })
+            : jsonResponse({ sessions: [recoveredSession] });
+        }
+        if (String(input) === "/api/webui/sidebar-state") {
+          return jsonResponse({});
+        }
+        return Response.json({}, { status: 404 });
+      }));
+
+      render(<App />);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load topics.");
+      expect(screen.queryByRole("heading", { level: 1, name: "New topic" })).not.toBeInTheDocument();
+
+      failSessions = false;
+      fireEvent.click(within(alert.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Retry" }));
+      expect(await screen.findByTestId("mission-control-view")).toBeVisible();
+      expect(await screen.findByText("Recovered topic")).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    }
+
+    await resetAppScenario();
+    {
+      const actual = await vi.importActual<typeof import("@/hooks/useSessions")>("@/hooks/useSessions");
+      vi.mocked(useSessions).mockImplementation(actual.useSessions);
+      window.history.replaceState(null, "", "#/overview");
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).split("?")[0] === "/api/sessions") {
+          return Response.json({}, { status: 500 });
+        }
+        if (String(input) === "/api/webui/sidebar-state") {
+          return jsonResponse({});
+        }
+        return Response.json({}, { status: 404 });
+      }));
+
+      render(<App />);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load topics.");
+      await waitFor(() => {
+        const overview = screen.getByTestId("mission-control-view");
+        expect(overview.closest('[aria-hidden="true"]')).not.toBeNull();
+      });
+    }
   }, 30_000);
 
   it("tracks session activity indicators, Active topics panel pinning, lifecycle replay, and hash restore", async () => {
@@ -4200,6 +4362,114 @@ describe("App layout", () => {
         expect(await screen.findByText("Save failed")).toBeVisible();
       }
     }
+
+    // Duplicate popstate + hashchange for one navigation runs transitionSession once without cancelling it.
+    await resetAppScenario();
+    {
+      await import("@/components/session/MissionControlView");
+      mockSessions = [{
+        key: "websocket:chat-a",
+        channel: "websocket",
+        chatId: "chat-a",
+        createdAt: "2026-04-16T10:00:00Z",
+        updatedAt: "2026-04-16T10:00:00Z",
+        preview: "Chat A",
+      }];
+      window.history.replaceState(null, "", "#/chat/websocket%3Achat-a");
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+
+      const descriptor = Object.getOwnPropertyDescriptor(document, "startViewTransition");
+      const skipSpies: ReturnType<typeof vi.fn>[] = [];
+      const captures: (() => void)[] = [];
+      const startTransition = vi.fn((update: () => void) => {
+        const skipTransition = vi.fn();
+        skipSpies.push(skipTransition);
+        const finished = new Promise<void>((resolve) => {
+          captures.push(() => { update(); resolve(); });
+        });
+        return { ready: finished, finished, skipTransition };
+      });
+      Object.defineProperty(document, "startViewTransition", { configurable: true, value: startTransition });
+      try {
+        act(() => {
+          window.history.replaceState(null, "", "#/overview");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        });
+        expect(startTransition).toHaveBeenCalledTimes(1);
+        expect(skipSpies[0]).not.toHaveBeenCalled();
+        while (captures.length) await act(async () => { captures.shift()!(); });
+        expect(await screen.findByTestId("mission-control-view")).toBeInTheDocument();
+
+        updateActiveDialogueSpy.mockClear();
+        startTransition.mockClear();
+        act(() => {
+          window.history.replaceState(null, "", "#/chat/websocket%3Achat-a");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        });
+        expect(startTransition).toHaveBeenCalledTimes(1);
+        while (captures.length) await act(async () => { captures.shift()!(); });
+        expect(updateActiveDialogueSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        while (captures.length) await act(async () => { captures.shift()!(); });
+        if (descriptor) Object.defineProperty(document, "startViewTransition", descriptor);
+        else Reflect.deleteProperty(document, "startViewTransition");
+      }
+    }
+
+    // Cancelling a guarded Back navigation from Settings restores the URL via pushState rather than clobbering prior history.
+    await resetAppScenario();
+    {
+      mockSessions = [{
+        key: "websocket:chat-a",
+        channel: "websocket",
+        chatId: "chat-a",
+        createdAt: "2026-04-16T10:00:00Z",
+        updatedAt: "2026-04-16T10:00:00Z",
+        preview: "Chat A",
+      }];
+      mockFetchRoutes({
+        "/api/settings": {
+          ...baseSettingsPayload(),
+          runtime_config: {
+            "gateway.host": "127.0.0.1",
+            "gateway.port": 18790,
+          },
+        },
+      });
+      window.history.replaceState(null, "", "#/settings?section=advanced");
+      render(<App />);
+      await act(async () => { await import("@/components/settings/SettingsView"); });
+      const portInput = await screen.findByRole("spinbutton", { name: "Gateway port" });
+      fireEvent.change(portInput, { target: { value: "18799" } });
+
+      const pushSpy = vi.spyOn(window.history, "pushState");
+      const replaceSpy = vi.spyOn(window.history, "replaceState");
+      try {
+        window.history.replaceState(null, "", "#/chat/websocket%3Achat-a");
+        pushSpy.mockClear();
+        replaceSpy.mockClear();
+
+        act(() => {
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        });
+
+        const dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+        expect(window.location.hash).toBe("#/settings?section=advanced");
+        expect(pushSpy).toHaveBeenCalledTimes(1);
+        expect(replaceSpy).not.toHaveBeenCalled();
+
+        fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).not.toBeInTheDocument());
+        expect(window.location.hash).toBe("#/settings?section=advanced");
+      } finally {
+        pushSpy.mockRestore();
+        replaceSpy.mockRestore();
+      }
+    }
   }, 25_000);
 
   it("resets Tools Ready filter and keeps Apps navigation stable across tab transitions", async () => {
@@ -4854,14 +5124,71 @@ describe("App layout", () => {
       );
       expect(createChatSpy).not.toHaveBeenCalled();
 
-      // Closes search when starting a new chat via keyboard shortcut
+      // Blocks navigation shortcuts while Search dialog is open; Cmd/Ctrl+K toggles Search closed.
       fireEvent.keyDown(window, { key: "k", metaKey: true });
       expect(await screen.findByRole("dialog", { name: "Search" })).toBeInTheDocument();
+      const hashBeforeShortcut = window.location.hash;
       fireEvent.keyDown(window, { key: "O", shiftKey: true, metaKey: true });
+      expect(screen.getByRole("dialog", { name: "Search" })).toBeInTheDocument();
+      expect(window.location.hash).toBe(hashBeforeShortcut);
+
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
       await waitFor(() =>
         expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument(),
       );
-      expect(window.location.hash).toBe("#/new");
+    }
+
+    // Blocks global shortcuts through open modal dialogs and Remote Connections management surface.
+    await resetAppScenario();
+    {
+      requestMutationSpy.mockResolvedValue({ hosts: [], files: [], incomplete: false });
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/remote-instances": { available: true, profiles: [] },
+      });
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      const topBar = getTopBar();
+      fireEvent.pointerDown(await within(topBar).findByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Manage connections" }));
+      expect(await screen.findByRole("region", { name: "Remote connections" })).toBeVisible();
+
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "O", shiftKey: true, ctrlKey: true });
+      fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+      expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "Remote connections" })).toBeVisible();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Connect to remote nanobot" }));
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Other ways" }), { button: 0, ctrlKey: false });
+      fireEvent.click(screen.getByRole("menuitem", { name: "SSH connection" }));
+      const host = await screen.findByRole("textbox", { name: "SSH address" });
+      fireEvent.change(host, { target: { value: "dev@example.test" } });
+
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "O", shiftKey: true, ctrlKey: true });
+      expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: "Add connection" })).toBeVisible();
+      expect(host).toHaveValue("dev@example.test");
+    }
+
+    await resetAppScenario();
+    {
+      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      window.history.replaceState(null, "", "#/settings?section=models");
+      render(<App />);
+      await act(async () => { await import("@/components/settings/SettingsView"); });
+      fireEvent.click(await screen.findByRole("button", { name: "Manage providers" }));
+      expect(await screen.findByRole("dialog", { name: "Manage providers" })).toBeVisible();
+
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "O", shiftKey: true, ctrlKey: true });
+      fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
+      expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: "Manage providers" })).toBeVisible();
+      expect(window.location.hash).toBe("#/settings?section=models");
     }
 
     for (const [name, hash, key, code, ariaShortcut] of [
@@ -5106,6 +5433,97 @@ describe("App layout", () => {
 
         expect(fetchBootstrap).toHaveBeenCalledTimes(2);
         expect(updateUrlSpy).toHaveBeenCalledWith("ws://test?token=tok-2");
+        unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    // Transient token-refresh failures reschedule with bounded exponential backoff.
+    await resetAppScenario();
+    {
+      vi.useFakeTimers();
+      try {
+        vi.mocked(fetchBootstrap)
+          .mockResolvedValueOnce({
+            token: "tok-1",
+            api_token: "api-tok-1",
+            ws_path: "/",
+            expires_in: 30,
+          })
+          .mockRejectedValueOnce(new Error("Network error"))
+          .mockRejectedValueOnce(new Error("Network error"))
+          .mockResolvedValueOnce({
+            token: "tok-recovered",
+            api_token: "api-tok-recovered",
+            ws_path: "/",
+            expires_in: 300,
+          });
+        vi.mocked(deriveWsUrl).mockImplementation(
+          (_wsPath, token) => `ws://test?token=${token}`,
+        );
+
+        const { unmount } = render(<App />);
+        await act(async () => {});
+        expect(fetchBootstrap).toHaveBeenCalledTimes(1);
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(fetchBootstrap).toHaveBeenCalledTimes(2);
+        expect(updateUrlSpy).not.toHaveBeenCalled();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+        expect(fetchBootstrap).toHaveBeenCalledTimes(3);
+        expect(updateUrlSpy).not.toHaveBeenCalled();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+        expect(fetchBootstrap).toHaveBeenCalledTimes(4);
+        expect(updateUrlSpy).toHaveBeenCalledWith("ws://test?token=tok-recovered");
+        unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    // Involuntary 401 token expiry preserves local composer drafts and shows a session-expired notice.
+    await resetAppScenario();
+    {
+      await import("@/components/thread/ThreadShell");
+      vi.useFakeTimers();
+      try {
+        vi.mocked(fetchBootstrap)
+          .mockResolvedValueOnce({
+            token: "tok-1",
+            api_token: "api-tok-1",
+            ws_path: "/",
+            expires_in: 30,
+          })
+          .mockRejectedValueOnce(new BootstrapAuthRequiredError("bootstrap failed: HTTP 401"))
+          .mockResolvedValueOnce({
+            token: "tok-2",
+            api_token: "api-tok-2",
+            ws_path: "/",
+            expires_in: 300,
+          });
+        vi.mocked(deriveWsUrl).mockReturnValue("ws://test");
+
+        const { unmount } = render(<App />);
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        await act(async () => {});
+        const composer = screen.getByRole("textbox", { name: "Message input" });
+        fireEvent.change(composer, { target: { value: "keep this unsent draft" } });
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(screen.getByRole("heading", { level: 1, name: "Connect to nanobot" })).toBeInTheDocument();
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Your session expired. Sign in again to continue.",
+        );
+
+        fireEvent.change(screen.getByLabelText("WebUI password"), { target: { value: "fresh-secret" } });
+        fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        await act(async () => {});
+
+        expect(screen.getByRole("textbox", { name: "Message input" })).toHaveValue("keep this unsent draft");
         unmount();
       } finally {
         vi.useRealTimers();

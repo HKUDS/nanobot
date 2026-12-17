@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "לא ניתן להתחבר ל־nanobot",
-      "gatewayHint": "ודאו ששער החיבור פועל (`nanobot gateway`) ושהדפדפן יכול להגיע לכתובת ממשק האינטרנט שלו."
+      "gatewayHint": "ודאו ששער החיבור פועל (`nanobot gateway`) ושהדפדפן יכול להגיע לכתובת ממשק האינטרנט שלו.",
+      "signIn": "כניסה לחשבון",
+      "sessionsLoadFailed": "לא ניתן לטעון את הנושאים.",
+      "sidebarStateLoadFailed": "לא ניתן לטעון את העדפות סביבת העבודה.",
+      "sidebarStateSaveFailed": "לא ניתן לשמור את העדפות סביבת העבודה."
     },
     "auth": {
       "title": "התחברות ל־nanobot",
@@ -359,7 +363,8 @@
       "submit": "התחברות",
       "required": "הזינו סיסמה",
       "invalid": "הסיסמה שגויה",
-      "helpLoginLink": "הריצו פקודה זו במסוף לקבלת קישור התחברות והדביקו אותו בכרטיסייה זו:"
+      "helpLoginLink": "הריצו פקודה זו במסוף לקבלת קישור התחברות והדביקו אותו בכרטיסייה זו:",
+      "sessionExpired": "פג תוקף ההתחברות. יש להיכנס מחדש כדי להמשיך."
     },
     "account": {
       "logout": "התנתקות"
@@ -377,7 +382,8 @@
       "restartingEngine": "המנוע מופעל מחדש"
     },
     "restart": {
-      "completed": "ההפעלה מחדש הושלמה תוך {{seconds}} שניות."
+      "completed": "ההפעלה מחדש הושלמה תוך {{seconds}} שניות.",
+      "failed": "לא ניתן להפעיל מחדש את nanobot."
     },
     "documentTitle": {
       "base": "nanobot",

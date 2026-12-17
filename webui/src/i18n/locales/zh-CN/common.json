@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "无法连接到 nanobot",
-      "gatewayHint": "请确认网关已启动（`nanobot gateway`），并且当前浏览器可以访问它的 WebUI 地址。"
+      "gatewayHint": "请确认网关已启动（`nanobot gateway`），并且当前浏览器可以访问它的 WebUI 地址。",
+      "signIn": "登录",
+      "sessionsLoadFailed": "无法加载话题列表。",
+      "sidebarStateLoadFailed": "无法加载工作区偏好设置。",
+      "sidebarStateSaveFailed": "无法保存工作区偏好设置。"
     },
     "auth": {
       "title": "连接到 nanobot",
@@ -359,7 +363,8 @@
       "submit": "连接",
       "required": "请输入密码",
       "invalid": "密码不正确，请重试",
-      "helpLoginLink": "在终端运行以下命令获取免登链接，粘贴到本页即可自动登录："
+      "helpLoginLink": "在终端运行以下命令获取免登链接，粘贴到本页即可自动登录：",
+      "sessionExpired": "登录已过期，请重新登录以继续。"
     },
     "account": {
       "logout": "退出登录"
@@ -377,7 +382,8 @@
       "restartingEngine": "正在重启引擎"
     },
     "restart": {
-      "completed": "重启已完成，用时 {{seconds}} 秒。"
+      "completed": "重启已完成，用时 {{seconds}} 秒。",
+      "failed": "无法重启 nanobot。"
     },
     "documentTitle": {
       "base": "nanobot",

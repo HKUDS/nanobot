@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "無法連線到 nanobot",
-      "gatewayHint": "請確認閘道已啟動（`nanobot gateway`），並且目前瀏覽器可以存取它的 WebUI 位址。"
+      "gatewayHint": "請確認閘道已啟動（`nanobot gateway`），並且目前瀏覽器可以存取它的 WebUI 位址。",
+      "signIn": "登入",
+      "sessionsLoadFailed": "無法載入話題列表。",
+      "sidebarStateLoadFailed": "無法載入工作區偏好設定。",
+      "sidebarStateSaveFailed": "無法儲存工作區偏好設定。"
     },
     "auth": {
       "title": "連線到 nanobot",
@@ -359,7 +363,8 @@
       "submit": "連線",
       "required": "請輸入密碼",
       "invalid": "密碼不正確，請重試",
-      "helpLoginLink": "在終端機執行以下命令取得免登入連結，貼到此分頁即可自動登入："
+      "helpLoginLink": "在終端機執行以下命令取得免登入連結，貼到此分頁即可自動登入：",
+      "sessionExpired": "登入已過期，請重新登入以繼續。"
     },
     "account": {
       "logout": "退出登入"
@@ -377,7 +382,8 @@
       "restartingEngine": "正在重新啟動引擎"
     },
     "restart": {
-      "completed": "重新啟動已完成，耗時 {{seconds}} 秒。"
+      "completed": "重新啟動已完成，耗時 {{seconds}} 秒。",
+      "failed": "無法重新啟動 nanobot。"
     },
     "documentTitle": {
       "base": "nanobot",

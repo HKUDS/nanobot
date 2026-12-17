@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "nanobot に接続できませんでした",
-      "gatewayHint": "gateway（`nanobot gateway`）が起動しており、このブラウザーから WebUI のアドレスに到達できることを確認してください。"
+      "gatewayHint": "gateway（`nanobot gateway`）が起動しており、このブラウザーから WebUI のアドレスに到達できることを確認してください。",
+      "signIn": "サインイン",
+      "sessionsLoadFailed": "トピックを読み込めませんでした。",
+      "sidebarStateLoadFailed": "ワークスペースの設定を読み込めませんでした。",
+      "sidebarStateSaveFailed": "ワークスペースの設定を保存できませんでした。"
     },
     "auth": {
       "title": "nanobot に接続",
@@ -359,7 +363,8 @@
       "submit": "接続",
       "required": "パスワードを入力",
       "invalid": "パスワードが違います",
-      "helpLoginLink": "ターミナルで次を実行してログイン用リンクを取得し、このタブに貼り付けてください："
+      "helpLoginLink": "ターミナルで次を実行してログイン用リンクを取得し、このタブに貼り付けてください：",
+      "sessionExpired": "セッションの有効期限が切れました。続けるには再度サインインしてください。"
     },
     "account": {
       "logout": "ログアウト"
@@ -377,7 +382,8 @@
       "restartingEngine": "エンジンを再起動中"
     },
     "restart": {
-      "completed": "{{seconds}} 秒で再起動が完了しました。"
+      "completed": "{{seconds}} 秒で再起動が完了しました。",
+      "failed": "nanobot を再起動できませんでした。"
     },
     "documentTitle": {
       "base": "nanobot",

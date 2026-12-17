@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "No se pudo conectar con nanobot",
-      "gatewayHint": "Asegúrate de que la gateway esté en ejecución (`nanobot gateway`) y de que este navegador pueda acceder a la dirección de la WebUI."
+      "gatewayHint": "Asegúrate de que la gateway esté en ejecución (`nanobot gateway`) y de que este navegador pueda acceder a la dirección de la WebUI.",
+      "signIn": "Iniciar sesión",
+      "sessionsLoadFailed": "No se pudieron cargar los temas.",
+      "sidebarStateLoadFailed": "No se pudieron cargar las preferencias del espacio de trabajo.",
+      "sidebarStateSaveFailed": "No se pudieron guardar las preferencias del espacio de trabajo."
     },
     "auth": {
       "title": "Conectar con nanobot",
@@ -359,7 +363,8 @@
       "submit": "Conectar",
       "required": "Introduce la contraseña",
       "invalid": "Contraseña incorrecta",
-      "helpLoginLink": "Ejecuta esto en tu terminal para obtener un enlace de acceso y pégalo en esta pestaña:"
+      "helpLoginLink": "Ejecuta esto en tu terminal para obtener un enlace de acceso y pégalo en esta pestaña:",
+      "sessionExpired": "Tu sesión ha caducado. Inicia sesión de nuevo para continuar."
     },
     "account": {
       "logout": "Cerrar sesión"
@@ -377,7 +382,8 @@
       "restartingEngine": "Reiniciando motor"
     },
     "restart": {
-      "completed": "Reinicio completado en {{seconds}} s."
+      "completed": "Reinicio completado en {{seconds}} s.",
+      "failed": "No se pudo reiniciar nanobot."
     },
     "documentTitle": {
       "base": "nanobot",

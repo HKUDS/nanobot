@@ -32,8 +32,11 @@ type ReadyGateway = {
   webuiCapabilities: string[];
 };
 
-type GatewayState = ReadyGateway | { status: "loading" } | { status: "auth" }
+type GatewayState = ReadyGateway | { status: "loading" } | { status: "auth"; reason?: "expired" }
   | { status: "error"; message: string };
+
+const TOKEN_REFRESH_RETRY_BASE_MS = 2_000;
+const TOKEN_REFRESH_RETRY_MAX_MS = 30_000;
 
 function bootstrapCredentials(boot: BootstrapResponse, fallbackSurface: RuntimeSurface) {
   const capabilities = boot.terminal?.webui?.capabilities;
@@ -120,7 +123,11 @@ export function useLocalGateway(prefetchChat: () => void) {
           onReauth: async (signal) => {
             try {
               return (await refresh(signal)).url;
-            } catch {
+            } catch (error) {
+              if (!signal.aborted && owner.current?.client === client && isBootstrapAuthRequired(error)) {
+                closeClient(false);
+                setState({ status: "auth", reason: "expired" });
+              }
               return null;
             }
           },
@@ -169,20 +176,50 @@ export function useLocalGateway(prefetchChat: () => void) {
   useEffect(() => {
     if (!client || !refresh || expiresAt === null) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
+    let timer: number | undefined;
+    let failureCount = 0;
+
+    const schedule = (delayMs: number) => {
+      timer = window.setTimeout(() => {
+        void run();
+      }, delayMs);
+    };
+
+    const run = async () => {
       try {
         await refresh(controller.signal);
       } catch (error) {
-        if (controller.signal.aborted || owner.current?.client !== client || !isBootstrapAuthRequired(error)) return;
-        closeClient(true);
-        setState({ status: "auth" });
+        if (controller.signal.aborted || owner.current?.client !== client) return;
+        if (isBootstrapAuthRequired(error)) {
+          closeClient(false);
+          setState({ status: "auth", reason: "expired" });
+          return;
+        }
+        const retryDelay = Math.min(
+          TOKEN_REFRESH_RETRY_MAX_MS,
+          TOKEN_REFRESH_RETRY_BASE_MS * (2 ** Math.min(failureCount, 4)),
+        );
+        failureCount += 1;
+        schedule(retryDelay);
       }
-    }, tokenRefreshDelayMs(expiresAt));
+    };
+
+    schedule(tokenRefreshDelayMs(expiresAt));
     return () => {
-      window.clearTimeout(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
       controller.abort();
     };
   }, [client, closeClient, expiresAt, refresh]);
+
+  const retryBootstrap = useCallback(() => {
+    bootstrapWithSecret(loadSavedSecret());
+  }, [bootstrapWithSecret]);
+
+  const openAuth = useCallback(() => {
+    ++attempt.current;
+    closeClient(false);
+    setState({ status: "auth" });
+  }, [closeClient]);
 
   const changeModelName = useCallback((modelName: string | null) => {
     setState((current) => current.status === "ready" ? { ...current, modelName } : current);
@@ -217,5 +254,5 @@ export function useLocalGateway(prefetchChat: () => void) {
     }
   }, [refresh, runtimeSurface]);
 
-  return { state, bootstrapWithSecret, changeModelName, logout, restartEngine };
+  return { state, bootstrapWithSecret, retryBootstrap, openAuth, changeModelName, logout, restartEngine };
 }

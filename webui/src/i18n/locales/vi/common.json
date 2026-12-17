@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "Không thể kết nối tới nanobot",
-      "gatewayHint": "Hãy chắc chắn gateway đang chạy (`nanobot gateway`) và trình duyệt này có thể truy cập địa chỉ WebUI của gateway."
+      "gatewayHint": "Hãy chắc chắn gateway đang chạy (`nanobot gateway`) và trình duyệt này có thể truy cập địa chỉ WebUI của gateway.",
+      "signIn": "Đăng nhập",
+      "sessionsLoadFailed": "Không thể tải danh sách chủ đề.",
+      "sidebarStateLoadFailed": "Không thể tải tùy chọn không gian làm việc.",
+      "sidebarStateSaveFailed": "Không thể lưu tùy chọn không gian làm việc."
     },
     "auth": {
       "title": "Kết nối với nanobot",
@@ -359,7 +363,8 @@
       "submit": "Kết nối",
       "required": "Nhập mật khẩu",
       "invalid": "Mật khẩu không đúng",
-      "helpLoginLink": "Chạy lệnh này trong terminal để lấy liên kết đăng nhập, rồi dán vào tab này:"
+      "helpLoginLink": "Chạy lệnh này trong terminal để lấy liên kết đăng nhập, rồi dán vào tab này:",
+      "sessionExpired": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục."
     },
     "account": {
       "logout": "Đăng xuất"
@@ -377,7 +382,8 @@
       "restartingEngine": "Đang khởi động lại bộ máy"
     },
     "restart": {
-      "completed": "Khởi động lại hoàn tất sau {{seconds}} giây."
+      "completed": "Khởi động lại hoàn tất sau {{seconds}} giây.",
+      "failed": "Không thể khởi động lại nanobot."
     },
     "documentTitle": {
       "base": "nanobot",

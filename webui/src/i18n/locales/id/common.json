@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "Tidak dapat menjangkau nanobot",
-      "gatewayHint": "Pastikan gateway sedang berjalan (`nanobot gateway`) dan browser ini dapat menjangkau alamat WebUI-nya."
+      "gatewayHint": "Pastikan gateway sedang berjalan (`nanobot gateway`) dan browser ini dapat menjangkau alamat WebUI-nya.",
+      "signIn": "Masuk",
+      "sessionsLoadFailed": "Tidak dapat memuat daftar topik.",
+      "sidebarStateLoadFailed": "Tidak dapat memuat preferensi ruang kerja.",
+      "sidebarStateSaveFailed": "Tidak dapat menyimpan preferensi ruang kerja."
     },
     "auth": {
       "title": "Hubungkan ke nanobot",
@@ -359,7 +363,8 @@
       "submit": "Hubungkan",
       "required": "Masukkan kata sandi",
       "invalid": "Kata sandi salah",
-      "helpLoginLink": "Jalankan perintah ini di terminal untuk mendapatkan tautan masuk, lalu tempel di tab ini:"
+      "helpLoginLink": "Jalankan perintah ini di terminal untuk mendapatkan tautan masuk, lalu tempel di tab ini:",
+      "sessionExpired": "Sesi Anda telah berakhir. Masuk kembali untuk melanjutkan."
     },
     "account": {
       "logout": "Keluar"
@@ -377,7 +382,8 @@
       "restartingEngine": "Memulai ulang mesin"
     },
     "restart": {
-      "completed": "Mulai ulang selesai dalam {{seconds}} dtk."
+      "completed": "Mulai ulang selesai dalam {{seconds}} dtk.",
+      "failed": "Tidak dapat memulai ulang nanobot."
     },
     "documentTitle": {
       "base": "nanobot",
