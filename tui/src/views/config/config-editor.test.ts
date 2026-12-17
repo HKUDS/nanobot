@@ -1180,6 +1180,7 @@ describe("ConfigEditor WebUI-parity flows", () => {
       for (let i = 0; i < 7; i += 1) setup.mockInput.pressArrow("down")
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Telegram"))
+      setup.mockInput.pressArrow("down") // Matrix (sorted before Telegram)
       setup.mockInput.pressArrow("down") // Telegram
       setup.mockInput.pressEnter()
       await waitForFrame(setup, (frame) => frame.includes("Channels   Telegram"))
