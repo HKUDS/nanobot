@@ -2,16 +2,15 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { useClient } from "@/providers/ClientProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useLocalPreferences } from "@/hooks/useLocalPreferences";
+import { useThemeArtwork } from "@/hooks/useThemeArtwork";
 import { fetchWithTimeout } from "@/lib/http";
 
-export const TILE_WIDTH = { min: 16, max: 512, initial: 96 };
-
-type BackgroundStyle = { blur: number; veil: number; tileWidth?: number };
-
-interface BackgroundContextValue extends BackgroundStyle {
+interface BackgroundContextValue extends ReturnType<typeof useThemeArtwork> {
   hasBackground: boolean;
   image: Blob | null;
-  setStyle: (style: BackgroundStyle) => Promise<boolean>;
+  blur: number;
+  veil: number;
+  setStyle: (blur: number, veil: number) => Promise<boolean>;
   busy: boolean;
   ready: boolean;
   loadError: boolean;
@@ -34,8 +33,11 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   const [image, setImage] = useState<Blob | null>(null);
   const imageUrl = useObjectUrl(image);
   const { themeStyle } = useLocalPreferences();
-  const [style, setStyleState] = useState<BackgroundStyle>({ blur: 5, veil: 88 });
-  const { blur, veil, tileWidth } = style;
+  const { artwork, saveArtwork } = useThemeArtwork();
+  const light = useObjectUrl(artwork?.light ?? null);
+  const dark = useObjectUrl(artwork?.dark ?? null);
+  const [blur, setBlurState] = useState(5);
+  const [veil, setVeilState] = useState(88);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [imageStatus, setImageStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -71,13 +73,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
         || typeof value.veil !== "number" || !Number.isInteger(value.veil) || value.veil < 0 || value.veil > 100) {
         throw new Error("Invalid background style");
       }
-      const width = "tileWidth" in value ? value.tileWidth : undefined;
-      if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width)
-        || width < TILE_WIDTH.min || width > TILE_WIDTH.max)) throw new Error("Invalid tile width");
-      if (versions.current.style === version) {
-        setStyleState({ blur: value.blur, veil: value.veil, tileWidth: width });
-        setStyleStatus("ready");
-      }
+      if (versions.current.style === version) { setBlurState(value.blur); setVeilState(value.veil); setStyleStatus("ready"); }
     } catch {
       if (versions.current.style === version) setStyleStatus("error");
     }
@@ -97,21 +93,23 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     // Keep the uploaded image available for its thumbnail while a local style is active.
     if (imageUrl) root.style.setProperty("--custom-background-image", `url("${imageUrl}")`);
-    if (tileWidth) root.style.setProperty("--custom-tile-width", `${tileWidth}px`);
-    if (themeStyle !== "default") root.dataset.themeStyle = themeStyle;
-    else if (imageUrl && styleStatus === "ready") {
-      if (tileWidth) root.dataset.themeStyle = "texture";
-      else root.dataset.customBackground = "";
+    if (light || dark) {
+      root.style.setProperty("--art-light", `url("${light ?? dark}")`);
+      root.style.setProperty("--art-dark", `url("${dark ?? light}")`);
     }
+    if (themeStyle === "custom" && (light || dark)) root.dataset.themeStyle = "custom";
+    else if (themeStyle === "paper" || themeStyle === "sunset") root.dataset.themeStyle = themeStyle;
+    else if (themeStyle === "default" && imageUrl) root.dataset.customBackground = "";
     return () => {
+      root.style.removeProperty("--art-light");
+      root.style.removeProperty("--art-dark");
       root.style.removeProperty("--custom-background-image");
-      root.style.removeProperty("--custom-tile-width");
       delete root.dataset.customBackground;
       delete root.dataset.themeStyle;
     };
-  }, [imageUrl, themeStyle, tileWidth, styleStatus]);
+  }, [imageUrl, themeStyle, light, dark]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--custom-background-blur", `${blur}px`);
     root.style.setProperty("--custom-background-tint", `${veil / 100}`);
@@ -134,19 +132,19 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
       return false;
     } finally { setBusy(false); }
   };
-  const setStyle = async (next: BackgroundStyle) => {
+  const setStyle = async (nextBlur: number, nextVeil: number) => {
     setBusy(true); setError(false);
     const version = ++versions.current.style;
-    setStyleState(next);
+    setBlurState(nextBlur); setVeilState(nextVeil);
     try {
-      await client.requestMutation("background.style", next);
+      await client.requestMutation("background.style", { blur: nextBlur, veil: nextVeil });
       return true;
     } catch {
-      if (versions.current.style === version) { setStyleState(style); setError(true); }
+      if (versions.current.style === version) { setBlurState(blur); setVeilState(veil); setError(true); }
       return false;
     } finally { setBusy(false); }
   };
-  return <BackgroundContext.Provider value={{ hasBackground: image !== null, image, ...style, setStyle, busy,
+  return <BackgroundContext.Provider value={{ artwork, saveArtwork, hasBackground: image !== null, image, blur, veil, setStyle, busy,
     ready: imageStatus === "ready" && styleStatus === "ready", loadError: imageStatus === "error" || styleStatus === "error",
     retry: refresh, error, upload: saveImage, remove: () => saveImage(null), clearError: () => setError(false) }}>
     {children}

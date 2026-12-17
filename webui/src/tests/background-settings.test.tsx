@@ -6,9 +6,7 @@ const background = vi.hoisted(() => ({
   hasBackground: true, image: null as Blob | null, blur: 5, veil: 88, busy: false, ready: true, loadError: false, error: false,
   upload: vi.fn(), remove: vi.fn(), setStyle: vi.fn(), retry: vi.fn(), clearError: vi.fn(),
 }));
-vi.mock("@/providers/BackgroundProvider", async importOriginal => ({
-  ...await importOriginal<typeof import("@/providers/BackgroundProvider")>(), useBackground: () => background,
-}));
+vi.mock("@/providers/BackgroundProvider", () => ({ useBackground: () => background }));
 vi.mock("@/hooks/useObjectUrl", () => ({ useObjectUrl: (image: Blob | null) => image ? "blob:preview" : null }));
 
 beforeEach(() => {
@@ -22,13 +20,15 @@ beforeEach(() => {
   background.setStyle.mockResolvedValue(true);
 });
 
+const custom = () => screen.getByRole("button", { name: "Custom" });
+
 it("stages removal until saved, and cancel preserves the existing image", async () => {
-  render(<BackgroundSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  render(<BackgroundSettings active="wallpaper" />);
+  fireEvent.click(custom());
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   expect(background.remove).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  fireEvent.click(custom());
   expect(screen.getByRole("button", { name: "Change image" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -36,10 +36,22 @@ it("stages removal until saved, and cancel preserves the existing image", async 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
+it("keeps a wallpaper draft while comparing modes without applying it to the texture", () => {
+  render(<BackgroundSettings active="wallpaper" />);
+  fireEvent.click(custom());
+  fireEvent.change(screen.getByRole("slider", { name: "Blur" }), { target: { value: "12" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Texture" }));
+  expect(screen.getByRole("button", { name: "Dark, Choose image" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "Wallpaper" }));
+  expect(screen.getByRole("slider", { name: "Blur" })).toHaveProperty("value", "12");
+  expect(background.setStyle).not.toHaveBeenCalled();
+});
+
 it("keeps the draft open when saving fails", async () => {
   background.remove.mockResolvedValue(false);
-  render(<BackgroundSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  render(<BackgroundSettings active="wallpaper" />);
+  fireEvent.click(custom());
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(background.remove).toHaveBeenCalledOnce());
@@ -50,8 +62,8 @@ it("keeps the draft open when saving fails", async () => {
 it("retries style without uploading the image again after a partial save", async () => {
   background.setStyle.mockImplementationOnce(async () => { background.error = true; return false; });
   const onApply = vi.fn();
-  const { container } = render(<BackgroundSettings onApply={onApply} />);
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  const { container } = render(<BackgroundSettings active="wallpaper" onApply={onApply} />);
+  fireEvent.click(custom());
   fireEvent.change(container.ownerDocument.querySelector('input[type="file"]')!, {
     target: { files: [new File(["image"], "new.png", { type: "image/png" })] },
   });
@@ -67,8 +79,8 @@ it("retries style without uploading the image again after a partial save", async
 });
 
 it("allows saving a valid draft after selecting an oversized image", () => {
-  const { container } = render(<BackgroundSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  const { container } = render(<BackgroundSettings active="wallpaper" />);
+  fireEvent.click(custom());
   fireEvent.change(screen.getByRole("slider", { name: "Blur" }), { target: { value: "12" } });
   const file = new File([new Uint8Array(6 * 1024 * 1024 + 1)], "large.png", { type: "image/png" });
   fireEvent.change(container.ownerDocument.querySelector('input[type="file"]')!, { target: { files: [file] } });
@@ -77,8 +89,8 @@ it("allows saving a valid draft after selecting an oversized image", () => {
 });
 
 it("previews blur and saves only after confirmation", async () => {
-  render(<BackgroundSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  render(<BackgroundSettings active="wallpaper" />);
+  fireEvent.click(custom());
   const slider = screen.getByRole("slider", { name: "Blur" });
   fireEvent.change(slider, { target: { value: "12" } });
   expect(screen.getByText("12 px")).toBeTruthy();
@@ -87,39 +99,16 @@ it("previews blur and saves only after confirmation", async () => {
     .toContain("--custom-background-blur: 12px");
   expect(background.setStyle).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  fireEvent.click(custom());
   expect(screen.getByRole("slider", { name: "Blur" })).toHaveProperty("value", "5");
   fireEvent.change(screen.getByRole("slider", { name: "Blur" }), { target: { value: "0" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith({ blur: 0, veil: 88 }));
-});
-
-it("previews a tile at the selected width without losing cover blur or re-uploading", async () => {
-  render(<BackgroundSettings />);
-  const open = () => fireEvent.click(screen.getByRole("button", { name: "Background" }));
-  open();
-  fireEvent.click(screen.getByRole("radio", { name: "Tile" }));
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  open();
-  expect(screen.getByRole("radio", { name: "Cover" })).toHaveAttribute("aria-checked", "true");
-  expect(background.setStyle).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("radio", { name: "Tile" }));
-  fireEvent.change(screen.getByRole("slider", { name: "Tile width" }), { target: { value: "72" } });
-  const preview = screen.getByRole("button", { name: "Change image" });
-  expect(preview.style.backgroundSize).toBe("72px auto");
-  expect(preview.style.getPropertyValue("--custom-background-blur")).toBe("0px");
-  fireEvent.click(screen.getByRole("radio", { name: "Cover" }));
-  expect(preview.style.backgroundSize).toBe("cover");
-  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("radio", { name: "Tile" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith({ blur: 5, veil: 88, tileWidth: 72 }));
-  expect(background.upload).not.toHaveBeenCalled();
+  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith(0, 88));
 });
 
 it("shows a useful error for oversized files before saving", () => {
-  const { container } = render(<BackgroundSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  const { container } = render(<BackgroundSettings active="wallpaper" />);
+  fireEvent.click(custom());
   const file = new File([new Uint8Array(6 * 1024 * 1024 + 1)], "large.png", { type: "image/png" });
   fireEvent.change(container.ownerDocument.querySelector('input[type="file"]')!, { target: { files: [file] } });
   expect(screen.getByRole("alert").textContent).toContain("6 MiB");
@@ -128,8 +117,8 @@ it("shows a useful error for oversized files before saving", () => {
 });
 
 it("previews background fade and saves it with the blur", async () => {
-  render(<BackgroundSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  render(<BackgroundSettings active="wallpaper" />);
+  fireEvent.click(custom());
   fireEvent.change(screen.getByRole("slider", { name: "Background fade" }), { target: { value: "40" } });
   expect(screen.getByText("40%")).toBeTruthy();
   expect(screen.getByRole("slider", { name: "Background fade" }).style.getPropertyValue("--slider-progress")).toBe("40%");
@@ -137,12 +126,12 @@ it("previews background fade and saves it with the blur", async () => {
     .toContain("--custom-background-tint: 0.4");
   expect(background.setStyle).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith({ blur: 5, veil: 40 }));
+  await waitFor(() => expect(background.setStyle).toHaveBeenCalledWith(5, 40));
 });
 
 it("selects an image from the preview without saving before confirmation", () => {
-  const { container } = render(<BackgroundSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  const { container } = render(<BackgroundSettings active="wallpaper" />);
+  fireEvent.click(custom());
   const input = container.ownerDocument.querySelector<HTMLInputElement>('input[type="file"]')!;
   const openPicker = vi.spyOn(input, "click").mockImplementation(() => {});
   fireEvent.click(screen.getByRole("button", { name: "Change image" }));
@@ -155,8 +144,8 @@ it("selects an image from the preview without saving before confirmation", () =>
 });
 
 it("returns keyboard focus to the background setting after Escape", async () => {
-  render(<BackgroundSettings />);
-  const trigger = screen.getByRole("button", { name: "Background" });
+  render(<BackgroundSettings active="wallpaper" />);
+  const trigger = custom();
   trigger.focus();
   fireEvent.click(trigger);
   await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
@@ -168,8 +157,7 @@ it("renders sample readability text, warns on low background fade, and surfaces 
   background.loadError = true;
   background.ready = false;
   const { rerender } = render(<BackgroundSettings />);
-  const trigger = screen.getByRole("button", { name: "Background: Retry" });
-  expect(trigger).toBeEnabled();
+  expect(custom()).toBeEnabled();
   expect(screen.getByRole("alert")).toHaveTextContent("Could not load settings");
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(background.retry).toHaveBeenCalledOnce();
@@ -177,7 +165,7 @@ it("renders sample readability text, warns on low background fade, and surfaces 
   background.loadError = false;
   background.ready = true;
   rerender(<BackgroundSettings />);
-  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  fireEvent.click(custom());
   expect(screen.getByText("Sample conversation text")).toBeTruthy();
   const fadeSlider = screen.getByRole("slider", { name: "Background fade" });
   expect(fadeSlider.getAttribute("aria-describedby")).toBeNull();

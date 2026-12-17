@@ -1,43 +1,35 @@
 import { useId, useRef, useState, type CSSProperties } from "react";
-import { ImagePlus, ImagePlusLargeIcon } from "@/icons";
+import { Check, EditIcon, ImagePlus, ImagePlusLargeIcon, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
-import { AnimatedPresencePanel, BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
-import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { TILE_WIDTH, useBackground } from "@/providers/BackgroundProvider";
+import { LocalToastViewport, PersistentToast, useToast } from "@/components/ui/toast";
+import type { ThemeArtwork } from "@/hooks/useThemeArtwork";
+import { CustomStyle } from "./CustomStyle";
+import { AnimatedPresencePanel, BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
+import { useBackground } from "@/providers/BackgroundProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 
 const LOW_FADE_WARNING_THRESHOLD = 50;
+type Mode = "texture" | "wallpaper";
+const EMPTY_ART = { light: null, dark: null };
 
-function BackgroundSlider({ label, value, min = 0, max, unit = " px", onChange }: {
-  label: string; value: number; min?: number; max: number; unit?: string; onChange: (value: number) => void;
+export function BackgroundSettings({ active, onApply }: {
+  active?: Mode | null; onApply?: (style: "default" | "custom" | "plain") => void;
 }) {
-  const id = useId();
-  return <div className="background-blur-control">
-    <div className="flex items-center justify-between gap-3">
-      <label htmlFor={id} className="text-control-label">{label}</label>
-      <output htmlFor={id} className="text-xs tabular-nums text-muted-foreground">
-        <RollingNumber value={`${value}${unit}`} numericValue={value} />
-      </output>
-    </div>
-    <input id={id} type="range" min={min} max={max} value={value} aria-valuetext={`${value}${unit}`}
-      style={{ "--slider-progress": `${(value - min) * 100 / (max - min)}%` } as CSSProperties}
-      onChange={event => onChange(Number(event.currentTarget.value))} />
-  </div>;
-}
-
-export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
   const { t } = useTranslation();
+  const showToast = useToast();
+  const [mode, setMode] = useState<Mode>("texture");
+  const [draft, setDraft] = useState<ThemeArtwork>(EMPTY_ART);
+  const [artBusy, setArtBusy] = useState(false);
   const background = useBackground();
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const blurId = useId();
   const veilId = useId();
   const fadeWarningId = useId();
-  const [tiled, setTiled] = useState(false);
-  const [tileWidth, setTileWidth] = useState(TILE_WIDTH.initial);
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [removed, setRemoved] = useState(false);
@@ -51,24 +43,40 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
   if (!background) return null;
   const hasPreview = !!file || (background.hasBackground && !removed);
   const lowFadeWarning = hasPreview && selectedVeil < LOW_FADE_WARNING_THRESHOLD;
-  const selectedWidth = tiled ? tileWidth : undefined;
-  const styleDirty = hasPreview && (selectedWidth !== background.tileWidth
-    || selectedBlur !== background.blur || selectedVeil !== background.veil);
-  const dirty = !!file || (removed && background.hasBackground) || styleDirty;
+  const styleDirty = selectedBlur !== background.blur || selectedVeil !== background.veil;
+  const busy = background.busy || artBusy;
+  const sample = active ?? (background.artwork ? "texture" : background.hasBackground ? "wallpaper" : null);
+  const artChanged = draft.light !== (background.artwork?.light ?? null) || draft.dark !== (background.artwork?.dark ?? null);
+  const wallpaperChanged = !!file || (removed && background.hasBackground) || (hasPreview && styleDirty);
+  const canSave = mode === "texture"
+    ? artChanged || (active !== mode && !!background.artwork)
+    : background.ready && (!hasPreview || !!preview) && (wallpaperChanged || (active !== mode && hasPreview));
   const setDialogOpen = (next: boolean) => {
-    if (background.busy) return;
+    if (busy) return;
     setOpen(next);
+    if (next) setMode(sample ?? "texture");
+    setDraft(next ? background.artwork ?? EMPTY_ART : EMPTY_ART);
     setFile(null);
     setRemoved(false);
     setFileError(false);
     setImageSaved(false);
-    setTiled(background.tileWidth !== undefined);
-    setTileWidth(background.tileWidth ?? TILE_WIDTH.initial);
     setSelectedBlur(background.blur);
     setSelectedVeil(background.veil);
     background.clearError();
   };
   const save = async () => {
+    if (mode === "texture") {
+      setArtBusy(true);
+      try {
+        if (artChanged) await background.saveArtwork(draft);
+        if (draft.light || draft.dark) onApply?.("custom");
+        else if (active === mode) onApply?.("plain");
+        setDialogOpen(false);
+      } catch {
+        showToast?.({ tone: "error", message: t("settings.appearance.backgroundError") });
+      } finally { setArtBusy(false); }
+      return;
+    }
     const imageChanged = !!file || removed;
     const saved = file ? await background.upload(file) : removed ? await background.remove() : true;
     if (!saved) return;
@@ -77,23 +85,22 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
       setRemoved(false);
       setImageSaved(true);
     }
-    const styleSaved = !styleDirty || await background.setStyle({ blur: selectedBlur, veil: selectedVeil, tileWidth: selectedWidth });
+    const styleSaved = hasPreview && styleDirty ? await background.setStyle(selectedBlur, selectedVeil) : true;
     if (styleSaved) {
-      if (hasPreview) onApply?.();
+      if (hasPreview) onApply?.("default");
       setDialogOpen(false);
     }
   };
 
   return <>
-    <button ref={trigger} type="button" data-settings-target="appearance:background" className="settings-disclosure-row background-settings-row w-full text-left transition-colors settings-hover"
-      aria-label={background.loadError ? `${t("settings.appearance.background")}: ${t("common.retry")}` : t("settings.appearance.background")}
-      disabled={!background.ready && !background.loadError}
-      onClick={() => background.loadError ? background.retry() : setDialogOpen(true)}>
-      <span className="text-control-label text-foreground">{t("settings.appearance.background")}</span>
-      <span className="background-settings-trigger">
-        {background.loadError ? <span className="text-destructive">{t("common.retry")}</span>
-          : background.hasBackground ? <span className="background-settings-thumbnail" aria-hidden />
-            : <span className="text-muted-foreground">{t("settings.appearance.backgroundChoose")}</span>}
+    <button ref={trigger} type="button" className="appearance-theme-card glass-control min-w-0 text-left"
+      aria-pressed={!!active} aria-haspopup="dialog" onClick={() => setDialogOpen(true)}>
+      <span className="appearance-style-sample text-muted-foreground" data-style={sample ?? undefined} aria-hidden>
+        {!sample && <Plus className="h-5 w-5" />}
+      </span>
+      <span className="appearance-theme-label text-ui-label">
+        <span>{t("settings.appearance.custom")}</span>
+        {active ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : sample && <EditIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />}
       </span>
     </button>
     {background.loadError ? (
@@ -106,18 +113,27 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
       </LocalToastViewport>
     ) : null}
     <Dialog open={open} onOpenChange={setDialogOpen}>
-      <DialogContent className="background-settings-dialog" aria-describedby={undefined} showCloseButton={false}
+      <DialogContent className="background-settings-dialog" showCloseButton={false}
         onCloseAutoFocus={event => {
           if (trigger.current?.isConnected) { event.preventDefault(); trigger.current.focus(); }
         }}>
-        <DialogTitle className="sr-only">{t("settings.appearance.background")}</DialogTitle>
+        <DialogTitle>{t("settings.appearance.customStyle")}</DialogTitle>
+        <fieldset className="grid min-w-0 gap-4" disabled={busy}>
+          <SegmentedControl<Mode> mode="radio" ariaLabel={t("settings.appearance.style")} value={mode} onChange={setMode}
+            className="w-full" itemClassName="flex-1" options={[
+              { value: "texture", label: t("settings.appearance.texture") },
+              { value: "wallpaper", label: t("settings.appearance.wallpaper") },
+            ]} />
+          <DialogDescription>{t(mode === "texture" ? "settings.appearance.customStyleHelp" : "settings.appearance.wallpaperHelp")}</DialogDescription>
+          {mode === "texture" && <CustomStyle draft={draft} onChange={setDraft} setBusy={setArtBusy} />}
+        </fieldset>
+        {mode === "wallpaper" && <>
         <button type="button" className="background-settings-preview" data-has-image={hasPreview || undefined}
-          disabled={background.busy} onClick={() => input.current?.click()}
+          disabled={busy || !background.ready} onClick={() => input.current?.click()}
           aria-label={t(hasPreview ? "settings.appearance.backgroundReplace" : "settings.appearance.backgroundChoose")}
           style={{
             ...(preview ? { backgroundImage: `url("${preview}")` } : {}),
-            backgroundSize: tiled ? `${tileWidth}px auto` : "cover",
-            "--custom-background-blur": tiled ? "0px" : `${selectedBlur}px`,
+            "--custom-background-blur": `${selectedBlur}px`,
             "--custom-background-tint": `${selectedVeil / 100}`,
           } as CSSProperties}>
           <BlurMorph contentKey={hasPreview ? "has-image" : "empty"} variant="block" className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center">
@@ -150,19 +166,18 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
             setFile(next); setRemoved(false); setFileError(false); setImageSaved(false); background.clearError();
           }
         }} />
-        <AnimatedPresencePanel open={hasPreview}>
-          <fieldset className="grid min-w-0 gap-4" disabled={background.busy}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-control-label">{t("settings.appearance.backgroundLayout")}</span>
-              <SegmentedControl mode="radio" ariaLabel={t("settings.appearance.backgroundLayout")}
-                value={tiled ? "tile" : "cover"} onChange={layout => setTiled(layout === "tile")}
-                options={[{ value: "cover", label: t("settings.appearance.backgroundCover") },
-                  { value: "tile", label: t("settings.appearance.backgroundTile") }]} />
+        <AnimatedPresencePanel open={hasPreview} innerClassName="grid gap-4">
+          <div className="background-blur-control">
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor={blurId} className="text-control-label">{t("settings.appearance.backgroundBlur")}</label>
+              <output htmlFor={blurId} className="text-xs tabular-nums text-muted-foreground">
+                <RollingNumber value={`${selectedBlur} px`} numericValue={selectedBlur} />
+              </output>
             </div>
-            {tiled ? <BackgroundSlider label={t("settings.appearance.tileWidth")} value={tileWidth}
-              min={TILE_WIDTH.min} max={TILE_WIDTH.max} onChange={setTileWidth} />
-              : <BackgroundSlider label={t("settings.appearance.backgroundBlur")} value={selectedBlur}
-                max={20} onChange={setSelectedBlur} />}
+            <input id={blurId} type="range" min={0} max={20} step={1} value={selectedBlur} disabled={background.busy}
+              style={{ "--slider-progress": `${selectedBlur * 5}%` } as CSSProperties}
+              onChange={event => setSelectedBlur(Number(event.currentTarget.value))} />
+          </div>
           <div className="background-blur-control">
             <div className="flex items-center justify-between gap-3">
               <label htmlFor={veilId} className="text-control-label">{t("settings.appearance.backgroundFade")}</label>
@@ -182,7 +197,6 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
               </p>
             ) : null}
           </div>
-          </fieldset>
         </AnimatedPresencePanel>
         {background.error ? (
           <LocalToastViewport surface="catalog">
@@ -196,15 +210,16 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
         <AnimatedPresencePanel open={fileError}>
           <p role="alert" className="text-xs text-destructive">{t("settings.appearance.backgroundTooLarge")}</p>
         </AnimatedPresencePanel>
+        </>}
         <DialogFooter className="background-settings-footer">
-          <AnimatedPresencePanel open={hasPreview} className="background-settings-remove">
+          <AnimatedPresencePanel open={mode === "wallpaper" && hasPreview} className="background-settings-remove">
             <Button type="button" variant="ghost" size="sm" disabled={background.busy}
               onClick={() => { setFile(null); setRemoved(true); setFileError(false); setImageSaved(false); background.clearError(); }}>
               {t("settings.appearance.backgroundRemove")}
             </Button>
           </AnimatedPresencePanel>
-          <Button type="button" variant="ghost" size="sm" disabled={background.busy} onClick={() => setDialogOpen(false)}>{t("settings.actions.cancel")}</Button>
-          <Button type="button" size="sm" disabled={!dirty || background.busy || !background.ready || (hasPreview && !preview)} onClick={() => void save()}>{t(background.busy ? "settings.actions.saving" : "settings.actions.save")}</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setDialogOpen(false)}>{t("settings.actions.cancel")}</Button>
+          <Button type="button" size="sm" disabled={!canSave || busy} onClick={() => void save()}>{t(busy ? "settings.actions.saving" : "settings.actions.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

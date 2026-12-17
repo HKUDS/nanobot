@@ -6,7 +6,7 @@ export type FileEditDisplayMode = "summary" | "diff" | "collapsed_diff";
 export type StreamingTextMode = "letter" | "word" | "phrase";
 
 export interface LocalPreferences {
-  themeStyle: "default" | "paper" | "sunset";
+  themeStyle: "default" | "plain" | "paper" | "sunset" | "custom";
   activityMode: LocalActivityMode;
   readingTextSize: ReadingTextSize;
   customReadingTextSize: number;
@@ -55,7 +55,9 @@ export function readLocalPreferences(): LocalPreferences {
     if (!raw) return DEFAULT_LOCAL_PREFS;
     const parsed = JSON.parse(raw) as PersistedLocalPreferences;
     return {
-      themeStyle: parsed.themeStyle === "paper" || parsed.themeStyle === "sunset" ? parsed.themeStyle : "default",
+      themeStyle: parsed.themeStyle === "paper" || parsed.themeStyle === "sunset"
+        || parsed.themeStyle === "custom" || parsed.themeStyle === "plain"
+        ? parsed.themeStyle : "default",
       activityMode: parsed.activityMode === "expanded" ? "expanded" : "auto",
       readingTextSize: parsed.readingTextSize === "small" || parsed.readingTextSize === "large" || parsed.readingTextSize === "custom"
         ? parsed.readingTextSize : "standard",

@@ -4,8 +4,8 @@ import { canonicalThreadPayload } from "../src/tests/thread-test-payload";
 // This visual fixture supplies its own API; the installed service worker must not bypass it.
 test.use({ serviceWorkers: "block" });
 
-const ONE_PIXEL_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8bQAAAAASUVORK5CYII=",
+const TEST_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNUKF7GwMAAAAWlATsS0nsIAAAAAElFTkSuQmCC",
   "base64",
 );
 
@@ -32,7 +32,6 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   }));
 
   let hasCustomBackground = true;
-  const backgroundStyle = { blur: 5, veil: 88, tileWidth: undefined as number | undefined };
   await page.route("**/webui/bootstrap*", (route) => route.fulfill({
     json: {
       token: "fixture",
@@ -47,11 +46,11 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
     const url = new URL(route.request().url());
     if (url.pathname === "/api/settings/background") {
       return hasCustomBackground
-        ? route.fulfill({ status: 200, contentType: "image/png", body: ONE_PIXEL_PNG })
+        ? route.fulfill({ status: 200, contentType: "image/png", body: TEST_PNG })
         : route.fulfill({ status: 404, body: "" });
     }
     if (url.pathname === "/api/settings/background-style") {
-      return route.fulfill({ json: backgroundStyle });
+      return route.fulfill({ json: { blur: 5, veil: 88 } });
     }
     if (url.pathname === "/api/sessions") {
       return route.fulfill({
@@ -128,8 +127,9 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   // Local styles temporarily replace the wallpaper without deleting the uploaded image.
   await page.goto("/#/settings?section=appearance");
   const root = page.locator("html");
-  const custom = page.getByRole("radio", { name: "Custom", exact: true });
-  await expect(custom).toBeChecked();
+  const custom = page.getByRole("button", { name: "Custom", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Custom style" });
+  await expect(custom).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("radio", { name: "Paper" }).check();
   await expect(root).toHaveAttribute("data-theme-style", "paper");
   await expect(root).not.toHaveAttribute("data-custom-background");
@@ -141,8 +141,7 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   await page.goto("/#/new");
   const artwork = () => page.locator(".thread-viewport").evaluate(node => {
     const style = getComputedStyle(node, "::before");
-    return { image: style.backgroundImage, mask: style.maskImage, size: style.backgroundSize,
-      repeat: style.backgroundRepeat, opacity: Number(style.opacity) };
+    return { image: style.backgroundImage, mask: style.maskImage };
   });
   await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("sunset-light"), mask: "none" });
   await page.emulateMedia({ colorScheme: "dark" });
@@ -155,34 +154,55 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   const reading = page.locator(".appearance-reading-card");
   const card = await root.evaluate(node => getComputedStyle(node).getPropertyValue("--card"));
   await expect(reading).toHaveCSS("--settings-surface", card);
-  await custom.check();
+  await custom.click();
+  await expect(dialog.getByRole("radio", { name: "Wallpaper" })).toBeChecked();
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(root).not.toHaveAttribute("data-theme-style");
   await expect(root).toHaveAttribute("data-custom-background", "");
 
-  // A shared tile width changes the same upload into per-pane artwork, not a full-window wallpaper.
-  backgroundStyle.tileWidth = 72;
-  await page.reload();
-  await expect(root).toHaveAttribute("data-theme-style", "texture");
+  // A local theme has its own artwork, independent of the instance wallpaper.
+  await custom.click();
+  await dialog.getByRole("radio", { name: "Texture" }).click();
+  const inputs = dialog.locator('input[type="file"]');
+  const png = { name: "sky.png", mimeType: "image/png", buffer: TEST_PNG };
+  await inputs.first().setInputFiles({ ...png, buffer: Buffer.from("broken") });
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await inputs.first().setInputFiles(png);
+  await expect(dialog.getByRole("button", { name: "Light, Remove" })).toBeVisible();
+  await inputs.last().setInputFiles(png);
+  await expect(dialog.getByRole("button", { name: "Dark, Remove" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(root).toHaveAttribute("data-theme-style", "custom");
   await expect(root).not.toHaveAttribute("data-custom-background");
-  await page.getByRole("radio", { name: "Paper" }).check();
-  await expect(root).toHaveAttribute("data-theme-style", "paper");
-  await custom.check();
+  await page.reload();
+  await expect(custom).toHaveAttribute("aria-pressed", "true");
   await page.goto("/#/new");
-  await expect.poll(artwork).toMatchObject({
-    image: expect.stringContaining("blob:"), size: "72px auto", repeat: "repeat", mask: "none", opacity: 0.12,
-  });
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("blob:"), mask: "none" });
+  const darkImage = (await artwork()).image;
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(async () => (await artwork()).image).not.toBe(darkImage);
   await page.goto("/#/chat/websocket%3Atopic-1");
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
-  await expect.poll(artwork).toMatchObject({ mask: expect.stringContaining("linear-gradient"), opacity: 0.036 });
-
-  // A saved tile width without an image must not activate either background.
-  hasCustomBackground = false;
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("blob:"), mask: expect.stringContaining("linear-gradient") });
   await page.goto("/#/settings?section=appearance");
-  await page.reload();
-  await expect(page.getByRole("button", { name: "Background", exact: true })).toBeEnabled();
+  await page.getByRole("radio", { name: "Paper" }).check();
+  await custom.click();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(root).toHaveAttribute("data-theme-style", "custom");
+  await custom.click();
+  await dialog.getByRole("button", { name: "Light, Remove" }).click();
+  await dialog.getByRole("button", { name: "Dark, Remove" }).click();
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("radio", { name: "Default", exact: true })).toBeChecked();
-  await expect(root).not.toHaveAttribute("data-theme-style");
   await expect(root).not.toHaveAttribute("data-custom-background");
+  await custom.click();
+  await expect(dialog.getByRole("radio", { name: "Wallpaper" })).toBeChecked();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(root).toHaveAttribute("data-custom-background", "");
+
+  // Without a custom background, standard opaque surfaces and top-bar gradient remain intact.
+  hasCustomBackground = false;
+  await page.evaluate(() => { delete document.documentElement.dataset.customBackground; });
   await expect(topBar).not.toHaveCSS("background-image", "none");
   await page.getByTestId("topbar-overview-button").click();
   await expect(overview).toBeVisible();
