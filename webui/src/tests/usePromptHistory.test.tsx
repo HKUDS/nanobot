@@ -775,7 +775,7 @@ it("localizes history errors and empty prompt fallback labels in non-English loc
   try {
     await act(async () => { await setAppLanguage("zh-CN"); });
     vi.mocked(api.fetchPromptIndex).mockResolvedValueOnce({
-      prompts: [{ id: "blank-1", preview: "   ", answerPreview: "", createdAt: 1, cursor: "0" }],
+      prompts: [{ id: "blank-1", preview: "   ", answerPreview: "", createdAt: 1, cursor: "0", turnId: "turn-blank-1" }],
       revision: "localized",
     });
     const { result } = renderHook(() => usePromptHistory("a", 1, []), { wrapper: wrapper() });

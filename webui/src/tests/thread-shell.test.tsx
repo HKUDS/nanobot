@@ -5035,7 +5035,7 @@ describe("ThreadShell", () => {
       await screen.findByText("Answer one");
       const conversation = container.querySelector<HTMLElement>(".thread-conversation")!;
       const notifyWidth = (width: number) => {
-        const entry = { target: conversation, contentRect: { width, height: 800 } } as ResizeObserverEntry;
+        const entry = { target: conversation, contentRect: { width, height: 800 } } as unknown as ResizeObserverEntry;
         for (const item of observations) {
           if (item.target === conversation) item.callback([entry], {} as ResizeObserver);
         }

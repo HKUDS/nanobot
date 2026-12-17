@@ -323,7 +323,7 @@ describe("ThreadMessages", () => {
         ]} isStreaming={false} />);
         const list = view.container.firstElementChild as HTMLElement;
         const triggerResize = (width: number) => {
-          const entry = { target: list, contentRect: { width, height: 600 } } as ResizeObserverEntry;
+          const entry = { target: list, contentRect: { width, height: 600 } } as unknown as ResizeObserverEntry;
           for (const callback of resizeCallbacks) callback([entry], {} as ResizeObserver);
         };
         act(() => triggerResize(800));
