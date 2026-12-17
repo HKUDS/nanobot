@@ -2025,6 +2025,9 @@ describe("Model preset image input", () => {
     expect(screen.getAllByRole("alert").some((el) => /token count/i.test(el.textContent ?? ""))).toBe(true);
     fireEvent.click(within(screen.getByRole("dialog", { name: "Advanced options" })).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Advanced options" })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(requestMutationMock).not.toHaveBeenCalled();
   });
 
@@ -2039,6 +2042,7 @@ describe("Model preset image input", () => {
     const handle = within(screen.getByTestId("model-call-order-row-backup"))
       .getByRole("button", { name: /Reorder backup/ });
     handle.focus();
+    expect(handle).toHaveFocus();
     fireEvent.keyDown(handle, { key: "ArrowUp" });
 
     await waitFor(() => expect(within(screen.getByTestId("model-call-order-row-backup")).getByText("Primary")).toBeInTheDocument());
