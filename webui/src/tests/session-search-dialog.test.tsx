@@ -519,7 +519,7 @@ describe("SessionSearchDialog", () => {
       expect(screen.queryByText("Archived quarterly report")).not.toBeInTheDocument();
       const includeButton = screen.getByRole("button", { name: "包含已归档会话" });
       fireEvent.click(includeButton);
-      expect(await screen.findByText("Archived quarterly report")).toBeVisible();
+      expect(await screen.findByRole("button", { name: /Archived quarterly report/ })).toBeVisible();
     } finally {
       await act(async () => { await setAppLanguage("en"); });
     }

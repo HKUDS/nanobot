@@ -657,6 +657,7 @@ describe("temporary chat navigation", () => {
     await selectTopic("List three colors");
     expect(within(screen.getByTestId("thread-message-region")).getAllByText("List three colors")).toHaveLength(1);
 
+    deleteCache.mockClear();
     vi.useFakeTimers();
     try {
       await selectTopic("Close temporary chat: Count from one to three");

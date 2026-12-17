@@ -2700,7 +2700,8 @@ describe("App layout", () => {
       expect(screen.getByText("Topic archived")).toBeVisible();
       fireEvent.click(undo);
       expect(archiveSessionsSpy).toHaveBeenCalledTimes(1);
-      expect(await screen.findByText("Topic a")).toBeVisible();
+      await waitFor(() => expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(topicKey("a"))}`));
+      expect(await within(getTopBar()).findByText("Topic a")).toBeVisible();
       await act(async () => accept());
       await waitFor(() => expect(archiveSessionsSpy.mock.calls).toEqual([[[topicKey("a")], true], [[topicKey("a")], false]]));
       expect(setSidebarStateSpy).toHaveBeenCalledWith(expect.objectContaining({ pinned_keys: [topicKey("b")] }));
@@ -5565,6 +5566,8 @@ describe("App layout", () => {
         workspaceScope: { project_path: "/code/demo", project_name: "demo", access_mode: "restricted" },
       }];
       render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      act(() => statusHandlers.forEach((handler) => handler("open")));
       await screen.findByTestId("workspace-top-bar");
       const drawer = await openOverview();
       const projectSection = within(drawer).getByRole("region", { name: "Custom Demo" });

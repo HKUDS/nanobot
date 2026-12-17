@@ -415,9 +415,9 @@ describe("PaneWorkbench", () => {
           onPaneOrderChange={vi.fn()}
           renderPane={(pane, ctx) => (
             <>
-              {ctx.headerActions}
+              {ctx.active ? ctx.headerActions : null}
               <span>{pane.title}</span>
-              {ctx.composerPortalTarget && ctx.composerTargetControl
+              {ctx.active && ctx.composerPortalTarget && ctx.composerTargetControl
                 ? createPortal(ctx.composerTargetControl, ctx.composerPortalTarget)
                 : null}
             </>
