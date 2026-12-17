@@ -13,6 +13,7 @@ html[data-custom-background] body::before {
   position: fixed;
   inset: 0;
   background: hsl(var(--background) / var(--custom-background-tint));
+  -webkit-backdrop-filter: blur(var(--custom-background-blur));
   backdrop-filter: blur(var(--custom-background-blur));
   pointer-events: none;
 }
@@ -52,6 +53,7 @@ html[data-custom-background] [data-mission-header] {
 
 html[data-custom-background] [data-mission-header][data-scrolled] {
   background-color: hsl(var(--background) / 0.72);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
 
@@ -62,14 +64,90 @@ html[data-custom-background] .user-message-surface,
 html[data-custom-background] .context-inspector-surface,
 html[data-custom-background] .side-panel-surface:not(.liquid-glass-modal) {
   background-color: hsl(var(--settings-surface) / 0.78);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
 
 html[data-custom-background] .floating-panel-surface:not(.liquid-glass-panel) {
   background-color: hsl(var(--popover) / 0.78);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
 
 html[data-custom-background] aside.bg-settings-surface {
   background-color: hsl(var(--settings-surface) / 0.65);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html[data-custom-background] body::before {
+    background: hsl(var(--background));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html[data-custom-background] [data-theme-surface][class~="bg-background"] {
+    background-color: hsl(var(--background));
+  }
+
+  html[data-custom-background] .bg-sidebar {
+    background-color: hsl(var(--sidebar));
+  }
+
+  html[data-custom-background] .bg-settings-canvas {
+    background-color: hsl(var(--settings-canvas));
+  }
+
+  html[data-custom-background] [data-workspace-topbar],
+  html[data-custom-background] [data-mission-header],
+  html[data-custom-background] [data-mission-header][data-scrolled] {
+    background-color: hsl(var(--background));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html[data-custom-background] .settings-group:not(:where(.liquid-glass-modal *)),
+  html[data-custom-background] .bg-settings-surface,
+  html[data-custom-background] aside.bg-settings-surface,
+  html[data-custom-background] .thread-composer-surface:not(.liquid-glass-surface),
+  html[data-custom-background] .user-message-surface,
+  html[data-custom-background] .context-inspector-surface,
+  html[data-custom-background] .side-panel-surface:not(.liquid-glass-modal) {
+    background-color: hsl(var(--settings-surface));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html[data-custom-background] .floating-panel-surface:not(.liquid-glass-panel) {
+    background-color: hsl(var(--popover));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html[data-custom-background] [data-testid="mission-control-view"],
+  html[data-custom-background] [data-settings-scrollport] {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+@media (forced-colors: active) {
+  html[data-custom-background] body {
+    background: Canvas;
+  }
+
+  html[data-custom-background] body::before {
+    display: none;
+  }
+
+  html[data-custom-background] [data-workspace-topbar],
+  html[data-custom-background] [data-mission-header],
+  html[data-custom-background] [data-mission-header][data-scrolled],
+  html[data-custom-background] .settings-group:not(:where(.liquid-glass-modal *)),
+  html[data-custom-background] .bg-settings-surface,
+  html[data-custom-background] aside.bg-settings-surface,
+  html[data-custom-background] .floating-panel-surface:not(.liquid-glass-panel) {
+    background-color: Canvas;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }

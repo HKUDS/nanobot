@@ -104,3 +104,84 @@ it("portals toasts to document.body at z-[90], stays interactive over dialogs/me
   rerender(<Harness dialogOpen={false} inert />);
   await waitFor(() => expect(threadViewport.style.visibility).toBe("hidden"));
 });
+
+it("lets keyboard users focus and cycle active toast actions via F8 while a modal dialog is open and marks narrow dividers", () => {
+  const retry = vi.fn();
+  function ModalToastHarness() {
+    const show = useToast();
+    return (
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Provider settings</DialogTitle>
+          <DialogDescription>Configure credentials</DialogDescription>
+          <button
+            type="button"
+            onClick={() => show?.({
+              tone: "error",
+              message: "Authorization failed",
+              details: { label: "Details", render: () => <div>Diagnostics</div> },
+              action: { label: "Retry", run: retry },
+            })}
+          >
+            Trigger error
+          </button>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  render(<ModalToastHarness />, { wrapper: ToastProvider });
+  const trigger = screen.getByRole("button", { name: "Trigger error" });
+  trigger.focus();
+  fireEvent.click(trigger);
+
+  const viewport = document.querySelector("[data-toast-viewport='global']") as HTMLElement;
+  expect(viewport).toHaveAttribute("aria-keyshortcuts", "F8");
+  expect(viewport).not.toHaveAttribute("aria-hidden", "true");
+  expect(viewport.querySelector(".toast-actions-divider")).not.toBeNull();
+
+  const detailsBtn = screen.getByRole("button", { name: "Details" });
+  const dismissBtn = screen.getByRole("button", { name: "Dismiss" });
+  const retryBtn = screen.getByRole("button", { name: "Retry" });
+
+  fireEvent.keyDown(document, { key: "F8" });
+  expect(detailsBtn).toHaveFocus();
+
+  fireEvent.keyDown(detailsBtn, { key: "Tab" });
+  expect(dismissBtn).toHaveFocus();
+
+  fireEvent.keyDown(dismissBtn, { key: "Tab" });
+  expect(retryBtn).toHaveFocus();
+
+  fireEvent.keyDown(retryBtn, { key: "Escape" });
+  expect(trigger).toHaveFocus();
+  expect(screen.getByRole("dialog", { name: "Provider settings" })).toBeVisible();
+});
+
+it("pauses a timed Undo toast while its action button is focused", () => {
+  vi.useFakeTimers();
+  const undo = vi.fn();
+  const expire = vi.fn();
+  render(
+    <Trigger
+      notice={{
+        tone: "pending",
+        message: "Deleting topic",
+        action: { label: "Undo", run: undo },
+        onExpire: expire,
+      }}
+    />,
+    { wrapper: ToastProvider },
+  );
+
+  fireEvent.click(screen.getByText("Show"));
+  const undoBtn = screen.getByRole("button", { name: "Undo" });
+  fireEvent.focus(undoBtn);
+  act(() => vi.advanceTimersByTime(TOAST_ACTION_MS + 1));
+  expect(expire).not.toHaveBeenCalled();
+  expect(undoBtn).toBeInTheDocument();
+
+  fireEvent.blur(undoBtn);
+  act(() => vi.advanceTimersByTime(TOAST_ACTION_MS + 1));
+  expect(expire).toHaveBeenCalledTimes(1);
+});

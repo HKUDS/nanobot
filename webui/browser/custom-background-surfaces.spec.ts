@@ -196,5 +196,8 @@ test("capability forms share the dialog glass and keep the selected option under
   await expect(ratio).toHaveCSS("background-color", /^rgb\(/);
   await expect(ratio).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
   await page.keyboard.press("Escape");
+  await expect(card).toHaveCSS("background-color", /^rgb\(/);
+  await expect(card).toHaveCSS("backdrop-filter", "none");
+  await page.emulateMedia({ contrast: "no-preference" });
   await expect(card).toHaveCSS("background-color", /^rgba\(/);
 });

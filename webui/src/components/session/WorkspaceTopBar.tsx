@@ -96,7 +96,7 @@ function BreadcrumbMenu({ label, open, onOpenChange, className, testId, children
   }}>
     <DropdownMenuTrigger asChild>
       <button type="button" ref={trigger} aria-label={label} data-testid={testId}
-        className="host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground data-[state=open]:text-foreground">
+        className="host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <BreadcrumbMenuChevron />
       </button>
     </DropdownMenuTrigger>
@@ -277,7 +277,7 @@ export function WorkspaceTopBar({
               aria-keyshortcuts={current ? "F2" : undefined}
               aria-label={current ? `${t("chat.rename")}: ${pane.title}` : undefined}
               className={cn(
-                "min-w-0 flex-1 select-none truncate text-start focus-visible:outline-none",
+                "min-w-0 flex-1 select-none truncate rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 current ? "cursor-text font-medium text-foreground" : "cursor-pointer",
               )}
               onClick={event => {
@@ -304,8 +304,8 @@ export function WorkspaceTopBar({
                   onDetachPane(key);
                 }}
                 className={cn(
-                  "icon-action inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-[opacity,background-color,color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none dark:hover:bg-white/[0.12]",
-                  current ? "opacity-80" : "opacity-0 group-hover/pane:opacity-100",
+                  "icon-action inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 transition-[opacity,background-color,color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.08] hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-white/[0.12]",
+                  current ? "opacity-80" : "opacity-75 media-hover:opacity-0 media-hover:group-hover/pane:opacity-100 group-focus-within/pane:opacity-100",
                 )}
               >
                 <X className="h-3 w-3" aria-hidden />
@@ -551,7 +551,7 @@ export function WorkspaceTopBar({
     </DropdownMenuContent>
   );
 
-  const breadcrumbArrowClass = "host-no-drag group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none";
+  const breadcrumbArrowClass = "host-no-drag touch-target-hit group/crumb inline-flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground/55 transition-colors duration-150 hover:bg-foreground/[0.055] hover:text-foreground data-[state=open]:text-foreground dark:hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const showHoverSessionDetail = Boolean(inChat && activeSession && !mobile && !isSplitChat);
   const hideSessionDetailAtRest = showHoverSessionDetail && activeDialoguesPinned;
   const canDragTitlebar = hostChromeInset || (typeof window !== "undefined" && Boolean(window.webkit?.messageHandlers?.nanobotTitlebarDrag));
@@ -641,7 +641,7 @@ export function WorkspaceTopBar({
             aria-keyshortcuts={sidebarShortcutAria("overview")}
             aria-current={view === "overview" ? "page" : undefined}
             onClick={() => onOpenOverview("all")}
-            className="host-no-drag inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-transform duration-150 motion-reduce:transition-none motion-safe:active:scale-[0.96] focus-visible:outline-none md:h-7 md:w-7"
+            className="host-no-drag inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-transform duration-150 motion-reduce:transition-none motion-safe:active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-7 md:w-7"
           >
             <img
               src="/brand/nanobot_mark.svg"
@@ -803,7 +803,7 @@ export function WorkspaceTopBar({
                 <button
                   type="button"
                   onClick={() => onOpenOverview(activeScope)}
-                  className="host-no-drag inline-flex h-7 max-w-[8rem] shrink-0 items-center truncate px-0.5 text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none xl:max-w-[11rem]"
+                  className="host-no-drag inline-flex h-7 max-w-[8rem] shrink-0 items-center truncate rounded-sm px-0.5 text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:max-w-[11rem]"
                 >
                   <span className="truncate">{activeSession.project.name}</span>
                 </button>
@@ -874,7 +874,7 @@ export function WorkspaceTopBar({
                     className={cn(
                       "ms-1 inline-flex h-6 max-w-[7.5rem] shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-muted-foreground",
                       parentProvenance.navigable
-                        ? "host-no-drag bg-foreground/[0.045] transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none dark:bg-white/[0.06] dark:hover:bg-white/[0.11]"
+                        ? "host-no-drag bg-foreground/[0.045] transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.06] dark:hover:bg-white/[0.11]"
                         : "cursor-default bg-foreground/[0.035] text-muted-foreground/75 dark:bg-white/[0.04]",
                     )}
                   >

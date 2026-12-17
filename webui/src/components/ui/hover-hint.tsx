@@ -11,6 +11,7 @@ type HoverHintProps = {
   children: React.ReactElement;
   enabled?: boolean;
   shouldOpen?: () => boolean;
+  touchToggle?: boolean;
   side?: React.ComponentPropsWithoutRef<typeof TooltipContent>["side"];
   align?: React.ComponentPropsWithoutRef<typeof TooltipContent>["align"];
   sideOffset?: number;
@@ -85,11 +86,14 @@ function isOtherHintTrigger(target: EventTarget | null, ownTrigger: HTMLElement 
   return Boolean(trigger && trigger !== ownTrigger);
 }
 
-function HoverHintInner({ content, children, enabled = true, shouldOpen, side = "top", align = "center", sideOffset, contentClassName, triggerRef }: HoverHintProps) {
+function HoverHintInner({ content, children, enabled = true, shouldOpen, touchToggle = false, side = "top", align = "center", sideOffset, contentClassName, triggerRef }: HoverHintProps) {
   const group = useTooltipGroup();
   const idRef = React.useRef<symbol | null>(null);
   if (!idRef.current) idRef.current = Symbol("hover-hint");
   const id = idRef.current;
+
+  const isDisabledChild = Boolean((children.props as { disabled?: boolean } | null)?.disabled);
+  const allowTouchToggle = touchToggle || isDisabledChild;
 
   const [open, setOpen] = React.useState(false);
   const [instantOpen, setInstantOpen] = React.useState(false);
@@ -99,6 +103,8 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
   const contentElRef = React.useRef<HTMLDivElement | null>(null);
   const deferNextCloseRef = React.useRef(false);
   const graceCleanupRef = React.useRef<(() => void) | null>(null);
+  const lastPointerTypeRef = React.useRef<string>("");
+  const wasOpenOnTouchDownRef = React.useRef(false);
   const hoverable = !group?.disableHoverableContent;
 
   const syncTriggerAttr = React.useCallback((eligible: boolean) => {
@@ -273,6 +279,49 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
   const visible = enabled && open;
   const stateOverride = visible && instantOpen ? { "data-state": "instant-open" } : null;
 
+  React.useEffect(() => {
+    if (!visible || !allowTouchToggle) return;
+    const onDocumentPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (triggerElRef.current?.contains(target) || contentElRef.current?.contains(target)) return;
+      closeNow();
+    };
+    document.addEventListener("pointerdown", onDocumentPointerDown);
+    return () => {
+      document.removeEventListener("pointerdown", onDocumentPointerDown);
+    };
+  }, [visible, allowTouchToggle, closeNow]);
+
+  const handleTriggerPointerDown = React.useCallback((event: React.PointerEvent<HTMLElement>) => {
+    lastPointerTypeRef.current = event.pointerType;
+    if (allowTouchToggle && event.pointerType === "touch") {
+      wasOpenOnTouchDownRef.current = openRef.current;
+    }
+  }, [allowTouchToggle]);
+
+  const handleTriggerClick = React.useCallback((event: React.MouseEvent<HTMLElement>) => {
+    if (!allowTouchToggle || lastPointerTypeRef.current !== "touch") return;
+    event.preventDefault();
+    if (wasOpenOnTouchDownRef.current) {
+      wasOpenOnTouchDownRef.current = false;
+      closeNow();
+      return;
+    }
+    if (!checkCanOpen(true)) return;
+    const active = group?.openHintRef.current;
+    if (active && active.id !== id) active.close();
+    openNow(true);
+  }, [allowTouchToggle, checkCanOpen, closeNow, group, id, openNow]);
+
+  const triggerChild = enabled && isDisabledChild ? (
+    <span
+      tabIndex={0}
+      className="inline-flex max-w-full shrink-0 items-center rounded-control outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&>:disabled]:pointer-events-none"
+    >
+      {children}
+    </span>
+  ) : children;
+
   return (
     // Keep Radix hoverable transit disabled so adjacent triggers are never blocked;
     // HoverHint manages its own hoverable grace area and yields immediately to another trigger.
@@ -287,9 +336,11 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, side = 
           eligibleRef.current = null;
           syncTriggerAttr(false);
         }}
+        onPointerDown={handleTriggerPointerDown}
+        onClick={handleTriggerClick}
         onPointerEnter={handleTriggerPointerEnter}
         onPointerMove={handleTriggerPointerMove}
-        onPointerLeave={handleTriggerPointerLeave}>{children}</TooltipTrigger>
+        onPointerLeave={handleTriggerPointerLeave}>{triggerChild}</TooltipTrigger>
       {visible ? <TooltipContent ref={contentElRef} side={side} align={align} sideOffset={sideOffset}
         {...stateOverride}
         onPointerLeave={handleContentPointerLeave}
