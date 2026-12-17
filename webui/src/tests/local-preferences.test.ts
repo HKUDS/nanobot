@@ -30,7 +30,7 @@ describe("local preferences", () => {
       localStorage.setItem(LOCAL_PREFS_STORAGE_KEY, JSON.stringify({ themeStyle }));
       expect(readLocalPreferences().themeStyle).toBe("default");
     }
-    for (const themeStyle of ["paper", "sunset"] as const) {
+    for (const themeStyle of ["paper", "sunset", "custom", "plain"] as const) {
       writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, themeStyle });
       expect(readLocalPreferences().themeStyle).toBe(themeStyle);
     }

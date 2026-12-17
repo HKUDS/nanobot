@@ -60,8 +60,12 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
   const themeId = useId();
   const styleId = useId();
   const background = useBackground();
+  const { themeStyle } = localPrefs;
+  const custom = themeStyle === "custom" && background?.artwork ? "texture"
+    : themeStyle === "default" && background?.hasBackground ? "wallpaper" : null;
+  const selected = themeStyle === "paper" || themeStyle === "sunset" ? themeStyle : custom ?? "plain";
   const styles = [
-    { value: "default", label: t(background?.hasBackground ? "settings.appearance.custom" : "settings.values.default") },
+    { value: "plain", label: t("settings.values.default") },
     { value: "paper", label: t("settings.appearance.paper") },
     { value: "sunset", label: t("settings.appearance.sunset") },
   ] as const;
@@ -128,7 +132,7 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
         {styles.map(({ value, label }) => (
           <label key={value} className="appearance-theme-option">
             <input className="appearance-theme-input" type="radio" name={styleId} value={value}
-              checked={localPrefs.themeStyle === value} onChange={() => setStyle(value)} />
+              checked={selected === value} onChange={() => setStyle(value)} />
             <span className="appearance-theme-card glass-control">
               <span className="appearance-style-sample" data-style={value} aria-hidden />
               <span className="appearance-theme-label text-ui-label">
@@ -138,6 +142,7 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
             </span>
           </label>
         ))}
+        <BackgroundSettings active={custom} onApply={setStyle} />
       </fieldset>
     </section>
 
@@ -150,7 +155,6 @@ export function AppearanceSettingsView({ themePreference, onChangeTheme, localPr
       <SettingsSectionTitle>{t("settings.sections.interface")}</SettingsSectionTitle>
       <SettingsGroup>
         <SettingsRow targetId="appearance:language" title={t("settings.rows.language")}><LanguageSwitcher /></SettingsRow>
-        <BackgroundSettings onApply={() => setStyle("default")} />
         <SettingsRow targetId="appearance:brand-logos" title={t("settings.rows.brandLogos")} description={t("settings.legal.thirdPartyBrands")}>
           <ToggleButton checked={localPrefs.brandLogos}
             onChange={(brandLogos) => onChangeLocalPrefs((previous) => ({ ...previous, brandLogos }))}

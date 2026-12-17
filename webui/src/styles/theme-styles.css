@@ -7,6 +7,7 @@
     radial-gradient(ellipse at 5% 75%, #b9c8cb40, transparent 55%),
     linear-gradient(#f6f4ef, #fbfaf6, #f0eee9);
   --style-sunset: url("../assets/sunset-light.webp") 78% 70% / cover no-repeat;
+  --style-custom: var(--art-light, none) center / cover no-repeat;
 }
 
 .dark {
@@ -17,11 +18,13 @@
     radial-gradient(ellipse at 5% 75%, #83a0c118, transparent 55%),
     linear-gradient(#24252a, #1e2024, #1c1d1e);
   --style-sunset: url("../assets/sunset-dark.webp") 78% 70% / cover no-repeat;
+  --style-custom: var(--art-dark, none) center / cover no-repeat;
 }
 
 @media (forced-colors: none) {
   html[data-theme-style="paper"] { --style-art: var(--style-paper); }
   html[data-theme-style="sunset"] { --style-art: var(--style-sunset); }
+  html[data-theme-style="custom"] { --style-art: var(--style-custom); }
 
   html[data-theme-style] {
     --background: 36 33% 98%;
@@ -61,7 +64,7 @@
 
   /* The mobile workspace and permission controls sit below the glass composer. */
   @media (max-width: 639px) {
-    html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+    html:is([data-theme-style="sunset"], [data-theme-style="custom"]) .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
       mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
     }
   }
