@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MoreHorizontal } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { MessageBlockMenuActions, MessageBubble, MessageCopyButton } from "@/components/MessageBubble";
@@ -105,8 +105,12 @@ function ThreadPromptInset() {
       const obstructed = overlay && (
         getComputedStyle(bar).pointerEvents !== "none" || controls.some((control) => control !== title && overlaps(control))
       );
-      viewport.toggleAttribute("data-topbar-title-overlap", titleOverlap);
-      viewport.toggleAttribute("data-topbar-overlap", obstructed);
+      if (viewport.hasAttribute("data-topbar-title-overlap") !== titleOverlap) {
+        viewport.toggleAttribute("data-topbar-title-overlap", titleOverlap);
+      }
+      if (viewport.hasAttribute("data-topbar-overlap") !== obstructed) {
+        viewport.toggleAttribute("data-topbar-overlap", obstructed);
+      }
     };
     update();
     const observer = new ResizeObserver(update);
@@ -123,6 +127,8 @@ function ThreadPromptInset() {
   }, []);
   return <div ref={ref} aria-hidden className="thread-prompt-inset mx-auto w-full max-w-[var(--content-column-width)]" />;
 }
+
+const OFFSCREEN_RESIZE_SETTLE_MS = 120;
 
 interface OffscreenLayoutMetrics {
   width: number;
@@ -193,7 +199,19 @@ export function ThreadMessages({
   const noHover = useMediaQuery("(hover: none)");
   const [narrowList, setNarrowList] = useState(false);
   const layoutMetricsRef = useRef<OffscreenLayoutMetrics>({ width: 0, fontSize: 16 });
+  const fontSizeInitializedRef = useRef(false);
   const layoutListenersRef = useRef(new Set<(metrics: OffscreenLayoutMetrics) => void>());
+  const getOffscreenLayoutMetrics = useCallback((): OffscreenLayoutMetrics => {
+    const list = messageListRef.current;
+    if (!fontSizeInitializedRef.current && list) {
+      fontSizeInitializedRef.current = true;
+      layoutMetricsRef.current = {
+        width: layoutMetricsRef.current.width,
+        fontSize: readReadingFontSize(list),
+      };
+    }
+    return layoutMetricsRef.current;
+  }, []);
   const subscribeOffscreenLayout = useCallback((listener: (metrics: OffscreenLayoutMetrics) => void) => {
     layoutListenersRef.current.add(listener);
     return () => {
@@ -203,35 +221,83 @@ export function ThreadMessages({
   useLayoutEffect(() => {
     const list = messageListRef.current;
     if (!list) return;
-    const syncLayout = (observedWidth?: number) => {
-      const width = observedWidth ?? list.getBoundingClientRect().width;
-      if (!noHover) setNarrowList(width > 0 && width < 768);
-      const fontSize = readReadingFontSize(list);
+    let settleTimer: number | null = null;
+    let inResizeBurst = false;
+    let lastNotifiedWidth = layoutMetricsRef.current.width;
+    const clearSettleTimer = () => {
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      inResizeBurst = false;
+    };
+    const notifyListeners = () => {
+      const current = layoutMetricsRef.current;
+      lastNotifiedWidth = current.width;
+      for (const listener of layoutListenersRef.current) listener(current);
+    };
+    const scheduleWidthFanOut = () => {
+      if (layoutListenersRef.current.size === 0) return;
+      // Apply the leading discrete resize immediately (e.g. sidebar toggle or maximize)
+      // so offscreen placeholder height settles in the same frame without a delayed scroll shift,
+      // then coalesce subsequent rapid drag ticks until the burst settles.
+      if (!inResizeBurst) {
+        inResizeBurst = true;
+        notifyListeners();
+      }
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        settleTimer = null;
+        inResizeBurst = false;
+        if (Math.abs(layoutMetricsRef.current.width - lastNotifiedWidth) >= 2) {
+          notifyListeners();
+        }
+      }, OFFSCREEN_RESIZE_SETTLE_MS);
+    };
+    const syncWidth = (observedWidth: number) => {
+      if (!noHover) setNarrowList(observedWidth > 0 && observedWidth < 768);
       const previous = layoutMetricsRef.current;
-      const widthChanged = width > 0 && Math.abs(width - previous.width) >= 2;
-      const fontChanged = Math.abs(fontSize - previous.fontSize) >= 0.25;
-      const next: OffscreenLayoutMetrics = {
-        width: width > 0 ? width : previous.width,
+      const fontSize = fontSizeInitializedRef.current
+        ? previous.fontSize
+        : (fontSizeInitializedRef.current = true, readReadingFontSize(list));
+      const widthChanged = observedWidth > 0 && Math.abs(observedWidth - previous.width) >= 2;
+      layoutMetricsRef.current = {
+        width: observedWidth > 0 ? observedWidth : previous.width,
         fontSize,
       };
-      layoutMetricsRef.current = next;
-      if (widthChanged || fontChanged) {
-        for (const listener of layoutListenersRef.current) listener(next);
+      if (widthChanged) scheduleWidthFanOut();
+    };
+    const syncFontSize = () => {
+      const previous = layoutMetricsRef.current;
+      const fontSize = readReadingFontSize(list);
+      fontSizeInitializedRef.current = true;
+      const fontChanged = Math.abs(fontSize - previous.fontSize) >= 0.25;
+      layoutMetricsRef.current = {
+        width: previous.width,
+        fontSize,
+      };
+      if (fontChanged) {
+        clearSettleTimer();
+        notifyListeners();
       }
     };
-    syncLayout();
     const observer = typeof ResizeObserver === "undefined"
       ? null
-      : new ResizeObserver(([entry]) => syncLayout(entry.contentRect.width));
-    observer?.observe(list);
+      : new ResizeObserver(([entry]) => syncWidth(entry.contentRect.width));
+    if (observer) {
+      observer.observe(list);
+    } else {
+      syncWidth(list.getBoundingClientRect().width);
+    }
     const rootObserver = typeof MutationObserver === "undefined"
       ? null
-      : new MutationObserver(() => syncLayout());
+      : new MutationObserver(syncFontSize);
     rootObserver?.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["data-reading-text-size", "style", "lang"],
     });
     return () => {
+      clearSettleTimer();
       observer?.disconnect();
       rootObserver?.disconnect();
     };
@@ -455,7 +521,7 @@ export function ThreadMessages({
             contextBlockMenuOpen={contextBlockKey === openContextBlockKey}
             deferOffscreenRender={deferOffscreenRender}
             observeOffscreen={observeOffscreen}
-            layoutMetricsRef={layoutMetricsRef}
+            getOffscreenLayoutMetrics={getOffscreenLayoutMetrics}
             subscribeOffscreenLayout={subscribeOffscreenLayout}
             isTurnStreaming={unitTurnStreaming}
             runStartedAtMs={unit.type === "activity" && unitTurnStreaming && runStartedAt != null ? runStartedAt * 1000 : undefined}
@@ -570,7 +636,7 @@ interface ThreadDisplayUnitProps {
     element: HTMLElement,
     onEntry: (entry: IntersectionObserverEntry) => void,
   ) => (() => void) | undefined;
-  layoutMetricsRef: MutableRefObject<OffscreenLayoutMetrics>;
+  getOffscreenLayoutMetrics: () => OffscreenLayoutMetrics;
   subscribeOffscreenLayout: (listener: (metrics: OffscreenLayoutMetrics) => void) => () => void;
   isTurnStreaming: boolean;
   runStartedAtMs?: number;
@@ -679,7 +745,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
   contextBlockMenuOpen,
   deferOffscreenRender,
   observeOffscreen,
-  layoutMetricsRef,
+  getOffscreenLayoutMetrics,
   subscribeOffscreenLayout,
   isTurnStreaming,
   runStartedAtMs,
@@ -707,7 +773,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
     return () => { historyRows.delete(element); };
   }, [historyRows, scrollAnchor]);
   const measuredLayoutRef = useRef<{ height: number; width: number; fontSize: number } | null>(null);
-  const [placeholderHeight, setPlaceholderHeight] = useState(0);
+  const placeholderHeightRef = useRef(0);
   const [nearViewport, setNearViewport] = useState(true);
   const [interacted, setInteracted] = useState(false);
   const retainContent = !deferOffscreenRender || interacted || nearViewport || !!searchHitId;
@@ -721,24 +787,31 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
           ? rectHeight
           : element.getBoundingClientRect().height;
         if (height <= 0) return;
-        const currentLayout = layoutMetricsRef.current;
+        const currentLayout = getOffscreenLayoutMetrics();
         measuredLayoutRef.current = {
           height,
           width: currentLayout.width || element.getBoundingClientRect().width,
           fontSize: currentLayout.fontSize,
         };
-        setPlaceholderHeight(height);
+        placeholderHeightRef.current = height;
       }
       setNearViewport(entry.isIntersecting);
     });
-  }, [deferOffscreenRender, interacted, layoutMetricsRef, observeOffscreen]);
+  }, [deferOffscreenRender, getOffscreenLayoutMetrics, interacted, observeOffscreen]);
+  useLayoutEffect(() => {
+    if (retainContent || suppressUnit) {
+      elementRef.current?.style.removeProperty("height");
+    }
+  }, [retainContent, suppressUnit]);
   useEffect(() => {
     if (retainContent || suppressUnit) return;
     return subscribeOffscreenLayout((next) => {
       const measured = measuredLayoutRef.current;
       if (!measured) return;
       const estimated = estimatePlaceholderHeight(measured, next);
-      setPlaceholderHeight((current) => (current === estimated ? current : estimated));
+      if (placeholderHeightRef.current === estimated) return;
+      placeholderHeightRef.current = estimated;
+      if (elementRef.current) elementRef.current.style.height = `${estimated}px`;
     });
   }, [retainContent, subscribeOffscreenLayout, suppressUnit]);
   const beginEdit = unit.type === "message" && unit.message.role === "user" ? editing?.begin : undefined;
@@ -764,7 +837,7 @@ const ThreadDisplayUnit = memo(function ThreadDisplayUnit({
           marginTop,
           contextBlockKey !== undefined && "message-context-hit-area relative",
         )}
-        style={retainContent || suppressUnit ? undefined : { height: placeholderHeight }}
+        style={retainContent || suppressUnit ? undefined : { height: placeholderHeightRef.current }}
         onPointerDownCapture={() => {
           setInteracted(true);
           onContextBlockActiveChange(contextBlockKey ?? null);

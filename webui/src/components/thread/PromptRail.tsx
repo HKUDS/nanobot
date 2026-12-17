@@ -67,13 +67,21 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     return () => observer.disconnect();
   }, [prompts.length >= 2, navigationFrame]);
 
+  const showRail = prompts.length >= 2;
   useEffect(() => {
     const scroller = scrollRef.current;
-    if (!scroller) return;
+    if (!scroller || !showRail) return;
     // Measure only mounted messages, not the complete navigation index.
     let positions: { id: string; top: number }[] = [];
+    let lastPromptElement: HTMLElement | null = null;
+    let lastPromptTop = Number.NaN;
     let frame = 0;
     let dirty = false;
+    const observedWidths = new WeakMap<Element, number>();
+    const readPromptTop = (scrollerTop: number, scrollTop: number, element: HTMLElement) => {
+      const top = element.getBoundingClientRect().top;
+      return (scrollerTop || top ? top - scrollerTop + scrollTop : element.offsetTop) - 16;
+    };
     const update = () => {
       const cursor = scroller.scrollTop + 96;
       let low = 0;
@@ -88,12 +96,21 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     const measure = () => {
       const scrollerTop = scroller.getBoundingClientRect().top;
       const scrollTop = scroller.scrollTop;
-      positions = Array.from(scroller.querySelectorAll<HTMLElement>("[data-user-prompt-id]"),
-        (element) => {
-          const top = element.getBoundingClientRect().top;
-          return { id: element.dataset.userPromptId!, top: (scrollerTop || top ? top - scrollerTop + scrollTop : element.offsetTop) - 16 };
-        });
+      const elements = scroller.querySelectorAll<HTMLElement>("[data-user-prompt-id]");
+      positions = Array.from(elements, (element) => ({
+        id: element.dataset.userPromptId!,
+        top: readPromptTop(scrollerTop, scrollTop, element),
+      }));
+      lastPromptElement = elements.length > 0 ? elements[elements.length - 1] : null;
+      lastPromptTop = positions.length > 0 ? positions[positions.length - 1].top : Number.NaN;
       update();
+    };
+    const hasLastPromptMoved = () => {
+      if (!lastPromptElement || !lastPromptElement.isConnected || !Number.isFinite(lastPromptTop)) {
+        return true;
+      }
+      const nextTop = readPromptTop(scroller.getBoundingClientRect().top, scroller.scrollTop, lastPromptElement);
+      return Math.abs(nextTop - lastPromptTop) >= 0.5;
     };
     const schedule = () => {
       if (frame) return;
@@ -104,16 +121,41 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
       });
     };
     measure();
-    const observer = new ResizeObserver(() => { dirty = true; schedule(); });
+    const content = scroller.firstElementChild;
+    if (scroller.clientWidth > 0) observedWidths.set(scroller, scroller.clientWidth);
+    if (content instanceof HTMLElement && content.clientWidth > 0) {
+      observedWidths.set(content, content.clientWidth);
+    }
+    const observer = new ResizeObserver((entries) => {
+      let widthChanged = entries.length === 0;
+      let heightChanged = false;
+      for (const entry of entries) {
+        const width = entry.contentRect.width;
+        const previousWidth = observedWidths.get(entry.target);
+        observedWidths.set(entry.target, width);
+        if (previousWidth === undefined || Math.abs(width - previousWidth) >= 0.5) {
+          widthChanged = true;
+        } else {
+          heightChanged = true;
+        }
+      }
+      if (widthChanged) {
+        dirty = true;
+        schedule();
+      } else if (heightChanged && hasLastPromptMoved()) {
+        dirty = true;
+        schedule();
+      }
+    });
     observer.observe(scroller);
-    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
+    if (content) observer.observe(content);
     scroller.addEventListener("scroll", schedule, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
       scroller.removeEventListener("scroll", schedule);
     };
-  }, [userIds, scrollRef]);
+  }, [showRail, userIds, scrollRef]);
 
   const scrollRailTo = (rail: HTMLDivElement, target: number) => {
     const maxScroll = rail.scrollHeight > rail.clientHeight ? rail.scrollHeight - rail.clientHeight : null;

@@ -11,7 +11,10 @@ function observeNativeGutter() {
   host.attachShadow({ mode: "closed" }).append(probe);
   document.body.append(host);
   const observer = new ResizeObserver(() => {
-    document.documentElement.toggleAttribute("data-auto-hide-scrollbars", probe.offsetWidth === probe.clientWidth);
+    const autoHide = probe.offsetWidth === probe.clientWidth;
+    if (document.documentElement.hasAttribute("data-auto-hide-scrollbars") !== autoHide) {
+      document.documentElement.toggleAttribute("data-auto-hide-scrollbars", autoHide);
+    }
   });
   observer.observe(probe);
   return () => {
@@ -21,8 +24,169 @@ function observeNativeGutter() {
   };
 }
 
+interface ScrollbarBatchTask {
+  read: () => void;
+  write: () => void;
+}
+
+const pendingReadWrite = new Set<ScrollbarBatchTask>();
+const pendingWrites = new Set<ScrollbarBatchTask>();
+let batchFrame = 0;
+
+function ensureBatchFrame() {
+  if (batchFrame) return;
+  batchFrame = window.requestAnimationFrame(flushScrollbarBatch);
+}
+
+function flushScrollbarBatch() {
+  batchFrame = 0;
+  if (pendingReadWrite.size === 0 && pendingWrites.size === 0) return;
+  const toReadWrite = Array.from(pendingReadWrite);
+  pendingReadWrite.clear();
+  for (const task of toReadWrite) {
+    task.read();
+    pendingWrites.add(task);
+  }
+  const toWrite = Array.from(pendingWrites);
+  pendingWrites.clear();
+  for (const task of toWrite) task.write();
+}
+
+function scheduleScrollbarTask(task: ScrollbarBatchTask) {
+  pendingReadWrite.add(task);
+  ensureBatchFrame();
+}
+
+function scheduleScrollbarWrite(task: ScrollbarBatchTask) {
+  pendingWrites.add(task);
+  ensureBatchFrame();
+}
+
+function cancelScrollbarTask(task: ScrollbarBatchTask) {
+  pendingReadWrite.delete(task);
+  pendingWrites.delete(task);
+  if (pendingReadWrite.size === 0 && pendingWrites.size === 0 && batchFrame) {
+    window.cancelAnimationFrame(batchFrame);
+    batchFrame = 0;
+  }
+}
+
+let sharedResizeObserver: ResizeObserver | null = null;
+const resizeCallbacks = new Map<Element, Set<() => void>>();
+const observedResizeBatch = new Set<ScrollbarBatchTask>();
+
+function startSharedResizeObserver() {
+  sharedResizeObserver = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const listeners = resizeCallbacks.get(entry.target);
+      if (!listeners) continue;
+      for (const listener of listeners) listener();
+    }
+    if (observedResizeBatch.size === 0) return;
+    // ResizeObserver runs immediately after natural browser layout. Perform
+    // ALL reads across resized scrollbars here while layout is clean, and defer
+    // DOM writes to the shared rAF write phase so sibling ResizeObservers never
+    // read after our writes.
+    const batch = Array.from(observedResizeBatch);
+    observedResizeBatch.clear();
+    for (const task of batch) {
+      pendingReadWrite.delete(task);
+      task.read();
+      scheduleScrollbarWrite(task);
+    }
+  });
+  return () => {
+    sharedResizeObserver?.disconnect();
+    sharedResizeObserver = null;
+    resizeCallbacks.clear();
+    observedResizeBatch.clear();
+  };
+}
+
+function observeSharedResize(target: Element, onResize: () => void) {
+  let listeners = resizeCallbacks.get(target);
+  if (!listeners) {
+    listeners = new Set();
+    resizeCallbacks.set(target, listeners);
+    sharedResizeObserver?.observe(target);
+  }
+  listeners.add(onResize);
+}
+
+function unobserveSharedResize(target: Element, onResize: () => void) {
+  const listeners = resizeCallbacks.get(target);
+  if (!listeners) return;
+  listeners.delete(onResize);
+  if (listeners.size === 0) {
+    resizeCallbacks.delete(target);
+    if (sharedResizeObserver && typeof sharedResizeObserver.unobserve === "function") {
+      sharedResizeObserver.unobserve(target);
+    }
+  }
+}
+
+let rootDirection: 1 | -1 = 1;
+const directionListeners = new Set<() => void>();
+
+function readRootDirection(): 1 | -1 {
+  const attr = document.documentElement.dir.toLowerCase();
+  if (attr === "rtl") return -1;
+  if (attr === "ltr") return 1;
+  return getComputedStyle(document.documentElement).direction === "rtl" ? -1 : 1;
+}
+
+function observeRootDirection() {
+  rootDirection = readRootDirection();
+  if (typeof MutationObserver === "undefined") return () => {};
+  const observer = new MutationObserver(() => {
+    const next = readRootDirection();
+    if (next === rootDirection) return;
+    rootDirection = next;
+    for (const listener of directionListeners) listener();
+  });
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["dir"],
+  });
+  return () => observer.disconnect();
+}
+
+function readElementDirection(node: HTMLElement): 1 | -1 {
+  const inlineDir = node.style.direction.toLowerCase();
+  if (inlineDir === "rtl") return -1;
+  if (inlineDir === "ltr") return 1;
+  const dirHolder = node.closest<HTMLElement>("[dir]");
+  if (dirHolder) {
+    const explicit = dirHolder.getAttribute("dir")?.toLowerCase();
+    if (explicit === "rtl") return -1;
+    if (explicit === "ltr") return 1;
+    if (explicit === "auto") return getComputedStyle(node).direction === "rtl" ? -1 : 1;
+  }
+  return rootDirection;
+}
+
+function computeTrackLength(
+  rail: HTMLDivElement,
+  visible: number,
+  horizontal: boolean,
+  hasViewport: boolean,
+): number {
+  const parent = rail.parentElement;
+  if (horizontal) {
+    const containerWidth = parent?.clientWidth || visible;
+    return Math.max(0, containerWidth - 8);
+  }
+  const containerHeight = parent?.clientHeight || visible;
+  const bottomInset = hasViewport && parent
+    ? (Number.parseFloat(parent.style.getPropertyValue("--scrollbar-bottom")) || 0)
+    : 0;
+  return Math.max(0, containerHeight - 8 - bottomInset);
+}
+
 let users = 0;
 let stopObserving: () => void;
+let stopObservingDirection: () => void;
+let stopSharedResize: () => void;
 
 interface ScrollbarProps {
   /** An external viewport fills the same positioned parent, e.g. a textarea. */
@@ -41,48 +205,203 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
     const rail = ref.current!;
     const node = viewport ? viewport.current : horizontal ? rail.previousElementSibling : rail.parentElement?.parentElement;
     if (!(node instanceof HTMLElement) || typeof ResizeObserver === "undefined") return;
-    if (users++ === 0) stopObserving = observeNativeGutter();
+    if (users++ === 0) {
+      stopObserving = observeNativeGutter();
+      stopObservingDirection = observeRootDirection();
+      stopSharedResize = startSharedResizeObserver();
+    }
     const thumb = rail.firstElementChild as HTMLElement;
     const scroll = horizontal ? "scrollLeft" : "scrollTop";
     const dimension = horizontal ? "width" : "height";
-    let direction = 1;
+    let direction: 1 | -1 = 1;
     const marker = horizontal ? "data-scroll-x" : "data-scroll-y";
     node.setAttribute(marker, "");
     let travel = 0, range = 0;
     let hideTimer: number;
     let drag: number | null = null;
+    let lastHidden = rail.hidden;
+    let lastThumbSize = -1;
+    let lastTransform = "";
+    let lastInsideInsetEnd = "";
+    let lastInsideHeight = -1;
+    let cachedPadding: { width: number; inlineEnd: string; padY: number } | null = null;
+    let dirtyMeasure = false;
+    let dirtyPosition = false;
+    let dirtyReveal = false;
 
-    const position = () => {
-      const offset = travel * Math.min(1, Math.max(0, direction * node[scroll] / range));
-      thumb.style.transform = `translate${horizontal ? "X" : "Y"}(${direction * offset}px)`;
-    };
-    const measure = () => {
-      const visible = horizontal ? node.clientWidth : node.clientHeight;
-      // Shrink the track before reading scrollHeight. Otherwise its old height
-      // can keep a filtered list scrollable after the last few rows disappear.
-      if (inside) {
-        const style = getComputedStyle(node);
-        rail.style.insetInlineEnd = `-${style.paddingInlineEnd}`;
-        rail.style.height = `${visible - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 8}px`;
-      }
-      const total = horizontal ? node.scrollWidth : node.scrollHeight;
-      range = total - visible;
-      rail.hidden = range <= 1 || visible < 32;
-      if (rail.hidden) return;
-      if (horizontal) direction = getComputedStyle(node).direction === "rtl" ? -1 : 1;
-      const length = horizontal ? rail.clientWidth : rail.clientHeight;
-      const maximum = compact ? length * 0.6 : length - 4;
-      const size = Math.min(maximum, Math.max(28, length * visible / total));
-      travel = length - size;
-      thumb.style[dimension] = `${size}px`;
-      position();
-    };
+    interface ReadSnapshot {
+      measured: boolean;
+      scrollPos: number;
+      shouldReveal: boolean;
+      insideInsetEnd?: string;
+      insideHeight?: number;
+      needsShrinkRecheck?: boolean;
+      nextRange?: number;
+      shouldHide?: boolean;
+      size?: number;
+      nextTravel?: number;
+      nextDirection?: 1 | -1;
+    }
+    let snapshot: ReadSnapshot | null = null;
+
     const reveal = () => {
-      rail.toggleAttribute("data-scrolling", true);
+      if (!rail.hasAttribute("data-scrolling")) rail.setAttribute("data-scrolling", "");
       clearTimeout(hideTimer);
       hideTimer = window.setTimeout(() => rail.removeAttribute("data-scrolling"), 900);
     };
-    const onScroll = () => { if (range > 1) { position(); reveal(); } };
+
+    const task: ScrollbarBatchTask = {
+      read() {
+        const doMeasure = dirtyMeasure;
+        const doPosition = dirtyPosition;
+        const doReveal = dirtyReveal;
+        dirtyMeasure = false;
+        dirtyPosition = false;
+        dirtyReveal = false;
+        if (!node.isConnected || !rail.isConnected || (!doMeasure && !doPosition && !doReveal)) {
+          return;
+        }
+        const scrollPos = node[scroll];
+        if (!doMeasure) {
+          if (snapshot && snapshot.measured) {
+            snapshot.scrollPos = scrollPos;
+            snapshot.shouldReveal = snapshot.shouldReveal || doReveal;
+          } else {
+            snapshot = { measured: false, scrollPos, shouldReveal: doReveal };
+          }
+          return;
+        }
+        const visible = horizontal ? node.clientWidth : node.clientHeight;
+        const total = horizontal ? node.scrollWidth : node.scrollHeight;
+        let insideInsetEnd: string | undefined;
+        let insideHeight: number | undefined;
+        let needsShrinkRecheck = false;
+        if (inside) {
+          const width = node.clientWidth;
+          if (!cachedPadding || cachedPadding.width !== width) {
+            const style = getComputedStyle(node);
+            cachedPadding = {
+              width,
+              inlineEnd: `-${style.paddingInlineEnd}`,
+              padY: (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0),
+            };
+          }
+          insideInsetEnd = cachedPadding.inlineEnd;
+          insideHeight = Math.max(0, visible - cachedPadding.padY - 8);
+          // A previously taller track inside an auto-sized list can inflate
+          // scrollHeight until it shrinks; re-read on the next frame after shrinking.
+          needsShrinkRecheck = !lastHidden && lastInsideHeight > insideHeight + 0.5;
+        }
+        const nextRange = total - visible;
+        const shouldHide = nextRange <= 1 || visible < 32;
+        if (shouldHide) {
+          snapshot = {
+            measured: true,
+            scrollPos,
+            shouldReveal: false,
+            insideInsetEnd,
+            insideHeight,
+            nextRange,
+            shouldHide: true,
+          };
+          return;
+        }
+        const nextDirection = horizontal ? readElementDirection(node) : 1;
+        let length: number;
+        if (inside) {
+          length = insideHeight!;
+        } else if (!lastHidden) {
+          const measuredLength = horizontal ? rail.clientWidth : rail.clientHeight;
+          length = measuredLength > 0
+            ? measuredLength
+            : computeTrackLength(rail, visible, Boolean(horizontal), Boolean(viewport));
+        } else {
+          length = computeTrackLength(rail, visible, Boolean(horizontal), Boolean(viewport));
+        }
+        const maximum = compact ? length * 0.6 : Math.max(0, length - 4);
+        const size = Math.min(maximum, Math.max(28, length * visible / total));
+        const nextTravel = Math.max(0, length - size);
+        snapshot = {
+          measured: true,
+          scrollPos,
+          shouldReveal: doReveal || Boolean(snapshot?.shouldReveal),
+          insideInsetEnd,
+          insideHeight,
+          needsShrinkRecheck,
+          nextRange,
+          shouldHide: false,
+          size,
+          nextTravel,
+          nextDirection,
+        };
+      },
+      write() {
+        const current = snapshot;
+        snapshot = null;
+        if (!current) return;
+        if (current.measured) {
+          range = current.nextRange ?? 0;
+          if (current.shouldHide) {
+            travel = 0;
+            if (!lastHidden) {
+              lastHidden = true;
+              rail.hidden = true;
+            }
+            return;
+          }
+          if (inside && current.insideInsetEnd !== undefined && current.insideHeight !== undefined) {
+            if (current.insideInsetEnd !== lastInsideInsetEnd) {
+              lastInsideInsetEnd = current.insideInsetEnd;
+              rail.style.insetInlineEnd = current.insideInsetEnd;
+            }
+            if (Math.abs(current.insideHeight - lastInsideHeight) >= 0.5) {
+              lastInsideHeight = current.insideHeight;
+              rail.style.height = `${current.insideHeight}px`;
+            }
+          }
+          if (lastHidden) {
+            lastHidden = false;
+            rail.hidden = false;
+          }
+          direction = current.nextDirection ?? 1;
+          travel = current.nextTravel ?? 0;
+          const size = current.size ?? 0;
+          if (Math.abs(size - lastThumbSize) >= 0.5) {
+            lastThumbSize = size;
+            thumb.style[dimension] = `${size}px`;
+          }
+          if (current.needsShrinkRecheck) {
+            dirtyMeasure = true;
+            scheduleScrollbarTask(task);
+          }
+        }
+        if (range > 1 && !lastHidden) {
+          const offset = travel * Math.min(1, Math.max(0, direction * current.scrollPos / range));
+          const nextTransform = `translate${horizontal ? "X" : "Y"}(${direction * offset}px)`;
+          if (nextTransform !== lastTransform) {
+            lastTransform = nextTransform;
+            thumb.style.transform = nextTransform;
+          }
+          if (current.shouldReveal) reveal();
+        }
+      },
+    };
+
+    const scheduleMeasure = () => {
+      dirtyMeasure = true;
+      scheduleScrollbarTask(task);
+    };
+    const onObservedResize = () => {
+      dirtyMeasure = true;
+      observedResizeBatch.add(task);
+    };
+    const onScroll = () => {
+      if (range > 1 || dirtyMeasure || snapshot?.measured) {
+        dirtyPosition = true;
+        dirtyReveal = true;
+        scheduleScrollbarTask(task);
+      }
+    };
     const coordinate = (event: PointerEvent) => horizontal ? event.clientX : event.clientY;
     rail.onpointerdown = event => {
       if (event.button !== 0 || event.pointerType === "touch" || !travel) return;
@@ -116,27 +435,57 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
       node[scroll] += delta * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rail.getBoundingClientRect()[dimension] : 1);
     };
     if (!inside) rail.addEventListener("wheel", wheel, { passive: false });
-    const resize = new ResizeObserver(measure);
-    const observe = () => {
-      resize.disconnect();
-      resize.observe(node);
-      if (viewport) resize.observe(rail);
-      for (const child of node.children) if (child !== rail.parentElement) resize.observe(child);
+    if (horizontal) directionListeners.add(scheduleMeasure);
+    const observedTargets = new Set<Element>();
+    const syncObservedTargets = () => {
+      const nextTargets = new Set<Element>([node]);
+      if (viewport) nextTargets.add(rail);
+      for (const child of node.children) if (child !== rail.parentElement) nextTargets.add(child);
+      for (const target of observedTargets) {
+        if (!nextTargets.has(target)) {
+          unobserveSharedResize(target, onObservedResize);
+          observedTargets.delete(target);
+        }
+      }
+      for (const target of nextTargets) {
+        if (!observedTargets.has(target)) {
+          observeSharedResize(target, onObservedResize);
+          observedTargets.add(target);
+        }
+      }
     };
-    observe();
+    syncObservedTargets();
+    scheduleMeasure();
     // A table or a code block keeps one content element, even while streaming.
-    const children = inside || viewport ? new MutationObserver(observe) : null;
+    const children = inside || viewport ? new MutationObserver(() => {
+      syncObservedTargets();
+      scheduleMeasure();
+    }) : null;
     children?.observe(node, { childList: true });
-    node.addEventListener("scroll", onScroll);
-    node.addEventListener("input", measure);
+    node.addEventListener("scroll", onScroll, { passive: true });
+    node.addEventListener("input", scheduleMeasure);
     return () => {
-      if (--users === 0) stopObserving();
+      cancelScrollbarTask(task);
+      observedResizeBatch.delete(task);
+      for (const target of observedTargets) unobserveSharedResize(target, onObservedResize);
+      observedTargets.clear();
+      if (horizontal) directionListeners.delete(scheduleMeasure);
+      if (--users === 0) {
+        stopObserving();
+        stopObservingDirection();
+        stopSharedResize();
+        pendingReadWrite.clear();
+        pendingWrites.clear();
+        if (batchFrame) {
+          window.cancelAnimationFrame(batchFrame);
+          batchFrame = 0;
+        }
+      }
       children?.disconnect();
-      resize.disconnect();
       clearTimeout(hideTimer);
       node.removeAttribute(marker);
       node.removeEventListener("scroll", onScroll);
-      node.removeEventListener("input", measure);
+      node.removeEventListener("input", scheduleMeasure);
       rail.removeEventListener("wheel", wheel);
       rail.onpointerdown = rail.onpointermove = rail.onlostpointercapture = null;
     };

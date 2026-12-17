@@ -38,8 +38,11 @@ export function useThreadPaneLayout({
     if (!sidebarOpen || !inlineComposer || !contextSidebarHost || !composerSurface) return;
     // Metadata can wrap below the input card. The viewport also reports grid
     // movement, which changes the surface's position without resizing it.
-    const inset = contextSidebarHost.getBoundingClientRect().bottom - composerSurface.getBoundingClientRect().bottom;
-    contextSidebarHost.style.setProperty("--sidebar-bottom-inset", `${Math.max(0, inset)}px`);
+    const inset = Math.max(0, contextSidebarHost.getBoundingClientRect().bottom - composerSurface.getBoundingClientRect().bottom);
+    const nextValue = `${inset}px`;
+    if (contextSidebarHost.style.getPropertyValue("--sidebar-bottom-inset") !== nextValue) {
+      contextSidebarHost.style.setProperty("--sidebar-bottom-inset", nextValue);
+    }
   }, [contextSidebarHost, composerSurface, sidebarOpen, inlineComposer]);
   useLayoutEffect(() => {
     if (!sidebarOpen || !inlineComposer || !contextSidebarHost || !composerSurface) return;
@@ -57,24 +60,72 @@ export function useThreadPaneLayout({
   return { composerMount, inlineComposerHost, setComposerSurface, alignSidebar };
 }
 
+let cachedRootRemPx: number | null = null;
+let rootRemUsers = 0;
+let stopObservingRootRem: (() => void) | null = null;
+const rootRemListeners = new Set<() => void>();
+
+function readRootRemPx(): number {
+  if (cachedRootRemPx === null) {
+    cachedRootRemPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  }
+  return cachedRootRemPx;
+}
+
+function subscribeRootRemPx(onChange: () => void): () => void {
+  if (rootRemUsers++ === 0 && typeof MutationObserver !== "undefined") {
+    const observer = new MutationObserver(() => {
+      cachedRootRemPx = null;
+      for (const listener of rootRemListeners) listener();
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["style", "class", "data-reading-text-size"],
+    });
+    stopObservingRootRem = () => {
+      observer.disconnect();
+      cachedRootRemPx = null;
+    };
+  }
+  rootRemListeners.add(onChange);
+  return () => {
+    rootRemListeners.delete(onChange);
+    if (--rootRemUsers === 0) {
+      stopObservingRootRem?.();
+      stopObservingRootRem = null;
+      cachedRootRemPx = null;
+    }
+  };
+}
+
 export function usePromptNavigatorTrigger(conversationElement: HTMLElement | null) {
   const touchPromptSearch = useMediaQuery("(any-pointer: coarse)");
   const [narrowPromptRail, setNarrowPromptRail] = useState(false);
   useLayoutEffect(() => {
-    if (!conversationElement) {
+    if (touchPromptSearch || !conversationElement) {
       setNarrowPromptRail(false);
       return;
     }
+    let lastWidth = 0;
     const measure = (width: number) => {
       if (width <= 0) return;
-      const remPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      setNarrowPromptRail(width <= 59 * remPx);
+      lastWidth = width;
+      const next = width <= 59 * readRootRemPx();
+      setNarrowPromptRail((previous) => (previous === next ? previous : next));
     };
-    measure(conversationElement.getBoundingClientRect().width);
-    if (typeof ResizeObserver === "undefined") return;
+    const unsubscribeRem = subscribeRootRemPx(() => {
+      if (lastWidth > 0) measure(lastWidth);
+    });
+    if (typeof ResizeObserver === "undefined") {
+      measure(conversationElement.getBoundingClientRect().width);
+      return unsubscribeRem;
+    }
     const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
     observer.observe(conversationElement);
-    return () => observer.disconnect();
-  }, [conversationElement]);
+    return () => {
+      observer.disconnect();
+      unsubscribeRem();
+    };
+  }, [conversationElement, touchPromptSearch]);
   return touchPromptSearch || narrowPromptRail;
 }
