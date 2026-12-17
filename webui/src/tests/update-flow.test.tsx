@@ -732,7 +732,6 @@ describe("Real update consent and recovery", () => {
 
   it("offers Dismiss update notice inside the update modal and persists dismissal to VersionCheckProvider", async () => {
     vi.mocked(api.checkVersion).mockResolvedValue({
-      currentVersion: "0.3.5",
       installation_method: "uv",
       updateAvailable: { currentVersion: "0.3.5", latestVersion: "0.3.6" },
     });
