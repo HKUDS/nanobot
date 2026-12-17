@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentActivityCluster } from "@/components/thread/AgentActivityCluster";
 import { DiffViewportContext } from "@/components/thread/activity/DiffViewportContext";
 import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
-import { SubagentThreadMessages } from "@/components/thread/SubagentTaskResults";
+import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { SubagentTasksProvider } from "@/components/thread/SubagentTasks";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ToastProvider, ThreadToastViewport } from "@/components/ui/toast";
@@ -594,7 +594,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     }
   });
 
-  it("bounds SubagentTaskDock below top chrome, caps inline result Markdown with logical margins, keeps failed dock visible, and stacks SubagentTaskResults on narrow widths", async () => {
+  it("bounds SubagentTaskDock below top chrome, caps inline result Markdown with logical margins, keeps failed dock visible, and omits legacy standalone SubagentTaskResults cards", async () => {
     const runningTask1 = makeTask({
       task_id: "task-dock-1",
       session_key: "websocket:task-dock-1",
@@ -625,7 +625,16 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
       elapsed_seconds: 6,
       result: "Line 1\n\nLine 2\n\nLine 3\n\nLine 4\n\nLine 5\n\nLine 6",
     });
-    let currentTasks: SubagentTaskSnapshot[] = [runningTask1, runningTask2];
+    const orphanDoneTask = makeTask({
+      task_id: "task-orphan-1",
+      session_key: "websocket:task-orphan-1",
+      title: "Orphan audit",
+      origin_turn_id: "turn-2",
+      state: "done",
+      completed_at: 108,
+      elapsed_seconds: 8,
+    });
+    let currentTasks: SubagentTaskSnapshot[] = [runningTask1, runningTask2, orphanDoneTask];
     vi.mocked(fetch).mockImplementation(async (input) => {
       if (String(input).endsWith("/subagents")) return jsonResponse({ tasks: currentTasks });
       return jsonResponse({ events: [], page: { has_more_before: false, user_message_offset: 0 } });
@@ -646,9 +655,20 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
               active
             >
               <div className="thread-conversation" data-active-thread="">
-                <SubagentThreadMessages
+                <ThreadMessages
                   messages={[
                     { id: "u1", role: "user", content: "Run shard audit", turnId: "turn-1", createdAt: 1000 },
+                    {
+                      id: "tr1",
+                      role: "tool",
+                      kind: "trace",
+                      turnId: "turn-1",
+                      content: "",
+                      traces: [],
+                      traceDetail: { ref: "4.tr1", bytes: 12_000, traceCount: 2 },
+                      createdAt: 1001,
+                    },
+                    { id: "u2", role: "user", content: "Orphan check", turnId: "turn-2", createdAt: 2000 },
                   ]}
                   isStreaming={false}
                 />
@@ -669,7 +689,7 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     // Transition running -> error/done: shows attention indicator, fires error Toast, and does NOT auto-hide after 4s.
     vi.useFakeTimers();
     try {
-      currentTasks = [failedTask, doneWithLongResult];
+      currentTasks = [failedTask, doneWithLongResult, orphanDoneTask];
       act(() => {
         for (const listener of sessionListeners) listener("parent-1", "subagents");
       });
@@ -704,12 +724,12 @@ describe("SubagentTaskDock and SubagentTasksProvider", () => {
     expect(resultPreview).toHaveClass("max-h-24", "overflow-y-auto");
     expect(resultPreview.parentElement).toHaveClass("ms-[38px]", "pe-3");
 
-    // SubagentTaskResults stacks summary+attention on row 2 below sm: so title stays uncrushed on narrow mobile.
-    const resultsSummary = container.querySelector<HTMLElement>("[data-subagent-results-summary]")!;
-    expect(resultsSummary).toBeInTheDocument();
-    const titleSpan = within(resultsSummary).getByText("Subtasks");
-    expect(titleSpan).toHaveClass("col-span-2", "sm:col-span-1");
-    const summarySpan = within(resultsSummary).getByText("Finished: 2").parentElement!;
-    expect(summarySpan).toHaveClass("row-start-2", "sm:row-start-1", "sm:col-start-3");
+    // Legacy standalone SubagentTaskResults card is never rendered, even with deferred traces or
+    // orphan completed tasks; deferred-trace turns surface subagent status in the Reasoning Shell.
+    expect(container.querySelector("[data-subagent-results]")).toBeNull();
+    expect(container.querySelector("[data-subagent-results-summary]")).toBeNull();
+    expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+    expect(screen.getByTestId("activity-subagent-status")).toHaveTextContent("Review needed: 1");
+    expect(screen.getByText("2 subtasks")).toBeInTheDocument();
   });
 });

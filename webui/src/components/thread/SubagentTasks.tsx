@@ -229,15 +229,13 @@ export function SubagentTasksProvider({
         ?? (id
           ? buttons.current.get(`trajectory:${id}`)
             ?? buttons.current.get(`activity:${id}`)
-            ?? buttons.current.get(`archive:${id}`)
           : undefined);
     const isHiddenOrInert = (el: HTMLElement | null | undefined) =>
       !el || !el.isConnected || Boolean(el.closest("[hidden], [inert]"));
     let focusTarget: HTMLElement | null | undefined = target;
     if (isHiddenOrInert(focusTarget)) {
       const scope = sidebarHost ?? document;
-      focusTarget = target?.closest("[data-subagent-results]")?.querySelector<HTMLButtonElement>("[aria-expanded]")
-        ?? target?.closest(".subagent-task-dock")?.querySelector<HTMLButtonElement>("[data-testid='subagent-task-dock-trigger']")
+      focusTarget = target?.closest(".subagent-task-dock")?.querySelector<HTMLButtonElement>("[data-testid='subagent-task-dock-trigger']")
         ?? target?.closest(".activity-shell")?.querySelector<HTMLButtonElement>(".activity-shell-trigger, [data-thread-disclosure]")
         ?? (surface === "activity"
           ? scope.querySelector<HTMLButtonElement>("[data-testid='subagent-task-dock-trigger']")
@@ -636,23 +634,20 @@ function TaskStateIcon({ task }: { task: SubagentTaskSnapshot }) {
   );
 }
 
-export function SubagentTaskButton({ task, surface = "archive" }: { task: ObservedSubagentTask; surface?: "activity" | "archive" }) {
+export function SubagentTaskButton({ task }: { task: ObservedSubagentTask }) {
   const context = useSubagentTasks();
   const { t } = useTranslation("common");
   const button = useRef<HTMLButtonElement | null>(null);
-  const activity = surface === "activity";
   const completed = task.state === "done";
-  return <button type="button" data-subagent-id={task.task_id} data-subagent-surface={surface} ref={node => {
-    context?.register(`${surface}:${task.task_id}`, node, button.current);
+  return <button type="button" data-subagent-id={task.task_id} data-subagent-surface="activity" ref={node => {
+    context?.register(`activity:${task.task_id}`, node, button.current);
     button.current = node;
   }}
     onClick={(event) => context?.open(task, event.currentTarget)}
-    className={activity
-      ? "grid min-h-11 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2 py-2 text-left text-[13px] leading-5 transition-colors duration-150 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-9 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:py-1.5"
-      : "col-span-full grid min-h-11 min-w-0 grid-cols-subgrid items-center gap-y-0.5 rounded-control py-2 text-left text-[13px] leading-5 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:py-1.5"}>
+    className="grid min-h-11 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2 py-2 text-left text-[13px] leading-5 transition-colors duration-150 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-9 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:py-1.5">
     <span className="col-start-1 row-start-1 self-center"><TaskStateIcon task={task} /></span>
-    <span className={`col-start-2 row-start-1 min-w-0 line-clamp-2 break-words font-medium sm:line-clamp-none sm:truncate ${activity ? "" : "col-span-2 sm:col-span-1"}`}>{task.title}</span>
-    <span className={completed ? "sr-only" : `col-start-2 row-start-2 text-xs leading-4 ${task.state === "error" || task.state === "incomplete" || task.state === "interrupted" ? "text-destructive" : "text-muted-foreground"} sm:col-start-3 sm:row-start-1 ${activity ? "" : "col-span-2 sm:col-span-1"}`}>{t(`thread.subagents.states.${task.state}`)}</span>
-    <span className={`${activity ? "col-start-3 sm:col-start-4" : "col-start-4"} text-right text-xs tabular-nums text-muted-foreground sm:row-start-1 sm:min-w-[5ch] ${completed ? "row-start-1" : "row-start-2"}`}><TaskElapsed task={task} /></span>
+    <span className="col-start-2 row-start-1 min-w-0 line-clamp-2 break-words font-medium sm:line-clamp-none sm:truncate">{task.title}</span>
+    <span className={completed ? "sr-only" : `col-start-2 row-start-2 text-xs leading-4 ${task.state === "error" || task.state === "incomplete" || task.state === "interrupted" ? "text-destructive" : "text-muted-foreground"} sm:col-start-3 sm:row-start-1`}>{t(`thread.subagents.states.${task.state}`)}</span>
+    <span className={`col-start-3 sm:col-start-4 text-right text-xs tabular-nums text-muted-foreground sm:row-start-1 sm:min-w-[5ch] ${completed ? "row-start-1" : "row-start-2"}`}><TaskElapsed task={task} /></span>
   </button>;
 }

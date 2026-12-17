@@ -286,6 +286,7 @@ function FoldedAgentActivity({
     const tasks = subagents?.tasks ?? [];
     const attentionIds = new Set<string>();
     const cancelledIds = new Set<string>();
+    const turnTaskIds = new Set<string>();
     let unmatchedErrors = 0;
     let unmatchedCancelled = 0;
     let hasSubagentRow = false;
@@ -327,7 +328,7 @@ function FoldedAgentActivity({
       }
     }
 
-    if (hasSubagentRow && tasks.length > 0) {
+    if ((hasSubagentRow || hasDeferredTraces) && tasks.length > 0) {
       const turnIds = new Set(
         activityMessages
           .map((message) => message.turnId)
@@ -336,6 +337,7 @@ function FoldedAgentActivity({
       if (turnIds.size > 0) {
         for (const task of tasks) {
           if (!task.origin_turn_id || !turnIds.has(task.origin_turn_id)) continue;
+          turnTaskIds.add(task.task_id);
           if (task.state === "error" || task.state === "incomplete" || task.state === "interrupted") {
             attentionIds.add(task.task_id);
           } else if (task.state === "cancelled") {
@@ -345,11 +347,20 @@ function FoldedAgentActivity({
       }
     }
 
+    const attentionCount = attentionIds.size + unmatchedErrors;
+    const cancelledCount = cancelledIds.size + unmatchedCancelled;
+    const subagentCount = Math.max(
+      trajectoryGraph.stats.subagents,
+      hasDeferredTraces ? turnTaskIds.size : 0,
+      hasSubagentRow && (attentionCount > 0 || cancelledCount > 0) ? 1 : 0,
+    );
+
     return {
-      attentionCount: attentionIds.size + unmatchedErrors,
-      cancelledCount: cancelledIds.size + unmatchedCancelled,
+      subagentCount,
+      attentionCount,
+      cancelledCount,
     };
-  }, [activityMessages, subagents?.tasks, t, trajectoryGraph.rows]);
+  }, [activityMessages, hasDeferredTraces, subagents?.tasks, t, trajectoryGraph.rows, trajectoryGraph.stats.subagents]);
   const liveActivityVerb = useMemo(
     () => (isTurnStreaming ? describeLiveTrajectoryActivity(trajectoryGraph, mcpPresetsByName, t) : ""),
     [isTurnStreaming, trajectoryGraph, mcpPresetsByName, t],
@@ -538,7 +549,7 @@ function FoldedAgentActivity({
       <ThinkingReasoningShell
         active={isTurnStreaming}
         status={shellStatus}
-        hasBranches={trajectoryGraph.hasBranches}
+        hasBranches={trajectoryGraph.hasBranches || (hasDeferredTraces && subagentStatus.subagentCount > 0)}
         hasEdits={fileEdits.length > 0}
         expanded={outerExpanded}
         collapseLabel={t("message.collapseActivity")}
@@ -720,10 +731,11 @@ function latestTrajectoryPreview(
 function buildTrajectorySummary(
   graph: TrajectoryGraph,
   hasPinnedEditsBelow: boolean,
-  subagentStatus: { attentionCount: number; cancelledCount: number },
+  subagentStatus: { subagentCount: number; attentionCount: number; cancelledCount: number },
   t: ReturnType<typeof useTranslation>["t"],
 ): ReactNode {
-  const { commands, inspects, subagents, edits, totalAdded, totalDeleted, other } = graph.stats;
+  const { commands, inspects, edits, totalAdded, totalDeleted, other } = graph.stats;
+  const subagents = subagentStatus.subagentCount;
   const parts: ReactNode[] = [];
   if (commands > 0) {
     parts.push(

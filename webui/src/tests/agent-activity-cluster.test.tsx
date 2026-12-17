@@ -3412,6 +3412,79 @@ describe("AgentActivityCluster", () => {
     expect(buttons).toHaveLength(2);
   });
 
+  it("surfaces turn-matched subagent count and attention pill on collapsed deferred traces before detail load", () => {
+    const failedTask: ObservedSubagentTask = {
+      task_id: "sub-def-err",
+      session_key: "websocket:sub-def-err",
+      parent_session_key: "websocket:parent-1",
+      title: "Audit shards",
+      task_description: "Audit shards",
+      model_preset: null,
+      state: "error",
+      promoted: false,
+      revision: 2,
+      origin_turn_id: "turn-deferred-sub",
+      origin_message_id: null,
+      created_at: 100,
+      completed_at: 112,
+      elapsed_seconds: 12,
+      result: null,
+      stop_reason: null,
+      error: "Shard timeout",
+      observedAtMs: 112_000,
+    };
+    const doneTask: ObservedSubagentTask = {
+      ...failedTask,
+      task_id: "sub-def-done",
+      session_key: "websocket:sub-def-done",
+      title: "Verify metrics",
+      state: "done",
+      error: null,
+    };
+    const otherTurnTask: ObservedSubagentTask = {
+      ...failedTask,
+      task_id: "sub-other-turn",
+      session_key: "websocket:sub-other-turn",
+      origin_turn_id: "turn-unrelated",
+      state: "error",
+    };
+    const ctxValue: SubagentTasksContextValue = {
+      sessionKey: "websocket:parent-1",
+      available: true,
+      detailOpen: false,
+      tasks: [failedTask, doneTask, otherTurnTask],
+      stoppingId: null,
+      open: vi.fn(),
+      stop: vi.fn(async () => {}),
+      register: vi.fn(),
+    };
+
+    const { container } = render(
+      <TooltipProvider>
+        <SubagentTasksContext.Provider value={ctxValue}>
+          <AgentActivityCluster
+            messages={[{
+              id: "t-deferred-sub",
+              role: "tool",
+              kind: "trace",
+              turnId: "turn-deferred-sub",
+              content: "",
+              traces: [],
+              traceDetail: { ref: "14.tr-deferred", bytes: 42_000, traceCount: 2 },
+              createdAt: 1,
+            }]}
+            isTurnStreaming={false}
+            hasBodyBelow={false}
+          />
+        </SubagentTasksContext.Provider>
+      </TooltipProvider>,
+    );
+
+    expect(container.querySelector(".activity-shell")).toHaveAttribute("data-state", "error");
+    expect(screen.getByTestId("activity-subagent-status")).toHaveTextContent("Review needed: 1");
+    expect(screen.getByText("2 subtasks")).toBeInTheDocument();
+  });
+
   it("positions TrajectoryScrollRail pips from measured ratios, centers with left-1/2 for RTL, and notifies onUserScroll on interaction", () => {
     const scrollNode = document.createElement("div");
     scrollNode.scrollTo = vi.fn();

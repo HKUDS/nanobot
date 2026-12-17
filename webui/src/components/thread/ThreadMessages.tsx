@@ -24,7 +24,6 @@ interface ThreadMessagesProps {
   messages: UIMessage[];
   beforeUnit?: { key: string; content: ReactNode };
   topInset?: boolean;
-  afterUserMessage?: (message: UIMessage) => ReactNode;
   temporary?: boolean;
   isStreaming?: boolean;
   activeTurnId?: string | null;
@@ -163,7 +162,6 @@ export function ThreadMessages({
   messages,
   beforeUnit,
   topInset = false,
-  afterUserMessage,
   temporary = false,
   isStreaming = false,
   activeTurnId = null,
@@ -472,9 +470,6 @@ export function ThreadMessages({
             onContextBlockFocusChange={setContextBlockFocused}
             onContextBlockMenuOpenChange={setContextBlockMenuOpen}
           />
-          {unit.type === "message" && unit.message.role === "user" ? (
-            afterUserMessage?.(unit.message)
-          ) : null}
           </Fragment>,
         ];
       })]}
