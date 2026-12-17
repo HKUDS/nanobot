@@ -1,6 +1,6 @@
 import { createContext, useContext, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { CircleAlert, RestartIcon } from "@/icons";
+import { CircleAlert, RestartIcon, RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
