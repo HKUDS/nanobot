@@ -13,11 +13,12 @@ import {
 } from "@/components/ui/motion-primitives";
 
 /** A saved secret is a status, never a placeholder or a value sent back to the browser. */
-export function LinearSecretField({ field, configured, disabled, onSave }: {
+export function LinearSecretField({ field, configured, disabled, onSave, onDraftChange }: {
   field: ChannelConfigField;
   configured: boolean;
   disabled: boolean;
   onSave: (key: string, value: string) => Promise<void>;
+  onDraftChange?: (key: string, hasDraft: boolean) => void;
 }) {
   const { t } = useTranslation();
   const tx = channelTranslator(t, "linear");
@@ -33,6 +34,15 @@ export function LinearSecretField({ field, configured, disabled, onSave }: {
   const inputId = channelFieldInputId(field.key);
   const displaySaved = configured && !editing;
   const locked = disabled || saving;
+  const hasDraft = Boolean(value.trim()) && !saving;
+
+  useEffect(() => {
+    onDraftChange?.(field.key, hasDraft);
+  }, [field.key, hasDraft, onDraftChange]);
+
+  useEffect(() => () => {
+    onDraftChange?.(field.key, false);
+  }, [field.key, onDraftChange]);
 
   useEffect(() => {
     if (editing && !disabled && !saving) inputRef.current?.focus();
@@ -72,9 +82,9 @@ export function LinearSecretField({ field, configured, disabled, onSave }: {
     }
   };
 
-  return <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-start gap-x-4">
+  return <div className="grid grid-cols-1 items-start gap-y-1.5 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] sm:gap-x-4 sm:gap-y-0">
     <label id={`${inputId}-label`} htmlFor={displaySaved ? undefined : inputId}
-      className="flex min-h-10 min-w-0 items-center self-start text-[11px] font-medium text-foreground/85 sm:min-h-9">
+      className="flex min-w-0 items-center self-start text-[11px] font-medium text-foreground/85 sm:min-h-9">
       {field.label}
     </label>
     <div className="min-w-0" role="group" aria-labelledby={`${inputId}-label`} aria-busy={saving}>

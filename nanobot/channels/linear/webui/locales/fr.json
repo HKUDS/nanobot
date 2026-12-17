@@ -40,7 +40,11 @@
         "placeholder": "ID utilisateur Linear séparés par des virgules"
       },
       "showReasoning": {
-        "label": "Afficher le raisonnement"
+        "label": "Afficher le raisonnement",
+        "choices": {
+          "true": "Activé",
+          "false": "Désactivé"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "resetInspectFailed": "Impossible de vérifier les espaces connectés. La configuration a été conservée.",
     "resetChanged": "Un autre espace a été connecté. Vérifiez les connexions et réessayez.",
     "resetStopFailed": "Impossible d’arrêter le canal Linear. La configuration a été conservée.",
-    "resetSaveFailed": "Impossible d’effacer la configuration. Réessayez."
+    "resetSaveFailed": "Impossible d’effacer la configuration. Réessayez.",
+    "requiredScopes": "autorisations requises",
+    "webhookUrl": "URL de webhook",
+    "redirectUri": "URL de rappel OAuth",
+    "copyUrl": "Copier",
+    "copyWebhookUrl": "Copier l'URL de webhook",
+    "copyRedirectUri": "Copier l'URL de rappel OAuth",
+    "unsavedSecretTitle": "Brouillon de secret non enregistré",
+    "unsavedSecretDescription": "Vous avez saisi un secret qui n'a pas encore été enregistré. Restez pour l'enregistrer ou supprimez le brouillon.",
+    "keepEditing": "Continuer la modification",
+    "discardDraft": "Ignorer le brouillon"
   },
   "members": {
     "title": "Accès des membres",

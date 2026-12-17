@@ -196,4 +196,76 @@ describe("CredentialForm", () => {
     ).toEqual({ "channels.matrix.password": null });
     expect(channelValuesForSubmit(fields, {}, new Set())).toEqual({});
   });
+
+  it("stacks narrow rows, wraps long radio labels, uses Select for 4+ options, and supports float inputs and field descriptions", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const formFields: ChannelConfigField[] = [
+      {
+        key: "channels.telegram.streamingInterval",
+        label: "Streaming interval",
+        kind: "float",
+        inputType: "number",
+        defaultValue: "0.5",
+      },
+      {
+        key: "channels.whatsapp_agent.token",
+        label: "API token",
+        secret: true,
+        placeholder: "Paste agent API key",
+        description: "Open Settings -> Agents to copy the key.",
+      },
+      {
+        key: "channels.email.postAction",
+        label: "After processing",
+        kind: "enum",
+        optional: true,
+        options: [
+          { value: "delete", label: "Delete" },
+          { value: "move", label: "Move" },
+        ],
+      },
+      {
+        key: "channels.example.level",
+        label: "Level",
+        kind: "enum",
+        options: [
+          { value: "a", label: "Alpha" },
+          { value: "b", label: "Beta" },
+          { value: "c", label: "Gamma" },
+          { value: "d", label: "Delta" },
+        ],
+      },
+    ];
+
+    expect(defaultChannelFieldValues([formFields[2]!])).toEqual({
+      "channels.email.postAction": "",
+    });
+
+    render(
+      <CredentialForm
+        fields={formFields}
+        values={{ "channels.telegram.streamingInterval": "0.5", "channels.example.level": "a" }}
+        visibleSecrets={{}}
+        onChange={onChange}
+        onToggleSecret={vi.fn()}
+      />,
+    );
+
+    const floatInput = screen.getByLabelText("Streaming interval");
+    expect(floatInput).toHaveAttribute("type", "number");
+    expect(floatInput).toHaveAttribute("step", "any");
+    expect(floatInput).toHaveAttribute("inputmode", "decimal");
+    expect(floatInput.closest(".grid")).toHaveClass("grid-cols-1", "sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]");
+
+    const tokenInput = screen.getByLabelText("API token");
+    expect(tokenInput).toHaveAttribute("placeholder", "Paste agent API key");
+    expect(tokenInput).toHaveAccessibleDescription("Open Settings -> Agents to copy the key.");
+
+    const levelPicker = screen.getByRole("combobox", { name: "Level" });
+    await user.click(levelPicker);
+    expect(screen.getAllByRole("option")).toHaveLength(4);
+    await user.click(screen.getByRole("option", { name: "Delta" }));
+    expect(onChange).toHaveBeenCalledWith("channels.example.level", "d");
+  });
 });

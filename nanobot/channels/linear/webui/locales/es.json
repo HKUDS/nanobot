@@ -40,7 +40,11 @@
         "placeholder": "ID de usuarios de Linear separados por comas"
       },
       "showReasoning": {
-        "label": "Mostrar razonamiento"
+        "label": "Mostrar razonamiento",
+        "choices": {
+          "true": "Activado",
+          "false": "Desactivado"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "resetInspectFailed": "No se pudieron verificar los espacios conectados. Se conservó la configuración.",
     "resetChanged": "Se conectó otro espacio. Revisa las conexiones y reintenta.",
     "resetStopFailed": "No se pudo detener el canal de Linear. Se conservó la configuración.",
-    "resetSaveFailed": "No se pudo borrar la configuración. Reintenta."
+    "resetSaveFailed": "No se pudo borrar la configuración. Reintenta.",
+    "requiredScopes": "permisos necesarios",
+    "webhookUrl": "URL de webhook",
+    "redirectUri": "URL de retorno OAuth",
+    "copyUrl": "Copiar",
+    "copyWebhookUrl": "Copiar URL de webhook",
+    "copyRedirectUri": "Copiar URL de retorno OAuth",
+    "unsavedSecretTitle": "Borrador de secreto sin guardar",
+    "unsavedSecretDescription": "Ingresaste un secreto que aún no se ha guardado. Quédate para guardarlo o descarta el borrador.",
+    "keepEditing": "Seguir editando",
+    "discardDraft": "Descartar borrador"
   },
   "members": {
     "title": "Acceso de miembros",

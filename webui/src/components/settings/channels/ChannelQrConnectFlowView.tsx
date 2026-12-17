@@ -77,6 +77,8 @@ export function ChannelQrConnectFlowView({
   const allowed = useMotionAllowed();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const [qrDataUrl, setQrDataUrl] = useState("");
+  const [qrError, setQrError] = useState(false);
+  const [qrRetryNonce, setQrRetryNonce] = useState(0);
   const pending = connect?.status === "pending";
   const succeeded = !pending && (connected || connect?.status === "succeeded");
   const terminal = Boolean(
@@ -104,9 +106,11 @@ export function ChannelQrConnectFlowView({
     const qrUrl = connect?.qr_url;
     if (!showQrCode || !qrUrl) {
       setQrDataUrl("");
+      setQrError(false);
       return;
     }
     let cancelled = false;
+    setQrError(false);
     void import("qrcode")
       .then(async ({ default: QRCode }) => {
         if (cancelled) return;
@@ -115,15 +119,21 @@ export function ChannelQrConnectFlowView({
           margin: 1,
           color: { dark: "#111827", light: "#ffffff" },
         });
-        if (!cancelled) setQrDataUrl(url);
+        if (!cancelled) {
+          setQrDataUrl(url);
+          setQrError(false);
+        }
       })
       .catch(() => {
-        if (!cancelled) setQrDataUrl("");
+        if (!cancelled) {
+          setQrDataUrl("");
+          setQrError(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [connect?.qr_url, showQrCode]);
+  }, [connect?.qr_url, showQrCode, qrRetryNonce]);
 
   const renderActionRow = renderActions ?? ((connectButton: ReactNode) => (
     <div className="flex flex-wrap justify-end gap-2">{connectButton}</div>
@@ -131,7 +141,7 @@ export function ChannelQrConnectFlowView({
 
   const qrSurface = (
     <BlurMorph
-      contentKey={qrDataUrl ? "qr" : "loading"}
+      contentKey={qrDataUrl ? "qr" : qrError ? "qr-error" : "loading"}
       variant="block"
       className="grid place-items-center"
     >
@@ -141,6 +151,19 @@ export function ChannelQrConnectFlowView({
           alt={labels.qrAlt ?? labels.scanTitle}
           className="h-[184px] w-[184px]"
         />
+      ) : qrError ? (
+        <div role="alert" className="flex flex-col items-center gap-2 px-3 text-center text-caption text-destructive">
+          <CircleAlert className="h-5 w-5 shrink-0" aria-hidden />
+          <span>{tx("settings.channels.qrLoadFailed", "Could not render QR code.")}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setQrRetryNonce((count) => count + 1)}
+          >
+            {tx("settings.channels.retry", "Retry")}
+          </Button>
+        </div>
       ) : (
         <LoadingRing className="h-5 w-5 text-muted-foreground" />
       )}
@@ -188,17 +211,24 @@ export function ChannelQrConnectFlowView({
                       <p className="mt-1 text-caption text-muted-foreground">{labels.scanDescription}</p>
                     ) : null}
                     <BlurMorph contentKey={customPending ? "custom-pending" : "default-pending"} variant="block">
-                      {customPending ?? (
-                        <div role="status" className="mt-3 flex items-center gap-2 text-caption text-muted-foreground">
-                          <LoadingRing className="h-3.5 w-3.5" />
-                          <BlurMorph
-                            contentKey={!showQrCode || qrDataUrl ? labels.waiting : labels.connecting}
-                            className="justify-start"
-                          >
-                            {!showQrCode || qrDataUrl ? labels.waiting : labels.connecting}
-                          </BlurMorph>
-                        </div>
-                      )}
+                      {customPending ?? (qrError ? null : (() => {
+                        const pendingStatusLabel = !showQrCode || qrDataUrl
+                          ? labels.waiting
+                          : !connect.qr_url && displayMessage
+                            ? displayMessage
+                            : labels.connecting;
+                        return (
+                          <div role="status" className="mt-3 flex items-center gap-2 text-caption text-muted-foreground">
+                            <LoadingRing className="h-3.5 w-3.5" />
+                            <BlurMorph
+                              contentKey={pendingStatusLabel}
+                              className="justify-start"
+                            >
+                              {pendingStatusLabel}
+                            </BlurMorph>
+                          </div>
+                        );
+                      })())}
                     </BlurMorph>
                     <div className="mt-4 flex flex-wrap justify-end gap-2">
                       {showQrCode ? (
