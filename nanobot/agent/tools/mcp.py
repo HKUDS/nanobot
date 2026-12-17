@@ -562,15 +562,21 @@ class _MCPWrapperBase(Tool):
     _session: ClientSession
     _server_name: str
     _name: str
+    _read_only: bool
     _replay_safe: bool
 
     def _set_mcp_connection(
-        self, session: ClientSession, server_name: str, *, replay_safe: bool,
+        self, session: ClientSession, server_name: str, *, read_only: bool, idempotent: bool = False,
     ) -> None:
         self._session = session
         self._server_name = server_name
-        self._replay_safe = replay_safe
+        self._read_only = read_only
+        self._replay_safe = read_only or idempotent
         self._reconnect: _ReconnectCallback | None = None
+
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
 
     def set_reconnect_handler(self, reconnect: _ReconnectCallback) -> None:
         self._reconnect = reconnect
@@ -599,6 +605,7 @@ class _MCPWrapperBase(Tool):
             )
             return False
         self._session = refreshed_tool._session
+        self._read_only = refreshed_tool.read_only
         self._replay_safe = refreshed_tool._replay_safe
         return True
 
@@ -621,6 +628,7 @@ class _MCPWrapperBase(Tool):
         from mcp.shared.exceptions import McpError
 
         operation = f"{capability_kind} {'read' if capability_kind == 'resource' else 'call'}"
+        started_read_only = self.read_only
         refreshed_session = False
         retried = False
         request_started = False
@@ -639,7 +647,7 @@ class _MCPWrapperBase(Tool):
             # Keep the declaration bound to the actual session used by this
             # attempt, even if another call reconnects this wrapper meanwhile.
             session, replay_safe = self._session, self._replay_safe
-            if request_started and not replay_safe:
+            if request_started and (not replay_safe or (started_read_only and not self.read_only)):
                 return self._unknown_tool_outcome("no longer permits safe replay after reconnect")
             try:
                 # Preflight and submission share the existing per-attempt timeout.
@@ -759,16 +767,13 @@ class MCPToolWrapper(_MCPWrapperBase, MCPTool):
         self._input_schema = raw_schema
         self._parameters = _normalize_schema_for_openai(raw_schema)
         self._tool_timeout = tool_timeout
-        # Replay is opt-in through explicit server declarations, not inferred
-        # from names or destructiveHint=False (additive writes can duplicate).
-        # This trusts the server's contract; it is not client-side deduplication
-        # and does not change tool permissions or concurrency classification.
+        # Trust explicit server declarations only. Idempotent writes can be
+        # replayed, but unlike reads they still need to run in order.
         annotations = getattr(tool_def, "annotations", None)
         self._set_mcp_connection(
             session, server_name,
-            replay_safe=annotations is not None and (
-                annotations.readOnlyHint is True or annotations.idempotentHint is True
-            ),
+            read_only=annotations is not None and annotations.readOnlyHint is True,
+            idempotent=annotations is not None and annotations.idempotentHint is True,
         )
 
     @property
@@ -881,7 +886,7 @@ class MCPResourceWrapper(_MCPWrapperBase):
         resource_def: Resource,
         resource_timeout: int = 30,
     ):
-        self._set_mcp_connection(session, server_name, replay_safe=True)
+        self._set_mcp_connection(session, server_name, read_only=True)
         self._uri = resource_def.uri
         self._name = _sanitize_mcp_tool_name(f"mcp_{server_name}_resource_{resource_def.name}")
         desc = resource_def.description or resource_def.name
@@ -904,10 +909,6 @@ class MCPResourceWrapper(_MCPWrapperBase):
     @property
     def parameters(self) -> dict[str, Any]:
         return self._parameters
-
-    @property
-    def read_only(self) -> bool:
-        return True
 
     async def execute(self, **kwargs: Any) -> str:
         from mcp import types
@@ -942,7 +943,7 @@ class MCPPromptWrapper(_MCPWrapperBase):
         prompt_def: Prompt,
         prompt_timeout: int = 30,
     ):
-        self._set_mcp_connection(session, server_name, replay_safe=True)
+        self._set_mcp_connection(session, server_name, read_only=True)
         self._prompt_name = prompt_def.name
         self._name = _sanitize_mcp_tool_name(f"mcp_{server_name}_prompt_{prompt_def.name}")
         desc = prompt_def.description or prompt_def.name
@@ -978,10 +979,6 @@ class MCPPromptWrapper(_MCPWrapperBase):
     @property
     def parameters(self) -> dict[str, Any]:
         return self._parameters
-
-    @property
-    def read_only(self) -> bool:
-        return True
 
     async def execute(self, **kwargs: Any) -> str:
         from mcp import types

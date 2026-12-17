@@ -13,6 +13,7 @@ from agent.session_helpers import make_agent_loop
 from nanobot.agent.hook import AgentHook
 from nanobot.agent.hooks import create_file_edit_activity_hook
 from nanobot.agent.tools.base import Tool
+from nanobot.agent.tools.execution import _partition_tool_batches
 from nanobot.agent.tools.mcp import MCPPromptWrapper, MCPResourceWrapper, MCPToolWrapper
 from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.agent.tools.registry import ToolRegistry
@@ -426,6 +427,28 @@ async def test_search_validation_suggestions_and_pagination(tmp_path):
         loop.tools.register(_PluginSearch())
         await loop.process_direct("Run custom plugin search.", session_key="cli:plugin")
         assert "[tool output persisted]" in provider.requests[-1].tool_reply("find")
+
+
+def test_discovery_batches_only_explicitly_read_only_mcp_calls():
+    source = ToolRegistry()
+    client = AsyncMock(spec=ClientSession)
+    for name, annotations in (
+        ("read", types.ToolAnnotations(readOnlyHint=True)),
+        ("set", types.ToolAnnotations(idempotentHint=True)),
+        ("unknown", None),
+    ):
+        definition = types.Tool(name=name, inputSchema=_STATION, annotations=annotations)
+        source.register(MCPToolWrapper(client, "lab", definition, server_info=MCPServerInfo("lab")))
+    view = tool_view(source)
+    search = ToolCallRequest("find", "tool_search", {"query": "lab"})
+    read, write, unknown = (
+        ToolCallRequest(name, "call_tool", _dispatch(f"mcp_lab_{name}", station="north"))
+        for name in ("read", "set", "unknown")
+    )
+    calls = [search, read, write, unknown, read, search]
+    assert _partition_tool_batches(view, calls, concurrent=True) == [
+        [search, read], [write], [unknown], [read, search],
+    ]
 
 
 async def test_wrapper_retirement_and_reconnect_invalidation(tmp_path):

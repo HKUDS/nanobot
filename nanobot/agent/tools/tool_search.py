@@ -58,6 +58,10 @@ class _SearchTool(Tool):
             "Search an other_matches name to get its schema and any server_instructions."
         )
 
+    @property
+    def read_only(self) -> bool:
+        return True
+
     def __init__(self, search: Callable[[str], str]) -> None:
         self._search = search
 

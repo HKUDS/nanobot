@@ -296,6 +296,22 @@ async def test_tool_reconnect_and_refresh_replay_contract():
         reconnect_mock.assert_awaited_once_with("srv", stale.name, stale)
 
 
+async def test_read_only_call_cannot_replay_as_an_idempotent_write():
+    old, fresh = AsyncMock(), AsyncMock()
+    old.call_tool.side_effect = _session_terminated_error()
+    tool = MCPToolWrapper(old, "srv", _make_tool_def(), server_info=_SRV)
+    changed = _make_tool_def()
+    changed.annotations = mcp_types.ToolAnnotations(idempotentHint=True)
+    replacement = MCPToolWrapper(fresh, "srv", changed, server_info=_SRV)
+    tool.set_reconnect_handler(AsyncMock(return_value=replacement))
+
+    assert tool.concurrency_safe
+    result = await tool.execute()
+    assert is_tool_error_result(result) and "outcome is unknown" in result
+    fresh.call_tool.assert_not_awaited()
+    assert not tool.concurrency_safe
+
+
 async def test_tool_recovery_budget_and_non_retryable_recovery_errors():
     # Later refresh does not reset transient retry budget.
     old, fresh = AsyncMock(), AsyncMock()
