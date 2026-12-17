@@ -302,6 +302,19 @@
     max-height: var(--composer-input-limit, 260px);
     overflow-y: auto;
   }
+  .composer-inline-overlay,
+  html:not(.native-host) .composer-inline-overlay.inset-scrollbar {
+    scrollbar-color: transparent transparent;
+  }
+  .composer-inline-overlay::-webkit-scrollbar-thumb,
+  .composer-inline-overlay::-webkit-scrollbar-track,
+  .composer-inline-overlay::-webkit-scrollbar-corner,
+  html:not(.native-host) .composer-inline-overlay.inset-scrollbar::-webkit-scrollbar-thumb,
+  html:not(.native-host) .composer-inline-overlay.inset-scrollbar::-webkit-scrollbar-thumb:hover,
+  html:not(.native-host) .composer-inline-overlay.inset-scrollbar::-webkit-scrollbar-thumb:active {
+    background: transparent;
+    background-color: transparent;
+  }
   /* A wrapped placeholder must not resize the empty composer. */
   .thread-composer-input textarea:placeholder-shown {
     overflow: hidden;

@@ -2192,7 +2192,7 @@ describe("ThreadComposer", () => {
       expect(palette, trigger).toHaveClass("bottom-full");
       expect(palette, trigger).toHaveStyle({ maxHeight: "266px" });
       expect(input, trigger).toHaveValue(trigger);
-      fireEvent.mouseDown(screen.getAllByRole("option")[0]!);
+      fireEvent.click(screen.getAllByRole("option")[0]!);
       expect(screen.queryByRole("listbox"), trigger).not.toBeInTheDocument();
       expect(input.closest("form"), trigger).not.toHaveAttribute("data-palette-beside");
       expect(onSend, trigger).not.toHaveBeenCalled();
@@ -2792,7 +2792,7 @@ describe("ThreadComposer", () => {
       if (entrypoint === "button") fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
       else {
         fireEvent.change(input, { target: { value: "/sto" } });
-        fireEvent.mouseDown(screen.getByRole("option", { name: /\/stop/i }));
+        fireEvent.click(screen.getByRole("option", { name: /\/stop/i }));
       }
       expect(onStop, entrypoint).toHaveBeenCalledTimes(1);
       view.rerender(<ThreadComposer onSend={onSend} onStop={onStop} isStreaming stopPending activeTurnId="turn-a" pendingQueueKey="chat-a" />);
@@ -3119,5 +3119,179 @@ describe("session composer drafts", () => {
     offlineView.rerender(<ThreadComposer onSend={onOfflineSend} connectionOffline blockSendWhileOffline={false} />);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send message" })).toHaveAttribute("data-offline-degraded", "true");
+  });
+
+  it("cancels active or transcribing voice input via button/Escape, disables Mic offline, and cleans up pending getUserMedia on unmount", async () => {
+    const { stopTrack } = mockVoiceRecorder();
+    const onTranscribe = vi.fn(async () => "should not arrive");
+    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={onTranscribe} />, { wrapper: ToastProvider });
+    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
+    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Recording 0:00")).not.toBeInTheDocument();
+    expect(stopTrack).toHaveBeenCalled();
+    expect(onTranscribe).not.toHaveBeenCalled();
+
+    resetComposerTest();
+    mockVoiceRecorder();
+    let finishTranscribe!: (text: string) => void;
+    const onSlowTranscribe = vi.fn(() => new Promise<string>((resolve) => { finishTranscribe = resolve; }));
+    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={onSlowTranscribe} />, { wrapper: ToastProvider });
+    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
+    expect(await screen.findByLabelText("Recording 0:00")).toBeInTheDocument();
+    await waitForVoiceCapture();
+    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+    expect(await screen.findByRole("button", { name: "Transcribing" })).toBeDisabled();
+    await waitFor(() => expect(onSlowTranscribe).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Voice input" })).toBeEnabled());
+    await act(async () => { finishTranscribe("late transcript"); });
+    expect(screen.getByLabelText("Message input")).toHaveValue("");
+
+    resetComposerTest();
+    const { getUserMedia } = mockVoiceRecorder();
+    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "offline")} connectionOffline />, { wrapper: ToastProvider });
+    expect(screen.getByRole("button", { name: "Voice input" })).toBeDisabled();
+    fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
+    expect(getUserMedia).not.toHaveBeenCalled();
+
+    resetComposerTest();
+    const pendingStop = vi.fn();
+    let resolveMedia!: (stream: MediaStream) => void;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(() => new Promise<MediaStream>((resolve) => { resolveMedia = resolve; })),
+      },
+    });
+    const pendingView = render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "late")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
+    pendingView.unmount();
+    await act(async () => {
+      resolveMedia({ getTracks: () => [{ stop: pendingStop }] } as unknown as MediaStream);
+    });
+    expect(pendingStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("gates Ctrl+Shift+D behind open dialogs, hidden split panes, and active-pane vs subagent composer ownership", async () => {
+    const { getUserMedia } = mockVoiceRecorder();
+    const onMainTranscribe = vi.fn(async () => "main");
+    const onHiddenTranscribe = vi.fn(async () => "hidden");
+    const onSubagentTranscribe = vi.fn(async () => "subagent");
+    render(
+      <div>
+        <div role="dialog" aria-label="Open modal">Modal content</div>
+        <div data-active-composer="true">
+          <ThreadComposer onSend={vi.fn()} onTranscribeAudio={onMainTranscribe} inputAriaLabel="Main input" />
+        </div>
+        <div hidden aria-hidden="true">
+          <ThreadComposer onSend={vi.fn()} onTranscribeAudio={onHiddenTranscribe} inputAriaLabel="Hidden input" />
+        </div>
+        <ThreadComposer onSend={vi.fn()} onTranscribeAudio={onSubagentTranscribe} inputAriaLabel="Subagent input" autoFocus={false} />
+      </div>,
+    );
+    fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
+    expect(getUserMedia).not.toHaveBeenCalled();
+
+    // Removing the open dialog lets only the active-pane composer start recording when neither input is focused.
+    screen.getByRole("dialog", { name: "Open modal" }).remove();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    fireEvent.keyDown(window, { code: "KeyD", ctrlKey: true, key: "D", shiftKey: true });
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
+    expect(await screen.findAllByLabelText("Recording 0:00")).toHaveLength(1);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByLabelText("Recording 0:00")).not.toBeInTheDocument());
+  });
+
+  it("aligns highlight overlay scrollbar/casing, handles IME voice & keyCode 229, palette a11y/Shift+Tab, /stop with attachments, quote preservation, and locked workspace error toasts", async () => {
+    const onSend = vi.fn();
+    const onStop = vi.fn();
+    const onQuotedContextChange = vi.fn();
+    const { container } = render(
+      <ThreadComposer
+        onSend={onSend}
+        onStop={onStop}
+        isStreaming
+        slashCommands={COMMANDS}
+        cliApps={CLI_APPS}
+        quotedContext="Keep this quote"
+        onQuotedContextChange={onQuotedContextChange}
+        onTranscribeAudio={vi.fn(async () => "voice")}
+      />,
+      { wrapper: ToastProvider },
+    );
+    const input = screen.getByRole("textbox", { name: "Message input" });
+
+    // NAN-830: leading spaces and uppercase slash command mirror textarea verbatim with matching scrollbar gutter.
+    fireEvent.change(input, { target: { value: "  /INSPECT now", selectionStart: 14 } });
+    const overlay = container.querySelector<HTMLElement>(".composer-inline-overlay");
+    expect(overlay).not.toBeNull();
+    expect(overlay!.textContent).toBe("  /INSPECT now");
+    expect(overlay).toHaveClass("[scrollbar-gutter:stable]", "overflow-y-auto");
+    expect(input).toHaveClass("[scrollbar-gutter:stable]");
+    expect(screen.getByTestId("composer-slash-command")).toHaveTextContent("/INSPECT");
+
+    // NAN-837: combobox ARIA on textbox, Shift+Tab does not accept palette completion, keyCode 229 Enter ignored.
+    fireEvent.change(input, { target: { value: "/ins", selectionStart: 4 } });
+    const listbox = screen.getByRole("listbox", { name: "Slash commands" });
+    expect(input).toHaveAttribute("aria-haspopup", "listbox");
+    expect(input).toHaveAttribute("aria-autocomplete", "list");
+    expect(input).toHaveAttribute("aria-expanded", "true");
+    expect(input).toHaveAttribute("aria-controls", listbox.id);
+    expect(input).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: /\/inspect/i }).id);
+    fireEvent.keyDown(input, { key: "Tab", shiftKey: true });
+    expect(input).toHaveValue("/ins");
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(input).toHaveValue("/ins");
+    expect(onSend).not.toHaveBeenCalled();
+
+    // NAN-837: side-channel slash command preserves quotedContext instead of wiping it.
+    fireEvent.change(input, { target: { value: "/inspect 5", selectionStart: 10 } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith("/inspect 5", undefined, { sideChannel: true });
+    expect(onQuotedContextChange).not.toHaveBeenCalledWith(null);
+
+    // NAN-837: /stop with staged attachment still invokes onStop without sending literal "/stop" or dropping the attachment.
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [new File(["img"], "keep.png", { type: "image/png" })] } });
+    });
+    expect(screen.getByTestId("composer-chip")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "/stop", selectionStart: 5 } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("composer-chip")).toBeInTheDocument();
+
+    // NAN-832: IME provisional input immediately flips Mic to Send without starting phantom recording.
+    resetComposerTest();
+    const { getUserMedia } = mockVoiceRecorder();
+    render(<ThreadComposer onSend={vi.fn()} onTranscribeAudio={vi.fn(async () => "phantom")} />);
+    const imeInput = screen.getByLabelText("Message input");
+    const micButton = screen.getByRole("button", { name: "Voice input" });
+    fireEvent.pointerDown(micButton, { button: 0, pointerId: 1, pointerType: "mouse" });
+    fireEvent.compositionStart(imeInput);
+    fireEvent.change(imeInput, { target: { value: "ni" } });
+    expect(screen.getByRole("button", { name: "Send message" })).toBeInTheDocument();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 180)); });
+    expect(getUserMedia).not.toHaveBeenCalled();
+
+    // NAN-842: workspaceError surfaces via shared Error Toast even when workspaceProjectLocked hides the picker.
+    resetComposerTest();
+    const lockedScope: WorkspaceScopePayload = { project_path: "/srv/workspace", access_mode: "restricted" };
+    render(
+      <ThreadComposer
+        onSend={vi.fn()}
+        workspaceScope={lockedScope}
+        workspaceDefaultScope={lockedScope}
+        workspaceProjectLocked
+        workspaceError="Failed to switch workspace access mode."
+        onWorkspaceScopeChange={vi.fn()}
+      />,
+      { wrapper: ToastProvider },
+    );
+    const workspaceAlert = screen.getByRole("alert");
+    expect(workspaceAlert).toHaveTextContent("Failed to switch workspace access mode.");
+    expect(workspaceAlert.closest("[data-toast-tone=error]")).not.toBeNull();
   });
 });

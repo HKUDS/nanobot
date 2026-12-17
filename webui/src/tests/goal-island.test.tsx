@@ -61,4 +61,10 @@ describe("GoalIsland", () => {
     expect(dialog).toHaveTextContent("Blocked");
     expect(dialog).toHaveTextContent(/Waiting for approval\..*Verify the full release checklist\./);
   });
+
+  it("keeps visible keyboard focus ring and mobile touch-target on the footer pill trigger", () => {
+    render(<GoalIsland goal={goal} cancelDisabled={false} onCancel={async () => {}} placement="footer" />);
+    const trigger = screen.getByRole("button", { name: "Show full goal" });
+    expect(trigger).toHaveClass("touch-target", "focus-visible:ring-2", "focus-visible:ring-ring");
+  });
 });

@@ -28,6 +28,7 @@ export class WaitingPromptStore<P extends WaitingPrompt> {
 
   constructor(initial: P | null, private readonly host: {
     persistent: boolean;
+    retainInMemory?: boolean;
     pageId: () => string;
     retired: () => boolean;
     persist: (prompt: P | null, previous: P | null) => void;
@@ -49,7 +50,13 @@ export class WaitingPromptStore<P extends WaitingPrompt> {
   };
 
   private release() {
-    if (!this.snapshot.sending && !this.listeners.size) this.host.release();
+    if (
+      !this.snapshot.sending
+      && !this.listeners.size
+      && (!this.host.retainInMemory || !this.snapshot.prompt || this.host.retired())
+    ) {
+      this.host.release();
+    }
   }
 
   private publish(next: Snapshot<P>) {

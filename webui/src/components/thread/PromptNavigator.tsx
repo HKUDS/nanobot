@@ -124,7 +124,7 @@ export function PromptNavigator({
         <DialogContent
           placement="top"
           showCloseButton={false}
-          onEscapeKeyDown={event => { if (event.isComposing) event.preventDefault(); }}
+          onEscapeKeyDown={event => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
           overlayClassName="bg-black/20 backdrop-blur-[2px] dark:bg-black/45"
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
@@ -146,7 +146,7 @@ export function PromptNavigator({
                 label={t("thread.promptNavigator.search")} hasResults={filteredPrompts.length > 0} onClear={() => changeQuery("")}
                 onChange={event => changeQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing || search.pending) return;
+                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || search.pending) return;
                   if (event.key === "Enter" && filteredPrompts[highlighted]) { event.preventDefault(); jump(filteredPrompts[highlighted].id); }
                   if ((event.key === "ArrowDown" || event.key === "ArrowUp") && filteredPrompts.length) {
                     event.preventDefault();

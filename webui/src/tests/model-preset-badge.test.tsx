@@ -221,4 +221,49 @@ describe("ModelPresetBadge dismissal focus", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(onSelectFocus).toHaveBeenCalledTimes(1);
   });
+
+  it("does not swallow the next click after a drag-out switch and keeps badge focus on closed ArrowDown cycling", () => {
+    vi.useFakeTimers();
+    const onPresetChange = vi.fn();
+    render(
+      <ModelPresetBadge
+        label="zhipu"
+        modelPreset="zhipu"
+        modelPresets={presets}
+        onPresetChange={onPresetChange}
+        isHero
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: "zhipu" });
+    fireEvent.pointerDown(trigger, { pointerId: 1, pointerType: "mouse", button: 0, clientY: 100 });
+    act(() => vi.advanceTimersByTime(400));
+    fireEvent.pointerMove(trigger, { pointerId: 1, pointerType: "mouse", clientY: 56 });
+    // Release off-pill without a browser-synthesized click; the next click must still open the popover.
+    fireEvent.pointerUp(trigger, { pointerId: 1, pointerType: "mouse", clientY: 56 });
+    expect(onPresetChange).toHaveBeenCalledWith("codex");
+    act(() => vi.advanceTimersByTime(0));
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog", { name: "Switch model" })).toBeInTheDocument();
+
+    cleanup();
+    vi.useRealTimers();
+    const onCycleChange = vi.fn();
+    const onRequestComposerFocus = vi.fn();
+    render(
+      <ModelPresetBadge
+        label="zhipu"
+        modelPreset="zhipu"
+        modelPresets={presets}
+        onPresetChange={onCycleChange}
+        onRequestComposerFocus={onRequestComposerFocus}
+        isHero
+      />,
+    );
+    const cycleTrigger = screen.getByRole("button", { name: "zhipu" });
+    cycleTrigger.focus();
+    fireEvent.keyDown(cycleTrigger, { key: "ArrowDown" });
+    expect(onCycleChange).toHaveBeenCalledWith("codex");
+    expect(onRequestComposerFocus).not.toHaveBeenCalled();
+    expect(cycleTrigger).toHaveFocus();
+  });
 });

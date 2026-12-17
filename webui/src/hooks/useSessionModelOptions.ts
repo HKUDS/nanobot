@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useProviderModelCatalog } from "@/hooks/useProviderModelCatalog";
-import { codexUltrafastSupported, reasoningEffortValues } from "@/lib/provider-model-catalog";
+import { codexUltrafastSupported, isCatalogAvailable, reasoningEffortValues } from "@/lib/provider-model-catalog";
 import type { SessionModelOptions, SettingsPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
@@ -81,10 +81,13 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
   const allowsEffortOverride = savedEfforts === undefined || savedEfforts.length > 0;
   const canLoadCatalog = enabled && !!capability && !!model && !!provider?.configured
     && (allowsEffortOverride || Boolean(speed)) && provider.model_catalog !== "unsupported";
-  const { payload, loading, failed } = useProviderModelCatalog({
+  const { payload, loading, failed, retry } = useProviderModelCatalog({
     revision: provider ?? NO_PROVIDER, token, provider: provider?.name ?? "",
     enabled: canLoadCatalog && open,
   });
+  const retryRef = useRef(retry);
+  retryRef.current = retry;
+  const onRetryEfforts = useCallback(() => { void retryRef.current(); }, []);
   const currentCapability = useMemo(
     () => speed && payload?.provider === "openai_codex"
       ? { ...capability, codex_fast_mode: { ...speed, ultrafast_supported: codexUltrafastSupported(payload, model, speed.ultrafast_supported) } }
@@ -95,8 +98,10 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
     () => allowsEffortOverride ? reasoningEffortValues(payload, model, savedEfforts) : [],
     [allowsEffortOverride, model, payload, savedEfforts],
   );
+  const catalogAvailable = isCatalogAvailable(payload);
   // The popover renders its contents before it starts the lazy catalog request.
   const effortsPending = canLoadCatalog && allowsEffortOverride && (loading || (!payload && !failed));
+  const effortsFailed = canLoadCatalog && allowsEffortOverride && failed && !loading && !catalogAvailable;
   const select = useCallback((options: SessionModelOptions) => {
     if (enabled) remember(key, { preset, options });
   }, [enabled, key, preset, remember]);
@@ -116,8 +121,16 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
   // The Gateway owns persisted options. Omission preserves them; null fields explicitly clear them.
   const sendValue = useCallback(() => enabled ? localOptions : undefined, [enabled, localOptions]);
   const data = useMemo(
-    () => enabled && currentCapability ? { value, capability: currentCapability, efforts, effortsPending } : null,
-    [currentCapability, efforts, effortsPending, enabled, value],
+    () => enabled && currentCapability
+      ? {
+        value,
+        capability: currentCapability,
+        efforts,
+        effortsPending,
+        ...(effortsFailed ? { effortsFailed: true, onRetryEfforts } : {}),
+      }
+      : null,
+    [currentCapability, efforts, effortsFailed, effortsPending, enabled, onRetryEfforts, value],
   );
   return {
     data,

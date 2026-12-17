@@ -61,16 +61,20 @@ function newId(): string {
 
 /** Encode off the main thread when possible. Validation and encoding failures
  * return ``{ok: false, reason}``; Worker and message-transport failures reject. */
-export async function encodeImage(file: File): Promise<EncodeResponse> {
+export async function encodeImage(
+  file: File,
+  options?: { maxBytes?: number },
+): Promise<EncodeResponse> {
   const id = newId();
+  const input = options?.maxBytes !== undefined ? { id, file, maxBytes: options.maxBytes } : { id, file };
   const w = bootWorker();
   if (!w) {
-    return encodeImageInWorker({ id, file });
+    return encodeImageInWorker(input);
   }
   return new Promise<EncodeResponse>((resolve, reject) => {
     pending.set(id, { resolve, reject });
     try {
-      w.postMessage({ id, file });
+      w.postMessage(input);
     } catch (err) {
       pending.delete(id);
       reject(err instanceof Error ? err : new Error(String(err)));
