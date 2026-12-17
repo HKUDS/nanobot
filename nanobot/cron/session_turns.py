@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from nanobot.bus.delivery import CRON_REPORT_META, is_scheduled_result
 from nanobot.cron.types import CronJob
 from nanobot.session.automation_spec import (
     AutomationTurnSpec,
@@ -40,6 +41,8 @@ CRON_AUTOMATION_SPEC = AutomationTurnSpec(
 
 
 def is_cron_turn(metadata: Mapping[str, Any] | None) -> bool:
+    if metadata and (metadata.get(CRON_REPORT_META) is True or is_scheduled_result(metadata)):
+        return True
     return automation_trigger(metadata, CRON_AUTOMATION_SPEC) is not None
 
 

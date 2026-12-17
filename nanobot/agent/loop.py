@@ -53,7 +53,7 @@ from nanobot.agent.turn_delivery import (
     TurnDeliveryFactory,
 )
 from nanobot.agent.turn_hooks import AgentTurnHookSpec, build_agent_turn_hook
-from nanobot.bus.delivery import DELIVERY_RUN_META
+from nanobot.bus.delivery import CRON_REPORT_META, DELIVERY_RUN_META, is_scheduled_result
 from nanobot.bus.events import (
     INBOUND_META_MODEL_OPTIONS,
     INBOUND_META_RUNTIME_CONTROL,
@@ -999,11 +999,15 @@ class AgentLoop:
             if (route.channel, route.chat_id) != (request.channel, request.chat_id):
                 return None
             if DELIVERY_RUN_META in metadata or DELIVERY_RUN_META in request.metadata:
-                if notification_metadata(route.channel, route.metadata) != notification_metadata(
-                    request.channel, request.metadata,
+                if notification_metadata(route.channel, route.metadata, scheduled=True) != notification_metadata(
+                    request.channel, request.metadata, scheduled=True,
                 ):
                     return None
             if not message.is_user_input:
+                # A finding may join an ordinary turn. Restrict scheduling for the
+                # remainder of this request without inheriting its delivery ID.
+                if is_scheduled_result(metadata):
+                    request.metadata[CRON_REPORT_META] = True
                 return row
             scope = await self.runner.prepare_prompt(
                 self.workspace_scopes.for_turn,
@@ -1200,6 +1204,7 @@ class AgentLoop:
             if not include_memory:
                 turn_scope_stack.enter_context(exclude_file_paths(*self.context.private_memory_paths()))
                 if not has_cron:
+                    # A temporary chat must not seed instructions for a later first-start import.
                     turn_scope_stack.enter_context(exclude_file_paths(
                         self.workspace / "HEARTBEAT.md", writes_only=True,
                     ))

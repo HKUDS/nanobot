@@ -2883,7 +2883,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             async def start(self) -> None:
                 return None
 
-            def stop(self) -> None:
+            async def aclose(self) -> None:
                 return None
 
             def has_completed_import(self, key: str) -> bool:
@@ -3064,7 +3064,7 @@ def test_gateway_health_endpoint_binds_and_serves_expected_responses(
             async def start(self) -> None:
                 return None
 
-            def stop(self) -> None:
+            async def aclose(self) -> None:
                 return None
 
             def status(self) -> dict[str, int]:
@@ -3299,7 +3299,7 @@ def test_gateway_failure_exits_nonzero_after_cleanup(monkeypatch, tmp_path: Path
                 if failure_phase == "startup":
                     raise _StopGatewayError("gateway startup failed")
 
-            def stop(self) -> None:
+            async def aclose(self) -> None:
                 seen["cron_stopped"] = True
 
             def status(self) -> dict[str, int]:
@@ -3446,7 +3446,7 @@ def test_gateway_shutdown_event_exits_forever_runtime_tasks(
         async def start(self) -> None:
             return None
 
-        def stop(self) -> None:
+        async def aclose(self) -> None:
             seen["cron_stopped"] = True
 
         def status(self) -> dict[str, int]:

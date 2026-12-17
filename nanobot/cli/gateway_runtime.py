@@ -972,7 +972,7 @@ def _run_claimed_gateway(
                     shutdown_task.cancel()
                     with suppress(asyncio.CancelledError):
                         await shutdown_task
-                cron.stop()
+                await cron.aclose()
                 # A gateway exit interrupts ownership of active turns; it is
                 # not the same as the user stopping a turn.  Keep checkpoints
                 # so the next gateway can offer an explicit Continue action.

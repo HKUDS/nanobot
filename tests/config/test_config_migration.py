@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from nanobot.config.loader import load_config, save_config
+from nanobot.config.schema import Config
 from nanobot.security.network import validate_url_target
 
 
@@ -120,6 +121,21 @@ def test_retired_runtime_inspection_settings_are_ignored_on_load_and_dropped_on_
     tools = json.loads(path.read_text(encoding="utf-8"))["tools"]
     assert not {"my", "myEnabled", "mySet", "learnAboutRuntime", "learn_about_runtime"}.intersection(tools)
     assert tools["maxSessionMessagesPerMinute"] == 37
+
+
+@pytest.mark.parametrize("enabled", [False, "off", True, None])
+def test_save_preserves_only_explicit_heartbeat_switch_for_import(tmp_path, enabled) -> None:
+    path = tmp_path / "config.json"
+    old = {"gateway": {"heartbeat": {"enabled": enabled, "intervalS": 5}}}
+    path.write_text(json.dumps(old), encoding="utf-8")
+    # Saving a rebuilt config must not silently turn a pending import back on.
+    save_config(Config(), path)
+    saved = json.loads(path.read_text(encoding="utf-8"))["gateway"]
+    if enabled is None:
+        assert "heartbeat" not in saved
+    else:
+        assert saved["heartbeat"] == {"enabled": enabled}
+    assert "heartbeat" not in load_config(path).gateway.model_dump()
 
 
 def test_security_and_webui_tool_config_defaults_aliases_and_ssrf_reset(tmp_path) -> None:

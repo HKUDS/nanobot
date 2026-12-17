@@ -308,7 +308,7 @@ class SubagentService:
     ) -> ScheduledTaskResult:
         """Wait for the child and its optional enqueue, never for the parent's reply."""
         channel, chat_id, source = origin
-        metadata = notification_metadata(channel, source)
+        metadata = notification_metadata(channel, source, scheduled=True)
         metadata[DELIVERY_RUN_META] = run_id
         if channel == _WEBUI_CHANNEL:
             metadata[INBOUND_META_MESSAGE_SOURCE] = {"kind": "cron", "label": name}
@@ -368,6 +368,7 @@ class SubagentService:
             if check_route is not None:
                 if parent_header is None:
                     raise SubagentControlError("scheduled task requires an existing session")
+                metadata[SUBAGENT_METADATA_KEY]["scheduled"] = True
                 metadata["title"] = _preview_title(title or task)
                 parent_generation = parent_header.generation
                 if WORKSPACE_SCOPE_METADATA_KEY in parent_header.metadata:
@@ -586,6 +587,11 @@ class SubagentService:
             result_text = (outcome.final_content or "Iteration limit reached.")[:max_chars]
             stop_reason = "max_iterations"
             err = None
+        elif entry.check_route is not None and not (outcome.final_content or "").strip():
+            state = "error"
+            stop_reason = "empty_final_response"
+            err = "empty background check result"
+            result_text = ""
         else:
             state = "done"
             result_text = (outcome.final_content or "Task completed.")[:max_chars]
@@ -624,9 +630,9 @@ class SubagentService:
             and not settled["promoted"]
         )
         if entry.check_route is not None:
-            if state != "done" or not outcome.final_content or not outcome.final_content.strip():
-                raise SubagentControlError(err or stop_reason or "empty background check result")
-            if not still_background or outcome.final_content.strip() == "NO_NOTIFY":
+            if state != "done":
+                raise SubagentControlError(err or stop_reason or "scheduled task failed")
+            if not still_background or (outcome.final_content or "").strip() == "NO_NOTIFY":
                 return ""
         display_title = (
             settled["title"]
@@ -876,7 +882,7 @@ class SubagentService:
         return projected
 
     def list_for_parent(self, parent_key: str) -> list[SubagentRecord]:
-        """List all subagent child sessions owned by *parent_key*, newest first."""
+        """List child sessions newest first, bounding completed private scheduled runs."""
         rows = self.sessions.list_child_session_metadata(parent_key)
         records: list[SubagentRecord] = []
         for row in rows:

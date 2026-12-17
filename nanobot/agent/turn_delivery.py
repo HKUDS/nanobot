@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from nanobot.agent.context_governance import ContextWindowExceededError
 from nanobot.agent.memory import ArchiveBudgetError
-from nanobot.bus.delivery import DeliveryRequest
+from nanobot.bus.delivery import DeliveryRequest, is_scheduled_result
 from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.notification_delivery import notification_is_deliverable
 from nanobot.bus.outbound_events import (
@@ -165,7 +165,7 @@ class TurnDeliveryFactory:
     @staticmethod
     def input_route(msg: InboundMessage, session_key: str) -> TurnRoute:
         """Resolve the input's destination without acquiring a turn lifecycle owner."""
-        return input_route(msg.channel, msg.chat_id, msg.metadata, session_key)
+        return input_route(msg.channel, msg.chat_id, msg.metadata, session_key, scheduled=is_scheduled_result(msg.metadata))
 
 
 @dataclass

@@ -21,8 +21,10 @@ from nanobot.providers.base import GenerationSettings, LLMResponse
 from nanobot.session.manager import SessionManager
 from nanobot.webui.automation_chats import automation_chats
 from nanobot.webui.automation_results import cron_run_response
+from nanobot.webui.automation_routes import WebUIAutomationRoutes
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.session_automations import serialize_automation_jobs
+from nanobot.webui.settings_contracts import MutationParams
 from nanobot.webui.workspaces import WebUIWorkspaceController
 
 
@@ -54,6 +56,44 @@ def seed(tmp_path):
         session_key="websocket:source", origin_channel="websocket", origin_chat_id="source",
     )
     return sessions, cron, job
+
+
+@pytest.mark.parametrize("manual", [False, True])
+async def test_pending_job_blocks_run_and_move_until_finished(tmp_path, manual):
+    sessions, cron, job = seed(tmp_path)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def run(_job):
+        started.set()
+        await release.wait()
+
+    cron.on_job = run
+    routes = WebUIAutomationRoutes(session_manager=sessions, workspaces=MagicMock(), cron_service=cron,
+                                   local_trigger_store=None, pending_automations_for_session=None,
+                                   channel_runtime_status=None)
+    params = MutationParams({"id": job.id})
+    await cron.start()
+    try:
+        if manual:
+            response = await routes.mutate(params, "run")
+            assert response.result["jobs"][0]["state"]["pending"]
+        else:
+            cron.get_job(job.id).state.next_run_at_ms = 1
+            cron._save_store()
+            await cron._on_timer()
+        await asyncio.wait_for(started.wait(), 3)
+        assert routes._automations_payload()["jobs"][0]["state"]["pending"]
+        assert routes.session_payload("websocket:source")["jobs"][0]["state"]["pending"]
+        assert (await routes.mutate(params, "run")).status_code == 409
+        move = MutationParams({"id": job.id, "values": {"target_id": "new", "revision": "x", "message": "hi"}})
+        assert (await routes.mutate(move, "change-chat")).message == "automation_chat_busy"
+    finally:
+        release.set()
+        async with asyncio.timeout(3):
+            while cron._active_executions:
+                await asyncio.sleep(0.01)
+        cron.stop()
+    assert not routes._automations_payload()["jobs"][0]["state"]["pending"]
 
 
 def target_binding():

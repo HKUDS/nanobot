@@ -5,6 +5,9 @@ from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 
+from nanobot.agent.turn_delivery import TurnDeliveryFactory
+from nanobot.bus.events import INBOUND_META_MESSAGE_SOURCE, InboundMessage
+from nanobot.bus.queue import MessageBus
 from nanobot.cli.legacy_heartbeat import import_heartbeat_task
 from nanobot.config.loader import load_config_for_setup, save_config
 from nanobot.config.schema import Config
@@ -12,6 +15,7 @@ from nanobot.cron.service import CronService
 from nanobot.cron.session_turns import is_bound_cron_job
 from nanobot.cron.types import CronJob, CronPayload, CronRunRecord, CronSchedule
 from nanobot.session.manager import SessionManager
+from nanobot.session.webui_turns import WebuiTurnRoutePolicy
 
 
 @pytest.fixture
@@ -86,6 +90,31 @@ async def test_import_preserves_history_offline_edits_and_user_control(workspace
     assert len(await sessions.state.list_sessions()) == 1
 
 
+async def test_first_report_routes_to_webui_before_any_user_turn(workspace):
+    config, path, sessions = workspace
+    (config.workspace_path / "HEARTBEAT.md").write_text("- Check CI", encoding="utf-8")
+    cron = service(config)
+    await import_heartbeat_task(config, path, cron, sessions)
+    job, = cron.list_jobs()
+    parent = await sessions.state.read_replay(job.payload.session_key)
+    source = {"kind": "cron", "label": job.name}
+    notice = InboundMessage(
+        channel="system", sender_id="subagent", content="Build failed",
+        chat_id=f"{job.payload.origin_channel}:{job.payload.origin_chat_id}",
+        session_key_override=parent.key, session_generation=parent.generation, require_existing_session=True,
+        metadata={"injected_event": "subagent_result", INBOUND_META_MESSAGE_SOURCE: source},
+    )
+    policy = WebuiTurnRoutePolicy(sessions)
+    delivery = TurnDeliveryFactory(MessageBus(), route_policy=policy, route_admission=policy.admit).create(
+        notice, parent.key, enable_stream=True,
+    )
+    await delivery.bind_session_generation(parent.generation)
+    assert delivery.route.publish_lifecycle and delivery.route.turn_id
+    assert delivery.streaming
+    assert delivery.route.chat_id == job.payload.origin_chat_id
+    assert delivery.route.metadata[INBOUND_META_MESSAGE_SOURCE] == source
+
+
 @pytest.mark.parametrize("content", [
     "", "# Heartbeat Tasks\n<!--\nexample\n-->\n## Active Tasks\n<!-- Add tasks here -->\n",
     "## Active Tasks\n\n## Completed\n- Finished\n", "## Notes\nNot a task\n",
@@ -99,6 +128,31 @@ async def test_empty_or_inactive_source_stays_paused(workspace, content):
     job, = cron.list_jobs(include_disabled=True)
     assert not job.enabled and job.state.next_run_at_ms is None
     assert job.payload.message == (content or "Add instructions before enabling this imported task.")
+
+
+@pytest.mark.parametrize("gateway, env, expected", [
+    (None, "false", False),
+    ([], None, True),
+    ({"heartbeat": None}, None, True),
+    ({"heartbeat": "old"}, "off", False),
+    ({"heartbeat": {"enabled": None}}, "false", False),
+    ({"heartbeat": {"enabled": None}}, None, True),
+    ({"heartbeat": {"enabled": False}}, "true", False),
+    ({"heartbeat": {"enabled": True}}, "false", True),
+])
+async def test_legacy_enabled_falls_back_to_env_then_default(workspace, monkeypatch, gateway, env, expected):
+    config, path, sessions = workspace
+    variable = "NANOBOT_GATEWAY__HEARTBEAT__ENABLED"
+    if env is None:
+        monkeypatch.delenv(variable, raising=False)
+    else:
+        monkeypatch.setenv(variable, env)
+    path.write_text(json.dumps({"gateway": gateway}), encoding="utf-8")
+    (config.workspace_path / "HEARTBEAT.md").write_text("- Check CI", encoding="utf-8")
+    cron = service(config)
+    await import_heartbeat_task(config, path, cron, sessions)
+    job, = cron.list_jobs(include_disabled=True)
+    assert job.enabled is expected
 
 
 @pytest.mark.parametrize("opt_out", ["config", "job", "env"])
@@ -151,22 +205,32 @@ async def test_failed_commit_is_retryable_without_duplicate_jobs_or_topics(works
     monkeypatch.setattr(cron, "_write_store", fail)
     with pytest.raises(OSError, match="disk unavailable"):
         await import_heartbeat_task(config, path, cron, sessions)
+    topic, = await sessions.state.list_sessions()
+    if not after_replace:
+        # Earlier imports could leave a topic without a WebUI marker before the job commit.
+        await sessions.state.open_with_metadata(topic["key"], {}, remove=("webui",))
     restarted = service(config)
     await import_heartbeat_task(config, path, restarted, sessions)
     job, = restarted.list_jobs(include_disabled=True)
     assert job.enabled and job.payload.message == "- Check CI"
+    assert job.payload.session_key == topic["key"]
+    assert (await sessions.state.read_metadata(topic["key"]))["metadata"]["webui"] is True
     assert len(await sessions.state.list_sessions()) == 1
 
 
-@pytest.mark.parametrize("conflict", ["job", "chat"])
+@pytest.mark.parametrize("conflict", ["job", "chat", "non_webui"])
 async def test_import_does_not_overwrite_existing_job_or_chat(workspace, conflict):
     config, path, sessions = workspace
     (config.workspace_path / "HEARTBEAT.md").write_text("- Check CI", encoding="utf-8")
     chat_id = str(uuid5(NAMESPACE_URL, f"nanobot:heartbeat-import:{config.workspace_path.resolve()}"))
     cron = service(config)
-    if conflict == "chat":
+    if conflict != "job":
         key = f"websocket:{chat_id}"
-        await sessions.state.open_with_metadata(key, {"title": "Existing"})
+        metadata = {"title": "Existing"} if conflict == "chat" else {
+            "title": "Imported Heartbeat", "webui": False,
+            "workspace_scope": {"project_path": str(config.workspace_path.resolve()), "access_mode": "restricted"},
+        }
+        await sessions.state.open_with_metadata(key, metadata)
         before = await sessions.state.read_metadata(key)
         with pytest.raises(ValueError, match="unrelated WebUI chat"):
             await import_heartbeat_task(config, path, cron, sessions)

@@ -161,6 +161,16 @@ def _apply_ssrf_whitelist(config: Config) -> None:
     configure_ssrf_whitelist(config.tools.ssrf_whitelist)
 
 
+def read_legacy_heartbeat_enabled(path: Path) -> object:
+    """Read just the file override needed for the one-time Heartbeat import."""
+    if not path.is_file():
+        return None
+    data = _as_config_object(json.loads(path.read_text(encoding="utf-8"))) or {}
+    gateway = _as_config_object(data.get("gateway")) or {}
+    heartbeat = _as_config_object(gateway.get("heartbeat")) or {}
+    return heartbeat.get("enabled")
+
+
 def save_config(config: Config, config_path: Path | None = None) -> None:
     """
     Save configuration to file.
@@ -173,16 +183,15 @@ def save_config(config: Config, config_path: Path | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
     data = config.model_dump(mode="json", by_alias=True)
-    # WebUI setup can save before the gateway imports old instructions. Keep
-    # the original opt-out on disk without restoring a runtime config field.
-    if "gateway" in config.model_fields_set and path.is_file():
-        try:
-            previous = _as_config_object(json.loads(path.read_text(encoding="utf-8")))
-        except ValueError:
-            previous = None
-        gateway = _as_config_object(previous.get("gateway")) if previous else None
-        if gateway and "heartbeat" in gateway:
-            data["gateway"]["heartbeat"] = gateway["heartbeat"]
+    # Setup may rewrite the profile before import, even with a fresh Config.
+    # Keep only the explicit override, not retired scheduling settings or env defaults.
+    try:
+        enabled = read_legacy_heartbeat_enabled(path)
+    except ValueError:
+        enabled = None
+    if enabled is not None:
+        data["gateway"]["heartbeat"] = {"enabled": enabled}
+
     # OAuth credentials live in dedicated token stores. Persist only the
     # non-credential request settings consumed by these provider backends.
     for alias, provider in (

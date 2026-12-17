@@ -1,6 +1,5 @@
 """One-time conversion of retired Heartbeat instructions to a session-bound cron job."""
 
-import json
 import os
 import re
 import time
@@ -11,6 +10,7 @@ from uuid import NAMESPACE_URL, uuid5
 from loguru import logger
 from pydantic import TypeAdapter
 
+from nanobot.config.loader import read_legacy_heartbeat_enabled
 from nanobot.config.schema import Config
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronPayload, CronSchedule
@@ -23,10 +23,9 @@ _IMPORT_KEY = "heartbeat-to-scheduled-task-v1"
 
 def _legacy_enabled(config_path: Path) -> bool:
     """Read the retired opt-out only at import, not as a runtime setting."""
-    enabled: object = os.environ.get("NANOBOT_GATEWAY__HEARTBEAT__ENABLED", True)
-    if config_path.exists():
-        data = json.loads(config_path.read_text(encoding="utf-8"))
-        enabled = data.get("gateway", {}).get("heartbeat", {}).get("enabled", enabled)
+    enabled = read_legacy_heartbeat_enabled(config_path)
+    if enabled is None:
+        enabled = os.environ.get("NANOBOT_GATEWAY__HEARTBEAT__ENABLED", True)
     return TypeAdapter(bool).validate_python(enabled)
 
 
@@ -83,13 +82,17 @@ async def import_heartbeat_task(
     title = "Imported Heartbeat"
 
     def validate_retry(metadata: Mapping[str, object]) -> None:
-        if metadata.get("title") != title or metadata.get(WORKSPACE_SCOPE_METADATA_KEY) != scope:
+        if (
+            metadata.get("title") != title
+            or metadata.get(WORKSPACE_SCOPE_METADATA_KEY) != scope
+            or metadata.get("webui", True) is not True
+        ):
             raise ValueError("Heartbeat import would reuse an unrelated WebUI chat")
 
     # Publish only after creating a destination. Retry a failed jobs.json
     # commit against the same topic, never against someone else's chat.
     await sessions.state.open_with_metadata(
-        session_key, {}, on_create={"title": title, WORKSPACE_SCOPE_METADATA_KEY: scope},
+        session_key, {"webui": True}, on_create={"title": title, WORKSPACE_SCOPE_METADATA_KEY: scope},
         validate_existing=validate_retry,
     )
     now_ms = int(time.time() * 1000)

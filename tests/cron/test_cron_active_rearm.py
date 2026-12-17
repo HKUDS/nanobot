@@ -232,9 +232,8 @@ async def test_detached_check_blocks_maintenance_until_stopped(tmp_path):
         await asyncio.wait_for(started.wait(), 3)
         task = service._checks[job.id]
     finally:
-        service.stop()
-    with pytest.raises(asyncio.CancelledError):
-        await asyncio.wait_for(task, 3)
+        await service.aclose()
+    assert task.cancelled()
     assert stopped.is_set()
     with service.admission.pause_if_idle(lambda: False):
         assert service._active_executions == 0

@@ -414,12 +414,27 @@ class CronService:
         for task in self._checks.values():
             task.cancel()
 
+    async def aclose(self) -> None:
+        """Stop scheduler-owned tasks before the agent closes its session store."""
+        tasks = list(self._checks.values())
+        if self._timer_task is not None:
+            tasks.append(self._timer_task)
+        self.stop()
+        if tasks:
+            _, pending = await asyncio.wait(tasks, timeout=5)
+            if pending:
+                logger.warning("Cron: {} tasks still stopping at shutdown", len(pending))
+
     def suspend_system_job(self, job_id: str) -> None:
         """Keep a retired system job on disk but inert for this gateway instance."""
         self._suspended_system_jobs.add(job_id)
 
+    def is_running(self, job_id: str) -> bool:
+        """Include reserved timer runs and manual runs, without persisting transient state."""
+        return job_id in self._checks or job_id in self._manual_jobs
+
     def _can_run(self, job: CronJob) -> bool:
-        return job.id not in self._checks and job.id not in self._manual_jobs and self._enabled(job)
+        return not self.is_running(job.id) and self._enabled(job)
 
     def _enabled(self, job: CronJob, *, force: bool = False) -> bool:
         if job.payload.kind == "system_event" and job.id in self._suspended_system_jobs:
@@ -477,11 +492,23 @@ class CronService:
         with self.admission.activity():
             await self._run_timer()
 
-    def _start_check(self, job: CronJob) -> None:
+    def run_now(self, job_id: str) -> bool:
+        """Reserve a scheduler-owned run before acknowledging a run-now request."""
+        self.admission.check()
+        job = self.get_job(job_id)
+        if job is None or not is_bound_cron_job(job) or not self._can_run(job):
+            return False
+        if self._store_dirty:
+            self._save_store()
+        self._start_check(job, immediate=True)
+        return True
+
+    def _start_check(self, job: CronJob, *, immediate: bool = False) -> None:
         async def run() -> None:
             # An edit can land between admission and the first task step.
-            if (self.get_job(job.id) is not job or not job.enabled
-                    or not job.state.next_run_at_ms or job.state.next_run_at_ms > _now_ms()):
+            if self.get_job(job.id) is not job or not job.enabled:
+                return
+            if not immediate and (not job.state.next_run_at_ms or job.state.next_run_at_ms > _now_ms()):
                 return
             await self._execute_job(job)
             self._save_store()
@@ -932,7 +959,7 @@ class CronService:
 
     async def _run_job(self, job_id: str, force: bool) -> bool:
         # A manual run belongs to its caller, not to the timer stopped by stop().
-        if job_id in self._checks or job_id in self._manual_jobs:
+        if self.is_running(job_id):
             return False
         reload_store = self._active_executions == 0
         self._manual_jobs.add(job_id)

@@ -28,6 +28,8 @@ def automation_session_key(job: AutomationJob) -> str | None:
 
 
 class _CronServiceLike(Protocol):
+    def is_running(self, job_id: str) -> bool: ...
+
     def list_jobs(self, include_disabled: bool = False) -> list[CronJob]: ...
 
     def list_bound_cron_jobs_for_session(
@@ -96,6 +98,7 @@ def session_automations_payload(
                 session_key,
                 local_trigger_store=local_trigger_store,
             ),
+            cron_service=cron_service,
             local_trigger_store=local_trigger_store,
             pending_automations_for_session=pending_automations_for_session,
             include_details=True,
@@ -138,6 +141,7 @@ def all_automations_payload(
     return {
         "jobs": serialize_automation_jobs(
             jobs,
+            cron_service=cron_service,
             local_trigger_store=local_trigger_store,
             pending_automations_for_session=pending_automations_for_session,
             include_details=True,
@@ -149,6 +153,7 @@ def all_automations_payload(
 def serialize_automation_jobs(
     jobs: list[AutomationJob],
     *,
+    cron_service: _CronServiceLike | None = None,
     local_trigger_store: _LocalTriggerStoreLike | None = None,
     pending_automations_for_session: PendingAutomationLookup | None = None,
     include_details: bool = False,
@@ -170,6 +175,7 @@ def serialize_automation_jobs(
                 command = local_trigger_store.command_for(job.id)
             rows.append(_serialize_trigger(job, command, pending=pending, session_manager=session_manager))
         else:
+            pending = pending or (cron_service is not None and cron_service.is_running(job.id))
             rows.append(_serialize_cron_job(job, pending=pending, include_details=include_details,
                                             session_manager=session_manager))
     return rows

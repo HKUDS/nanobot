@@ -15,6 +15,7 @@ from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
+from nanobot.session.manager import Session
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
 from nanobot.webui.gateway_services import build_gateway_services
@@ -267,6 +268,65 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
             outbound_pump.cancel()
             await asyncio.gather(outbound_pump, return_exceptions=True)
             await stop_loop(loop, worker, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_webui_subagents_bounds_only_terminal_scheduled_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path / "data")
+    bus = MessageBus()
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_StaticProvider(None))
+    gateway = build_gateway_services(
+        config=WebSocketConfig(), bus=bus, session_manager=loop.sessions, static_dist_path=None,
+        workspace_path=tmp_path, default_restrict_to_workspace=True, runtime_model_name=None,
+        runtime_surface="gateway", runtime_capabilities_overrides=None, subagent_service=loop.subagents,
+    )
+    headers = Headers({"Authorization": f"Bearer {gateway.tokens.issue_api_token(60)}"})
+    connection = SimpleNamespace(remote_address=("127.0.0.1", 12345))
+    parent = "websocket:checks"
+    other = "websocket:other"
+
+    def child(
+        task_id: str, created: int, state: str, *, owner: str = parent,
+        scheduled: bool = True, promoted: bool = False,
+    ) -> None:
+        task = {"task_id": task_id, "state": state, "created_at": created}
+        if scheduled:
+            task["scheduled"] = True
+        if state == "done":
+            task["result"] = "NO_NOTIFY"
+        metadata = {"parent_session_key": owner, "webui": True, "subagent_task": task}
+        if not promoted:
+            metadata["session_type"] = "subagent"
+        loop.sessions.save(Session(key=f"websocket:{task_id}", metadata=metadata))
+
+    try:
+        for key in (parent, other):
+            loop.sessions.save(Session(key=key, metadata={"webui": True}))
+        child("normal", 1, "done", scheduled=False)
+        child("promoted", 2, "done", promoted=True)
+        child("queued", 3, "queued")
+        child("running", 4, "running")
+        # Write oldest last so session update order cannot substitute for task creation order.
+        terminal = ("done", "incomplete", "error", "cancelled", "interrupted")
+        for i in range(29, 4, -1):
+            child(f"check-{i}", i, terminal[i % len(terminal)])
+        child("unrelated", 30, "done", owner=other)
+
+        resp = await gateway.http.dispatch(connection, Request(f"/api/sessions/{parent}/subagents", headers))
+        assert resp is not None and resp.status_code == 200
+        assert [task["task_id"] for task in json.loads(resp.body)["tasks"]] == [
+            *(f"check-{i}" for i in range(29, 9, -1)), "running", "queued", "promoted", "normal",
+        ]
+        assert "websocket:check-5" in loop.sessions.child_session_keys(parent)
+        for owner, status in ((parent, 200), (other, 404)):
+            thread = await gateway.http.dispatch(
+                connection, Request(f"/api/sessions/{owner}/subagents/check-5/webui-thread", headers),
+            )
+            assert thread is not None and thread.status_code == status
+    finally:
+        await loop.aclose()
 
 
 @pytest.mark.asyncio
