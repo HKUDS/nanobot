@@ -158,4 +158,60 @@ describe("Saved sandbox settings", () => {
     view.rerender(<RestartHarness restarting={false} />);
     expect(other).toHaveFocus();
   });
+
+  it("submits launcher on Enter, supports Cancel, disables when shell is off, and renders single non-duplicated field-adjacent shell errors", async () => {
+    const settings = payload();
+    settings.runtime_config!["tools.exec.timeout"] = 60;
+    settings.runtime_config!["tools.exec.path_prepend"] = "";
+    settings.advanced.exec_max_runtime_limit = 86400;
+    renderSettingsView({ initialSection: "advanced", initialSettings: settings, webuiCapabilities: capability });
+    const sandbox = within(screen.getByRole("region", { name: "Command sandbox" }));
+    fireEvent.click(sandbox.getByRole("button", { name: "Advanced options" }));
+
+    // 1. Launcher supports Cancel and Enter submit.
+    const launcher = sandbox.getByRole("textbox", { name: "Trusted launcher path" });
+    fireEvent.change(launcher, { target: { value: "/opt/custom/bwrap" } });
+    fireEvent.click(sandbox.getByRole("button", { name: "Cancel" }));
+    expect(launcher).toHaveValue("");
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.change(launcher, { target: { value: "/opt/custom/bwrap" } });
+    requestMutationMock.mockResolvedValueOnce({
+      ...settings,
+      runtime_config: { ...settings.runtime_config, "tools.exec.sandbox_launcher": "/opt/custom/bwrap" },
+    });
+    fireEvent.submit(launcher.closest("form")!);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "tools.exec.sandbox_launcher": "/opt/custom/bwrap" } }, 20_000,
+    ));
+
+    // 2. Invalid Command runtime renders exactly one alert (not duplicated in sandbox status card).
+    const timeoutInput = sandbox.getByRole("spinbutton", { name: "Custom runtime (seconds)" });
+    fireEvent.change(timeoutInput, { target: { value: "86401" } });
+    expect(sandbox.getAllByRole("alert")).toHaveLength(1);
+    expect(sandbox.getByRole("alert")).toHaveTextContent("1 to 86,400");
+
+    // 3. Path priority server error renders adjacent to field with valid aria-describedby target (no dangling ID).
+    requestMutationMock.mockRejectedValueOnce(new Error("tools.exec.path_prepend: Invalid path"));
+    const pathPrepend = sandbox.getByRole("textbox", { name: "PATH priority" });
+    fireEvent.change(pathPrepend, { target: { value: "/bad/path" } });
+    expect(await sandbox.findByText(/Invalid path/, {}, { timeout: 2000 })).toBeVisible();
+    expect(sandbox.getAllByRole("alert")).toHaveLength(1);
+    expect(sandbox.getByRole("alert")).toHaveTextContent("Invalid path");
+    const describedIds = (pathPrepend.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+    expect(describedIds.length).toBeGreaterThanOrEqual(2);
+    for (const id of describedIds) {
+      expect(document.getElementById(id), `missing aria-describedby target #${id}`).not.toBeNull();
+    }
+
+    // 4. Disabling Shell tool disables Trusted launcher path input and Save button.
+    resetSubtest();
+    const disabledShell = payload();
+    disabledShell.runtime_config!["tools.exec.enable"] = false;
+    renderSettingsView({ initialSection: "advanced", initialSettings: disabledShell, webuiCapabilities: capability });
+    const disabledRegion = within(screen.getByRole("region", { name: "Command sandbox" }));
+    fireEvent.click(disabledRegion.getByRole("button", { name: "Advanced options" }));
+    expect(disabledRegion.getByRole("textbox", { name: "Trusted launcher path" })).toBeDisabled();
+    expect(disabledRegion.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
 });

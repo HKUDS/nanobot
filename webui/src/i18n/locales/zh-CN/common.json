@@ -759,7 +759,9 @@
       "standard": "标准",
       "persistent": "持续",
       "unavailable": "更新网关后可编辑这些设置。",
-      "advancedOptions": "高级选项"
+      "advancedOptions": "高级选项",
+      "numberMinError": "请输入不小于 {{min}} 的整数。",
+      "numberRangeError": "请输入 {{min}} 到 {{max}} 之间的整数。"
     },
     "backToChat": "返回对话",
     "sidebar": {
@@ -861,7 +863,17 @@
       "autoProviderCustomOnly": "自动选择提供商时，请手动输入模型 ID。",
       "availableCount": "可用模型：{{count}} 个",
       "catalogAuthError": "鉴权失败，请检查 API 密钥。",
-      "presetCreated": "预设已保存"
+      "presetCreated": "预设已保存",
+      "modelRequired": "请选择或输入一个模型。",
+      "presetNameRequired": "请输入预设名称。",
+      "presetNameReserved": "“default”为保留预设名称，无法使用。",
+      "presetNameTooLong": "预设名称不能超过 48 个字符。",
+      "presetNameUnsupported": "预设名称包含不支持的字符。",
+      "reorderPreset": "调整 {{name}} 顺序。请使用上下方向键。",
+      "reorderedAnnouncement": "已将 {{name}} 移至第 {{position}} 位（共 {{total}} 项）。",
+      "savePresetBeforeParameters": "请先保存当前的预设更改，再编辑请求参数。",
+      "temperatureError": "请输入 {{min}} 到 {{max}} 之间的温度值。",
+      "temperatureHint": "允许范围：{{min}} 到 {{max}}。"
     },
     "notifications": {
       "scope": "本浏览器",
@@ -1006,7 +1018,9 @@
       "readyCopied": "已复制",
       "readyPrompt": "让 nanobot 在这个任务中使用 @{{name}}。",
       "openChat": "返回聊天",
-      "unavailable": "不可用"
+      "unavailable": "不可用",
+      "uninstallConfirmTitle": "卸载 {{name}}？",
+      "uninstallConfirmDescription": "这将从 nanobot 中卸载 {{name}} CLI 应用。"
     },
     "about": {
       "updateNotice": "有可用更新",
@@ -1124,7 +1138,12 @@
         "linear": "查找和管理任务、项目及评论",
         "github": "管理仓库、Issue 和 PR",
         "supabase": "查看和管理项目"
-      }
+      },
+      "removeConfirmTitle": "移除 {{name}}？",
+      "removeConfirmDescription": "这将断开 {{name}} 的连接并移除已保存的 MCP 配置。",
+      "saveAndReconnect": "保存并重连",
+      "unsavedToolsTitle": "工具更改尚未保存",
+      "unsavedToolsDescription": "您对已启用的工具有尚未保存的更改。要在继续前保存还是放弃这些更改？"
     },
     "values": {
       "light": "浅色",
@@ -1177,7 +1196,9 @@
       "open": "打开",
       "export": "导出",
       "opening": "正在打开",
-      "exporting": "正在导出"
+      "exporting": "正在导出",
+      "copyPath": "复制路径",
+      "discardChanges": "放弃更改"
     },
     "byok": {
       "apiKey": "API 密钥",
@@ -1201,7 +1222,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "请填写所需凭据后再保存。",
         "saveHint": "改动会应用到新的网络搜索请求。"
-      }
+      },
+      "editApiKey": "编辑 API 密钥",
+      "keepExistingKey": "保留原密钥"
     },
     "overview": {
       "model": "当前模型",
@@ -1433,7 +1456,8 @@
       "pluginSkillCount": "包含 {{count}} 个",
       "searchPluginSkills": "搜索技能",
       "noMatchingPluginSkills": "没有匹配的技能",
-      "viewAllSkills": "查看全部"
+      "viewAllSkills": "查看全部",
+      "loadFailed": "无法加载工具列表。"
     },
     "channels": {
       "loading": "正在加载聊天平台",
@@ -1776,7 +1800,8 @@
         "intervalRequired": "请输入大于 0 的整数作为运行间隔。",
         "cronRequired": "请输入 Cron 表达式。",
         "timeRequired": "请选择运行时间。",
-        "futureRequired": "请选择当前时间之后的运行时间。"
+        "futureRequired": "请选择当前时间之后的运行时间。",
+        "cronInvalid": "请输入有效的 5 段式 Cron 表达式（例如 0 9 * * *）。"
       }
     },
     "oauth": {
@@ -1805,7 +1830,10 @@
       "openChatGPT": "打开 ChatGPT",
       "pasteCallbackToContinue": "粘贴回调 URL 以继续。",
       "waitingForCallback": "等待完成登录",
-      "finishSignIn": "完成登录"
+      "finishSignIn": "完成登录",
+      "signOutConfirmTitle": "退出 {{provider}} 登录？",
+      "signOutConfirmDescription": "已保存的 {{provider}} OAuth 凭证将被吊销。如需继续使用该供应商的模型，需要重新登录。",
+      "signingOut": "正在退出"
     },
     "skills": {
       "views": "技能视图",

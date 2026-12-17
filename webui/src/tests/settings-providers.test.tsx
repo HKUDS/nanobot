@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { ProviderCreationUpdate, SettingsPayload } from "@/lib/types";
@@ -482,6 +482,11 @@ describe("Settings providers", () => {
     await user.click(picker);
     await user.click(screen.getByRole("option", { name: "Configure OpenAI Codex" }));
     await user.click(screen.getByRole("button", { name: "Sign out" }));
+    const signOutDialog = await screen.findByRole("alertdialog", { name: "Sign out of OpenAI Codex?" });
+    await user.click(within(signOutDialog).getByRole("button", { name: "Cancel" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByRole("dialog", { name: "New preset" })).toBeVisible();
@@ -1500,5 +1505,63 @@ describe("Settings providers", () => {
     );
     await user.type(within(openaiDialog).getByPlaceholderText("Enter API key"), "-retry");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows provider save errors inside the modal toast viewport without bleeding, autofocuses API key edit with Keep existing cancel, and isolates OAuth sign-out busy state", async () => {
+    const user = userEvent.setup();
+
+    // 1. Save failure appears in modal-visible catalog toast viewport and clears on close without bleeding to ModelsSettings.
+    const saveErrorPayload = settingsPayload();
+    saveErrorPayload.providers = [{
+      name: "openai", label: "OpenAI", configured: true,
+      api_key_hint: "sk-••••test", api_base: "https://api.openai.com/v1",
+      connection_test_supported: true,
+    }];
+    requestMutationMock.mockRejectedValueOnce(new Error("Gateway rejected provider save"));
+    renderProviderManager({ initialSection: "models", initialSettings: saveErrorPayload });
+    await user.click(screen.getByRole("button", { name: "OpenAI" }));
+
+    // Edit API key focuses input (not Eye toggle), disables Test connection while empty, and Keep existing restores hint & Test.
+    const editKeyBtn = screen.getByRole("button", { name: "Edit API key" });
+    await user.click(editKeyBtn);
+    const keyInput = screen.getByPlaceholderText("Leave blank to keep the current key");
+    expect(keyInput).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Keep existing" }));
+    expect(screen.getByRole("button", { name: "Edit API key" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeEnabled();
+
+    // Trigger provider save failure -> alert renders inside modal-visible toast viewport.
+    await user.click(screen.getByRole("button", { name: "Edit API key" }));
+    await user.type(screen.getByPlaceholderText("Leave blank to keep the current key"), "sk-updated-key");
+    await user.click(screen.getByRole("button", { name: "Save provider" }));
+    const toastAlert = await screen.findByRole("alert");
+    expect(toastAlert).toHaveTextContent("Gateway rejected provider save");
+    expect(toastAlert.closest('body > [data-toast-viewport="catalog"]')).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByText("Gateway rejected provider save")).not.toBeInTheDocument();
+
+    // 2. OAuth sign-out keeps sibling "Sign in again" label intact while signing out.
+    resetProvidersView();
+    let resolveLogout!: (value: SettingsPayload) => void;
+    const oauthProvider = {
+      name: "openai_codex", label: "OpenAI Codex", configured: true,
+      auth_type: "oauth" as const, api_key_required: false, oauth_login_supported: true,
+    };
+    const oauthPayload: SettingsPayload = { ...settingsPayload(), providers: [oauthProvider] };
+    requestMutationMock.mockImplementationOnce(() => new Promise<SettingsPayload>((resolve) => { resolveLogout = resolve; }));
+    renderProviderManager({ initialSection: "models", initialSettings: oauthPayload });
+    await user.click(screen.getByRole("button", { name: "OpenAI Codex" }));
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Signing out" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Signing in" })).not.toBeInTheDocument();
+    await act(async () => {
+      resolveLogout({ ...oauthPayload, providers: [{ ...oauthProvider, configured: false }] });
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
   });
 });

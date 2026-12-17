@@ -811,7 +811,7 @@ describe("Automation task list and detail sheet", () => {
       expect(screen.getByRole("button", { name })).toBeDisabled();
     }
     runView.rerender(<Harness error="Unable to run task" />);
-    expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("Unable to run task");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unable to run task");
 
     resetAutomationsView();
     const toggleAction = vi.fn();
@@ -980,5 +980,68 @@ describe("Automation task list and detail sheet", () => {
       "这个旧版自动任务缺少发送目标，无法继续运行。请从关联会话中重新创建该任务。",
     );
     expect(legacyDialog).not.toHaveTextContent("legacy cron payload");
+  });
+
+  it("renders agenda view instead of collapsing blank at 20px root font size and 780px container width", () => {
+    const originalFontSize = document.documentElement.style.fontSize;
+    document.documentElement.style.fontSize = "20px";
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 780, 640));
+    try {
+      render(<Harness payload={{ jobs: [task] }} />);
+      expect(document.querySelector(".automation-calendar-agenda")).toBeInTheDocument();
+      expect(document.querySelector(".automation-calendar-grid")).toBeNull();
+      expect(screen.getByRole("button", { name: /PR watch/ })).toBeVisible();
+    } finally {
+      document.documentElement.style.fontSize = originalFontSize;
+    }
+  });
+
+  it("scopes automation action errors to their task via Toast and provides accessible field validation, TimezonePicker, and live Cron preview", async () => {
+    const user = userEvent.setup();
+    const secondTask: SessionAutomationJob = { ...task, id: "task-b", name: "Task B" };
+    const onAction = vi.fn();
+    const view = render(<Harness payload={{ jobs: [task, secondTask] }} onAction={onAction} />);
+    await user.click(screen.getByRole("button", { name: /PR watch/ }));
+    await user.click(screen.getByRole("button", { name: "Run now" }));
+    view.rerender(<Harness payload={{ jobs: [task, secondTask] }} onAction={onAction} error="Run failed on task A" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Run failed on task A");
+
+    // Closing task A and opening task B must NOT bleed task A's error into task B.
+    await user.click(within(screen.getByRole("dialog", { name: "PR watch" })).getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: /Task B/ }));
+    expect(screen.getByRole("dialog", { name: "Task B" })).toBeVisible();
+    expect(screen.queryByText("Run failed on task A")).not.toBeInTheDocument();
+    resetAutomationsView();
+
+    // Edit dialog: radio schedule switcher, per-field role="alert" + aria-describedby, TimezonePicker & live Cron preview.
+    const cronJob: SessionAutomationJob = {
+      ...task,
+      schedule: { kind: "cron", expr: "0 9 * * *", tz: "Asia/Shanghai" },
+    };
+    const onSave = vi.fn();
+    render(<AutomationEditDialog job={cronJob} saving={false} onOpenChange={() => {}} onSave={onSave} />);
+    const dialog = screen.getByRole("dialog", { name: "Edit task" });
+    expect(within(dialog).getByRole("radiogroup", { name: "Schedule type" })).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Timezone" })).toHaveTextContent("Asia/Shanghai");
+    expect(within(dialog).getByText("Daily at 09:00")).toBeVisible();
+
+    const cronInput = within(dialog).getByRole("textbox", { name: "Cron expression" });
+    fireEvent.change(cronInput, { target: { value: "not a cron" } });
+    expect(cronInput).toHaveAttribute("aria-invalid", "true");
+    const cronErrorId = cronInput.getAttribute("aria-describedby");
+    expect(cronErrorId).toBeTruthy();
+    expect(document.getElementById(cronErrorId!)).toHaveAttribute("role", "alert");
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+
+    // Name error links only to Name input and does not attach to AutomationRunAtPicker.
+    fireEvent.change(cronInput, { target: { value: "0 9 * * *" } });
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Once" }));
+    const nameInput = within(dialog).getByRole("textbox", { name: "Name" });
+    fireEvent.change(nameInput, { target: { value: "" } });
+    expect(nameInput).toHaveAttribute("aria-invalid", "true");
+    const nameErrorId = nameInput.getAttribute("aria-describedby");
+    expect(nameErrorId).toBeTruthy();
+    expect(document.getElementById(nameErrorId!)).toHaveAttribute("role", "alert");
+    expect(within(dialog).getByRole("textbox", { name: "Run date" })).not.toHaveAttribute("aria-describedby");
   });
 });

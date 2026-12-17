@@ -926,7 +926,10 @@ describe("Settings models", () => {
       }
     };
     expectSummaries();
-    fireEvent.keyDown(screen.getByTestId("model-call-order-row-backup"), { key: "ArrowUp" });
+    const backupHandle = within(screen.getByTestId("model-call-order-row-backup"))
+      .getByRole("button", { name: /Reorder backup/ });
+    backupHandle.focus();
+    fireEvent.keyDown(backupHandle, { key: "ArrowUp" });
     await waitFor(() => expect(within(screen.getByTestId("model-call-order-row-backup"))
       .getByText("Primary")).toBeInTheDocument());
     expect(requestMutationMock).toHaveBeenCalledWith(
@@ -1105,7 +1108,10 @@ describe("Settings models", () => {
         expect.objectContaining({ headers: { Authorization: "Bearer tok" } }),
       ),
     );
-    fireEvent.keyDown(screen.getByTestId("model-call-order-row-backup"), { key: "ArrowUp" });
+    fireEvent.keyDown(
+      within(screen.getByTestId("model-call-order-row-backup")).getByRole("button", { name: /Reorder backup/ }),
+      { key: "ArrowUp" },
+    );
     expect(await screen.findByRole("alert")).toHaveTextContent("Update settings failed");
     expect(
       screen.getAllByTestId(/^model-call-order-row-/).map((row) => row.getAttribute("data-testid")),
@@ -1132,7 +1138,8 @@ describe("Settings models", () => {
       renderSettingsView({ initialSection: "models", initialSettings: payloadWithCodex });
       const codexRow = await screen.findByTestId("model-call-order-row-codex");
       expect(codexRow).toHaveTextContent("codex");
-      expect(codexRow).toHaveAttribute("tabindex", "-1");
+      expect(codexRow).not.toHaveAttribute("tabindex");
+      expect(within(codexRow).queryByRole("button", { name: /Reorder codex/ })).not.toBeInTheDocument();
       const enableSwitch = within(codexRow).getByRole("switch", { name: "Enable preset" });
       expect(enableSwitch).not.toBeChecked();
       expect(enableSwitch).toHaveClass("h-5", "w-9", "bg-muted-foreground/25");
@@ -1143,7 +1150,8 @@ describe("Settings models", () => {
         );
       });
       const enabledCodexRow = await screen.findByTestId("model-call-order-row-codex");
-      expect(enabledCodexRow).toHaveAttribute("tabindex", "0");
+      expect(enabledCodexRow).not.toHaveAttribute("tabindex");
+      expect(within(enabledCodexRow).getByRole("button", { name: /Reorder codex/ })).toBeEnabled();
       expect(within(enabledCodexRow).getByRole("switch", { name: "Disable preset" })).toBeChecked();
       expect(within(enabledCodexRow).getByRole("switch")).toHaveClass("h-5", "w-9", "bg-foreground");
       await resetSubtest();
@@ -1958,5 +1966,100 @@ describe("Model preset image input", () => {
     expect(requestMutationMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "New preset" }));
     expect(screen.getByRole("switch", { name: "Image input" })).toBeChecked();
+  });
+
+  it("stacks mobile hero preset actions cleanly, validates empty/reserved names, missing models, and temperature range with Discard escape hatch", async () => {
+    const { payload } = settingsPayloadWithBackup();
+    payload.model_presets[0].provider = "openai";
+    renderSettingsView({ initialSection: "models", initialSettings: payload });
+
+    // NAN-797: Primary preset uses compact mobile icon/actions so title & model aren't crushed beside trailing controls while matching skeleton height.
+    const primaryRow = screen.getByTestId("model-call-order-row-primary");
+    expect(primaryRow).toHaveClass("grid-cols-[auto_minmax(0,1fr)_auto_auto_auto]", "gap-x-2", "sm:gap-x-3");
+    const configureBtn = within(primaryRow).getByRole("button", { name: "Configure" });
+    expect(configureBtn).toHaveClass("w-5", "sm:w-auto");
+    expect(configureBtn).not.toHaveClass("[@media(pointer:coarse)]:min-w-12");
+
+    // NAN-867: aria-pressed reflects editorOpen, and Fallback presets heading follows primary in DOM order.
+    const primaryInfoBtn = within(primaryRow).getAllByRole("button")[0];
+    expect(primaryInfoBtn).toHaveAttribute("aria-pressed", "false");
+    const fallbackHeading = screen.getByRole("heading", { name: "Fallback presets" });
+    expect(primaryRow.compareDocumentPosition(fallbackHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Open editor -> aria-pressed becomes true.
+    fireEvent.click(primaryInfoBtn);
+    expect(primaryInfoBtn).toHaveAttribute("aria-pressed", "true");
+
+    // NAN-861: Clearing or reserving preset name shows inline alert and never sends new_name: "".
+    const nameInput = screen.getByRole("textbox", { name: "Preset name" });
+    fireEvent.change(nameInput, { target: { value: "" } });
+    expect(nameInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a preset name.");
+    fireEvent.change(nameInput, { target: { value: "default" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(/default/i);
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    // Discard changes escapes invalid state without trapping the dialog open.
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    // NAN-861: Switching provider clears model -> shows inline model alert + Discard escape hatch.
+    await togglePresetEditor("primary");
+    const providerPicker = await screen.findByRole("combobox", { name: /OpenAI/ });
+    fireEvent.keyDown(providerPicker, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Anthropic" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Select or enter a model.");
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    // NAN-861: Out-of-range Temperature & invalid Context window render role="alert" + Discard escape hatch.
+    await togglePresetEditor("primary");
+    fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));
+    const tempInput = screen.getByLabelText("Temperature");
+    expect(screen.getByText("Allowed range: 0 to 2.")).toBeVisible();
+    fireEvent.change(tempInput, { target: { value: "5" } });
+    expect(tempInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a temperature between 0 and 2.");
+    fireEvent.change(screen.getByLabelText("Context window"), { target: { value: "bogus" } });
+    expect(screen.getAllByRole("alert").some((el) => /token count/i.test(el.textContent ?? ""))).toBe(true);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Advanced options" })).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Advanced options" })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+  });
+
+  it("retains keyboard focus and announces position on preset reorder, and explains disabled parameter buttons while dirty", async () => {
+    const { payload } = settingsPayloadWithBackup();
+    payload.providers = payload.providers.map((provider) =>
+      provider.name === "anthropic" ? { ...provider, advanced_fields: ["extra_headers"] } : provider,
+    );
+    requestMutationMock.mockResolvedValueOnce({ ...payload, model_call_order: ["backup", "primary"] });
+    renderSettingsView({ initialSection: "models", initialSettings: payload });
+
+    const handle = within(screen.getByTestId("model-call-order-row-backup"))
+      .getByRole("button", { name: /Reorder backup/ });
+    handle.focus();
+    expect(handle).toHaveFocus();
+    fireEvent.keyDown(handle, { key: "ArrowUp" });
+
+    await waitFor(() => expect(within(screen.getByTestId("model-call-order-row-backup")).getByText("Primary")).toBeInTheDocument());
+    await waitFor(() => {
+      const movedHandle = within(screen.getByTestId("model-call-order-row-backup"))
+        .getByRole("button", { name: /Reorder backup/ });
+      expect(movedHandle).toHaveFocus();
+    });
+    expect(screen.getByText("Moved backup to position 1 of 2.")).toBeInTheDocument();
+
+    // Dirty preset disables ProviderParameterFields buttons with explicit disabled reason.
+    await togglePresetEditor("backup");
+    fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "backup-renamed" } });
+    fireEvent.click(screen.getByRole("button", { name: /Advanced options/ }));
+    const headersBtn = screen.getByRole("button", { name: /Headers/ });
+    expect(headersBtn).toBeDisabled();
+    expect(headersBtn).toHaveClass("disabled:opacity-50");
+    expect(screen.getByText("Save pending preset changes before editing request parameters.")).toBeVisible();
   });
 });

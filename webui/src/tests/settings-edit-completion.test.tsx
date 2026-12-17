@@ -369,4 +369,17 @@ describe("model editor completion boundaries", () => {
     ));
     await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
   });
+
+  it("closes ReasoningEffortPicker on Tab out and labels its listbox", () => {
+    render(<Dialog open><DialogContent aria-describedby={undefined}><DialogTitle>Model</DialogTitle>
+      <ReasoningEffortPicker token="test" provider={undefined} model="test" value="" onChange={() => {}} />
+      <input aria-label="Next field" />
+    </DialogContent></Dialog>);
+    const effort = screen.getByRole("combobox", { name: "Reasoning effort" });
+    effort.focus();
+    fireEvent.click(effort);
+    expect(screen.getByRole("listbox", { name: "Reasoning effort" })).toBeVisible();
+    fireEvent.keyDown(effort, { key: "Tab" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
 });
