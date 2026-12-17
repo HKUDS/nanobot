@@ -430,7 +430,8 @@
     "configure": "설정",
     "exit": {
       "unsavedTitle": "저장되지 않은 변경 사항",
-      "unsavedDescription": "설정을 닫기 전에 저장되지 않은 변경 사항을 저장하거나 취소하세요."
+      "unsavedDescription": "설정을 닫기 전에 저장되지 않은 변경 사항을 저장하거나 취소하세요.",
+      "incompleteDescription": "일부 설정이 비어 있거나 올바르지 않아 저장할 수 없습니다. 변경 사항을 취소하고 계속하거나, 남아 수정하세요."
     },
     "network": {
       "useProxy": "프록시 사용",
@@ -849,7 +850,10 @@
       "streamPhraseHelp": "각 구절이 완성될 때마다 함께 표시합니다. 코드는 계속 글자 단위로 표시합니다.",
       "streamPreviewPrompt": "등대에 관한 짧은 이야기의 첫 문단을 써 줘.",
       "streamPlay": "미리보기 재생",
-      "streamPause": "미리보기 일시정지"
+      "streamPause": "미리보기 일시정지",
+      "backgroundSampleTitle": "대화 텍스트 예시",
+      "backgroundSampleBody": "배경 위에서 메시지가 잘 읽히는지 확인하세요.",
+      "backgroundLowFadeWarning": "배경 흐리기가 낮으면 텍스트가 읽기 어려워질 수 있습니다."
     },
     "readingTextSize": {
       "small": "읽기 글자 크기: 작게",
@@ -1066,7 +1070,22 @@
       },
       "mostUsedBadge": "최다 사용",
       "showMoreModels": "모델 {{count}}개 더 보기",
-      "showFewerModels": "접기"
+      "showFewerModels": "접기",
+      "detailsUnavailable": "상세 사용량 내역을 불러오지 못했습니다.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} 토큰",
+      "total30dAria": "최근 30일간 {{tokens}} 토큰",
+      "tokensCount": "{{tokens}} 토큰",
+      "cachedTokensCount": "캐시된 {{tokens}} 토큰",
+      "peakDayTokensCount": "일일 최고 {{tokens}} 토큰",
+      "throughputValue": "{{value}} 토큰/초",
+      "ttftValue": "첫 토큰 {{seconds}}초",
+      "throughputUnit": "토큰/초",
+      "secondsUnit": "초",
+      "ttftShort": "첫 토큰",
+      "tokensUnit": "토큰",
+      "ttftSpoken": "첫 토큰까지 {{seconds}}초",
+      "cacheHitSpoken": "캐시 적중 {{percent}}",
+      "modelDayLabel": "{{date}}: {{tokens}} 토큰"
     },
     "providers": {
       "manageProviders": "제공업체 관리",
@@ -1774,6 +1793,9 @@
       "configureProvider": "제공업체 설정",
       "languageAuto": "자동",
       "invalidLanguage": "영문자 2~3자 (예: ko)"
+    },
+    "validation": {
+      "numberRange": "{{min}}에서 {{max}} 사이의 숫자를 입력하세요."
     }
   },
   "chat": {

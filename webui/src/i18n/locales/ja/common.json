@@ -430,7 +430,8 @@
     "configure": "設定",
     "exit": {
       "unsavedTitle": "未保存の変更があります",
-      "unsavedDescription": "設定を閉じる前に、未保存の変更を保存するか破棄してください。"
+      "unsavedDescription": "設定を閉じる前に、未保存の変更を保存するか破棄してください。",
+      "incompleteDescription": "未入力または無効な設定があるため保存できませんでした。変更を破棄して続行するか、このまま残って修正してください。"
     },
     "network": {
       "useProxy": "プロキシを使う",
@@ -849,7 +850,10 @@
       "streamPhraseHelp": "句読点までのまとまりが揃ってから表示します。コードは文字単位のまま表示します。",
       "streamPreviewPrompt": "灯台についての短い物語の書き出しを書いてください。",
       "streamPlay": "プレビューを再生",
-      "streamPause": "プレビューを一時停止"
+      "streamPause": "プレビューを一時停止",
+      "backgroundSampleTitle": "会話テキストのサンプル",
+      "backgroundSampleBody": "背景の上でもメッセージが読みやすいか確認してください。",
+      "backgroundLowFadeWarning": "背景の薄め方が弱いと、文字が読みにくくなることがあります。"
     },
     "readingTextSize": {
       "small": "本文の文字サイズ：小",
@@ -1066,7 +1070,22 @@
       },
       "mostUsedBadge": "最多利用",
       "showMoreModels": "他 {{count}} 件のモデルを表示",
-      "showFewerModels": "折りたたむ"
+      "showFewerModels": "折りたたむ",
+      "detailsUnavailable": "使用量の詳細を読み込めませんでした。",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} トークン",
+      "total30dAria": "過去30日間で {{tokens}} トークン",
+      "tokensCount": "{{tokens}} トークン",
+      "cachedTokensCount": "キャッシュ済み {{tokens}} トークン",
+      "peakDayTokensCount": "日別ピーク {{tokens}} トークン",
+      "throughputValue": "{{value}} トークン/秒",
+      "ttftValue": "初回応答 {{seconds}}秒",
+      "throughputUnit": "トークン/秒",
+      "secondsUnit": "秒",
+      "ttftShort": "初回応答",
+      "tokensUnit": "トークン",
+      "ttftSpoken": "初回トークンまで {{seconds}}秒",
+      "cacheHitSpoken": "キャッシュヒット {{percent}}",
+      "modelDayLabel": "{{date}}: {{tokens}} トークン"
     },
     "providers": {
       "manageProviders": "プロバイダーを管理",
@@ -1774,6 +1793,9 @@
       "configureProvider": "プロバイダーを設定",
       "languageAuto": "自動",
       "invalidLanguage": "英字2～3文字（例：ja）"
+    },
+    "validation": {
+      "numberRange": "{{min}} から {{max}} の間の数値を入力してください。"
     }
   },
   "chat": {

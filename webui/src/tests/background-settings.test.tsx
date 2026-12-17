@@ -138,3 +138,26 @@ it("returns keyboard focus to the background setting after Escape", async () => 
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
+
+it("renders sample readability text, warns on low background fade, and surfaces load errors via retry toast", () => {
+  background.loadError = true;
+  background.ready = false;
+  const { rerender } = render(<BackgroundSettings />);
+  const trigger = screen.getByRole("button", { name: "Background: Retry" });
+  expect(trigger).toBeEnabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not load settings");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(background.retry).toHaveBeenCalledOnce();
+
+  background.loadError = false;
+  background.ready = true;
+  rerender(<BackgroundSettings />);
+  fireEvent.click(screen.getByRole("button", { name: "Background" }));
+  expect(screen.getByText("Sample conversation text")).toBeTruthy();
+  const fadeSlider = screen.getByRole("slider", { name: "Background fade" });
+  expect(fadeSlider.getAttribute("aria-describedby")).toBeNull();
+  fireEvent.change(fadeSlider, { target: { value: "0" } });
+  const warning = screen.getByRole("status");
+  expect(warning.textContent).toContain("harder to read");
+  expect(fadeSlider.getAttribute("aria-describedby")).toBe(warning.id);
+});

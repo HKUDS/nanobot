@@ -168,4 +168,24 @@ describe("Token usage loading", () => {
     await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(screen.getByRole("status")).toHaveTextContent("No token usage in the last 30 days.");
   });
+
+  it("surfaces a retry toast when details fetch fails even if cached overview data exists", async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return { ok: false, status: 503, json: async () => ({}) } as Response;
+      return json(models);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<TokenUsagePage timeZone="UTC" initialUsage={overview} />);
+    await settle();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load detailed usage breakdown.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

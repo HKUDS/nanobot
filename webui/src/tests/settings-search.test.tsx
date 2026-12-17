@@ -42,12 +42,14 @@ describe("Settings sidebar search", () => {
     });
 
     const trigger = screen.getByRole("button", { name: "Search settings" });
-    expect(screen.queryByRole("textbox", { name: "Search settings" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Search settings" })).not.toBeInTheDocument();
     expect(screen.queryByRole("listbox", { name: "Search settings" })).not.toBeInTheDocument();
 
     await user.click(trigger);
-    const input = screen.getByRole("textbox", { name: "Search settings" });
+    const input = screen.getByRole("combobox", { name: "Search settings" });
     expect(input).toHaveFocus();
+    expect(input).toHaveAttribute("aria-autocomplete", "list");
+    expect(input).toHaveAttribute("aria-expanded", "false");
     // Empty query shows no popup.
     expect(screen.queryByRole("listbox", { name: "Search settings" })).not.toBeInTheDocument();
 
@@ -59,7 +61,7 @@ describe("Settings sidebar search", () => {
 
     // Escape collapses back to the magnifying glass button and restores focus.
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("textbox", { name: "Search settings" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Search settings" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Search settings" })).toHaveFocus());
   });
 
@@ -73,13 +75,13 @@ describe("Settings sidebar search", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Search settings" }));
-    const input = screen.getByRole("textbox", { name: "Search settings" });
+    const input = screen.getByRole("combobox", { name: "Search settings" });
     await user.type(input, "network.proxy");
 
     const list = await screen.findByRole("listbox", { name: "Search settings" });
     await user.click(within(list).getByRole("option", { name: /proxy/i }));
 
-    expect(screen.queryByRole("textbox", { name: "Search settings" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Search settings" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Search settings" })).toBeVisible();
 
     const proxyInput = await screen.findByRole("textbox", { name: /proxy/i });
@@ -96,7 +98,7 @@ describe("Settings sidebar search", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Search settings" }));
-    const input = screen.getByRole("textbox", { name: "Search settings" });
+    const input = screen.getByRole("combobox", { name: "Search settings" });
     await user.type(input, "Jina reader");
 
     const list = await screen.findByRole("listbox", { name: "Search settings" });
@@ -115,7 +117,7 @@ describe("Settings sidebar search", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Search settings" }));
-    const input = await screen.findByRole("textbox", { name: "Search settings" });
+    const input = await screen.findByRole("combobox", { name: "Search settings" });
     await user.type(input, "a");
 
     const listbox = await screen.findByRole("listbox", { name: "Search settings" });
@@ -151,7 +153,7 @@ describe("Settings sidebar search", () => {
       });
 
       await user.click(screen.getByRole("button", { name: "搜索设置" }));
-      const input = await screen.findByRole("textbox", { name: "搜索设置" });
+      const input = await screen.findByRole("combobox", { name: "搜索设置" });
 
       await user.type(input, "隔离命令");
       const list = await screen.findByRole("listbox", { name: "搜索设置" });
@@ -171,6 +173,45 @@ describe("Settings sidebar search", () => {
       await act(async () => {
         await setAppLanguage("en");
       });
+    }
+  });
+
+  it("wires combobox ARIA active descendant and scrolls active results on ArrowDown and ArrowUp", async () => {
+    await setAppLanguage("en");
+    const user = userEvent.setup();
+    const scrollIntoView = vi.fn();
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderSettingsView({
+        initialSection: "overview",
+        showSidebar: true,
+        initialSettings: payloadWithRuntimeConfig(),
+      });
+
+      await user.click(screen.getByRole("button", { name: "Search settings" }));
+      const input = screen.getByRole("combobox", { name: "Search settings" });
+      await user.type(input, "a");
+
+      const list = await screen.findByRole("listbox", { name: "Search settings" });
+      const options = within(list).getAllByRole("option");
+      expect(options.length).toBeGreaterThan(1);
+      expect(input).toHaveAttribute("aria-expanded", "true");
+      expect(input).toHaveAttribute("aria-controls", list.id);
+      expect(input).toHaveAttribute("aria-activedescendant", options[0].id);
+      expect(options[0].parentElement).toHaveAttribute("role", "none");
+
+      scrollIntoView.mockClear();
+      await user.keyboard("{ArrowDown}");
+      expect(input).toHaveAttribute("aria-activedescendant", options[1].id);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+
+      scrollIntoView.mockClear();
+      await user.keyboard("{ArrowUp}");
+      expect(input).toHaveAttribute("aria-activedescendant", options[0].id);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    } finally {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
     }
   });
 });

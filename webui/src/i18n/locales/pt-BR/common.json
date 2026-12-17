@@ -430,7 +430,8 @@
     "configure": "Configurar",
     "exit": {
       "unsavedTitle": "Alterações não salvas",
-      "unsavedDescription": "Salve ou descarte as configurações não salvas antes de sair."
+      "unsavedDescription": "Salve ou descarte as configurações não salvas antes de sair.",
+      "incompleteDescription": "Algumas configurações estão incompletas ou inválidas e não puderam ser salvas. Descarte essas alterações para continuar ou fique para corrigi-las."
     },
     "network": {
       "useProxy": "Usar proxy",
@@ -909,7 +910,10 @@
       "streamPhraseHelp": "Revela cada frase completa de uma vez. Código continua aparecendo caractere por caractere.",
       "streamPreviewPrompt": "Escreva a abertura de um conto sobre um farol.",
       "streamPlay": "Reproduzir prévia",
-      "streamPause": "Pausar prévia"
+      "streamPause": "Pausar prévia",
+      "backgroundSampleTitle": "Texto de exemplo da conversa",
+      "backgroundSampleBody": "Verifique se as mensagens continuam fáceis de ler sobre o fundo.",
+      "backgroundLowFadeWarning": "Suavização baixa do fundo pode dificultar a leitura do texto."
     },
     "readingTextSize": {
       "small": "Texto de leitura pequeno",
@@ -1260,7 +1264,22 @@
       },
       "mostUsedBadge": "Mais usado",
       "showMoreModels": "Mostrar mais {{count}} modelos",
-      "showFewerModels": "Mostrar menos"
+      "showFewerModels": "Mostrar menos",
+      "detailsUnavailable": "Não foi possível carregar o detalhamento de uso.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} tokens",
+      "total30dAria": "{{tokens}} tokens nos últimos 30 dias",
+      "tokensCount": "{{tokens}} tokens",
+      "cachedTokensCount": "{{tokens}} tokens em cache",
+      "peakDayTokensCount": "{{tokens}} tokens no pico diário",
+      "throughputValue": "{{value}} tok/s",
+      "ttftValue": "TTFT {{seconds}} s",
+      "throughputUnit": "tok/s",
+      "secondsUnit": "s",
+      "ttftShort": "TTFT",
+      "tokensUnit": "tokens",
+      "ttftSpoken": "{{seconds}} s até o primeiro token",
+      "cacheHitSpoken": "{{percent}} de acerto de cache",
+      "modelDayLabel": "{{date}}: {{tokens}} tokens"
     },
     "providers": {
       "manageProviders": "Gerenciar provedores",
@@ -1774,6 +1793,9 @@
       "configureProvider": "Configurar provedor",
       "languageAuto": "Automático",
       "invalidLanguage": "Use 2 ou 3 letras, como pt"
+    },
+    "validation": {
+      "numberRange": "Digite um número entre {{min}} e {{max}}."
     }
   },
   "chat": {

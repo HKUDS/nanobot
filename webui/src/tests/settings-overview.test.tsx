@@ -435,4 +435,50 @@ describe("Settings overview and appearance", () => {
       expect(studioMock.mock.calls.some(([input]) => String(input) === "/api/settings/usage?details=true")).toBe(true);
     });
   });
+
+  it("keeps Notifications editable on gateway load failure, supports Retry recovery, keeps inset focus rings, and renders inline reading size alerts", async () => {
+    let attempts = 0;
+    const loadedPayload = settingsPayload();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") {
+        attempts += 1;
+        if (attempts === 1) throw new Error("Gateway unavailable");
+        return jsonResponse(loadedPayload);
+      }
+      return jsonResponse({});
+    }));
+
+    renderSettingsView({ initialSection: "notifications", initialSettings: null, showSidebar: true });
+    const sound = screen.getByRole("switch", { name: "Completion sound" });
+    expect(sound).toBeEnabled();
+    fireEvent.click(sound);
+    expect(readLocalPreferences().notificationSound).toBe(true);
+    expect(screen.queryByText("Gateway unavailable")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Models" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Gateway unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(attempts).toBe(2));
+    await waitFor(() => expect(screen.queryByText("Gateway unavailable")).not.toBeInTheDocument());
+
+    resetOverviewView();
+    renderSettingsView({ initialSection: "overview", initialSettings: settingsPayload(), showSidebar: true });
+    const overviewRow = screen.getByRole("button", { name: /Web search/i });
+    expect(overviewRow.className).toContain("focus-visible:ring-inset");
+    fireEvent.click(screen.getByRole("button", { name: "About" }));
+    const aboutLink = screen.getByRole("link", { name: "Report an issue" });
+    expect(aboutLink.className).toContain("focus-visible:ring-inset");
+
+    resetOverviewView();
+    writeLocalPreferences({ ...DEFAULT_LOCAL_PREFS, readingTextSize: "custom", customReadingTextSize: 21 });
+    renderSettingsView({ initialSection: "appearance", initialSettings: settingsPayload() });
+    const sizeInput = screen.getByRole("spinbutton", { name: "Custom text size" });
+    fireEvent.focus(sizeInput);
+    fireEvent.change(sizeInput, { target: { value: "40" } });
+    fireEvent.blur(sizeInput);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Your text remains at 21 px.");
+    expect(sizeInput.getAttribute("aria-describedby")).toContain(alert.id);
+  });
 });

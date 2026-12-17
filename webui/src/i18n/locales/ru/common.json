@@ -430,7 +430,8 @@
     "configure": "Настроить",
     "exit": {
       "unsavedTitle": "Несохранённые изменения",
-      "unsavedDescription": "Сохраните или отмените несохранённые изменения в настройках, прежде чем выйти."
+      "unsavedDescription": "Сохраните или отмените несохранённые изменения в настройках, прежде чем выйти.",
+      "incompleteDescription": "Некоторые настройки заполнены не полностью или содержат ошибки и не были сохранены. Отмените изменения, чтобы продолжить, или останьтесь, чтобы исправить их."
     },
     "network": {
       "useProxy": "Использовать прокси",
@@ -909,7 +910,10 @@
       "streamPhraseHelp": "Показывает каждую фразу целиком после получения. Код по-прежнему выводится по символам.",
       "streamPreviewPrompt": "Напиши начало короткого рассказа о маяке.",
       "streamPlay": "Воспроизвести предпросмотр",
-      "streamPause": "Приостановить предпросмотр"
+      "streamPause": "Приостановить предпросмотр",
+      "backgroundSampleTitle": "Пример текста переписки",
+      "backgroundSampleBody": "Проверьте, что сообщения остаются легко читаемыми на выбранном фоне.",
+      "backgroundLowFadeWarning": "Слабое затемнение фона может ухудшить читаемость текста."
     },
     "readingTextSize": {
       "small": "Мелкий текст для чтения",
@@ -1260,7 +1264,22 @@
       },
       "mostUsedBadge": "Наиболее используемые",
       "showMoreModels": "Показать больше моделей (+{{count}})",
-      "showFewerModels": "Показать меньше"
+      "showFewerModels": "Показать меньше",
+      "detailsUnavailable": "Не удалось загрузить подробную статистику расхода.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} токенов",
+      "total30dAria": "{{tokens}} токенов за последние 30 дней",
+      "tokensCount": "{{tokens}} токенов",
+      "cachedTokensCount": "{{tokens}} кэшированных токенов",
+      "peakDayTokensCount": "{{tokens}} токенов в пиковый день",
+      "throughputValue": "{{value}} ток/с",
+      "ttftValue": "TTFT {{seconds}} с",
+      "throughputUnit": "ток/с",
+      "secondsUnit": "с",
+      "ttftShort": "TTFT",
+      "tokensUnit": "токенов",
+      "ttftSpoken": "{{seconds}} с до первого токена",
+      "cacheHitSpoken": "{{percent}} попаданий в кэш",
+      "modelDayLabel": "{{date}}: {{tokens}} токенов"
     },
     "providers": {
       "manageProviders": "Управление провайдерами",
@@ -1774,6 +1793,9 @@
       "configureProvider": "Настроить провайдера",
       "languageAuto": "Автоматически",
       "invalidLanguage": "2–3 латинские буквы, например ru"
+    },
+    "validation": {
+      "numberRange": "Введите число от {{min}} до {{max}}."
     }
   },
   "chat": {

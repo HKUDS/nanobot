@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { imageGenerationFormFromPayload } from "@/components/settings/capabilities/ImageGenerationSettings";
+import { imageGenerationFormFromPayload, imageGenerationNumbersValid } from "@/components/settings/capabilities/ImageGenerationSettings";
 import { networkSafetyFormFromPayload } from "@/components/settings/capabilities/SecuritySettings";
-import { transcriptionFormFromPayload } from "@/components/settings/capabilities/TranscriptionSettings";
+import { transcriptionFormFromPayload, transcriptionNumbersValid } from "@/components/settings/capabilities/TranscriptionSettings";
 import { useCapabilitySettingsActions } from "@/components/settings/capabilities/useCapabilitySettingsActions";
 import { useCapabilitySettingsState } from "@/components/settings/capabilities/useCapabilitySettingsState";
-import { webSearchDraftState, webSearchFormFromPayload } from "@/components/settings/capabilities/WebSettings";
-import type {
-  ApplySettingsPayload,
-  SettingsSectionKey,
+import { webSearchDraftState, webSearchFormFromPayload, webSearchNumbersValid } from "@/components/settings/capabilities/WebSettings";
+import {
+  isCapabilitySection,
+  type ApplySettingsPayload,
+  type SettingsSectionKey,
 } from "@/components/settings/contracts";
 import { agentDraftFromPayload } from "@/components/settings/models/ModelsSettings";
 import { modelAPISelection } from "@/components/settings/models/modelAPI";
@@ -21,6 +22,7 @@ import {
 } from "@/components/settings/models/useModelSettingsEffects";
 import { useModelSettingsState } from "@/components/settings/models/useModelSettingsState";
 import { normalizeContextWindowTokens } from "@/components/settings/shared/ModelControls";
+import { RUNTIME_CONFIG_GROUPS } from "@/components/settings/system/runtime-config-fields";
 import { useRuntimeConfigSettings } from "@/components/settings/system/RuntimeConfigSettings";
 import { createSystemSettingsActions } from "@/components/settings/system/createSystemSettingsActions";
 import { useSystemSettingsEffects } from "@/components/settings/system/useSystemSettingsEffects";
@@ -83,6 +85,8 @@ export function useSettingsController({
   const [loading, setLoading] = useState(() => initialSettings === null);
   const [hostEngineApplying, setHostEngineApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [activeSection, setActiveSection] = useState<SettingsSectionKey>(initialSection);
   const latestSettings = useRef(initialSettings);
   const earlyCatalogRestart = useRef<RestartState | null>(null);
@@ -100,9 +104,10 @@ export function useSettingsController({
   } = modelState;
   const capabilityState = useCapabilitySettingsState(initialSettings);
   const {
-    imageGenerationForm, networkSafetyForm,
+    imageGenerationForm, networkSafetyForm, setCapabilityErrors,
     setImageGenerationForm, setNetworkSafetyForm, setTranscriptionForm, setWebSearchForm,
-    transcriptionForm, webSearchForm,
+    setWebSearchKeyEditing, setWebSearchKeyVisible,
+    transcriptionForm, webSearchForm, webSearchKeyEditing,
   } = capabilityState;
   const draftsRef = useRef({ form, imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm });
   draftsRef.current = { form, imageGenerationForm, networkSafetyForm, transcriptionForm, webSearchForm };
@@ -113,12 +118,21 @@ export function useSettingsController({
     setActiveSection(initialSection);
   }, [initialSection]);
 
+  const clearError = useCallback(() => setError(null), []);
+  const retryLoadSettings = useCallback(() => {
+    setLoadError(null);
+    setLoading(true);
+    setLoadAttempt((attempt) => attempt + 1);
+  }, []);
+
   const selectSection = useCallback(
     (section: SettingsSectionKey) => {
       setActiveSection(section);
+      setError(null);
+      setCapabilityErrors({});
       onSectionChange?.(section);
     },
-    [onSectionChange],
+    [onSectionChange, setCapabilityErrors],
   );
   const applyPayload: ApplySettingsPayload = useCallback(
     (
@@ -219,6 +233,7 @@ export function useSettingsController({
         current.networkSafetyForm !== requestDrafts.networkSafetyForm ||
         current.transcriptionForm !== requestDrafts.transcriptionForm || current.webSearchForm !== requestDrafts.webSearchForm,
     });
+    setLoadError(null);
     setError(null);
   }, [applyPayload]);
 
@@ -236,7 +251,7 @@ export function useSettingsController({
         }
       })
       .catch((err) => {
-        if (!cancelled && showLoading) setError((err as Error).message);
+        if (!cancelled && showLoading) setLoadError((err as Error).message);
       })
       .finally(() => {
         if (!cancelled) {
@@ -246,7 +261,7 @@ export function useSettingsController({
     return () => {
       cancelled = true;
     };
-  }, [applyRefreshedSettings, client, getToken]);
+  }, [applyRefreshedSettings, client, getToken, loadAttempt]);
 
   const { refreshAutomations } = useSystemSettingsEffects({
     state: systemState,
@@ -368,14 +383,82 @@ export function useSettingsController({
     !modelState.modelPresetCreating && !!form.model.trim(), modelActions.modelEditIdentity);
   const safetyEdits = useEditCompletion(networkSafetyForm, networkSafetyDirty, capabilityActions.saveNetworkSafetySettings);
   const imageEdits = useEditCompletion(imageGenerationForm, imageGenerationDirty, capabilityActions.saveImageGenerationSettings,
-    !imageGenerationForm.enabled || Boolean(settings?.image_generation.providers.find(
+    (!imageGenerationForm.enabled || Boolean(settings?.image_generation.providers.find(
       (provider) => provider.name === imageGenerationForm.provider,
-    )?.configured));
-  const transcriptionEdits = useEditCompletion(transcriptionForm, transcriptionDirty, capabilityActions.saveTranscriptionSettings);
-  const webDraft = settings ? webSearchDraftState(settings, webSearchForm) : null;
-  const webEdits = useEditCompletion(webSearchForm, webDraft?.dirty ?? false, capabilityActions.saveWebSearch,
-    !webDraft?.missingCredential && (webSearchForm.provider !== "olostep" ||
+    )?.configured)) && imageGenerationNumbersValid(imageGenerationForm));
+  const transcriptionEdits = useEditCompletion(transcriptionForm, transcriptionDirty, capabilityActions.saveTranscriptionSettings,
+    transcriptionNumbersValid(transcriptionForm));
+  const webDraft = settings ? webSearchDraftState(settings, webSearchForm, webSearchKeyEditing) : null;
+  const webEdits = useEditCompletion([webSearchForm, webSearchKeyEditing], webDraft?.dirty ?? false, capabilityActions.saveWebSearch,
+    !webDraft?.missingCredential && (!settings || webSearchNumbersValid(settings, webSearchForm)) &&
+    (webSearchForm.provider !== "olostep" ||
       featureCatalog.some((feature) => feature.name === "olostep" && feature.installed)));
+
+  const { setModelPresetNameError } = modelState;
+  const discardAutoDrafts = useCallback((section?: SettingsSectionKey) => {
+    const current = latestSettings.current;
+    const normalized = section && isCapabilitySection(section) ? "capabilities" : section;
+    const discardRuntimeSection = (target: "runtime" | "advanced" | "capabilities") => {
+      for (const group of RUNTIME_CONFIG_GROUPS) {
+        const groupSection = group.page === "runtime" ? "runtime"
+          : group.page === "advanced" ? "advanced" : "capabilities";
+        if (groupSection === target) runtimeConfigState.discard(group.id);
+      }
+      if (target === "runtime") runtimeConfigState.discard("observability");
+    };
+    if (!normalized || normalized === "models") {
+      modelEdits.reset();
+      if (current) {
+        setForm(agentDraftFromPayload(current, modelPresetEditingName));
+        setModelPresetCreating(false);
+      }
+      setModelPresetNameError(null);
+      setError(null);
+    }
+    if (!normalized || normalized === "capabilities") {
+      imageEdits.reset();
+      transcriptionEdits.reset();
+      webEdits.reset();
+      if (current) {
+        setImageGenerationForm(imageGenerationFormFromPayload(current));
+        setTranscriptionForm(transcriptionFormFromPayload(current));
+        setWebSearchForm(webSearchFormFromPayload(current));
+      }
+      setWebSearchKeyEditing(false);
+      setWebSearchKeyVisible(false);
+      setCapabilityErrors((prev) => ({ safety: prev.safety }));
+      discardRuntimeSection("capabilities");
+    }
+    if (!normalized || normalized === "advanced") {
+      safetyEdits.reset();
+      if (current) {
+        setNetworkSafetyForm(networkSafetyFormFromPayload(current));
+      }
+      setCapabilityErrors((prev) => ({ ...prev, safety: undefined }));
+      discardRuntimeSection("advanced");
+    }
+    if (!normalized || normalized === "runtime") {
+      discardRuntimeSection("runtime");
+    }
+  }, [
+    imageEdits,
+    modelEdits,
+    modelPresetEditingName,
+    runtimeConfigState,
+    safetyEdits,
+    setCapabilityErrors,
+    setForm,
+    setImageGenerationForm,
+    setModelPresetCreating,
+    setModelPresetNameError,
+    setNetworkSafetyForm,
+    setTranscriptionForm,
+    setWebSearchForm,
+    setWebSearchKeyEditing,
+    setWebSearchKeyVisible,
+    transcriptionEdits,
+    webEdits,
+  ]);
 
   return {
     modelState,
@@ -391,17 +474,21 @@ export function useSettingsController({
     systemActions,
     activeSection,
     runtimeConfigState,
+    clearError,
     closeProviderOAuthFlow,
+    discardAutoDrafts,
     error,
     featureCatalog,
     hostEngineApplying,
     imageGenerationDirty,
+    loadError,
     loading,
     localPrefs,
     modelDirty,
     networkSafetyDirty,
     remoteBrowserAccess,
     restartViaSettingsSurface,
+    retryLoadSettings,
     selectSection,
     setLocalPrefs,
     settings,

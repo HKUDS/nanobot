@@ -430,7 +430,8 @@
     "configure": "הגדרה",
     "exit": {
       "unsavedTitle": "שינויים שלא נשמרו",
-      "unsavedDescription": "יש לשמור או לבטל את השינויים שלא נשמרו לפני היציאה."
+      "unsavedDescription": "יש לשמור או לבטל את השינויים שלא נשמרו לפני היציאה.",
+      "incompleteDescription": "חלק מההגדרות חלקיות או לא תקינות ולא ניתן היה לשמור אותן. ניתן לבטל שינויים אלה כדי להמשיך, או להישאר כדי לתקן אותם."
     },
     "network": {
       "useProxy": "שימוש בשרת פרוקסי",
@@ -909,7 +910,10 @@
       "streamPhraseHelp": "חושף כל ביטוי שלם בבת אחת עם השלמתו. קוד עדיין מוצג תו אחר תו.",
       "streamPreviewPrompt": "כתוב פתיחה לסיפור קצר על מגדלור.",
       "streamPlay": "נגן תצוגה מקדימה",
-      "streamPause": "השהה תצוגה מקדימה"
+      "streamPause": "השהה תצוגה מקדימה",
+      "backgroundSampleTitle": "טקסט שיחה לדוגמה",
+      "backgroundSampleBody": "בדקו שההודעות נשארות קלות לקריאה מעל הרקע.",
+      "backgroundLowFadeWarning": "עמעום רקע נמוך עלול להקשות על קריאת הטקסט."
     },
     "readingTextSize": {
       "small": "קטן",
@@ -1260,7 +1264,22 @@
       },
       "mostUsedBadge": "בשימוש הנפוץ ביותר",
       "showMoreModels": "הצג עוד {{count}} מודלים",
-      "showFewerModels": "הצג פחות"
+      "showFewerModels": "הצג פחות",
+      "detailsUnavailable": "לא ניתן היה לטעון את פירוט השימוש.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} אסימונים",
+      "total30dAria": "{{tokens}} אסימונים ב-30 הימים האחרונים",
+      "tokensCount": "{{tokens}} אסימונים",
+      "cachedTokensCount": "{{tokens}} אסימונים מהמטמון",
+      "peakDayTokensCount": "{{tokens}} אסימונים ביום השיא",
+      "throughputValue": "{{value}} אסימונים/שנ׳",
+      "ttftValue": "זמן לראשון {{seconds}} שנ׳",
+      "throughputUnit": "אסימונים/שנ׳",
+      "secondsUnit": "שנ׳",
+      "ttftShort": "זמן לראשון",
+      "tokensUnit": "אסימונים",
+      "ttftSpoken": "{{seconds}} שניות לאסימון ראשון",
+      "cacheHitSpoken": "{{percent}} פגיעה במטמון",
+      "modelDayLabel": "{{date}}: {{tokens}} אסימונים"
     },
     "providers": {
       "manageProviders": "ניהול ספקים",
@@ -1774,6 +1793,9 @@
       "configureProvider": "הגדרת ספק",
       "languageAuto": "אוטומטי",
       "invalidLanguage": "2–3 אותיות לטיניות, למשל he"
+    },
+    "validation": {
+      "numberRange": "יש להזין מספר בין {{min}} ל-{{max}}."
     }
   },
   "chat": {

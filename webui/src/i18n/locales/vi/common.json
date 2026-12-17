@@ -430,7 +430,8 @@
     "configure": "Cấu hình",
     "exit": {
       "unsavedTitle": "Có thay đổi chưa lưu",
-      "unsavedDescription": "Hãy lưu hoặc hủy các thay đổi chưa lưu trước khi rời đi."
+      "unsavedDescription": "Hãy lưu hoặc hủy các thay đổi chưa lưu trước khi rời đi.",
+      "incompleteDescription": "Một số cài đặt chưa đầy đủ hoặc không hợp lệ nên chưa thể lưu. Hãy hủy các thay đổi đó để tiếp tục, hoặc ở lại để sửa."
     },
     "network": {
       "useProxy": "Dùng proxy",
@@ -849,7 +850,10 @@
       "streamPhraseHelp": "Hiển thị trọn từng cụm câu khi đã đủ. Mã nguồn vẫn hiện mượt theo từng ký tự.",
       "streamPreviewPrompt": "Viết đoạn mở đầu một truyện ngắn về ngọn hải đăng.",
       "streamPlay": "Phát xem trước",
-      "streamPause": "Tạm dừng xem trước"
+      "streamPause": "Tạm dừng xem trước",
+      "backgroundSampleTitle": "Văn bản hội thoại mẫu",
+      "backgroundSampleBody": "Kiểm tra xem tin nhắn có dễ đọc trên hình nền hay không.",
+      "backgroundLowFadeWarning": "Độ làm nhạt nền thấp có thể khiến chữ khó đọc hơn."
     },
     "readingTextSize": {
       "small": "Cỡ chữ đọc nhỏ",
@@ -1066,7 +1070,22 @@
       },
       "mostUsedBadge": "Dùng nhiều nhất",
       "showMoreModels": "Hiển thị thêm {{count}} mô hình",
-      "showFewerModels": "Thu gọn"
+      "showFewerModels": "Thu gọn",
+      "detailsUnavailable": "Không thể tải chi tiết mức sử dụng.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} token",
+      "total30dAria": "{{tokens}} token trong 30 ngày qua",
+      "tokensCount": "{{tokens}} token",
+      "cachedTokensCount": "{{tokens}} token từ bộ nhớ đệm",
+      "peakDayTokensCount": "{{tokens}} token vào ngày cao điểm",
+      "throughputValue": "{{value}} token/giây",
+      "ttftValue": "TTFT {{seconds}} giây",
+      "throughputUnit": "token/giây",
+      "secondsUnit": "giây",
+      "ttftShort": "TTFT",
+      "tokensUnit": "token",
+      "ttftSpoken": "{{seconds}} giây tới token đầu tiên",
+      "cacheHitSpoken": "{{percent}} trúng bộ nhớ đệm",
+      "modelDayLabel": "{{date}}: {{tokens}} token"
     },
     "providers": {
       "manageProviders": "Quản lý nhà cung cấp",
@@ -1774,6 +1793,9 @@
       "configureProvider": "Cấu hình nhà cung cấp",
       "languageAuto": "Tự động",
       "invalidLanguage": "Dùng 2–3 chữ cái Latinh, ví dụ: vi"
+    },
+    "validation": {
+      "numberRange": "Nhập một số từ {{min}} đến {{max}}."
     }
   },
   "chat": {

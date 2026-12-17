@@ -430,7 +430,8 @@
     "configure": "配置",
     "exit": {
       "unsavedTitle": "有未保存的更改",
-      "unsavedDescription": "离开前请保存或放弃尚未保存的设置。"
+      "unsavedDescription": "离开前请保存或放弃尚未保存的设置。",
+      "incompleteDescription": "部分设置不完整或无效，未能保存。放弃这些更改以继续，或留在此处修正。"
     },
     "network": {
       "useProxy": "使用代理",
@@ -909,7 +910,10 @@
       "streamPhraseHelp": "等每个短句完整到达后整体柔化淡入；代码块仍按字平滑显示。",
       "streamPreviewPrompt": "写一段关于灯塔的故事开头。",
       "streamPlay": "播放预览",
-      "streamPause": "暂停预览"
+      "streamPause": "暂停预览",
+      "backgroundSampleTitle": "示例对话文本",
+      "backgroundSampleBody": "检查消息在当前背景下是否依然清晰易读。",
+      "backgroundLowFadeWarning": "较低的背景淡化可能会降低文字可读性。"
     },
     "readingTextSize": {
       "small": "阅读字号：小",
@@ -1260,7 +1264,22 @@
       },
       "mostUsedBadge": "最常用",
       "showMoreModels": "展开其余 {{count}} 个模型",
-      "showFewerModels": "收起"
+      "showFewerModels": "收起",
+      "detailsUnavailable": "无法加载详细用量明细。",
+      "weeklyBarLabel": "{{start}} – {{end}}：{{tokens}} Token",
+      "total30dAria": "过去 30 天共 {{tokens}} Token",
+      "tokensCount": "{{tokens}} Token",
+      "cachedTokensCount": "缓存命中 {{tokens}} Token",
+      "peakDayTokensCount": "单日峰值 {{tokens}} Token",
+      "throughputValue": "{{value}} Token/秒",
+      "ttftValue": "首字延迟 {{seconds}}秒",
+      "throughputUnit": "Token/秒",
+      "secondsUnit": "秒",
+      "ttftShort": "首字延迟",
+      "tokensUnit": "Token",
+      "ttftSpoken": "首字延迟 {{seconds}}秒",
+      "cacheHitSpoken": "缓存命中 {{percent}}",
+      "modelDayLabel": "{{date}}：{{tokens}} Token"
     },
     "providers": {
       "manageProviders": "管理提供商",
@@ -1774,6 +1793,9 @@
       "configureProvider": "配置提供商",
       "languageAuto": "自动",
       "invalidLanguage": "用 2–3 个英文字母，如 zh"
+    },
+    "validation": {
+      "numberRange": "请输入 {{min}} 到 {{max}} 之间的数字。"
     }
   },
   "chat": {
