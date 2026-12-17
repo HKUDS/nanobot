@@ -49,6 +49,9 @@ it("reviews, edits, saves, cancels, and changes back chat bindings in English an
   await user.click(screen.getByRole("button", { name: "Edit instructions" }));
   expect(screen.getByRole("textbox", { name: "Task instructions" })).toHaveFocus();
   await user.clear(screen.getByRole("textbox", { name: "Task instructions" }));
+  expect(screen.getByRole("textbox", { name: "Task instructions" })).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a task message.");
+  expect(screen.getByRole("button", { name: "Save and change" })).toBeDisabled();
   await user.type(screen.getByRole("textbox", { name: "Task instructions" }), "New instructions");
   await user.click(screen.getByRole("button", { name: "Save and change" }));
   expect(save).toHaveBeenCalledWith(job, { target_id: "target", revision: "rev-1", message: "New instructions" });

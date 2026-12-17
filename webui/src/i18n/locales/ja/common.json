@@ -753,7 +753,9 @@
       "standard": "標準",
       "persistent": "継続",
       "unavailable": "これらの設定を編集するにはゲートウェイを更新してください。",
-      "advancedOptions": "詳細オプション"
+      "advancedOptions": "詳細オプション",
+      "numberMinError": "{{min}} 以上の整数を入力してください。",
+      "numberRangeError": "{{min}} から {{max}} までの整数を入力してください。"
     },
     "backToChat": "チャットに戻る",
     "sidebar": {
@@ -971,7 +973,9 @@
       "open": "開く",
       "export": "書き出す",
       "opening": "開いています",
-      "exporting": "書き出しています"
+      "exporting": "書き出しています",
+      "copyPath": "パスをコピー",
+      "discardChanges": "変更を破棄"
     },
     "byok": {
       "apiKey": "API キー",
@@ -995,7 +999,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "保存する前に必要な認証情報を入力してください。",
         "saveHint": "変更は新しい Web 検索リクエストに適用されます。"
-      }
+      },
+      "editApiKey": "API キーを編集",
+      "keepExistingKey": "既存のキーを維持"
     },
     "overview": {
       "model": "現在のモデル",
@@ -1244,7 +1250,17 @@
       "providerNotConfigured": "モデルを読み込む前にこのプロバイダーを設定してください。",
       "autoProviderCustomOnly": "プロバイダーを自動で選ぶ場合は、モデル ID を直接入力してください。",
       "catalogAuthError": "認証に失敗しました。API キーを確認してください。",
-      "presetCreated": "プリセットを保存しました"
+      "presetCreated": "プリセットを保存しました",
+      "modelRequired": "モデルを選択または入力してください。",
+      "presetNameRequired": "プリセット名を入力してください。",
+      "presetNameReserved": "「default」は予約されたプリセット名です。",
+      "presetNameTooLong": "プリセット名は 48 文字以内で入力してください。",
+      "presetNameUnsupported": "プリセット名にサポートされていない文字が含まれています。",
+      "reorderPreset": "{{name}} の順序を変更します。上下矢印キーを使用してください。",
+      "reorderedAnnouncement": "{{name}} を {{total}} 件中 {{position}} 番目に移動しました。",
+      "savePresetBeforeParameters": "リクエストパラメータを編集する前に、保留中のプリセット変更を保存してください。",
+      "temperatureError": "{{min}} から {{max}} の間の温度を入力してください。",
+      "temperatureHint": "許容範囲: {{min}} 〜 {{max}}。"
     },
     "timezone": {
       "select": "タイムゾーンを選択"
@@ -1260,7 +1276,9 @@
       "update": "CLI を更新",
       "uninstall": "CLI をアンインストール",
       "install": "CLI をインストール",
-      "unavailable": "利用不可"
+      "unavailable": "利用不可",
+      "uninstallConfirmTitle": "{{name}} をアンインストールしますか？",
+      "uninstallConfirmDescription": "nanobot から CLI アプリ「{{name}}」をアンインストールします。"
     },
     "about": {
       "updateNotice": "アップデートがあります",
@@ -1378,7 +1396,12 @@
         "linear": "Issue、プロジェクト、コメントを検索・管理します。",
         "github": "リポジトリ、Issue、PR を管理します。",
         "supabase": "プロジェクトを確認・管理します。"
-      }
+      },
+      "removeConfirmTitle": "{{name}} を削除しますか？",
+      "removeConfirmDescription": "{{name}} の接続を解除し、保存済みの MCP 設定を削除します。",
+      "saveAndReconnect": "保存して再接続",
+      "unsavedToolsTitle": "未保存のツール変更",
+      "unsavedToolsDescription": "有効なツールの変更が保存されていません。続行する前に保存しますか、それとも破棄しますか？"
     },
     "observability": {
       "title": "実行の追跡",
@@ -1421,7 +1444,8 @@
       "pluginSkillCount": "{{count}} 件を含む",
       "searchPluginSkills": "スキルを検索",
       "noMatchingPluginSkills": "一致するスキルはありません",
-      "viewAllSkills": "すべて表示"
+      "viewAllSkills": "すべて表示",
+      "loadFailed": "ツールを読み込めませんでした。"
     },
     "channels": {
       "help": "ヘルプ",
@@ -1764,7 +1788,8 @@
         "intervalRequired": "間隔は正の数で指定してください。",
         "cronRequired": "Cron 式は必須です。",
         "timeRequired": "実行日時は必須です。",
-        "futureRequired": "実行日時は現在より後にしてください。"
+        "futureRequired": "実行日時は現在より後にしてください。",
+        "cronInvalid": "有効な 5 フィールドの Cron 式を入力してください（例: 0 9 * * *）。"
       }
     },
     "oauth": {
@@ -1793,7 +1818,10 @@
       "openChatGPT": "ChatGPT を開く",
       "pasteCallbackToContinue": "続行するにはコールバック URL を貼り付けてください。",
       "waitingForCallback": "サインインの完了を待機中",
-      "finishSignIn": "サインインを完了"
+      "finishSignIn": "サインインを完了",
+      "signOutConfirmTitle": "{{provider}} からサインアウトしますか？",
+      "signOutConfirmDescription": "{{provider}} に保存されている OAuth 認証情報は取り消されます。このプロバイダーのモデルを使用するには再サインインが必要です。",
+      "signingOut": "サインアウト中"
     },
     "skills": {
       "views": "スキル表示",

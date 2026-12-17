@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
@@ -28,7 +29,7 @@ function parameterSummary(parsed: ReturnType<typeof parseProviderObject>, inheri
     : t("settings.values.configured");
 }
 
-export function ProviderParameterFields({ fields, form, onChange, onSave, inherit = false, draft = false, disabled = false }: {
+export function ProviderParameterFields({ fields, form, onChange, onSave, inherit = false, draft = false, disabled = false, disabledReason }: {
   fields: ProviderAdvancedField[];
   form: RequestParameterDraft;
   onChange: (value: Partial<RequestParameterDraft>) => void;
@@ -36,13 +37,17 @@ export function ProviderParameterFields({ fields, form, onChange, onSave, inheri
   inherit?: boolean;
   draft?: boolean;
   disabled?: boolean;
+  disabledReason?: string;
 }) {
   const { t } = useTranslation();
+  const disabledHintId = useId();
   const visible = PARAMETER_FIELDS.filter((item) => fields.includes(item.field));
   if (!visible.length) return null;
+  const showDisabledHint = Boolean(disabled && disabledReason);
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-floating border border-border/60 md:col-span-2">
+    <div className="min-w-0 md:col-span-2">
+    <div className="min-w-0 overflow-hidden rounded-floating border border-border/60">
       {visible.map((item) => {
         const title = t(item.titleKey);
         const parsedValue = parseProviderObject(form[item.formKey]);
@@ -74,7 +79,12 @@ export function ProviderParameterFields({ fields, form, onChange, onSave, inheri
               }
             }}
             trigger={
-              <button type="button" className="settings-hover flex min-h-12 w-full items-center gap-3 border-b border-border/60 px-3 py-3 text-left text-[13px] leading-5 last:border-b-0">
+              <button
+                type="button"
+                disabled={disabled}
+                aria-describedby={showDisabledHint ? disabledHintId : undefined}
+                className="settings-hover flex min-h-12 w-full items-center gap-3 border-b border-border/60 px-3 py-3 text-left text-[13px] leading-5 last:border-b-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+              >
                 <span className="min-w-0 flex-1 font-medium">{title}</span>
                 <span className="min-w-0 text-right text-muted-foreground">{parameterSummary(parsedValue, inherit, t)}</span>
                 <span className="shrink-0 text-muted-foreground">{t("settings.actions.edit")}</span>
@@ -83,6 +93,12 @@ export function ProviderParameterFields({ fields, form, onChange, onSave, inheri
           />
         );
       })}
+    </div>
+    {showDisabledHint ? (
+      <p id={disabledHintId} className="mt-1.5 px-1 text-[12px] leading-4 text-muted-foreground">
+        {disabledReason}
+      </p>
+    ) : null}
     </div>
   );
 }

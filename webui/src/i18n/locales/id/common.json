@@ -753,7 +753,9 @@
       "standard": "Standar",
       "persistent": "Terus-menerus",
       "unavailable": "Perbarui gateway untuk mengedit pengaturan ini.",
-      "advancedOptions": "Opsi lanjutan"
+      "advancedOptions": "Opsi lanjutan",
+      "numberMinError": "Masukkan bilangan bulat minimal {{min}}.",
+      "numberRangeError": "Masukkan bilangan bulat dari {{min}} hingga {{max}}."
     },
     "backToChat": "Kembali ke chat",
     "sidebar": {
@@ -971,7 +973,9 @@
       "open": "Buka",
       "export": "Ekspor",
       "opening": "Membuka",
-      "exporting": "Mengekspor"
+      "exporting": "Mengekspor",
+      "copyPath": "Salin jalur",
+      "discardChanges": "Buang perubahan"
     },
     "byok": {
       "apiKey": "Kunci API",
@@ -995,7 +999,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Tambahkan kredensial yang diperlukan sebelum menyimpan.",
         "saveHint": "Perubahan berlaku untuk permintaan pencarian web baru."
-      }
+      },
+      "editApiKey": "Edit kunci API",
+      "keepExistingKey": "Pertahankan yang ada"
     },
     "overview": {
       "model": "Model saat ini",
@@ -1244,7 +1250,17 @@
       "providerNotConfigured": "Konfigurasikan penyedia ini sebelum memuat model.",
       "autoProviderCustomOnly": "Masukkan ID model untuk memilih penyedia secara otomatis.",
       "catalogAuthError": "Autentikasi gagal. Periksa kunci API Anda.",
-      "presetCreated": "Preset disimpan"
+      "presetCreated": "Preset disimpan",
+      "modelRequired": "Pilih atau masukkan model.",
+      "presetNameRequired": "Masukkan nama preset.",
+      "presetNameReserved": "“default” adalah nama preset yang dicadangkan.",
+      "presetNameTooLong": "Nama preset maksimal 48 karakter.",
+      "presetNameUnsupported": "Nama preset berisi karakter yang tidak didukung.",
+      "reorderPreset": "Ubah urutan {{name}}. Gunakan tombol panah Atas atau Bawah.",
+      "reorderedAnnouncement": "{{name}} dipindahkan ke posisi {{position}} dari {{total}}.",
+      "savePresetBeforeParameters": "Simpan perubahan preset yang tertunda sebelum mengedit parameter permintaan.",
+      "temperatureError": "Masukkan suhu antara {{min}} dan {{max}}.",
+      "temperatureHint": "Rentang yang diizinkan: {{min}} hingga {{max}}."
     },
     "timezone": {
       "select": "Pilih zona waktu"
@@ -1260,7 +1276,9 @@
       "update": "Perbarui CLI",
       "uninstall": "Copot CLI",
       "install": "Pasang CLI",
-      "unavailable": "Tidak tersedia"
+      "unavailable": "Tidak tersedia",
+      "uninstallConfirmTitle": "Hapus instalan {{name}}?",
+      "uninstallConfirmDescription": "Ini akan menghapus instalan aplikasi CLI {{name}} dari nanobot."
     },
     "about": {
       "updateNotice": "Pembaruan tersedia",
@@ -1378,7 +1396,12 @@
         "linear": "Cari dan kelola issue, proyek, dan komentar.",
         "github": "Kelola repositori, issue, dan PR.",
         "supabase": "Lihat dan kelola proyek."
-      }
+      },
+      "removeConfirmTitle": "Hapus {{name}}?",
+      "removeConfirmDescription": "Ini akan memutus sambungan {{name}} dan menghapus konfigurasi MCP yang tersimpan.",
+      "saveAndReconnect": "Simpan & sambungkan ulang",
+      "unsavedToolsTitle": "Perubahan alat belum disimpan",
+      "unsavedToolsDescription": "Anda memiliki perubahan yang belum disimpan pada alat yang diaktifkan. Simpan sebelum melanjutkan atau buang?"
     },
     "observability": {
       "title": "Pelacakan eksekusi",
@@ -1421,7 +1444,8 @@
       "pluginSkillCount": "{{count}} disertakan",
       "searchPluginSkills": "Cari keterampilan",
       "noMatchingPluginSkills": "Tidak ada keterampilan yang cocok",
-      "viewAllSkills": "Lihat semua"
+      "viewAllSkills": "Lihat semua",
+      "loadFailed": "Tidak dapat memuat alat."
     },
     "channels": {
       "help": "Bantuan",
@@ -1764,7 +1788,8 @@
         "intervalRequired": "Interval harus berupa angka positif.",
         "cronRequired": "Ekspresi cron wajib diisi.",
         "timeRequired": "Waktu eksekusi wajib diisi.",
-        "futureRequired": "Waktu eksekusi harus berada di masa depan."
+        "futureRequired": "Waktu eksekusi harus berada di masa depan.",
+        "cronInvalid": "Masukkan ekspresi Cron 5 bidang yang valid (misalnya, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1793,7 +1818,10 @@
       "openChatGPT": "Buka ChatGPT",
       "pasteCallbackToContinue": "Tempel URL callback untuk melanjutkan.",
       "waitingForCallback": "Menunggu proses masuk selesai",
-      "finishSignIn": "Selesaikan masuk"
+      "finishSignIn": "Selesaikan masuk",
+      "signOutConfirmTitle": "Keluar dari {{provider}}?",
+      "signOutConfirmDescription": "Kredensial OAuth tersimpan untuk {{provider}} akan dicabut. Anda harus masuk lagi untuk menggunakan model dari penyedia ini.",
+      "signingOut": "Sedang keluar"
     },
     "skills": {
       "views": "Tampilan keterampilan",

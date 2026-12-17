@@ -753,7 +753,9 @@
       "standard": "Tiêu chuẩn",
       "persistent": "Liên tục",
       "unavailable": "Cập nhật gateway để chỉnh sửa các cài đặt này.",
-      "advancedOptions": "Tùy chọn nâng cao"
+      "advancedOptions": "Tùy chọn nâng cao",
+      "numberMinError": "Nhập số nguyên tối thiểu là {{min}}.",
+      "numberRangeError": "Nhập số nguyên từ {{min}} đến {{max}}."
     },
     "backToChat": "Quay lại chat",
     "sidebar": {
@@ -971,7 +973,9 @@
       "open": "Mở",
       "export": "Xuất",
       "opening": "Đang mở",
-      "exporting": "Đang xuất"
+      "exporting": "Đang xuất",
+      "copyPath": "Sao chép đường dẫn",
+      "discardChanges": "Hủy thay đổi"
     },
     "byok": {
       "apiKey": "Khóa API",
@@ -995,7 +999,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Thêm thông tin bắt buộc trước khi lưu.",
         "saveHint": "Thay đổi áp dụng cho các yêu cầu tìm kiếm trên web mới."
-      }
+      },
+      "editApiKey": "Chỉnh sửa khóa API",
+      "keepExistingKey": "Giữ nguyên khóa hiện tại"
     },
     "overview": {
       "model": "Mô hình hiện tại",
@@ -1244,7 +1250,17 @@
       "providerNotConfigured": "Hãy cấu hình nhà cung cấp này trước khi tải mô hình.",
       "autoProviderCustomOnly": "Nhập ID mô hình để dùng chế độ tự động chọn nhà cung cấp.",
       "catalogAuthError": "Xác thực thất bại. Hãy kiểm tra khóa API của bạn.",
-      "presetCreated": "Đã lưu cấu hình mẫu"
+      "presetCreated": "Đã lưu cấu hình mẫu",
+      "modelRequired": "Chọn hoặc nhập một mô hình.",
+      "presetNameRequired": "Nhập tên cấu hình sẵn.",
+      "presetNameReserved": "“default” là tên cấu hình sẵn được dành riêng.",
+      "presetNameTooLong": "Tên cấu hình sẵn không được vượt quá 48 ký tự.",
+      "presetNameUnsupported": "Tên cấu hình sẵn chứa ký tự không được hỗ trợ.",
+      "reorderPreset": "Sắp xếp lại {{name}}. Dùng phím mũi tên Lên hoặc Xuống.",
+      "reorderedAnnouncement": "Đã chuyển {{name}} sang vị trí {{position}} trên {{total}}.",
+      "savePresetBeforeParameters": "Lưu các thay đổi cấu hình sẵn đang chờ trước khi chỉnh sửa tham số yêu cầu.",
+      "temperatureError": "Nhập nhiệt độ từ {{min}} đến {{max}}.",
+      "temperatureHint": "Phạm vi cho phép: {{min}} đến {{max}}."
     },
     "timezone": {
       "select": "Chọn múi giờ"
@@ -1260,7 +1276,9 @@
       "update": "Cập nhật CLI",
       "uninstall": "Gỡ CLI",
       "install": "Cài CLI",
-      "unavailable": "Không khả dụng"
+      "unavailable": "Không khả dụng",
+      "uninstallConfirmTitle": "Gỡ cài đặt {{name}}?",
+      "uninstallConfirmDescription": "Thao tác này sẽ gỡ cài đặt ứng dụng CLI {{name}} khỏi nanobot."
     },
     "about": {
       "updateNotice": "Có bản cập nhật",
@@ -1378,7 +1396,12 @@
         "linear": "Tìm và quản lý issue, dự án và bình luận.",
         "github": "Quản lý kho mã, issue và PR.",
         "supabase": "Xem và quản lý dự án."
-      }
+      },
+      "removeConfirmTitle": "Xóa {{name}}?",
+      "removeConfirmDescription": "Thao tác này sẽ ngắt kết nối {{name}} và xóa cấu hình MCP đã lưu.",
+      "saveAndReconnect": "Lưu & kết nối lại",
+      "unsavedToolsTitle": "Thay đổi công cụ chưa được lưu",
+      "unsavedToolsDescription": "Bạn có thay đổi chưa lưu đối với các công cụ đã bật. Lưu trước khi tiếp tục hay hủy bỏ?"
     },
     "observability": {
       "title": "Theo dõi chạy",
@@ -1421,7 +1444,8 @@
       "pluginSkillCount": "Gồm {{count}} mục",
       "searchPluginSkills": "Tìm kiếm kỹ năng",
       "noMatchingPluginSkills": "Không có kỹ năng phù hợp",
-      "viewAllSkills": "Xem tất cả"
+      "viewAllSkills": "Xem tất cả",
+      "loadFailed": "Không thể tải danh sách công cụ."
     },
     "channels": {
       "help": "Trợ giúp",
@@ -1764,7 +1788,8 @@
         "intervalRequired": "Khoảng lặp phải là số dương.",
         "cronRequired": "Biểu thức cron là bắt buộc.",
         "timeRequired": "Thời gian chạy là bắt buộc.",
-        "futureRequired": "Thời gian chạy phải ở tương lai."
+        "futureRequired": "Thời gian chạy phải ở tương lai.",
+        "cronInvalid": "Nhập biểu thức Cron 5 trường hợp lệ (ví dụ: 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1793,7 +1818,10 @@
       "openChatGPT": "Mở ChatGPT",
       "pasteCallbackToContinue": "Dán URL callback để tiếp tục.",
       "waitingForCallback": "Đang chờ hoàn tất đăng nhập",
-      "finishSignIn": "Hoàn tất đăng nhập"
+      "finishSignIn": "Hoàn tất đăng nhập",
+      "signOutConfirmTitle": "Đăng xuất khỏi {{provider}}?",
+      "signOutConfirmDescription": "Thông tin xác thực OAuth đã lưu cho {{provider}} sẽ bị thu hồi. Bạn sẽ cần đăng nhập lại để sử dụng các mô hình từ nhà cung cấp này.",
+      "signingOut": "Đang đăng xuất"
     },
     "skills": {
       "views": "Chế độ xem kỹ năng",

@@ -753,7 +753,9 @@
       "standard": "רגיל",
       "persistent": "מתמשך",
       "unavailable": "כדי לערוך את ההגדרות האלה יש לעדכן את שער החיבור.",
-      "advancedOptions": "אפשרויות מתקדמות"
+      "advancedOptions": "אפשרויות מתקדמות",
+      "numberMinError": "הזן מספר שלם של {{min}} לפחות.",
+      "numberRangeError": "הזן מספר שלם בין {{min}} ל-{{max}}."
     },
     "backToChat": "חזרה לשיחה",
     "sidebar": {
@@ -855,7 +857,17 @@
       "autoProviderCustomOnly": "כשבחירת הספק אוטומטית, הזינו מזהה מודל ידנית.",
       "availableCount": "מודלים זמינים: {{count}}",
       "catalogAuthError": "האימות נכשל. בדקו את מפתח ה-API.",
-      "presetCreated": "הקביעה המוקדמת נשמרה"
+      "presetCreated": "הקביעה המוקדמת נשמרה",
+      "modelRequired": "בחר או הזן מודל.",
+      "presetNameRequired": "הזן שם להגדרה המוכנה.",
+      "presetNameReserved": "״default״ הוא שם שמור להגדרה מוכנה.",
+      "presetNameTooLong": "שם ההגדרה המוכנה יכול להכיל עד 48 תווים.",
+      "presetNameUnsupported": "שם ההגדרה המוכנה מכיל תווים שאינם נתמכים.",
+      "reorderPreset": "שנה את סדר {{name}}. השתמש במקשי החצים למעלה או למטה.",
+      "reorderedAnnouncement": "{{name}} הועבר למיקום {{position}} מתוך {{total}}.",
+      "savePresetBeforeParameters": "שמור את השינויים הממתינים בהגדרה המוכנה לפני עריכת פרמטרי הבקשה.",
+      "temperatureError": "הזן ערך טמפרטורה בין {{min}} ל-{{max}}.",
+      "temperatureHint": "טווח מותר: {{min}} עד {{max}}."
     },
     "notifications": {
       "scope": "הדפדפן הזה",
@@ -994,7 +1006,9 @@
       "readyCopied": "הועתק",
       "readyPrompt": "בקש מ־nanobot להשתמש ב-@{{name}} עבור משימה זו.",
       "openChat": "פתיחת שיחה",
-      "unavailable": "לא זמין"
+      "unavailable": "לא זמין",
+      "uninstallConfirmTitle": "להסיר את {{name}}?",
+      "uninstallConfirmDescription": "פעולה זו תסיר את יישום ה-CLI {{name}} מ-nanobot."
     },
     "about": {
       "updateNotice": "עדכון זמין",
@@ -1112,7 +1126,12 @@
         "linear": "איתור וניהול של סוגיות, פרויקטים ותגובות.",
         "github": "ניהול מאגרי קוד, סוגיות ובקשות משיכה (PR).",
         "supabase": "הצגת פרויקטים וניהולם."
-      }
+      },
+      "removeConfirmTitle": "להסיר את {{name}}?",
+      "removeConfirmDescription": "פעולה זו תנתק את {{name}} ותסיר את תצורת ה-MCP השמורה שלו.",
+      "saveAndReconnect": "שמור והתחבר מחדש",
+      "unsavedToolsTitle": "שינויים שלא נשמרו בכלים",
+      "unsavedToolsDescription": "יש לך שינויים שלא נשמרו בכלים המופעלים. לשמור אותם לפני ההמשך או לבטל אותם?"
     },
     "values": {
       "light": "בהיר",
@@ -1165,7 +1184,9 @@
       "open": "פתיחה",
       "export": "ייצוא",
       "opening": "פותח",
-      "exporting": "מייצא"
+      "exporting": "מייצא",
+      "copyPath": "העתק נתיב",
+      "discardChanges": "בטל שינויים"
     },
     "byok": {
       "apiKey": "מפתח API",
@@ -1189,7 +1210,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "הוסיפו את פרטי הגישה הנדרשים לפני השמירה.",
         "saveHint": "השינויים יחולו על בקשות חיפוש חדשות."
-      }
+      },
+      "editApiKey": "ערוך מפתח API",
+      "keepExistingKey": "שמור על הקיים"
     },
     "overview": {
       "model": "מודל נוכחי",
@@ -1421,7 +1444,8 @@
       "pluginSkillCount": "{{count}} כלולות",
       "searchPluginSkills": "חיפוש מיומנויות",
       "noMatchingPluginSkills": "אין מיומנויות שתואמות לחיפוש זה",
-      "viewAllSkills": "הצגת הכול"
+      "viewAllSkills": "הצגת הכול",
+      "loadFailed": "לא ניתן היה לטעון את הכלים."
     },
     "channels": {
       "loading": "טוען ערוצים",
@@ -1764,7 +1788,8 @@
         "intervalRequired": "מרווח הזמן חייב להיות מספר שלם וחיובי.",
         "cronRequired": "יש להזין ביטוי Cron.",
         "timeRequired": "יש לבחור שעת הפעלה.",
-        "futureRequired": "יש לבחור מועד עתידי."
+        "futureRequired": "יש לבחור מועד עתידי.",
+        "cronInvalid": "הזן ביטוי Cron תקין בן 5 שדות (לדוגמה, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1793,7 +1818,10 @@
       "openChatGPT": "פתיחת ChatGPT",
       "pasteCallbackToContinue": "כדי להמשיך יש להדביק את כתובת החזרה.",
       "waitingForCallback": "ממתין לסיום הכניסה",
-      "finishSignIn": "השלמת הכניסה"
+      "finishSignIn": "השלמת הכניסה",
+      "signOutConfirmTitle": "להתנתק מ-{{provider}}?",
+      "signOutConfirmDescription": "אישורי ה-OAuth השמורים עבור {{provider}} יבוטלו. תצטרך להתחבר מחדש כדי להשתמש במודלים של ספק זה.",
+      "signingOut": "מתנתק"
     },
     "skills": {
       "views": "תצוגות מיומנויות",

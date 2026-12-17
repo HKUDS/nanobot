@@ -547,4 +547,45 @@ describe("Runtime configuration settings", () => {
     expect(screen.getByRole("dialog", { name: "Unsaved changes" })).toBeVisible();
     expect(leaveDrafts).toHaveBeenCalledTimes(1);
   });
+
+  it("auto-saves shell edits alongside dirty launcher drafts, interpolates numeric ranges, and avoids mid-typing focus steals", async () => {
+    const payload = runtimeSettings();
+    payload.runtime_config!["tools.exec.enable"] = true;
+    payload.runtime_config!["tools.exec.sandbox"] = "bwrap";
+    payload.runtime_config!["tools.exec.sandbox_launcher"] = "";
+    payload.runtime_config!["tools.exec.path_prepend"] = "";
+    payload.runtime_config!["agents.defaults.tool_hint_max_length"] = 80;
+    payload.advanced.exec_sandbox_status = {
+      state: "unavailable", reason: "launcher_missing", launcher: null, revision: "r1", supported_backend: "bwrap",
+    };
+    requestMutationMock.mockImplementation(async (_method, { values }) => ({
+      ...payload,
+      runtime_config: { ...payload.runtime_config, ...values },
+    }));
+    renderSettingsView({
+      initialSection: "advanced",
+      initialSettings: payload,
+      webuiCapabilities: ["webui.sandbox-settings.v1"],
+    });
+
+    // Editing Trusted launcher path must NOT block auto-save of other shell settings or stick footer on Saving.
+    const sandbox = within(screen.getByRole("region", { name: "Command sandbox" }));
+    fireEvent.click(sandbox.getByRole("button", { name: "Advanced options" }));
+    fireEvent.change(sandbox.getByRole("textbox", { name: "Trusted launcher path" }), { target: { value: "/usr/bin/bwrap" } });
+    fireEvent.change(sandbox.getByRole("textbox", { name: "PATH priority" }), { target: { value: "/opt/bin" } });
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+      "settings.runtime_config.update", { values: { "tools.exec.path_prepend": "/opt/bin" } }, 20_000,
+    ), { timeout: 2000 });
+    expect(await sandbox.findByText("Saved.")).toBeVisible();
+
+    // Invalid ranged number interpolates [min, max] and does not steal focus from another focused control on debounce.
+    const summaryLen = screen.getByRole("spinbutton", { name: "Summary length" });
+    const toolRounds = screen.getByRole("spinbutton", { name: "Tool rounds" });
+    fireEvent.change(summaryLen, { target: { value: "5" } });
+    toolRounds.focus();
+    expect(toolRounds).toHaveFocus();
+    expect(await screen.findByRole("alert", {}, { timeout: 2000 })).toHaveTextContent("Enter a whole number from 20 to 500.");
+    expect(summaryLen).toHaveAttribute("aria-invalid", "true");
+    expect(toolRounds).toHaveFocus();
+  });
 });

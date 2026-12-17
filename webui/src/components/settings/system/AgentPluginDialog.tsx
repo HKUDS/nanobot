@@ -15,6 +15,7 @@ import {
   AppsDialogHeader,
   AppsDialogTabBadge,
 } from "@/components/settings/system/apps-dialog-primitives";
+import { hasActionKey } from "@/components/settings/system/useSystemSettingsState";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -49,7 +50,7 @@ export function AgentPluginDialog({
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const enabled = Boolean(plugin.enabled);
   const action = enabled ? "disable" : "enable";
-  const busy = actionKey === `${action}:${plugin.name}`;
+  const busy = hasActionKey(actionKey, `${action}:${plugin.name}`);
   const statusLabel = t(enabled ? "settings.values.enabled" : "settings.values.disabled");
   const statusTone = enabled ? "success" : "neutral";
   const description = plugin.description || plugin.note || plugin.display_name;

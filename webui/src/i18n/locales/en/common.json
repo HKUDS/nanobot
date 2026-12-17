@@ -753,7 +753,9 @@
       "standard": "Standard",
       "persistent": "Persistent",
       "unavailable": "Update the gateway to edit these settings.",
-      "advancedOptions": "Advanced options"
+      "advancedOptions": "Advanced options",
+      "numberMinError": "Enter a whole number of at least {{min}}.",
+      "numberRangeError": "Enter a whole number from {{min}} to {{max}}."
     },
     "backToChat": "Back to chat",
     "sidebar": {
@@ -855,7 +857,17 @@
       "autoProviderCustomOnly": "Enter a model ID manually when using automatic provider selection.",
       "availableCount": "Models available: {{count}}",
       "catalogAuthError": "Authentication failed. Check your API key.",
-      "presetCreated": "Preset saved"
+      "presetCreated": "Preset saved",
+      "modelRequired": "Select or enter a model.",
+      "presetNameRequired": "Enter a preset name.",
+      "presetNameReserved": "“default” is a reserved preset name.",
+      "presetNameTooLong": "Preset name must be 48 characters or fewer.",
+      "presetNameUnsupported": "Preset name contains unsupported characters.",
+      "reorderPreset": "Reorder {{name}}. Use Up or Down arrow keys.",
+      "reorderedAnnouncement": "Moved {{name}} to position {{position}} of {{total}}.",
+      "savePresetBeforeParameters": "Save pending preset changes before editing request parameters.",
+      "temperatureError": "Enter a temperature between {{min}} and {{max}}.",
+      "temperatureHint": "Allowed range: {{min}} to {{max}}."
     },
     "notifications": {
       "scope": "This browser",
@@ -994,7 +1006,9 @@
       "readyCopied": "Copied",
       "readyPrompt": "Ask nanobot to use @{{name}} for this task.",
       "openChat": "Open chat",
-      "unavailable": "Unavailable"
+      "unavailable": "Unavailable",
+      "uninstallConfirmTitle": "Uninstall {{name}}?",
+      "uninstallConfirmDescription": "This will uninstall the {{name}} CLI app from nanobot."
     },
     "about": {
       "updateNotice": "Update available",
@@ -1112,7 +1126,12 @@
         "linear": "Find and manage issues, projects, and comments.",
         "github": "Manage repositories, issues, and PRs.",
         "supabase": "View and manage projects."
-      }
+      },
+      "removeConfirmTitle": "Remove {{name}}?",
+      "removeConfirmDescription": "This will disconnect {{name}} and remove its saved MCP configuration.",
+      "saveAndReconnect": "Save & reconnect",
+      "unsavedToolsTitle": "Unsaved tool changes",
+      "unsavedToolsDescription": "You have unsaved changes to enabled tools. Save them before continuing or discard them?"
     },
     "values": {
       "light": "Light",
@@ -1165,7 +1184,9 @@
       "open": "Open",
       "export": "Export",
       "opening": "Opening",
-      "exporting": "Exporting"
+      "exporting": "Exporting",
+      "copyPath": "Copy path",
+      "discardChanges": "Discard changes"
     },
     "byok": {
       "apiKey": "API key",
@@ -1189,7 +1210,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Add the required credential before saving.",
         "saveHint": "Changes apply to new web search requests."
-      }
+      },
+      "editApiKey": "Edit API key",
+      "keepExistingKey": "Keep existing"
     },
     "overview": {
       "model": "Current model",
@@ -1421,7 +1444,8 @@
       "pluginSkillCount": "{{count}} included",
       "searchPluginSkills": "Search skills",
       "noMatchingPluginSkills": "No skills match this search",
-      "viewAllSkills": "View all"
+      "viewAllSkills": "View all",
+      "loadFailed": "Could not load tools."
     },
     "channels": {
       "loading": "Loading channels",
@@ -1764,7 +1788,8 @@
         "intervalRequired": "Enter a positive whole number for the interval.",
         "cronRequired": "Enter a Cron expression.",
         "timeRequired": "Choose a run time.",
-        "futureRequired": "Choose a time in the future."
+        "futureRequired": "Choose a time in the future.",
+        "cronInvalid": "Enter a valid 5-field Cron expression (for example, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1793,7 +1818,10 @@
       "openChatGPT": "Open ChatGPT",
       "pasteCallbackToContinue": "Paste the callback URL to continue.",
       "waitingForCallback": "Waiting for sign-in to finish",
-      "finishSignIn": "Finish sign-in"
+      "finishSignIn": "Finish sign-in",
+      "signOutConfirmTitle": "Sign out of {{provider}}?",
+      "signOutConfirmDescription": "Stored OAuth credentials for {{provider}} will be revoked. You will need to sign in again to use models from this provider.",
+      "signingOut": "Signing out"
     },
     "skills": {
       "views": "Skills views",

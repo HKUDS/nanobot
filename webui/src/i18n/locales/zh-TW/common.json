@@ -753,7 +753,9 @@
       "standard": "標準",
       "persistent": "持續",
       "unavailable": "更新閘道後可編輯這些設定。",
-      "advancedOptions": "進階選項"
+      "advancedOptions": "進階選項",
+      "numberMinError": "請輸入不小於 {{min}} 的整數。",
+      "numberRangeError": "請輸入 {{min}} 到 {{max}} 之間的整數。"
     },
     "backToChat": "返回聊天",
     "sidebar": {
@@ -971,7 +973,9 @@
       "open": "開啟",
       "export": "匯出",
       "opening": "正在開啟",
-      "exporting": "正在匯出"
+      "exporting": "正在匯出",
+      "copyPath": "複製路徑",
+      "discardChanges": "放棄變更"
     },
     "byok": {
       "apiKey": "API 金鑰",
@@ -995,7 +999,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "填寫必要憑證後才能儲存。",
         "saveHint": "變更會套用至新的網路搜尋請求。"
-      }
+      },
+      "editApiKey": "編輯 API 金鑰",
+      "keepExistingKey": "保留原金鑰"
     },
     "overview": {
       "model": "目前模型",
@@ -1244,7 +1250,17 @@
       "providerNotConfigured": "載入模型前請先設定此供應商。",
       "autoProviderCustomOnly": "自動選擇供應商時，請手動輸入模型 ID。",
       "catalogAuthError": "驗證失敗，請檢查 API 金鑰。",
-      "presetCreated": "預設已儲存"
+      "presetCreated": "預設已儲存",
+      "modelRequired": "請選擇或輸入一個模型。",
+      "presetNameRequired": "請輸入預設名稱。",
+      "presetNameReserved": "「default」為保留預設名稱，無法使用。",
+      "presetNameTooLong": "預設名稱不能超過 48 個字元。",
+      "presetNameUnsupported": "預設名稱包含不支援的字元。",
+      "reorderPreset": "調整 {{name}} 順序。請使用上下方向鍵。",
+      "reorderedAnnouncement": "已將 {{name}} 移至第 {{position}} 位（共 {{total}} 項）。",
+      "savePresetBeforeParameters": "請先儲存目前的預設變更，再編輯請求參數。",
+      "temperatureError": "請輸入 {{min}} 到 {{max}} 之間的溫度值。",
+      "temperatureHint": "允許範圍：{{min}} 到 {{max}}。"
     },
     "timezone": {
       "select": "選擇時區"
@@ -1260,7 +1276,9 @@
       "update": "更新 CLI",
       "uninstall": "解除安裝 CLI",
       "install": "安裝 CLI",
-      "unavailable": "不可用"
+      "unavailable": "不可用",
+      "uninstallConfirmTitle": "解除安裝 {{name}}？",
+      "uninstallConfirmDescription": "這將從 nanobot 中解除安裝 {{name}} CLI 應用程式。"
     },
     "about": {
       "updateNotice": "有可用更新",
@@ -1378,7 +1396,12 @@
         "linear": "查詢和管理任務、專案及評論",
         "github": "管理倉庫、Issue 和 PR",
         "supabase": "檢視和管理專案"
-      }
+      },
+      "removeConfirmTitle": "移除 {{name}}？",
+      "removeConfirmDescription": "這將中斷 {{name}} 的連線並移除已儲存的 MCP 設定。",
+      "saveAndReconnect": "儲存並重新連線",
+      "unsavedToolsTitle": "工具變更尚未儲存",
+      "unsavedToolsDescription": "您對已啟用的工具有尚未儲存的變更。要在繼續前儲存還是放棄這些變更？"
     },
     "observability": {
       "title": "執行追蹤",
@@ -1421,7 +1444,8 @@
       "pluginSkillCount": "包含 {{count}} 個",
       "searchPluginSkills": "搜尋技能",
       "noMatchingPluginSkills": "找不到符合的技能",
-      "viewAllSkills": "查看全部"
+      "viewAllSkills": "查看全部",
+      "loadFailed": "無法載入工具列表。"
     },
     "channels": {
       "loading": "正在載入通訊管道",
@@ -1764,7 +1788,8 @@
         "intervalRequired": "間隔必須是正整數。",
         "cronRequired": "Cron 表達式不能為空。",
         "timeRequired": "執行時間不能為空。",
-        "futureRequired": "執行時間必須晚於目前時間。"
+        "futureRequired": "執行時間必須晚於目前時間。",
+        "cronInvalid": "請輸入有效的 5 欄 Cron 運算式（例如 0 9 * * *）。"
       }
     },
     "oauth": {
@@ -1793,7 +1818,10 @@
       "openChatGPT": "開啟 ChatGPT",
       "pasteCallbackToContinue": "貼上回呼 URL 以繼續。",
       "waitingForCallback": "等待完成登入",
-      "finishSignIn": "完成登入"
+      "finishSignIn": "完成登入",
+      "signOutConfirmTitle": "登出 {{provider}}？",
+      "signOutConfirmDescription": "已儲存的 {{provider}} OAuth 憑證將被撤銷。如需繼續使用此供應商的模型，需要重新登入。",
+      "signingOut": "正在登出"
     },
     "skills": {
       "views": "技能檢視",

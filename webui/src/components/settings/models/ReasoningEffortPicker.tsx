@@ -28,6 +28,7 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
   const motionAllowed = useMotionAllowed();
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const popoverContent = useRef<HTMLDivElement>(null);
   const typing = useRef(false);
   const restoreFocus = useRef(false);
   const { payload } = useProviderModelCatalog({
@@ -60,8 +61,20 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
             spellCheck={false}
             onClick={() => { typing.current = false; setOpen(true); }}
             onChange={(event) => { typing.current = true; onChange(event.target.value); }}
+            onBlur={(event) => {
+              const next = (event.relatedTarget as Node | null)
+                ?? (document.activeElement && document.activeElement !== input.current ? document.activeElement : null);
+              if (next && popoverContent.current?.contains(next)) return;
+              restoreFocus.current = false;
+              setOpen(false);
+            }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
+              if (open && event.key === "Tab") {
+                restoreFocus.current = false;
+                setOpen(false);
+                return;
+              }
               if (!open && ["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) {
                 event.preventDefault();
                 typing.current = false;
@@ -82,9 +95,19 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
         </div>
       </PopoverAnchor>
       <PopoverContent
+        ref={popoverContent}
         side="top"
         align="end"
         className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] p-1.5"
+        onPointerDown={(event) => {
+          if (event.pointerType === "mouse") event.preventDefault();
+        }}
+        onBlur={(event) => {
+          const next = event.relatedTarget as Node | null;
+          if (next && (popoverContent.current?.contains(next) || next === input.current)) return;
+          restoreFocus.current = false;
+          setOpen(false);
+        }}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -98,7 +121,7 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
         onEscapeKeyDown={() => { restoreFocus.current = true; }}
         onInteractOutside={(event) => { if (event.target === input.current) event.preventDefault(); }}
       >
-        <div {...navigation.listProps}>
+        <div {...navigation.listProps} aria-label={t("settings.models.reasoningEffort")}>
           {values.map((effort) => (
             <ComboboxOption key={effort} {...navigation.getOptionProps(effort)}
               className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]">

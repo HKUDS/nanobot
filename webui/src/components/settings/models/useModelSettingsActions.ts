@@ -12,6 +12,7 @@ import {
   type CustomProviderDraft,
 } from "@/components/settings/models/providerForm";
 import type { ModelSettingsState } from "@/components/settings/models/useModelSettingsState";
+import { emitProviderToast } from "@/components/settings/models/providerToast";
 import { normalizeContextWindowTokens } from "@/components/settings/shared/ModelControls";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -50,6 +51,64 @@ function isProviderOAuthPending(
   payload: ProviderOAuthCompletionResult,
 ): payload is ProviderOAuthPending {
   return (payload as ProviderOAuthPending).status === "pending";
+}
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export function validatePresetName(raw: string, t: TFunction): string | null {
+  const name = raw.trim();
+  if (!name) {
+    return t("settings.models.presetNameRequired", {
+      defaultValue: "Enter a preset name.",
+    });
+  }
+  if (name.toLowerCase() === "default") {
+    return t("settings.models.presetNameReserved", {
+      defaultValue: "“default” is a reserved preset name.",
+    });
+  }
+  if (name.length > 48) {
+    return t("settings.models.presetNameTooLong", {
+      defaultValue: "Preset name must be 48 characters or fewer.",
+    });
+  }
+  if (hasControlChar(name)) {
+    return t("settings.models.presetNameUnsupported", {
+      defaultValue: "Preset name contains unsupported characters.",
+    });
+  }
+  return null;
+}
+
+function localizedPresetNameError(message: string, t: TFunction): string | null {
+  const normalized = message.trim().toLowerCase();
+  if (normalized === "configuration name is required") {
+    return t("settings.models.presetNameRequired", {
+      defaultValue: "Enter a preset name.",
+    });
+  }
+  if (normalized === "configuration name is reserved") {
+    return t("settings.models.presetNameReserved", {
+      defaultValue: "“default” is a reserved preset name.",
+    });
+  }
+  if (normalized === "configuration name must be 48 characters or fewer") {
+    return t("settings.models.presetNameTooLong", {
+      defaultValue: "Preset name must be 48 characters or fewer.",
+    });
+  }
+  if (normalized === "configuration name contains unsupported characters") {
+    return t("settings.models.presetNameUnsupported", {
+      defaultValue: "Preset name contains unsupported characters.",
+    });
+  }
+  return null;
 }
 
 interface ModelSettingsActionsOptions {
@@ -159,7 +218,14 @@ export function useModelSettingsActions({
         return;
       }
     }
-    setError((reason as Error).message);
+    const message = reason instanceof Error ? reason.message : String(reason);
+    const nameError = localizedPresetNameError(message, t);
+    if (nameError) {
+      setModelPresetNameError(nameError);
+      setError(null);
+      return;
+    }
+    setError(message);
   };
 
   // A display-only snapshot of the submitted fields, not a settings payload:
@@ -189,7 +255,13 @@ export function useModelSettingsActions({
       const name = form.modelPreset.trim();
       const provider = form.provider.trim();
       const model = form.model.trim();
-      if (!name || !provider || !model) return false;
+      const nameError = validatePresetName(form.modelPreset, t);
+      if (nameError) {
+        setModelPresetNameError(nameError);
+        setError(null);
+        return false;
+      }
+      if (!provider || !model) return false;
       if (presetNameConflict(name)) {
         showPresetNameConflict();
         return false;
@@ -255,7 +327,13 @@ export function useModelSettingsActions({
     );
     if (!selectedPreset) return false;
     const nextName = form.modelPreset.trim();
-    const nameChanged = form.modelPreset !== selectedPreset.name;
+    const nameError = validatePresetName(form.modelPreset, t);
+    if (nameError) {
+      setModelPresetNameError(nameError);
+      setError(null);
+      return false;
+    }
+    const nameChanged = nextName !== selectedPreset.name;
     if (nameChanged && presetNameConflict(nextName, selectedPreset.name)) {
       showPresetNameConflict();
       return false;
@@ -453,6 +531,12 @@ export function useModelSettingsActions({
     }
   };
 
+  const reportProviderError = (message: string, dedupeKey: string) => {
+    if (!emitProviderToast({ tone: "error", message, dedupeKey }, showToast)) {
+      setError(message);
+    }
+  };
+
   const saveProvider = async (providerName: string): Promise<boolean> => {
     if (providerSaving) return false;
     const provider = settings?.providers.find((item) => item.name === providerName);
@@ -461,7 +545,7 @@ export function useModelSettingsActions({
     const providerForm = providerForms[providerName] ?? providerFormFromRow(provider);
     const apiKey = providerForm.apiKey.trim();
     if (!isOauthProvider && !provider.configured && (provider.api_key_required ?? true) && !apiKey) {
-      setError(t("settings.byok.apiKeyRequired"));
+      reportProviderError(t("settings.byok.apiKeyRequired"), `settings:provider:save:${providerName}`);
       return false;
     }
     setProviderOperation({ provider: providerName, action: "save" });
@@ -510,7 +594,7 @@ export function useModelSettingsActions({
       setError(null);
       return true;
     } catch (err) {
-      setError((err as Error).message);
+      reportProviderError((err as Error).message, `settings:provider:save:${providerName}`);
       return false;
     } finally {
       setProviderOperation(null);
@@ -536,7 +620,7 @@ export function useModelSettingsActions({
       setError(null);
       return payload;
     } catch (err) {
-      setError((err as Error).message);
+      reportProviderError((err as Error).message, "settings:provider:create");
       return null;
     } finally {
       setProviderOperation(null);
@@ -591,7 +675,7 @@ export function useModelSettingsActions({
       setError(null);
     } catch (err) {
       popup?.close();
-      setError((err as Error).message);
+      reportProviderError((err as Error).message, `settings:provider:oauth:${providerName}`);
     } finally {
       setProviderOperation(null);
     }

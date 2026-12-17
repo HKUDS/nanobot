@@ -122,7 +122,18 @@ describe("Automation run time picker", () => {
     });
     fireEvent.change(screen.getByRole("textbox", { name: "Run date" }), { target: { value: "2099-02-31" } });
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByText("Choose a run time.")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose a run time.");
+
+    // NAN-884: Pasting a full ISO datetime into Run date splits cleanly into date + time without double-T trap.
+    fireEvent.change(screen.getByRole("textbox", { name: "Run date" }), { target: { value: "2099-05-01T10:15" } });
+    expect(screen.getByRole("textbox", { name: "Run date" })).toHaveValue("2099-05-01");
+    expect(screen.getByRole("textbox", { name: "Run time" })).toHaveValue("10:15");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(save).toHaveBeenLastCalledWith(job, {
+      name: job.name, message: job.payload.message,
+      schedule: { kind: "at", at_ms: new Date(2099, 4, 1, 10, 15).getTime() },
+    });
   });
 });
 
