@@ -82,10 +82,14 @@ test.describe("document startup skeleton", () => {
         await page.setViewportSize({ width, height: 922 });
         let resume!: () => void;
         const gate = new Promise<void>(resolve => { resume = resolve; });
-        await page.route("**/webui/bootstrap*", async r => {
+        // Bootstrap is prefetched before createRoot. Hold the entry script itself so
+        // React cannot replace the document skeleton while its boxes are measured.
+        await page.route("**/src/main.tsx", async r => {
           await gate;
-          await r.fulfill({ json: { token: "fixture", api_token: "fixture", ws_path: "/skeleton-events" } });
+          await r.continue();
         });
+        await page.route("**/webui/bootstrap*", r =>
+          r.fulfill({ json: { token: "fixture", api_token: "fixture", ws_path: "/skeleton-events" } }));
         await page.routeWebSocket("**/skeleton-events*", () => {});
         await page.route("**/api/**", r => {
           const { pathname, searchParams } = new URL(r.request().url());
@@ -93,10 +97,9 @@ test.describe("document startup skeleton", () => {
           if (pathname === "/api/webui/sidebar-state") return r.fulfill({ json: {} });
           return r.fulfill({ status: 404, json: {} });
         });
-        const bootstrap = page.waitForRequest("**/webui/bootstrap*");
-        await page.goto("/#/overview");
-        await bootstrap;
+        await page.goto("/#/overview", { waitUntil: "commit" });
         await expect(page.locator(".startup-topbar")).toBeVisible();
+        await expect(page.locator(".startup-overview-tabs")).toBeVisible();
         const bar = await page.locator(".startup-topbar").boundingBox();
         const rail = await page.locator(".startup-overview-tabs").boundingBox();
         resume();

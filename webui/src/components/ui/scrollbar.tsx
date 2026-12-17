@@ -26,6 +26,23 @@ function observeNativeGutter() {
 let users = 0;
 let stopObserving: () => void;
 
+// Only overflowing horizontal tracks depend on document direction. Watch it once.
+const horizontalTracks = new Set<() => void>();
+let directionChanges: MutationObserver | undefined;
+
+function watchDirection(measure: () => void, overflow: boolean) {
+  if (overflow) {
+    if (!directionChanges) {
+      directionChanges = new MutationObserver(() => horizontalTracks.forEach(update => update()));
+      directionChanges.observe(document.documentElement, { attributes: true, attributeFilter: ["dir"] });
+    }
+    horizontalTracks.add(measure);
+  } else if (horizontalTracks.delete(measure) && !horizontalTracks.size) {
+    directionChanges?.disconnect();
+    directionChanges = undefined;
+  }
+}
+
 interface ScrollbarProps {
   /** An external viewport fills the same positioned parent, e.g. a textarea. */
   viewport?: RefObject<HTMLElement>;
@@ -64,7 +81,9 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
         const visible = horizontal ? node.clientWidth : node.clientHeight;
         const total = horizontal ? node.scrollWidth : node.scrollHeight;
         range = total - visible;
-        if (range <= 1 || visible < 32) {
+        const overflow = range > 1 && visible >= 32;
+        if (horizontal) watchDirection(measure, overflow);
+        if (!overflow) {
           travel = 0;
           return () => { if (!rail.hidden) rail.hidden = true; };
         }
@@ -154,8 +173,6 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
       measure();
     };
     observe();
-    const directionChanges = horizontal ? new MutationObserver(measure) : null;
-    directionChanges?.observe(document.documentElement, { attributes: true, attributeFilter: ["dir"] });
     // A table or a code block keeps one content element, even while streaming.
     const children = inside || viewport ? new MutationObserver(observe) : null;
     children?.observe(node, { childList: true });
@@ -164,7 +181,7 @@ export function Scrollbar({ viewport, horizontal, compact, onInteract }: Scrollb
     return () => {
       if (--users === 0) stopObserving();
       cancelLayout(read);
-      directionChanges?.disconnect();
+      if (horizontal) watchDirection(measure, false);
       children?.disconnect();
       resize.disconnect();
       clearTimeout(hideTimer);
