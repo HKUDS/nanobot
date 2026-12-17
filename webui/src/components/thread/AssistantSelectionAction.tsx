@@ -22,7 +22,6 @@ interface SelectionActionState {
     left: number;
     top: number;
     above: boolean;
-    ink: ReturnType<typeof selectionInk>;
   };
 }
 
@@ -58,10 +57,14 @@ export function AssistantSelectionAction({
 }: AssistantSelectionActionProps) {
   const { t } = useTranslation();
   const toolbar = useContext(SelectionToolbarContext);
-  const [action, setAction] = useState<SelectionActionState | null>(null);
+  const [state, setSelection] = useState<{
+    ink?: ReturnType<typeof selectionInk>;
+    action?: SelectionActionState;
+  } | null>(null);
+  const { ink, action } = state ?? {};
   const frameRef = useRef<number | null>(null);
   const actionRef = useRef<HTMLDivElement>(null);
-  useLiquidGlass(actionRef, { rim: "along", refract: true, enabled: action !== null });
+  useLiquidGlass(actionRef, { rim: "along", refract: true, enabled: !!action });
 
   useLayoutEffect(() => {
     const element = actionRef.current;
@@ -84,15 +87,16 @@ export function AssistantSelectionAction({
         ? viewportBottom - padding - rect.bottom
         : 0;
     element.style.translate = `${shiftX}px ${shiftY}px`;
-    const ink = action.floating.ink;
     if (!ink) return;
     const observer = new ResizeObserver(() => {
-      const { width, height } = ink.block.getBoundingClientRect();
-      if (width !== ink.bounds.width || height !== ink.bounds.height) setAction(null);
+      for (const { block, bounds } of ink) {
+        const { width, height } = block.getBoundingClientRect();
+        if (width !== bounds.width || height !== bounds.height) return setSelection(null);
+      }
     });
-    observer.observe(ink.block);
+    for (const { block } of ink) observer.observe(block);
     return () => observer.disconnect();
-  }, [action]);
+  }, [action, ink]);
 
   useEffect(() => {
     if (!onQuoteSelection) return;
@@ -100,51 +104,36 @@ export function AssistantSelectionAction({
 
     const updateFromSelection = () => {
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
-      if (pointerDragging) {
-        frameRef.current = null;
-        return;
-      }
       frameRef.current = requestAnimationFrame(() => {
         frameRef.current = null;
-        if (pointerDragging) return;
         const container = containerRef.current;
         const selection = window.getSelection();
-        if (!container || !selection || selection.isCollapsed || selection.rangeCount === 0) {
-          setAction(null);
-          return;
-        }
+        if (!container || !selection || selection.isCollapsed || selection.rangeCount === 0) return setSelection(null);
         const range = selection.getRangeAt(0);
         const start = selectableAncestor(range.startContainer, container);
-        const end = selectableAncestor(range.endContainer, container);
+        if (!start || start !== selectableAncestor(range.endContainer, container)) return setSelection(null);
+
+        const ink = !toolbar && selection.rangeCount === 1 ? selectionInk(range, "selection") : null;
+        if (pointerDragging) return setSelection(ink ? { ink } : null);
+
         const text = normalizedSelectionText(selection);
-        if (!start || start !== end || !text) {
-          setAction(null);
-          return;
-        }
+        if (!text) return setSelection(null);
+        const action = { text, range, selectable: start };
         // The mobile toolbar follows the native selection, not its screen coordinates.
-        if (toolbar) {
-          setAction({ text, range, selectable: start });
-          return;
-        }
+        if (toolbar) return setSelection({ action });
         const rect = selectedRangeRect(range);
-        if (!rect) {
-          setAction(null);
-          return;
-        }
+        if (!rect) return setSelection(null);
 
         const viewport = window.visualViewport;
         const viewportTop = viewport?.offsetTop ?? 0;
         const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
         const above = rect.bottom + 52 > viewportBottom;
-        setAction({
-          text, range, selectable: start,
-          floating: {
-            left: rect.left + rect.width / 2,
-            top: above ? rect.top - 8 : rect.bottom + 8,
-            above,
-            ink: selection.rangeCount === 1 ? selectionInk(range, "selection") : null,
-          },
-        });
+        const floating = {
+          left: rect.left + rect.width / 2,
+          top: above ? rect.top - 8 : rect.bottom + 8,
+          above,
+        };
+        setSelection({ ink, action: { ...action, floating } });
       });
     };
 
@@ -155,7 +144,7 @@ export function AssistantSelectionAction({
         cancelAnimationFrame(frameRef.current);
         frameRef.current = null;
       }
-      setAction(null);
+      setSelection(null);
     };
     document.addEventListener("selectionchange", updateFromSelection, { signal });
     document.addEventListener("keydown", (event) => {
@@ -176,7 +165,10 @@ export function AssistantSelectionAction({
       document.addEventListener("pointercancel", onPointerEnd, { capture: true, signal });
       window.addEventListener("pointerup", onPointerEnd, { capture: true, signal });
       window.addEventListener("pointercancel", onPointerEnd, { capture: true, signal });
-      window.addEventListener("blur", () => { pointerDragging = false; }, { signal });
+      window.addEventListener("blur", () => {
+        if (pointerDragging) dismiss();
+        pointerDragging = false;
+      }, { signal });
       document.addEventListener("scroll", dismiss, { capture: true, signal });
       window.addEventListener("resize", dismiss, { signal });
       window.visualViewport?.addEventListener("resize", dismiss, { signal });
@@ -189,7 +181,8 @@ export function AssistantSelectionAction({
     };
   }, [containerRef, onQuoteSelection, toolbar]);
 
-  if (!action || typeof document === "undefined") return null;
+  const overlays = ink?.map(layer => layer.overlay);
+  if (!action) return overlays ?? null;
 
   const { floating, selectable, range, text } = action;
   const quote = (focus: boolean) => {
@@ -202,7 +195,7 @@ export function AssistantSelectionAction({
     const end = start + Math.min(range.toString().length, MAX_QUOTED_CONTEXT_CHARS);
     onQuoteSelection?.(text, { unit, start, end }, focus);
     window.getSelection()?.removeAllRanges();
-    setAction(null);
+    setSelection(null);
   };
   const controls = (
     <div
@@ -233,14 +226,14 @@ export function AssistantSelectionAction({
   );
   if (toolbar) return createPortal(controls, toolbar);
   if (!floating) return null;
-  return createPortal(<>
-    {floating.ink?.overlay}
-    <div className="fixed z-40" style={{
+  return <>
+    {overlays}
+    {createPortal(<div className="fixed z-40" style={{
       left: floating.left,
       top: floating.top,
       transform: floating.above ? "translate(-50%, -100%)" : "translateX(-50%)",
     }}>
       {controls}
-    </div>
-  </>, document.body);
+    </div>, document.body)}
+  </>;
 }
