@@ -455,6 +455,11 @@ it("preserves HoverHint button DOM identity when disabled toggles", () => {
   expect(button).toBeEnabled();
   expect(wrapper).not.toHaveAttribute("tabindex");
 
+  fireEvent.focus(button);
+  expect(button).toHaveAttribute("data-state", "instant-open");
+  fireEvent.blur(button);
+  expect(button).toHaveAttribute("data-state", "closed");
+
   rerender(renderHint(true));
   expect(screen.getByRole("button", { name: "Resend" })).toBe(button);
   expect(button).toBeDisabled();

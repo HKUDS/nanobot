@@ -283,6 +283,22 @@ function HoverHintInner({ content, children, enabled = true, shouldOpen, touchTo
   const visible = enabled && open;
   const stateOverride = visible && instantOpen ? { "data-state": "instant-open" } : null;
 
+  React.useLayoutEffect(() => {
+    if (!wrapDisabledHost) return;
+    const wrapper = triggerElRef.current;
+    const child = wrapper?.firstElementChild;
+    if (!wrapper || !child || child.hasAttribute("aria-haspopup") || child.hasAttribute("aria-expanded")) return;
+    const syncState = () => {
+      const state = wrapper.getAttribute("data-state");
+      if (state === null) child.removeAttribute("data-state");
+      else if (child.getAttribute("data-state") !== state) child.setAttribute("data-state", state);
+    };
+    syncState();
+    const observer = new MutationObserver(syncState);
+    observer.observe(wrapper, { attributeFilter: ["data-state"] });
+    return () => observer.disconnect();
+  }, [wrapDisabledHost, visible, instantOpen, isDisabledChild]);
+
   React.useEffect(() => {
     if (!visible || !allowTouchToggle) return;
     const onDocumentPointerDown = (event: PointerEvent) => {
