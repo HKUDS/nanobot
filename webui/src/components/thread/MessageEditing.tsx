@@ -220,28 +220,29 @@ function EditActionsRow({ sourceMissing }: { sourceMissing: boolean }) {
   const hint = t("message.editReplaceHint");
   const feedbackId = `edit-feedback-${draft.turnId}`;
   return <div className="flex max-w-full flex-col items-end gap-1">
-    {!error ? <p id={feedbackId} className="sr-only">{hint}</p> : null}
     <AnimatedPresencePanel open={Boolean(error)}>
-      {error ? <p id={feedbackId} role="alert" className="text-xs text-destructive">{error}</p> : null}
+      {error ? <p id={feedbackId} role="alert" className="text-right text-xs text-destructive">{error}</p> : null}
     </AnimatedPresencePanel>
-    <div className="flex items-center justify-end gap-1">
-      <HoverHint align="end" content={<>
-        {actionWithShortcut(resend, isApplePlatform() ? "⌘ Enter" : "Ctrl+Enter")}
-        <span className="text-muted-foreground">{hint}</span>
-      </>}>
-        <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7" onClick={() => confirm?.(sourceMissing)}
-          aria-label={resend} aria-describedby={feedbackId} aria-busy={pending || undefined} aria-keyshortcuts="Control+Enter Meta+Enter"
-          disabled={!confirm}>
-          <BlurMorph contentKey={pending ? "pending" : "idle"} variant="icon">
-            {pending ? <LoadingRing className="h-4 w-4" /> : <Check className="h-4 w-4" aria-hidden />}
-          </BlurMorph>
-        </Button>
-      </HoverHint>
-      <HoverHint content={actionWithShortcut(t("common.cancel"), "Esc")} align="end">
-        <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7 text-muted-foreground" aria-label={t("common.cancel")} aria-keyshortcuts="Escape" disabled={draft.submitting} onClick={cancel}>
-          <X className="h-4 w-4" aria-hidden />
-        </Button>
-      </HoverHint>
+    <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+      <p id={error ? undefined : feedbackId} className="select-none text-right text-caption leading-snug text-muted-foreground">
+        {hint}
+      </p>
+      <div className="flex shrink-0 items-center justify-end gap-1">
+        <HoverHint align="end" content={actionWithShortcut(resend, isApplePlatform() ? "⌘ Enter" : "Ctrl+Enter")}>
+          <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7" onClick={() => confirm?.(sourceMissing)}
+            aria-label={resend} aria-describedby={feedbackId} aria-busy={pending || undefined} aria-keyshortcuts="Control+Enter Meta+Enter"
+            disabled={!confirm}>
+            <BlurMorph contentKey={pending ? "pending" : "idle"} variant="icon">
+              {pending ? <LoadingRing className="h-4 w-4" /> : <Check className="h-4 w-4" aria-hidden />}
+            </BlurMorph>
+          </Button>
+        </HoverHint>
+        <HoverHint content={actionWithShortcut(t("common.cancel"), "Esc")} align="end">
+          <Button type="button" variant="icon" size="icon" className="touch-target h-7 w-7 text-muted-foreground" aria-label={t("common.cancel")} aria-keyshortcuts="Escape" disabled={draft.submitting} onClick={cancel}>
+            <X className="h-4 w-4" aria-hidden />
+          </Button>
+        </HoverHint>
+      </div>
     </div>
   </div>;
 }

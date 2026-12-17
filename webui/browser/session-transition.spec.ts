@@ -109,8 +109,8 @@ test.describe("touch message actions", () => {
     await page.goto("/browser/fixture.html?case=session-transition");
     await page.getByRole("button", { name: "Message navigation" }).tap();
     const dialog = page.getByRole("dialog", { name: "My messages" });
-    await dialog.getByRole("textbox", { name: "Search messages" }).fill("Question for plain");
-    await dialog.getByRole("button", { name: /Jump to message: Question for plain/ }).tap();
+    await dialog.getByRole("combobox", { name: "Search messages" }).fill("Question for plain");
+    await dialog.getByRole("option", { name: /Jump to message: Question for plain/ }).tap();
     await expect(dialog).not.toBeVisible();
     await expect(page.getByText("Question for plain", { exact: true })).toBeInViewport();
   });

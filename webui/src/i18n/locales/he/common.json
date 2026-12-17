@@ -2039,7 +2039,8 @@
         "contextTitle": "הקשר",
         "cacheHitRate": "שיעור הקריאות שנענו מהמטמון",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "זמן יצירת התשובה"
+        "duration": "זמן יצירת התשובה",
+        "resetZoom": "איפוס זום"
       },
       "queued": {
         "label": "ממתינה לשליחה",
@@ -2124,10 +2125,25 @@
       "pasteOutsideWorkspace": "הנתיב נמצא מחוץ לתיקיית העבודה הנוכחית; נשמר כטקסט רגיל."
     },
     "scrollToBottom": "גלילה לתחתית",
+    "returnToLive": "חזרה לשידור חי",
     "history": {
       "loading": "טוען הודעות קודמות",
       "exhausted": "אין הודעות קודמות",
-      "retryLabel": "הטעינה נכשלה. אפשר לנסות שוב"
+      "retryLabel": "הטעינה נכשלה. אפשר לנסות שוב",
+      "loadingNewer": "טוען הודעות חדשות יותר",
+      "jumping": "עובר להודעה",
+      "loadFailed": "לא ניתן לטעון את היסטוריית השיחה",
+      "errors": {
+        "changed": "ההיסטוריה השתנתה; יש לבחור את ההודעה שוב",
+        "unavailable": "ההיסטוריה אינה זמינה עוד",
+        "cursorStalled": "סמן ההיסטוריה לא התקדם",
+        "placeEvent": "לא ניתן למקם אירוע קודם בתיעוד",
+        "missingCursor": "ההיסטוריה הקודמת לא כללה סמן עמוד",
+        "earlierCursorStalled": "סמן ההיסטוריה הקודמת לא התקדם",
+        "changedDuringLoad": "ההיסטוריה השתנתה במהלך הטעינה",
+        "bridgeMissing": "לא ניתן לגשר על רשומות ההיסטוריה החסרות",
+        "placeHistory": "לא ניתן למקם את ההיסטוריה הקודמת"
+      }
     },
     "forkedFromHistory": "השיחה הסתעפה מנקודה קודמת",
     "promptNavigator": {
@@ -2136,7 +2152,8 @@
       "search": "חיפוש בהודעות",
       "noResults": "אין הודעות תואמות",
       "jumpTo": "מעבר להודעה: {{label}}",
-      "railAria": "ניווט בין ההודעות שלי"
+      "railAria": "ניווט בין ההודעות שלי",
+      "promptFallback": "הודעה {{index}}"
     }
   },
   "message": {

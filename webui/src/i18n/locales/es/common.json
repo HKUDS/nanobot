@@ -2038,7 +2038,8 @@
         "contextTitle": "Contexto",
         "cacheHitRate": "Tasa de aciertos de caché",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Tiempo de generación"
+        "duration": "Tiempo de generación",
+        "resetZoom": "Restablecer zoom"
       },
       "queued": {
         "label": "Pendiente de envío",
@@ -2123,10 +2124,25 @@
       "pasteOutsideWorkspace": "La ruta está fuera del directorio de trabajo actual; se mantuvo como texto plano."
     },
     "scrollToBottom": "Desplazarse al final",
+    "returnToLive": "Volver al directo",
     "history": {
       "loading": "Cargando mensajes anteriores",
       "exhausted": "No hay mensajes anteriores",
-      "retryLabel": "Error al cargar. Reintentar"
+      "retryLabel": "Error al cargar. Reintentar",
+      "loadingNewer": "Cargando mensajes más recientes",
+      "jumping": "Saltando al mensaje",
+      "loadFailed": "No se pudo cargar el historial de la conversación",
+      "errors": {
+        "changed": "El historial cambió; vuelve a seleccionar el mensaje",
+        "unavailable": "El historial ya no está disponible",
+        "cursorStalled": "El cursor del historial no avanzó",
+        "placeEvent": "No se pudo ubicar un evento anterior de la conversación",
+        "missingCursor": "El historial anterior no incluyó un cursor de página",
+        "earlierCursorStalled": "El cursor del historial anterior no avanzó",
+        "changedDuringLoad": "El historial cambió durante la carga",
+        "bridgeMissing": "No se pudieron conectar los registros de historial faltantes",
+        "placeHistory": "No se pudo ubicar el historial anterior"
+      }
     },
     "forkedFromHistory": "Bifurcado desde el historial",
     "promptNavigator": {
@@ -2135,7 +2151,8 @@
       "search": "Buscar mensajes",
       "noResults": "No hay mensajes coincidentes",
       "jumpTo": "Ir al mensaje: {{label}}",
-      "railAria": "Navegación de mis mensajes"
+      "railAria": "Navegación de mis mensajes",
+      "promptFallback": "Mensaje {{index}}"
     }
   },
   "message": {

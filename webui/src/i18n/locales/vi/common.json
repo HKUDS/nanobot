@@ -2038,7 +2038,8 @@
         "contextTitle": "Ngữ cảnh",
         "cacheHitRate": "Tỷ lệ trúng bộ nhớ đệm",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Thời gian tạo"
+        "duration": "Thời gian tạo",
+        "resetZoom": "Đặt lại thu phóng"
       },
       "queued": {
         "label": "Đang chờ gửi",
@@ -2123,10 +2124,25 @@
       "pasteOutsideWorkspace": "Đường dẫn nằm ngoài thư mục làm việc hiện tại; đã giữ nguyên dạng văn bản thuần."
     },
     "scrollToBottom": "Cuộn xuống cuối",
+    "returnToLive": "Quay lại trực tiếp",
     "history": {
       "loading": "Đang tải tin nhắn trước đó",
       "exhausted": "Không có tin nhắn trước đó",
-      "retryLabel": "Tải thất bại. Thử lại"
+      "retryLabel": "Tải thất bại. Thử lại",
+      "loadingNewer": "Đang tải tin nhắn mới hơn",
+      "jumping": "Đang chuyển đến tin nhắn",
+      "loadFailed": "Không thể tải lịch sử trò chuyện",
+      "errors": {
+        "changed": "Lịch sử đã thay đổi; hãy chọn lại tin nhắn",
+        "unavailable": "Lịch sử không còn khả dụng",
+        "cursorStalled": "Con trỏ lịch sử không tiến thêm",
+        "placeEvent": "Không thể đặt sự kiện bản ghi trước đó",
+        "missingCursor": "Lịch sử trước đó không có con trỏ trang",
+        "earlierCursorStalled": "Con trỏ lịch sử trước đó không tiến thêm",
+        "changedDuringLoad": "Lịch sử đã thay đổi khi đang tải",
+        "bridgeMissing": "Không thể nối các bản ghi lịch sử bị thiếu",
+        "placeHistory": "Không thể đặt lịch sử trước đó"
+      }
     },
     "forkedFromHistory": "Tách nhánh từ lịch sử",
     "promptNavigator": {
@@ -2135,7 +2151,8 @@
       "search": "Tìm tin nhắn",
       "noResults": "Không có tin nhắn phù hợp",
       "jumpTo": "Đến tin nhắn: {{label}}",
-      "railAria": "Điều hướng tin nhắn của tôi"
+      "railAria": "Điều hướng tin nhắn của tôi",
+      "promptFallback": "Tin nhắn {{index}}"
     }
   },
   "message": {

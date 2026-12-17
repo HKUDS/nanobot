@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
-import { Maximize2, Minimize2, X } from "@/icons";
+import { Maximize2, Minimize2, Minus, Plus, RotateCcw, X } from "@/icons";
 import { useTranslation } from "react-i18next";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -23,6 +23,8 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
   const paletteProbe = useRef<HTMLSpanElement>(null);
   const palette = useRef<GraphPalette>();
   const nodeElements = useRef(new Map<string, HTMLButtonElement>());
+  const openFileButtonRef = useRef<HTMLButtonElement>(null);
+  const zoomInButtonRef = useRef<HTMLButtonElement>(null);
   const focused = useRef<string | null>(null);
   const positions = useRef(new Map<string, GraphPosition>());
   const particles = useRef(new Map<string, GraphParticle>());
@@ -50,6 +52,8 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
   const previousEpoch = useRef(epoch);
   const pan = useRef<{ id: number; x: number; y: number } | null>(null);
   const dragging = useRef<{ id: number; path: string; x: number; y: number; moved: boolean } | null>(null);
+  const activePointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ distance: number; centerX: number; centerY: number } | null>(null);
   const schedule = useCallback(() => {
     if (!clock.current.frame && clock.current.visible && !document.hidden) clock.current.frame = requestAnimationFrame((time) => draw.current(time));
   }, []);
@@ -57,6 +61,29 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     view.current = next;
     schedule();
   }, [schedule]);
+  const zoomBy = useCallback((factor: number) => {
+    interacted.current = true;
+    const cx = size.width / 2, cy = size.height / 2;
+    const old = view.current;
+    const k = Math.max(0.25, Math.min(4, old.k * factor));
+    setView({ k, x: cx - (cx - old.x) * k / old.k, y: cy - (cy - old.y) * k / old.k });
+    setActive(null);
+  }, [setView, size.height, size.width]);
+  const resetView = useCallback(() => {
+    const points = [...particles.current.values()];
+    if (!points.length) {
+      interacted.current = false;
+      setView({ k: 1, x: 0, y: 0 });
+      setActive(null);
+      return;
+    }
+    const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+    const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+    const k = Math.max(0.01, Math.min(1, (size.width - 140) / Math.max(1, right - left), (size.height - 110) / Math.max(1, bottom - top)));
+    interacted.current = false;
+    setView({ k, x: size.width / 2 - (left + right) / 2 * k, y: (size.height + 22) / 2 - (top + bottom) / 2 * k });
+    setActive(null);
+  }, [setView, size.height, size.width]);
   draw.current = (time) => {
     const state = clock.current;
     state.frame = 0;
@@ -223,12 +250,47 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
         ref={(element) => { if (element) nodeElements.current.set(node.path, element); else nodeElements.current.delete(node.path); }}
         onFocus={() => { focused.current = node.path; setHovered(node.path); schedule(); }}
         onBlur={() => { focused.current = null; setHovered(null); schedule(); }}
+        onKeyDown={(event) => {
+          if (event.key === "Tab" && !event.shiftKey && active === node.path && openFileButtonRef.current) {
+            event.preventDefault();
+            openFileButtonRef.current.focus();
+          }
+        }}
         onClick={() => setActive((path) => path === node.path ? null : node.path)}>{node.name}</button>)}
     </div>), [graph.nodes, active, schedule]);
+  const releasePointer = (id: number, cancelled: boolean) => {
+    activePointers.current.delete(id);
+    if (activePointers.current.size < 2) pinch.current = null;
+    endDrag(id, cancelled);
+    if (pan.current?.id === id) pan.current = null;
+  };
   return <div ref={container} className={cn(surface, "relative isolate overflow-clip touch-none cursor-grab active:cursor-grabbing", sidebar ? "min-h-0 flex-1" : expanded ? "h-[min(82dvh,900px)]" : "h-[300px]")}
     onPointerDown={(e) => {
       if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
-      if (e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest("button"))) return;
+      if (e.target instanceof Element && e.target.closest("button")) return;
+      if (e.pointerType === "touch") {
+        activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.current.size === 2) {
+          e.preventDefault();
+          if (dragging.current) endDrag(dragging.current.id, true);
+          pan.current = null;
+          setActive(null);
+          interacted.current = true;
+          const [first, second] = [...activePointers.current.values()];
+          pinch.current = {
+            distance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)),
+            centerX: (first.x + second.x) / 2,
+            centerY: (first.y + second.y) / 2,
+          };
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          return;
+        }
+        if (activePointers.current.size > 2) {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          return;
+        }
+      } else if (e.button !== 0 || !e.isPrimary) return;
       // Suppress compatibility mouse focus so touch does not dismiss the popover.
       e.preventDefault();
       interacted.current = true;
@@ -237,10 +299,31 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
         dragging.current = { id: e.pointerId, path, x: e.clientX, y: e.clientY, moved: false };
         pan.current = null;
       } else { pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY }; setActive(null); }
-      e.currentTarget.setPointerCapture(e.pointerId);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
     }}
     onPointerMove={(e) => {
       if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
+      if (activePointers.current.has(e.pointerId)) {
+        activePointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pinch.current && activePointers.current.size >= 2) {
+          const [first, second] = [...activePointers.current.values()];
+          const nextDistance = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
+          const nextCenterX = (first.x + second.x) / 2;
+          const nextCenterY = (first.y + second.y) / 2;
+          const rect = container.current?.getBoundingClientRect();
+          if (rect) {
+            const px = pinch.current.centerX - rect.left;
+            const py = pinch.current.centerY - rect.top;
+            const nx = nextCenterX - rect.left;
+            const ny = nextCenterY - rect.top;
+            const old = view.current;
+            const k = Math.max(0.25, Math.min(4, old.k * (nextDistance / pinch.current.distance)));
+            setView({ k, x: nx - (px - old.x) * k / old.k, y: ny - (py - old.y) * k / old.k });
+          }
+          pinch.current = { distance: nextDistance, centerX: nextCenterX, centerY: nextCenterY };
+          return;
+        }
+      }
       const drag = dragging.current;
       if (drag && drag.id === e.pointerId) {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -260,18 +343,14 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
       } else if (e.pointerType === "mouse") setHovered(nodeAt(e.clientX, e.clientY, 12));
     }}
     onPointerLeave={() => { if (!dragging.current) setHovered(null); }}
-    onPointerUp={(e) => { endDrag(e.pointerId, false); if (pan.current?.id === e.pointerId) pan.current = null; }}
-    onPointerCancel={(e) => { endDrag(e.pointerId, true); if (pan.current?.id === e.pointerId) pan.current = null; }}
-    onLostPointerCapture={(e) => { endDrag(e.pointerId, true); if (pan.current?.id === e.pointerId) pan.current = null; }}
+    onPointerUp={(e) => releasePointer(e.pointerId, false)}
+    onPointerCancel={(e) => releasePointer(e.pointerId, true)}
+    onLostPointerCapture={(e) => releasePointer(e.pointerId, true)}
     onDoubleClick={(e) => {
       if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
       if ((e.target instanceof Element && e.target.closest("button")) || nodeAt(e.clientX, e.clientY, 22)) return;
-      const points = [...particles.current.values()];
-      if (!points.length) return;
-      const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
-      const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
-      const k = Math.max(0.01, Math.min(1, (size.width - 140) / Math.max(1, right - left), (size.height - 110) / Math.max(1, bottom - top)));
-      interacted.current = false; setView({ k, x: size.width / 2 - (left + right) / 2 * k, y: (size.height + 22) / 2 - (top + bottom) / 2 * k });
+      if (!particles.current.size) return;
+      resetView();
     }}>
     <span ref={paletteProbe} aria-hidden className="invisible absolute bg-background text-muted-foreground" />
     {onClose && <button type="button" onClick={onClose} aria-label={t("common.close")}
@@ -287,14 +366,51 @@ export const ContextGraphScene = memo(function ContextGraphScene({ graph, epoch,
     {!graph.nodes.length && !frame.nodes.length && <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-xs text-muted-foreground">{t("thread.composer.context.noFiles")}</p>}
     <canvas ref={canvas} aria-hidden="true" className="absolute inset-0 size-full" />
     {controls}
+    {graph.nodes.length > 0 && (
+      <div className="absolute bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-full bg-background/90 p-0.5 shadow-sm ring-1 ring-border/50">
+        <button ref={zoomInButtonRef} type="button" onClick={() => zoomBy(1.5)} aria-label={t("lightbox.zoomIn")}
+          className="touch-target flex size-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted hover:text-foreground motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Plus size={14} aria-hidden />
+        </button>
+        <button type="button" onClick={() => zoomBy(1 / 1.5)} aria-label={t("lightbox.zoomOut")}
+          className="touch-target flex size-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted hover:text-foreground motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Minus size={14} aria-hidden />
+        </button>
+        <button type="button" onClick={resetView} aria-label={t("thread.composer.context.resetZoom")}
+          className="touch-target flex size-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,transform] duration-150 hover:bg-muted hover:text-foreground motion-safe:active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <RotateCcw size={13} aria-hidden />
+        </button>
+      </div>
+    )}
     <Popover open={!!selected} onOpenChange={(open) => { if (!open) setActive(null); }}>
       <PopoverAnchor virtualRef={anchor} />
       {selected && <PopoverContent updatePositionStrategy="always" side="bottom" sideOffset={12} collisionPadding={12} onOpenAutoFocus={(e) => e.preventDefault()}
         onEscapeKeyDown={() => nodeElements.current.get(selected.path)?.focus()}
-        onCloseAutoFocus={(e) => e.preventDefault()} onInteractOutside={(e) => { if (e.target instanceof Element && container.current?.contains(e.target) && e.target.closest("[data-context-node],canvas")) e.preventDefault(); }} className="flex w-auto select-none items-center gap-4 rounded-xl px-3 py-2.5 font-sans text-ui-label">
-        <span className="text-muted-foreground">{t(selected.state === "loaded" ? "thread.composer.context.loaded" : "thread.composer.context.unloaded")}</span>
-        {selected.state === "loaded" && <span className="tabular-nums text-muted-foreground">{t("thread.composer.context.estimatedNodeTokens", { value: formatCompactTokenCount(selected.tokens) })}</span>}
-        {onOpenFile && <button type="button" className="min-h-8 font-sans text-ui-label text-orange-600 dark:text-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => onOpenFile(selected.path)}>{t("thread.composer.context.openFile")}</button>}
+        onCloseAutoFocus={(e) => e.preventDefault()} onInteractOutside={(e) => { if (e.target instanceof Element && container.current?.contains(e.target) && e.target.closest("[data-context-node],canvas")) e.preventDefault(); }} className="flex w-auto max-w-[min(22rem,calc(100vw-2rem))] select-none flex-col gap-1.5 rounded-xl px-3 py-2.5 font-sans text-ui-label">
+        <div className="select-text break-all font-mono text-xs leading-snug text-foreground">{selected.path}</div>
+        <div className="flex items-center gap-4">
+          <span className="text-muted-foreground">{t(selected.state === "loaded" ? "thread.composer.context.loaded" : "thread.composer.context.unloaded")}</span>
+          {selected.state === "loaded" && <span className="tabular-nums text-muted-foreground">{t("thread.composer.context.estimatedNodeTokens", { value: formatCompactTokenCount(selected.tokens) })}</span>}
+          {onOpenFile && <button ref={openFileButtonRef} type="button"
+            className="min-h-8 font-sans text-ui-label text-orange-600 dark:text-orange-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onKeyDown={(event) => {
+              if (event.key !== "Tab") return;
+              if (event.shiftKey) {
+                event.preventDefault();
+                nodeElements.current.get(selected.path)?.focus();
+                return;
+              }
+              const index = graph.nodes.findIndex((item) => item.path === selected.path);
+              const nextNode = index >= 0 ? graph.nodes[index + 1] : undefined;
+              const nextTarget = nextNode ? nodeElements.current.get(nextNode.path) : zoomInButtonRef.current;
+              if (nextTarget) {
+                event.preventDefault();
+                setActive(null);
+                nextTarget.focus();
+              }
+            }}
+            onClick={() => onOpenFile(selected.path)}>{t("thread.composer.context.openFile")}</button>}
+        </div>
       </PopoverContent>}
     </Popover>
   </div>;

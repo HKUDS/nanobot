@@ -108,6 +108,7 @@ interface HistoryScrollAnchor {
   identity: HistoryRowIdentity;
   offsetTop: number;
   scrollTop: number;
+  scrollHeight: number;
 }
 
 const THREAD_DISPLAY_UNIT_SELECTOR = "[data-thread-display-unit]";
@@ -339,7 +340,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   quotedUnits,
   onQuoteSelection,
 }, ref) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const smallScreen = useMediaQuery("(max-width: 767px)");
   const historyWindow = navigation?.window;
   const messages = historyWindow?.messages ?? latestMessages;
@@ -529,7 +530,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   }
   const editing = useMessageEditing(messagesKey);
   const hasMessages = messages.length > 0 || !!editing?.message;
-  const hasThreadLayout = hasMessages || initialLoading;
+  const hasThreadLayout = hasMessages || initialLoading || Boolean(initialError);
   useLayoutEffect(() => {
     scrollRef.current = hasMessages
       ? messageRegionRef.current
@@ -589,6 +590,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     historyScrollAnchorRef.current = {
       identity,
       scrollTop: scroller.scrollTop,
+      scrollHeight: scroller.scrollHeight,
       // Normalize out the reveal lease, even when reading above its inline slot.
       offsetTop: element.getBoundingClientRect().top - viewport.top
         - (historySlotRef.current ? HISTORY_HOLD_PX : 0),
@@ -603,6 +605,29 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     if (!scroller || !content || !anchor) return false;
     const maxScrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     if (Math.abs(scroller.scrollTop - Math.min(anchor.scrollTop, maxScrollTop)) >= 0.5) {
+      // Preserve anchor-delta compensation when offscreen items resize during a scroll tick.
+      if (Math.abs(scroller.scrollHeight - anchor.scrollHeight) >= 0.5) {
+        const element = matchHistoryRow(
+          anchor.identity, content.querySelectorAll<HTMLElement>(THREAD_DISPLAY_UNIT_SELECTOR), historyRows,
+        );
+        if (element) {
+          const nextOffset =
+            element.getBoundingClientRect().top
+            - scroller.getBoundingClientRect().top
+            - (historySlotRef.current ? HISTORY_HOLD_PX : 0);
+          const layoutDelta = (scroller.scrollTop + nextOffset) - (anchor.scrollTop + anchor.offsetTop);
+          const heightDelta = scroller.scrollHeight - anchor.scrollHeight;
+          if (
+            Math.abs(layoutDelta) >= 0.5
+            && Math.sign(layoutDelta) === Math.sign(heightDelta)
+            && Math.abs(layoutDelta) <= Math.abs(heightDelta) + 2
+          ) {
+            const requestedTop = scroller.scrollTop + layoutDelta;
+            const nextTop = Math.min(maxScrollTop, Math.max(0, requestedTop));
+            threadMotionRef.current?.jumpTo(nextTop);
+          }
+        }
+      }
       return captureHistoryScrollAnchor();
     }
     const element = matchHistoryRow(
@@ -618,11 +643,15 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       - scroller.getBoundingClientRect().top
       - (historySlotRef.current ? HISTORY_HOLD_PX : 0);
     const delta = nextOffset - anchor.offsetTop;
-    if (Math.abs(delta) < 0.5) return true;
+    if (Math.abs(delta) < 0.5) {
+      anchor.scrollHeight = scroller.scrollHeight;
+      return true;
+    }
     const requestedTop = scroller.scrollTop + delta;
     const nextTop = Math.min(maxScrollTop, Math.max(0, requestedTop));
     threadMotionRef.current?.jumpTo(nextTop);
     anchor.scrollTop = scroller.scrollTop;
+    anchor.scrollHeight = scroller.scrollHeight;
     // A clamped layout is the new reading position, not space owed by a later prepend.
     anchor.offsetTop += requestedTop - nextTop;
     return true;
@@ -773,9 +802,10 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   const fallbackPromptAnchorCacheRef = useRef<PromptAnchorCache | null>(null);
   const suppliedPrompts = navigation?.prompts;
+  const fallbackLocale = i18n.resolvedLanguage || i18n.language;
   const fallbackPrompts = useMemo(
-    () => (suppliedPrompts ? EMPTY_PROMPTS : cachedUserPromptAnchors(fallbackPromptAnchorCacheRef, messages)),
-    [messages, suppliedPrompts],
+    () => (suppliedPrompts ? EMPTY_PROMPTS : cachedUserPromptAnchors(fallbackPromptAnchorCacheRef, messages, fallbackLocale)),
+    [fallbackLocale, messages, suppliedPrompts],
   );
   const railPrompts = suppliedPrompts ?? fallbackPrompts;
   // Assistant token updates do not change which user elements need observation.
@@ -1088,8 +1118,16 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     };
   }, [hasMessages, messagesKey, reconcileHistoryScrollAnchor, refreshLastMessageRow, updateContentVisibility]);
 
+  const reattachToLatest = useCallback(() => {
+    navigation?.latest();
+    pendingConversationScrollRef.current = true;
+    setVisibleMessageCount(INITIAL_HISTORY_WINDOW);
+  }, [navigation]);
+
   const scrollEffectDepsRef = useRef({
     captureHistoryScrollAnchor,
+    reconcileHistoryScrollAnchor,
+    reattachToLatest,
     clearHistoryTouchTarget,
     conversationReady,
     hasMessages,
@@ -1109,6 +1147,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   });
   scrollEffectDepsRef.current = {
     captureHistoryScrollAnchor,
+    reconcileHistoryScrollAnchor,
+    reattachToLatest,
     clearHistoryTouchTarget,
     conversationReady,
     hasMessages,
@@ -1130,9 +1170,12 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    let lastScrollTop = el.scrollTop;
 
     const onScroll = (allowHistoryLoad = true) => {
       const deps = scrollEffectDepsRef.current;
+      const previousScrollTop = lastScrollTop;
+      lastScrollTop = el.scrollTop;
       deps.updateContentVisibility();
       setAtHistoryTop(el.scrollTop <= 1);
       if (el.scrollTop > 1) historySpringRef.current?.leaveBoundary();
@@ -1146,10 +1189,16 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         // Restoring the anchor also emits scroll. Keep that reading position
         // through lazy content resizing instead of selecting a prepended row.
         const anchor = historyScrollAnchorRef.current;
-        if (!anchor || el.scrollTop !== anchor.scrollTop) deps.captureHistoryScrollAnchor();
+        if (!anchor) deps.captureHistoryScrollAnchor();
+        else if (el.scrollTop !== anchor.scrollTop) deps.reconcileHistoryScrollAnchor();
         if (allowHistoryLoad) deps.maybeLoadEarlierFromScroll();
         if (allowHistoryLoad && distance < HISTORY_PREFETCH_MIN_PX
           && deps.historyWindow?.hasMoreAfter && !deps.navigation?.loading && !deps.navigation?.error) deps.navigation?.newer();
+        else if (allowHistoryLoad && near && el.scrollTop > previousScrollTop
+          && deps.historyWindow && !deps.historyWindow.hasMoreAfter
+          && !deps.navigation?.loading && !deps.navigation?.error && !pendingPromptJumpRef.current) {
+          deps.reattachToLatest();
+        }
       } else if (near) {
         historyScrollAnchorRef.current = null;
       }
@@ -1182,6 +1231,11 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         && !deps.navigation?.loading) {
         deps.captureHistoryScrollAnchor();
         deps.navigation?.newer();
+      } else if (direction === "forward" && deps.historyWindow && !deps.historyWindow.hasMoreAfter
+        && contentEndTop(el, bottomRef.current) - el.scrollTop < NEAR_BOTTOM_PX
+        && !deps.navigation?.loading && !deps.navigation?.error && !pendingPromptJumpRef.current) {
+        deps.reattachToLatest();
+        return;
       }
       // At the top (including a page too short to scroll), backward intent
       // produces no scroll event. It must still be able to reveal history.
@@ -1383,9 +1437,15 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const navigationStatus = navigation?.operation !== "older"
     && Boolean(navigation?.loading || (navigation?.operation !== "search" && navigation?.error));
   const showInitialHistoryStatus = !navigationStatus && historyUnknown && hasMessages && conversationReady
-    && atHistoryTop && Boolean(initialLoading || initialError);
+    && atHistoryTop && Boolean(initialLoading || (!toastViewport && initialError));
   const showHistoryStatus = !historyUnknown && !historySlotCompleted && !navigationStatus && messages.length > 0 && conversationReady
     && (atHistoryTop && (!historyExhausted || showHistoryExhausted) || historyPhase !== "hidden" || loadingOlder);
+  const detachedAtTail = Boolean(historyWindow && !historyWindow.hasMoreAfter);
+  const showScrollButton = showScrollToBottomButton && (historyWindow || (contentBelowViewport && !navigatingToBottom));
+  const navigationAtBottom = navigation?.operation === "newer";
+  const navigationBottomOffset = navigationAtBottom
+    ? (showScrollButton ? scrollButtonBottom + 44 : (hasComposer ? scrollButtonBottom : 8))
+    : undefined;
   const historyStatus = showHistoryStatus ? (
     <ThreadHistoryStatus
       ref={setHistoryStatus}
@@ -1393,6 +1453,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       error={olderError}
       exhausted={historyExhausted}
       preview={historyPhase === "feedback"}
+      operation="older"
+      floating={!retainedHistorySlotKey && Boolean(loadingOlder || olderError)}
       onRetry={loadEarlierMessages}
       className={!retainedHistorySlotKey && !(historyExhausted && showHistoryExhausted) ? cn("thread-history-reveal", historyPhase === "feedback" && "thread-history-feedback") : undefined}
     />
@@ -1545,9 +1607,17 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         </div>
         {!retainedHistorySlotKey ? historyStatus : null}
         {showInitialHistoryStatus ? <ThreadHistoryStatus loading={initialLoading}
-          error={initialError} onRetry={() => onRetryInitial?.()} /> : null}
-        {navigationStatus && navigation ? <ThreadHistoryStatus loading={navigation.loading}
-          error={navigation.error} onRetry={navigation.retry} /> : null}
+          error={toastViewport ? null : initialError} floating onRetry={() => onRetryInitial?.()} /> : null}
+        {navigationStatus && navigation ? <ThreadHistoryStatus
+          loading={navigation.loading}
+          error={navigation.error}
+          operation={navigation.operation}
+          placement={navigationAtBottom ? "bottom" : "top"}
+          floating
+          className={navigationAtBottom ? "mb-[var(--pane-composer-overlap,0px)]" : undefined}
+          style={navigationBottomOffset !== undefined ? { bottom: navigationBottomOffset } : undefined}
+          onRetry={navigation.retry}
+        /> : null}
         {!hasMessages ? <div ref={bottomRef} aria-hidden className="h-px" /> : null}
       </div>
 
@@ -1561,16 +1631,18 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         />
       ) : null}
 
-      {showScrollToBottomButton && (historyWindow || (contentBelowViewport && !navigatingToBottom)) ? (
+      {showScrollButton ? (
         <ScrollToBottomGlassButton
           bottom={scrollButtonBottom}
-          label={t("thread.scrollToBottom")}
+          label={detachedAtTail ? t("thread.returnToLive") : t("thread.scrollToBottom")}
+          showLabel={detachedAtTail}
           onClick={() => {
-            navigation?.latest();
             if (historyWindow) {
-              pendingConversationScrollRef.current = true;
-              setVisibleMessageCount(INITIAL_HISTORY_WINDOW);
-            } else scrollToBottom(true, { force: true });
+              reattachToLatest();
+            } else {
+              navigation?.latest();
+              scrollToBottom(true, { force: true });
+            }
           }}
         />
       ) : null}
@@ -1581,10 +1653,12 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 function ScrollToBottomGlassButton({
   bottom,
   label,
+  showLabel = false,
   onClick,
 }: {
   bottom: number;
   label: string;
+  showLabel?: boolean;
   onClick: () => void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -1594,16 +1668,18 @@ function ScrollToBottomGlassButton({
     <Button
       ref={buttonRef}
       variant="ghost"
-      size="icon"
+      size={showLabel ? "sm" : "icon"}
       onClick={onClick}
       className={cn(
-        "liquid-glass-capsule h-9 w-9 rounded-full text-foreground/80",
+        "liquid-glass-capsule h-9 rounded-full text-foreground/80",
+        showLabel ? "gap-1.5 px-3 text-xs font-medium" : "w-9",
         "transition-[color,transform] duration-150 hover:text-foreground",
         "motion-safe:active:scale-90 motion-reduce:transition-none",
       )}
-      aria-label={label}
+      aria-label={showLabel ? undefined : label}
     >
-      <ArrowDown className="h-4 w-4" />
+      <ArrowDown className={cn(showLabel ? "h-3.5 w-3.5 shrink-0" : "h-4 w-4")} aria-hidden={showLabel || undefined} />
+      {showLabel ? <span>{label}</span> : null}
     </Button>
   );
   return (
