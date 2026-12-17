@@ -1,5 +1,7 @@
 import type {
   ChannelFeatureInfo,
+  ChannelSetupField,
+  ChannelValidationResult,
   ModelAPIConfig,
   ProviderModelItem,
   SettingsModelPreset,
@@ -393,6 +395,85 @@ export function buildChannelSubmitValues(
     }
   }
   return out
+}
+
+interface ParsedValidationCheck {
+  id: string
+  status: string
+  message: string
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function findSetupField(
+  setupFields: readonly ChannelSetupField[],
+  target: string,
+): ChannelSetupField | undefined {
+  return setupFields.find((field) => field.key === target || field.field === target)
+}
+
+export function decodeChannelValidationResult(
+  payload: unknown,
+  setupFields: readonly ChannelSetupField[],
+): ChannelValidationResult {
+  if (!isRecord(payload) || typeof payload.status !== "string" || !payload.status.trim()) {
+    return { ok: false, message: "Unexpected validation response.", fieldErrors: {} }
+  }
+  const status = payload.status.trim()
+  const canEnable = typeof payload.can_enable === "boolean"
+    ? payload.can_enable
+    : (status === "connected" || status === "configured")
+  const ok = canEnable && (status === "connected" || status === "configured")
+
+  const checks: ParsedValidationCheck[] = Array.isArray(payload.checks)
+    ? payload.checks.flatMap((item): ParsedValidationCheck[] => {
+        if (!isRecord(item) || typeof item.id !== "string" || typeof item.status !== "string") return []
+        return [{
+          id: item.id,
+          status: item.status,
+          message: typeof item.message === "string" ? item.message.trim() : "",
+        }]
+      })
+    : []
+
+  const fieldErrors: Record<string, string> = {}
+  const missingFields = Array.isArray(payload.missing_fields)
+    ? payload.missing_fields.filter((entry): entry is string => typeof entry === "string" && entry.length > 0)
+    : []
+  for (const missing of missingFields) {
+    const matched = findSetupField(setupFields, missing)
+    if (matched) fieldErrors[matched.key] = "Required."
+  }
+  for (const check of checks) {
+    if (check.status !== "fail" || !check.id.startsWith("field:")) continue
+    const target = check.id.slice("field:".length)
+    const matched = findSetupField(setupFields, target)
+    if (matched) fieldErrors[matched.key] = check.message || "Required."
+  }
+
+  const serverMessage = typeof payload.message === "string" ? payload.message.trim() : ""
+  const identityName = isRecord(payload.identity) && typeof payload.identity.name === "string"
+    ? payload.identity.name.trim()
+    : ""
+
+  let message: string
+  if (ok) {
+    if (status === "connected" && identityName) {
+      message = serverMessage && serverMessage !== "Connection verified."
+        ? `${serverMessage} (${identityName})`
+        : `Connected as ${identityName}.`
+    } else {
+      message = serverMessage || (status === "connected" ? "Connection verified." : "Configuration looks valid.")
+    }
+  } else {
+    const failedDetail = checks.find((check) => check.status === "fail" && !check.id.startsWith("field:") && check.message)
+    const anyFailed = checks.find((check) => check.status === "fail" && check.message)
+    message = failedDetail?.message || serverMessage || anyFailed?.message || "Validation failed."
+  }
+
+  return { ok, message, fieldErrors }
 }
 
 export function cycleModelApi(
