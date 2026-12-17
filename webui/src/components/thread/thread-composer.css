@@ -244,6 +244,27 @@
   gap: 0.25rem;
 }
 
+/* Keep the normal controls in layout so selecting text never moves the input. */
+.thread-composer-meta:has(> [data-selection-follow-up]) {
+  position: relative;
+}
+.thread-composer-meta:has(> [data-selection-follow-up]) > :not([data-selection-follow-up]) {
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-mobile-inline-thread] .thread-composer-meta > :not([data-selection-follow-up]) {
+    transition: opacity 90ms ease-out, visibility 90ms;
+  }
+  .thread-composer-meta > [data-selection-follow-up] {
+    animation: composer-quote-in 150ms ease-out 90ms backwards;
+  }
+}
+@keyframes composer-quote-in {
+  from { opacity: 0; transform: translateY(3px); }
+}
+
 @media (pointer: coarse) {
   .thread-composer-meta .touch-target {
     position: relative;

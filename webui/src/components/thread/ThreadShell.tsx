@@ -29,7 +29,7 @@ import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
 import { latestSubagentInputKey, resolveParentSession } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
 import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
-import type { QuoteSelection } from "./AssistantSelectionAction";
+import { SelectionToolbarContext, type QuoteSelection } from "./AssistantSelectionAction";
 import { QuoteHighlights, revealQuote } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ShakeBox } from "@/components/ui/motion-primitives";
@@ -531,6 +531,7 @@ function ThreadShellContent({
   const previewOpen = Boolean(activePreview);
   const sidebarOpen = previewOpen || contextSidebarOpen || subagentSidebarOpen;
   const [localComposerHost, setLocalComposerHost] = useState<HTMLDivElement | null>(null);
+  const [selectionToolbar, setSelectionToolbar] = useState<HTMLDivElement | null>(null);
   const [composerMount] = useState(() => document.createElement("div"));
   const inlineComposer = composerPortalTarget === undefined || (!multiplePanes && sidebarOpen && composerActive);
   const composerDestination = inlineComposer ? localComposerHost : composerPortalTarget;
@@ -1610,6 +1611,7 @@ function ThreadShellContent({
         onTranscribeAudio={transcribeAudio}
         goalState={currentGoalState}
         footerGoal={footerGoalElement}
+        selectionToolbarRef={setSelectionToolbar}
         onFavoriteWorkspaceProject={favoriteWorkspaceProject}
         onResolveWorkspaceProject={resolveWorkspaceProject}
         onLoadWorkspaceProjects={loadWorkspaceProjects}
@@ -1787,6 +1789,7 @@ function ThreadShellContent({
             enabled={!!chatId && !temporary && messagesReady && historyKey === `websocket:${chatId}`}>
           <ExecSessionCommandsContext.Provider value={sessionCommands}>
           <LinkPreviewProvider token={webuiCapabilities.includes("webui.link-preview.v1") ? token : undefined}>
+          <SelectionToolbarContext.Provider value={selectionToolbar}>
           <ThreadViewport
             ref={viewportRef}
             toastViewport={<ThreadToastViewport>
@@ -1869,6 +1872,7 @@ function ThreadShellContent({
             quotedUnits={quotedUnits}
             onQuoteSelection={session ? handleQuoteSelection : undefined}
           />
+          </SelectionToolbarContext.Provider>
           </LinkPreviewProvider>
           </ExecSessionCommandsContext.Provider>
             </MessageEditingProvider>
