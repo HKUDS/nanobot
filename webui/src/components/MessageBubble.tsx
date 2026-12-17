@@ -41,6 +41,7 @@ import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { UserMessageText } from "@/components/UserMessageText";
+import { isAnswerClosed } from "@/lib/activity-timeline";
 import { linkMessageAttachments, type LinkedAttachment } from "@/lib/inline-attachments";
 import { HoverHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -520,7 +521,7 @@ function AssistantMessageBody({
         <ThinkingState />
       ) : empty && message.isStreaming ? null : (
         <InlineImageProvider>
-          <div data-assistant-selectable={message.isStreaming ? undefined : "true"}>
+          <div data-assistant-selectable={isAnswerClosed(message) ? "true" : undefined}>
             {message.renderAs === "text" ? (
               <CodeBlock
                 language="text"

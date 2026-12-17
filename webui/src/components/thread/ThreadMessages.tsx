@@ -11,7 +11,7 @@ import { editSourceId, messageEditorSlots, useMessageEditing } from "@/component
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { leadingDisplayNoopCount, projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
+import { isAnswerClosed, leadingDisplayNoopCount, projectActivityTimeline, type TurnUnit } from "@/lib/activity-timeline";
 import { cn } from "@/lib/utils";
 import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } from "@/lib/types";
 
@@ -536,7 +536,7 @@ function MessageBlockMenu({
   const portal = useFloatingPortal();
   const label = t("message.actions");
   const editingRef = useRef(false);
-  if (isTurnStreaming && (!message.content.trim() || (message.isStreaming && !message.answerClosed))) return null;
+  if (isTurnStreaming && (!message.content.trim() || !isAnswerClosed(message))) return null;
   const actions = <MessageBlockMenuActions
     message={message}
     isTurnStreaming={isTurnStreaming}
