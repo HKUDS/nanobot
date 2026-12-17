@@ -12,6 +12,7 @@ vi.mock("@/components/thread/lazy-thread-shell", () => ({ preloadThreadShellOnIn
 import { preloadThreadShellOnIntent } from "@/components/thread/lazy-thread-shell";
 import { MissionControlView, type MissionControlViewProps } from "@/components/session/MissionControlView";
 import { WorkspaceTopBar, type WorkspaceTopBarProps } from "@/components/session/WorkspaceTopBar";
+import { ToastProvider } from "@/components/ui/toast";
 import i18n from "@/i18n";
 import { buildSessionIntelligence, type SessionIntelligenceOptions } from "@/lib/session-intelligence";
 import type { ChatSummary } from "@/lib/types";
@@ -401,7 +402,11 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("menuitem", { name: "Private draft" })).toHaveFocus();
     await user.keyboard("{ArrowDown}");
-    expect(screen.getByRole("menuitem", { name: "Close temporary chat: Private draft" })).toHaveFocus();
+    expect(screen.getByRole("menuitem", { name: /Deploy ingress controller/ })).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("menuitem", { name: "Private draft" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("button", { name: "Close temporary chat: Private draft" })).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(onCloseTemporaryChat).toHaveBeenCalledWith(tempSession.key);
     expect(onSelectTemp).not.toHaveBeenCalled();
@@ -578,5 +583,90 @@ describe("MissionControlView & WorkspaceTopBar", () => {
       localStorage.removeItem("nanobot-webui.active-dialogues-panel");
       vi.unstubAllGlobals();
     }
+  });
+
+  it("surfaces stale batch count errors via Toast, exposes touch Select/split actions, handles Escape from batch controls, and commits/restores inline rename", async () => {
+    const user = userEvent.setup();
+    const paneGroups = {
+      "tab:group-1": {
+        tabKey: "tab:group-1",
+        title: "Split pair",
+        visible: true,
+        panes: [{ key: "websocket:alpha-run" }, { key: "websocket:alpha-ready" }],
+      },
+    };
+    const intelligence = buildFixture([], { paneGroups });
+    const refreshAutomationCounts = vi.fn<() => Promise<ReadonlyMap<string, number> | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(new Map([["websocket:alpha-stale", 0]]));
+    const onArchiveMany = vi.fn();
+    const onAttachPanesToTab = vi.fn();
+    const onDetachPaneFromTab = vi.fn();
+    const onRequestRename = vi.fn(async () => {});
+    const baseProps = missionProps();
+    const renderView = (nextIntelligence: typeof intelligence) => (
+      <ToastProvider>
+        <MissionControlView
+          {...baseProps}
+          intelligence={nextIntelligence}
+          refreshAutomationCounts={refreshAutomationCounts}
+          onArchiveMany={onArchiveMany}
+          onAttachPanesToTab={onAttachPanesToTab}
+          onDetachPaneFromTab={onDetachPaneFromTab}
+          onRequestRename={onRequestRename}
+        />
+      </ToastProvider>
+    );
+
+    const { rerender } = render(renderView(intelligence));
+
+    // NAN-813: Stale count failure surfaces error Toast with Retry that still archives even after fail-closed count reset clears selection.
+    await user.click(screen.getByTestId("mission-control-more-menu"));
+    await user.click(screen.getByRole("menuitem", { name: "Select stale 7d" }));
+    const bar = within(screen.getByTestId("mission-control-batch-bar"));
+    await user.click(bar.getByRole("button", { name: "Archive" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not check linked automations.");
+    expect(onArchiveMany).not.toHaveBeenCalled();
+
+    rerender(renderView(buildFixture([], { automationCountsByKey: null, paneGroups })));
+    expect(screen.queryByTestId("mission-control-batch-bar")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(onArchiveMany).toHaveBeenCalledWith(["websocket:alpha-stale"], true));
+    expect(refreshAutomationCounts).toHaveBeenCalledTimes(2);
+
+    rerender(renderView(intelligence));
+
+    // NAN-817: Escape exits batch selection even when a batch bar button has focus.
+    await user.click(screen.getByRole("button", { name: "Select: One-off DNS lookup" }));
+    const selectionBar = within(screen.getByTestId("mission-control-batch-bar"));
+    const clearBtn = selectionBar.getByRole("button", { name: "Clear selection" });
+    clearBtn.focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("mission-control-batch-bar")).toBeNull();
+
+    // NAN-817: Row overflow menu exposes Select and Remove from group actions.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Topic actions for Fix arm64 cache" }), { button: 0 });
+    expect(await screen.findByRole("menuitem", { name: "Remove from group" })).toBeVisible();
+    await user.click(screen.getByRole("menuitem", { name: "Select" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(screen.getByTestId("mission-control-batch-bar")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("mission-control-batch-bar")).toBeNull();
+
+    // NAN-823: F2 opens inline rename, outside click dismisses, Escape restores row focus.
+    const row = screen.getByRole("button", { name: /^One-off DNS lookup/ });
+    row.focus();
+    await user.keyboard("{F2}");
+    const renameInput = screen.getByRole("textbox", { name: "Topic name" });
+    expect(renameInput).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: "Topic name" })).toBeNull();
+    expect(screen.getByRole("button", { name: /^One-off DNS lookup/ })).toHaveFocus();
+
+    await user.keyboard("{F2}");
+    const secondInput = screen.getByRole("textbox", { name: "Topic name" });
+    fireEvent.pointerDown(document.body);
+    expect(secondInput).not.toBeInTheDocument();
   });
 });

@@ -399,7 +399,15 @@
       "noMatch": "Tidak ada permintaan tertunda yang cocok dengan kode ini.",
       "deny": "Tolak",
       "snooze": "Tangani nanti",
-      "pendingBadge": "Menunggu pemasangan ({{count}})"
+      "pendingBadge": "Menunggu pemasangan ({{count}})",
+      "expiresSoon": "segera",
+      "codeExpired": "Kode pemasangan kedaluwarsa.",
+      "expiresSeconds": "dalam {{count}} dtk",
+      "expiresMinutes": "dalam {{count}} mnt",
+      "previousRequest": "Permintaan pemasangan sebelumnya",
+      "nextRequest": "Permintaan pemasangan berikutnya",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Konfirmasi tolak"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "Obrolan sementara",
     "closeAction": "Tutup obrolan sementara: {{title}}",
     "disconnectedToast": "Koneksi terputus. Obrolan sementara dipertahankan dalam mode baca-saja agar Anda dapat menyalin isinya.",
-    "disconnectedPlaceholder": "Koneksi terputus. Salin konten yang dibutuhkan atau tutup obrolan sementara ini."
+    "disconnectedPlaceholder": "Koneksi terputus. Salin konten yang dibutuhkan atau tutup obrolan sementara ini.",
+    "closingToast": "Obrolan sementara akan ditutup"
   },
   "sidebar": {
     "newChat": "Topik baru",
@@ -423,7 +432,9 @@
       "ariaLabel": "Ganti bahasa"
     },
     "apps": "Aplikasi",
-    "automations": "Otomasi"
+    "automations": "Otomasi",
+    "searchFilterPlaceholder": "in:proyek is:arsip is:aktif @pengguna",
+    "includeArchived": "Sertakan yang diarsipkan"
   },
   "settings": {
     "timezoneNoMatches": "Tidak ada zona waktu yang cocok",
@@ -1882,7 +1893,9 @@
       "project": "Proyek",
       "clearFilters": "Hapus filter",
       "filteredEmpty": "Tidak ada topik aktif yang cocok",
-      "backToGroups": "Kembali ke grup"
+      "backToGroups": "Kembali ke grup",
+      "expandGroup": "Perluas {{title}}",
+      "collapseGroup": "Ciutkan {{title}}"
     },
     "activity": {
       "waiting": "Menunggu",
@@ -1932,7 +1945,10 @@
     "removeFromGroup": "Keluarkan dari grup",
     "removeFromGroupNamed": "Keluarkan dari grup: {{title}}",
     "group": "Kelompokkan",
-    "groupNamed": "Kelompokkan: {{title}}"
+    "groupNamed": "Kelompokkan: {{title}}",
+    "select": "Pilih",
+    "deselect": "Batal pilih",
+    "batchCheckFailed": "Tidak dapat memeriksa otomatisasi tertaut."
   },
   "connection": {
     "idle": "Tidak aktif",
@@ -2640,7 +2656,8 @@
       "rows": "Baris",
       "grid": "Kisi",
       "bsp": "BSP",
-      "main-stack": "Utama dan tumpukan"
+      "main-stack": "Utama dan tumpukan",
+      "columnsConstrained": "Perlu jendela lebih lebar"
     }
   },
   "toast": {
@@ -2659,7 +2676,9 @@
     "automationCount": "{{count}} otomatisasi",
     "excludeSession": "Simpan",
     "excludeSessionAria": "Keluarkan {{title}} dari penghapusan ini",
-    "triggerCreated": "Pemicu dibuat: {{name}}"
+    "triggerCreated": "Pemicu dibuat: {{name}}",
+    "deleteFailedMany": "Tidak dapat menghapus {{count}} topik",
+    "confirmDeleteAutomationsMany": "Hapus {{count}} topik dan otomatisasi tertaut?"
   },
   "common": {
     "copyCommand": "Salin perintah",

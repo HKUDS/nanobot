@@ -399,7 +399,15 @@
       "noMatch": "이 코드와 일치하는 대기 중인 요청이 없습니다.",
       "deny": "거부",
       "snooze": "나중에 처리",
-      "pendingBadge": "페어링 대기 ({{count}})"
+      "pendingBadge": "페어링 대기 ({{count}})",
+      "expiresSoon": "곧",
+      "codeExpired": "페어링 코드가 만료되었습니다.",
+      "expiresSeconds": "{{count}}초 후",
+      "expiresMinutes": "{{count}}분 후",
+      "previousRequest": "이전 페어링 요청",
+      "nextRequest": "다음 페어링 요청",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "거절 확인"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "임시 채팅",
     "closeAction": "임시 채팅 닫기: {{title}}",
     "disconnectedToast": "연결이 끊어졌습니다. 내용을 복사할 수 있도록 임시 채팅을 읽기 전용으로 유지했습니다.",
-    "disconnectedPlaceholder": "연결이 끊어졌습니다. 필요한 내용을 복사하거나 이 임시 채팅을 닫으세요."
+    "disconnectedPlaceholder": "연결이 끊어졌습니다. 필요한 내용을 복사하거나 이 임시 채팅을 닫으세요.",
+    "closingToast": "임시 채팅이 닫힙니다"
   },
   "sidebar": {
     "newChat": "새 주제",
@@ -423,7 +432,9 @@
       "ariaLabel": "언어 변경"
     },
     "apps": "앱",
-    "automations": "자동화"
+    "automations": "자동화",
+    "searchFilterPlaceholder": "in:프로젝트 is:보관됨 is:진행중 @핸들",
+    "includeArchived": "보관된 대화 포함"
   },
   "settings": {
     "timezoneNoMatches": "일치하는 시간대가 없습니다",
@@ -1882,7 +1893,9 @@
       "project": "프로젝트",
       "clearFilters": "필터 지우기",
       "filteredEmpty": "조건에 맞는 활성 주제가 없습니다",
-      "backToGroups": "그룹으로 돌아가기"
+      "backToGroups": "그룹으로 돌아가기",
+      "expandGroup": "{{title}} 펼치기",
+      "collapseGroup": "{{title}} 접기"
     },
     "activity": {
       "waiting": "확인 대기 중",
@@ -1932,7 +1945,10 @@
     "removeFromGroup": "그룹에서 제거",
     "removeFromGroupNamed": "그룹에서 제거: {{title}}",
     "group": "그룹화",
-    "groupNamed": "그룹화: {{title}}"
+    "groupNamed": "그룹화: {{title}}",
+    "select": "선택",
+    "deselect": "선택 해제",
+    "batchCheckFailed": "연결된 자동화를 확인하지 못했습니다."
   },
   "connection": {
     "idle": "대기 중",
@@ -2640,7 +2656,8 @@
       "rows": "상하 배치",
       "grid": "그리드",
       "bsp": "BSP",
-      "main-stack": "주 창과 보조 창"
+      "main-stack": "주 창과 보조 창",
+      "columnsConstrained": "더 넓은 창 필요"
     }
   },
   "toast": {
@@ -2659,7 +2676,9 @@
     "automationCount": "작업 {{count}}개",
     "excludeSession": "유지",
     "excludeSessionAria": "{{title}}을(를) 삭제 대상에서 제외",
-    "triggerCreated": "트리거를 만들었습니다: {{name}}"
+    "triggerCreated": "트리거를 만들었습니다: {{name}}",
+    "deleteFailedMany": "{{count}}개의 토픽을 삭제하지 못했습니다",
+    "confirmDeleteAutomationsMany": "{{count}}개의 토픽과 연결된 자동화를 삭제할까요?"
   },
   "common": {
     "copyCommand": "명령 복사",

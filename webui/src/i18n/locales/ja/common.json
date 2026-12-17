@@ -399,7 +399,15 @@
       "noMatch": "このコードに一致する保留中のリクエストはありません。",
       "deny": "拒否",
       "snooze": "後で対応",
-      "pendingBadge": "ペアリング待ち ({{count}})"
+      "pendingBadge": "ペアリング待ち ({{count}})",
+      "expiresSoon": "まもなく",
+      "codeExpired": "ペアリングコードの有効期限が切れました。",
+      "expiresSeconds": "{{count}}秒後",
+      "expiresMinutes": "{{count}}分後",
+      "previousRequest": "前のペアリングリクエスト",
+      "nextRequest": "次のペアリングリクエスト",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "拒否を確定"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "一時チャット",
     "closeAction": "一時チャット「{{title}}」を閉じる",
     "disconnectedToast": "接続が中断されました。内容をコピーできるよう、一時チャットを読み取り専用で保持しています。",
-    "disconnectedPlaceholder": "接続が中断されました。必要な内容をコピーするか、この一時チャットを閉じてください。"
+    "disconnectedPlaceholder": "接続が中断されました。必要な内容をコピーするか、この一時チャットを閉じてください。",
+    "closingToast": "一時チャットを閉じます"
   },
   "sidebar": {
     "newChat": "新しいトピック",
@@ -423,7 +432,9 @@
       "ariaLabel": "言語を変更"
     },
     "apps": "アプリ",
-    "automations": "自動タスク"
+    "automations": "自動タスク",
+    "searchFilterPlaceholder": "in:プロジェクト is:アーカイブ is:進行中 @ハンドル",
+    "includeArchived": "アーカイブ済みを含める"
   },
   "settings": {
     "timezoneNoMatches": "一致するタイムゾーンがありません",
@@ -1882,7 +1893,9 @@
       "project": "プロジェクト",
       "clearFilters": "フィルターをクリア",
       "filteredEmpty": "条件に一致するアクティブなトピックはありません",
-      "backToGroups": "グループ一覧に戻る"
+      "backToGroups": "グループ一覧に戻る",
+      "expandGroup": "{{title}} を展開",
+      "collapseGroup": "{{title}} を折りたたむ"
     },
     "activity": {
       "waiting": "確認待ち",
@@ -1932,7 +1945,10 @@
     "removeFromGroup": "グループから外す",
     "removeFromGroupNamed": "グループから外す：{{title}}",
     "group": "グループ化",
-    "groupNamed": "グループ化：{{title}}"
+    "groupNamed": "グループ化：{{title}}",
+    "select": "選択",
+    "deselect": "選択解除",
+    "batchCheckFailed": "関連する自動化を確認できませんでした。"
   },
   "connection": {
     "idle": "待機中",
@@ -2640,7 +2656,8 @@
       "rows": "上下に並べる",
       "grid": "グリッド",
       "bsp": "BSP",
-      "main-stack": "メインとサブ"
+      "main-stack": "メインとサブ",
+      "columnsConstrained": "より広いウィンドウが必要"
     }
   },
   "toast": {
@@ -2659,7 +2676,9 @@
     "automationCount": "タスク {{count}} 件",
     "excludeSession": "残す",
     "excludeSessionAria": "「{{title}}」を削除対象から外す",
-    "triggerCreated": "トリガーを作成しました: {{name}}"
+    "triggerCreated": "トリガーを作成しました: {{name}}",
+    "deleteFailedMany": "{{count}} 件のトピックを削除できませんでした",
+    "confirmDeleteAutomationsMany": "{{count}} 件のトピックと関連する自動化を削除しますか？"
   },
   "common": {
     "copyCommand": "コマンドをコピー",

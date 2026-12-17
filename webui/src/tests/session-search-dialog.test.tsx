@@ -472,4 +472,56 @@ describe("SessionSearchDialog", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSelect).toHaveBeenCalledWith("websocket:chat-2");
   });
+
+  it("mounts search error toast in catalog viewport, localizes filters, and offers empty-state Include archived toggle", async () => {
+    const fetchSpy = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      Response.json({ error: "Search backend unavailable" }, { status: 503 }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    const archivedSession = { ...session(2), title: "Archived quarterly report" };
+    render(
+      <SessionSearchDialog
+        open
+        getToken={() => "test"}
+        sessions={[session(1), archivedSession]}
+        archivedKeys={[archivedSession.key]}
+        activeKey={null}
+        loading={false}
+        onOpenChange={() => {}}
+        onSelect={() => {}}
+      />,
+    );
+    const input = screen.getByRole("textbox", { name: "Search" });
+    fireEvent.change(input, { target: { value: "quarterly" } });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Search backend unavailable");
+    expect(alert.closest('body > [data-toast-viewport="catalog"] [data-toast-tone="error"]')).not.toBeNull();
+    cleanup();
+    vi.unstubAllGlobals();
+
+    await act(async () => { await setAppLanguage("zh-CN"); });
+    try {
+      render(
+        <SessionSearchDialog
+          open
+          sessions={[session(1), archivedSession]}
+          archivedKeys={[archivedSession.key]}
+          activeKey={null}
+          loading={false}
+          onOpenChange={() => {}}
+          onSelect={() => {}}
+        />,
+      );
+      const zhInput = screen.getByRole("textbox", { name: "搜索" });
+      expect(zhInput).toHaveAttribute("placeholder", expect.stringContaining("is:已归档"));
+      fireEvent.change(zhInput, { target: { value: "quarterly" } });
+      await waitForSearch();
+      expect(screen.queryByText("Archived quarterly report")).not.toBeInTheDocument();
+      const includeButton = screen.getByRole("button", { name: "包含已归档会话" });
+      fireEvent.click(includeButton);
+      expect(await screen.findByRole("button", { name: /Archived quarterly report/ })).toBeVisible();
+    } finally {
+      await act(async () => { await setAppLanguage("en"); });
+    }
+  });
 });

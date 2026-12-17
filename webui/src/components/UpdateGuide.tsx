@@ -36,12 +36,13 @@ function CopyCommandBlock({ command, label }: { command: string; label: string }
 }
 
 /** Display and copy only. The package manager/deployment remains the owner. */
-export function UpdateGuide({ guide, token, targetVersion, docsHref, onClose }: {
+export function UpdateGuide({ guide, token, targetVersion, docsHref, onClose, onDismissNotice }: {
   guide: Guide;
   token: string;
   targetVersion: string;
   docsHref: string;
   onClose: () => void;
+  onDismissNotice?: () => void;
 }) {
   const { t } = useTranslation();
   const active = useRef(true);
@@ -90,5 +91,14 @@ export function UpdateGuide({ guide, token, targetVersion, docsHref, onClose }: 
         <Button size="sm" variant="default" className="h-9 rounded-full px-4 text-[13px]" onClick={onClose}>{t("updates.close")}</Button>
       </div>
     </div>
+    {onDismissNotice && (
+      <button
+        type="button"
+        onClick={onDismissNotice}
+        className="inline-flex w-full items-center justify-center rounded-full py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {t("settings.about.dismissUpdate")}
+      </button>
+    )}
   </div>;
 }

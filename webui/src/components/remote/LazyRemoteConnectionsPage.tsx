@@ -14,8 +14,9 @@ const RemoteConnectionsPage = lazy(async () => {
 
 const hiddenSurface = "[hidden], [inert], [aria-hidden='true']";
 
-export function LazyRemoteConnectionsPage({ hostChromeInset, onBackToChat }: {
+export function LazyRemoteConnectionsPage({ hostChromeInset, showBackButton, onBackToChat }: {
   hostChromeInset?: boolean;
+  showBackButton?: boolean;
   onBackToChat: () => void;
 }) {
   const { t } = useTranslation();
@@ -69,7 +70,11 @@ export function LazyRemoteConnectionsPage({ hostChromeInset, onBackToChat }: {
       </div>
     }>
       <Suspense fallback={<StartupShell embedded surface="remote" />}>
-        <RemoteConnectionsPage hostChromeInset={hostChromeInset} />
+        <RemoteConnectionsPage
+          hostChromeInset={hostChromeInset}
+          showBackButton={showBackButton}
+          onBackToChat={onBackToChat}
+        />
       </Suspense>
     </SurfaceErrorBoundary>
   </div>;

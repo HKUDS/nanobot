@@ -204,6 +204,7 @@ export function WorkspaceTopBar({
   const apple = isApplePlatform();
   const [rootMenuOpen, setRootMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [compactPaneMenuOpen, setCompactPaneMenuOpen] = useState(false);
   const [globalMenuOpen, setGlobalMenuOpen] = useState(false);
   const [hostSheetOpen, setHostSheetOpen] = useState(false);
   const [hasPromptNavigator, setHasPromptNavigator] = useState(false);
@@ -240,7 +241,7 @@ export function WorkspaceTopBar({
         onSave={title => onRequestRename(editingKey, title)}
         onClose={reason => {
           setEditingKey(current => current === editingKey ? null : current);
-          if (mobile || reason === "cancel") {
+          if ((mobile && reason !== "outside") || reason === "cancel") {
             requestAnimationFrame(() => (mobile ? globalMenuButton : renameButton).current?.focus());
           }
         }} />
@@ -411,20 +412,65 @@ export function WorkspaceTopBar({
         <>
           {otherTemporarySessions.map((session) => {
             const label = deriveTemporaryChatTitle(session.preview, t("temporaryChat.title"));
+            const handleCloseTemp = () => {
+              if (!onCloseTemporaryChat) return;
+              setSwitcherOpen(false);
+              onCloseTemporaryChat(session.key);
+            };
             return (
               <div key={session.key} className="flex items-center gap-1">
-                <DropdownMenuItem onSelect={() => onSelectSession(session.key)} className="min-w-0 flex-1 gap-2">
+                <DropdownMenuItem
+                  onSelect={() => onSelectSession(session.key)}
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowRight") {
+                      const secondary = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>("[data-menu-row-action]");
+                      if (secondary) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        secondary.focus();
+                      }
+                    }
+                  }}
+                  className="min-w-0 flex-1 gap-2"
+                >
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500/75" aria-hidden />
                   <span className="truncate">{label}</span>
                 </DropdownMenuItem>
                 {onCloseTemporaryChat ? (
-                  <DropdownMenuItem
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-menu-row-action=""
                     aria-label={t("temporaryChat.closeAction", { title: label })}
-                    onSelect={() => onCloseTemporaryChat(session.key)}
-                    className="shrink-0 text-muted-foreground"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleCloseTemp();
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "ArrowLeft") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        event.currentTarget.parentElement?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+                      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                        const menu = event.currentTarget.closest<HTMLElement>('[role="menu"]');
+                        const items = Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])') ?? []);
+                        const current = event.currentTarget.parentElement?.querySelector<HTMLElement>('[role="menuitem"]');
+                        const index = current ? items.indexOf(current) : -1;
+                        if (items.length && index >= 0) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+                        }
+                      } else if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        handleCloseTemp();
+                      }
+                    }}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:bg-foreground/[0.08] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden />
-                  </DropdownMenuItem>
+                  </button>
                 ) : null}
               </div>
             );
@@ -621,7 +667,7 @@ export function WorkspaceTopBar({
               </span>
             </button>}
             {isCompactSplitChat ? (
-              <DropdownMenu modal={false}>
+              <DropdownMenu open={compactPaneMenuOpen} onOpenChange={setCompactPaneMenuOpen} modal={false}>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
@@ -643,10 +689,25 @@ export function WorkspaceTopBar({
                 <DropdownMenuContent align="start" sideOffset={8} className="w-60">
                   {activeGroupPanes.map((pane) => {
                     const isCurrent = pane.session.key === activeKey;
+                    const handleDetachCompact = () => {
+                      if (!onDetachPane) return;
+                      setCompactPaneMenuOpen(false);
+                      onDetachPane(pane.session.key);
+                    };
                     return (
                       <div key={pane.session.key} className="flex items-center gap-1">
                         <DropdownMenuItem
                           onSelect={() => onSelectSession(pane.session.key)}
+                          onKeyDown={(event) => {
+                            if (event.key === "ArrowRight") {
+                              const secondary = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>("[data-menu-row-action]");
+                              if (secondary) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                secondary.focus();
+                              }
+                            }
+                          }}
                           className={cn("min-w-0 flex-1 gap-2", isCurrent && "font-medium text-foreground")}
                         >
                           <MenuSessionHandle handle={pane.session.handle} />
@@ -654,13 +715,40 @@ export function WorkspaceTopBar({
                           {isCurrent ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
                         </DropdownMenuItem>
                         {onDetachPane ? (
-                          <DropdownMenuItem
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            data-menu-row-action=""
                             aria-label={t("workbench.detachPaneNamed", { defaultValue: "Remove {{title}} from split", title: pane.title })}
-                            onSelect={() => onDetachPane(pane.session.key)}
-                            className="shrink-0 text-muted-foreground"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handleDetachCompact();
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === "ArrowLeft") {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                event.currentTarget.parentElement?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+                              } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                                const menu = event.currentTarget.closest<HTMLElement>('[role="menu"]');
+                                const items = Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])') ?? []);
+                                const current = event.currentTarget.parentElement?.querySelector<HTMLElement>('[role="menuitem"]');
+                                const index = current ? items.indexOf(current) : -1;
+                                if (items.length && index >= 0) {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+                                }
+                              } else if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                handleDetachCompact();
+                              }
+                            }}
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:bg-foreground/[0.08] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <X className="h-3.5 w-3.5" aria-hidden />
-                          </DropdownMenuItem>
+                          </button>
                         ) : null}
                       </div>
                     );
@@ -970,7 +1058,7 @@ export function WorkspaceTopBar({
                   {hasSessionInfo ? (
                     <DropdownMenuItem onSelect={() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("nanobot:open-session-info")))}>
                       <CalendarClock className="h-3.5 w-3.5" />
-                      {t("thread.sessionInfo.automations")}
+                      {t("thread.header.sessionInfo")}
                     </DropdownMenuItem>
                   ) : null}
                   {renameKey ? (
@@ -1024,7 +1112,7 @@ export function WorkspaceTopBar({
               </DropdownMenuItem>
               <DropdownMenuItem
                 aria-current={currentSurfaceKey === "apps" ? "page" : undefined}
-                aria-keyshortcuts={sidebarShortcutAria("apps")}
+                aria-keyshortcuts={mobile ? undefined : sidebarShortcutAria("apps")}
                 onSelect={onOpenApps}
                 className={cn(currentSurfaceKey === "apps" && "font-medium text-foreground")}
               >
@@ -1032,11 +1120,11 @@ export function WorkspaceTopBar({
                 <span className="min-w-0 flex-1 truncate">{t("sidebar.apps")}</span>
                 {currentSurfaceKey === "apps" ? (
                   <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                ) : (
+                ) : !mobile ? (
                   <kbd className="ml-auto font-sans text-[11px] text-muted-foreground/75">
                     {sidebarShortcutLabel("apps", apple)}
                   </kbd>
-                )}
+                ) : null}
               </DropdownMenuItem>
               <DropdownMenuItem
                 aria-current={currentSurfaceKey === "skills" ? "page" : undefined}
@@ -1049,7 +1137,7 @@ export function WorkspaceTopBar({
               </DropdownMenuItem>
               <DropdownMenuItem
                 aria-current={currentSurfaceKey === "automations" ? "page" : undefined}
-                aria-keyshortcuts={sidebarShortcutAria("automations")}
+                aria-keyshortcuts={mobile ? undefined : sidebarShortcutAria("automations")}
                 onSelect={onOpenAutomations}
                 className={cn(currentSurfaceKey === "automations" && "font-medium text-foreground")}
               >
@@ -1057,18 +1145,18 @@ export function WorkspaceTopBar({
                 <span className="min-w-0 flex-1 truncate">{t("sidebar.automations")}</span>
                 {currentSurfaceKey === "automations" ? (
                   <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                ) : (
+                ) : !mobile ? (
                   <kbd className="ml-auto font-sans text-[11px] text-muted-foreground/75">
                     {sidebarShortcutLabel("automations", apple)}
                   </kbd>
-                )}
+                ) : null}
               </DropdownMenuItem>
 
               <DropdownMenuSeparator />
 
               <DropdownMenuItem
                 aria-current={currentSurfaceKey === "settings" ? "page" : undefined}
-                aria-keyshortcuts={sidebarShortcutAria("settings")}
+                aria-keyshortcuts={mobile ? undefined : sidebarShortcutAria("settings")}
                 onSelect={onOpenSettings}
                 className={cn(currentSurfaceKey === "settings" && "font-medium text-foreground")}
               >
@@ -1076,11 +1164,11 @@ export function WorkspaceTopBar({
                 <span className="min-w-0 flex-1 truncate">{t("sidebar.settings")}</span>
                 {currentSurfaceKey === "settings" ? (
                   <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                ) : (
+                ) : !mobile ? (
                   <kbd className="ml-auto font-sans text-[11px] text-muted-foreground/75">
                     {sidebarShortcutLabel("settings", apple)}
                   </kbd>
-                )}
+                ) : null}
               </DropdownMenuItem>
               <HostSwitcherMenuItem onOpenSheet={() => setHostSheetOpen(true)} />
 

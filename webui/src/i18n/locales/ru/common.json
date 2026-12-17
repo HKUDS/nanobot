@@ -399,7 +399,15 @@
       "noMatch": "Нет ожидающих запросов, соответствующих этому коду.",
       "deny": "Отклонить",
       "snooze": "Обработать позже",
-      "pendingBadge": "Привязки в ожидании ({{count}})"
+      "pendingBadge": "Привязки в ожидании ({{count}})",
+      "expiresSoon": "скоро",
+      "codeExpired": "Срок действия кода сопряжения истёк.",
+      "expiresSeconds": "через {{count}} с",
+      "expiresMinutes": "через {{count}} мин",
+      "previousRequest": "Предыдущий запрос сопряжения",
+      "nextRequest": "Следующий запрос сопряжения",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Подтвердить отклонение"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "Временные чаты",
     "closeAction": "Закрыть временный чат: {{title}}",
     "disconnectedToast": "Соединение прервано. Временный чат остаётся доступным только для чтения, чтобы вы могли скопировать содержимое.",
-    "disconnectedPlaceholder": "Соединение прервано. Скопируйте нужное содержимое или закройте временный чат."
+    "disconnectedPlaceholder": "Соединение прервано. Скопируйте нужное содержимое или закройте временный чат.",
+    "closingToast": "Временный чат будет закрыт"
   },
   "sidebar": {
     "newChat": "Новая тема",
@@ -423,7 +432,9 @@
       "ariaLabel": "Изменить язык"
     },
     "apps": "Приложения",
-    "automations": "Автоматизации"
+    "automations": "Автоматизации",
+    "searchFilterPlaceholder": "in:проект is:архив is:активный @ник",
+    "includeArchived": "Показать архивные"
   },
   "settings": {
     "timezoneNoMatches": "Подходящие часовые пояса не найдены",
@@ -1882,7 +1893,9 @@
       "project": "Проект",
       "clearFilters": "Сбросить фильтры",
       "filteredEmpty": "Подходящих активных тем нет",
-      "backToGroups": "Вернуться к группам"
+      "backToGroups": "Вернуться к группам",
+      "expandGroup": "Развернуть {{title}}",
+      "collapseGroup": "Свернуть {{title}}"
     },
     "activity": {
       "waiting": "Ожидание",
@@ -1934,7 +1947,10 @@
     "removeFromGroup": "Удалить из группы",
     "removeFromGroupNamed": "Удалить из группы: {{title}}",
     "group": "Группа",
-    "groupNamed": "Группа: {{title}}"
+    "groupNamed": "Группа: {{title}}",
+    "select": "Выбрать",
+    "deselect": "Снять выбор",
+    "batchCheckFailed": "Не удалось проверить связанные автоматизации."
   },
   "connection": {
     "idle": "Ожидание",
@@ -2660,7 +2676,8 @@
       "rows": "Строки",
       "grid": "Сетка",
       "bsp": "BSP",
-      "main-stack": "Основная и стопка"
+      "main-stack": "Основная и стопка",
+      "columnsConstrained": "Нужно более широкое окно"
     }
   },
   "toast": {
@@ -2679,7 +2696,9 @@
     "automationCount": "Автоматизаций: {{count}}",
     "excludeSession": "Оставить",
     "excludeSessionAria": "Исключить {{title}} из удаления",
-    "triggerCreated": "Триггер создан: {{name}}"
+    "triggerCreated": "Триггер создан: {{name}}",
+    "deleteFailedMany": "Не удалось удалить тем: {{count}}",
+    "confirmDeleteAutomationsMany": "Удалить тем: {{count}} и связанные автоматизации?"
   },
   "common": {
     "copyCommand": "Копировать команду",

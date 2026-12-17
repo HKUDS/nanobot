@@ -399,7 +399,15 @@
       "noMatch": "No pending request matches this code.",
       "deny": "Deny",
       "snooze": "Handle later",
-      "pendingBadge": "Pending pairing ({{count}})"
+      "pendingBadge": "Pending pairing ({{count}})",
+      "expiresSoon": "soon",
+      "codeExpired": "Pairing code expired.",
+      "expiresSeconds": "{{count}}s",
+      "expiresMinutes": "{{count}} min",
+      "previousRequest": "Previous pairing request",
+      "nextRequest": "Next pairing request",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Confirm deny"
     }
   },
   "temporaryChat": {
@@ -410,7 +418,8 @@
     "sectionTitle": "Temporary chats",
     "closeAction": "Close temporary chat: {{title}}",
     "disconnectedToast": "Connection interrupted. Temporary chat kept read-only so you can copy content.",
-    "disconnectedPlaceholder": "Connection interrupted. Copy any content you need or close this temporary chat."
+    "disconnectedPlaceholder": "Connection interrupted. Copy any content you need or close this temporary chat.",
+    "closingToast": "Temporary chat will be closed"
   },
   "sidebar": {
     "newChat": "New topic",
@@ -423,7 +432,9 @@
       "ariaLabel": "Change language"
     },
     "apps": "Apps",
-    "automations": "Automations"
+    "automations": "Automations",
+    "searchFilterPlaceholder": "in:project is:archived is:live @handle",
+    "includeArchived": "Include archived"
   },
   "settings": {
     "timezoneNoMatches": "No matching timezones",
@@ -1882,7 +1893,9 @@
       "project": "Project",
       "clearFilters": "Clear filters",
       "filteredEmpty": "No matching active topics",
-      "backToGroups": "Back to groups"
+      "backToGroups": "Back to groups",
+      "expandGroup": "Expand {{title}}",
+      "collapseGroup": "Collapse {{title}}"
     },
     "activity": {
       "waiting": "Waiting",
@@ -1932,7 +1945,10 @@
     "removeFromGroup": "Remove from group",
     "removeFromGroupNamed": "Remove from group: {{title}}",
     "group": "Group",
-    "groupNamed": "Group: {{title}}"
+    "groupNamed": "Group: {{title}}",
+    "select": "Select",
+    "deselect": "Deselect",
+    "batchCheckFailed": "Could not check linked automations."
   },
   "connection": {
     "idle": "Idle",
@@ -2640,7 +2656,8 @@
       "rows": "Rows",
       "grid": "Grid",
       "bsp": "BSP",
-      "main-stack": "Main and stack"
+      "main-stack": "Main and stack",
+      "columnsConstrained": "Needs wider window"
     }
   },
   "toast": {
@@ -2659,7 +2676,9 @@
     "automationCount": "{{count}} automations",
     "excludeSession": "Keep",
     "excludeSessionAria": "Exclude {{title}} from deletion",
-    "triggerCreated": "Trigger created: {{name}}"
+    "triggerCreated": "Trigger created: {{name}}",
+    "deleteFailedMany": "Could not delete {{count}} topics",
+    "confirmDeleteAutomationsMany": "Delete {{count}} topics and linked automations?"
   },
   "common": {
     "copyCommand": "Copy command",
