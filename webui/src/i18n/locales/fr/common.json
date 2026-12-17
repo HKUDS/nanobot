@@ -441,7 +441,8 @@
     "configure": "Configurer",
     "exit": {
       "unsavedTitle": "Modifications non enregistrées",
-      "unsavedDescription": "Enregistrez ou ignorez vos modifications avant de quitter les réglages."
+      "unsavedDescription": "Enregistrez ou ignorez vos modifications avant de quitter les réglages.",
+      "incompleteDescription": "Certains réglages sont incomplets ou invalides et n’ont pas pu être enregistrés. Ignorez ces modifications pour continuer ou restez pour les corriger."
     },
     "network": {
       "useProxy": "Utiliser le proxy",
@@ -848,7 +849,10 @@
       "streamPhraseHelp": "Affiche chaque segment complet en une fois. Le code continue d'apparaître caractère par caractère.",
       "streamPreviewPrompt": "Écris le début d'une courte histoire sur un phare.",
       "streamPlay": "Lire l'aperçu",
-      "streamPause": "Mettre en pause l'aperçu"
+      "streamPause": "Mettre en pause l'aperçu",
+      "backgroundSampleTitle": "Exemple de texte de conversation",
+      "backgroundSampleBody": "Vérifiez que les messages restent faciles à lire sur votre arrière-plan.",
+      "backgroundLowFadeWarning": "Une faible atténuation du fond peut rendre le texte plus difficile à lire."
     },
     "readingTextSize": {
       "small": "Texte de lecture : petit",
@@ -1065,7 +1069,22 @@
       },
       "mostUsedBadge": "Le plus utilisé",
       "showMoreModels": "Afficher {{count}} autres modèles",
-      "showFewerModels": "Afficher moins"
+      "showFewerModels": "Afficher moins",
+      "detailsUnavailable": "Impossible de charger le détail de l’utilisation.",
+      "weeklyBarLabel": "{{start}} – {{end}} : {{tokens}} tokens",
+      "total30dAria": "{{tokens}} tokens au cours des 30 derniers jours",
+      "tokensCount": "{{tokens}} tokens",
+      "cachedTokensCount": "{{tokens}} tokens en cache",
+      "peakDayTokensCount": "{{tokens}} tokens lors du pic journalier",
+      "throughputValue": "{{value}} tok/s",
+      "ttftValue": "TTFT {{seconds}} s",
+      "throughputUnit": "tok/s",
+      "secondsUnit": "s",
+      "ttftShort": "TTFT",
+      "tokensUnit": "tokens",
+      "ttftSpoken": "{{seconds}} s avant premier token",
+      "cacheHitSpoken": "{{percent}} de réussite du cache",
+      "modelDayLabel": "{{date}} : {{tokens}} tokens"
     },
     "providers": {
       "manageProviders": "Gérer les fournisseurs",
@@ -1857,6 +1876,9 @@
       "configureProvider": "Configurer le fournisseur",
       "languageAuto": "Automatique",
       "invalidLanguage": "2 ou 3 lettres, p. ex. fr"
+    },
+    "validation": {
+      "numberRange": "Saisissez un nombre entre {{min}} et {{max}}."
     }
   },
   "chat": {

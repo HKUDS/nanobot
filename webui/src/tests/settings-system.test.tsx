@@ -416,7 +416,8 @@ describe("Settings system domains", () => {
     expect(toggle).toBeDisabled();
     expect(within(detail).queryByRole("status", { name: "Loading skill details" })).not.toBeInTheDocument();
     await act(async () => fail(new Error("Read failed")));
-    expect(within(detail).getByRole("alert")).toHaveTextContent("Could not load skill details.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load skill details.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
     expect(within(detail).getByText("Skill instructions")).toBeVisible();
     expect(toggle).toBeEnabled();
     resetScenario();

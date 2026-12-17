@@ -5,8 +5,11 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { AnimatedPresencePanel, BlurMorph, RollingNumber } from "@/components/ui/motion-primitives";
+import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
 import { useBackground } from "@/providers/BackgroundProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
+
+const LOW_FADE_WARNING_THRESHOLD = 50;
 
 export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
   const { t } = useTranslation();
@@ -15,6 +18,7 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const blurId = useId();
   const veilId = useId();
+  const fadeWarningId = useId();
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [removed, setRemoved] = useState(false);
@@ -27,6 +31,7 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
 
   if (!background) return null;
   const hasPreview = !!file || (background.hasBackground && !removed);
+  const lowFadeWarning = hasPreview && selectedVeil < LOW_FADE_WARNING_THRESHOLD;
   const styleDirty = selectedBlur !== background.blur || selectedVeil !== background.veil;
   const dirty = !!file || (removed && background.hasBackground) || styleDirty;
   const setDialogOpen = (next: boolean) => {
@@ -58,7 +63,8 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
 
   return <>
     <button ref={trigger} type="button" data-settings-target="appearance:background" className="settings-disclosure-row background-settings-row w-full text-left transition-colors settings-hover"
-      aria-label={t("settings.appearance.background")} disabled={!background.ready && !background.loadError}
+      aria-label={background.loadError ? `${t("settings.appearance.background")}: ${t("common.retry")}` : t("settings.appearance.background")}
+      disabled={!background.ready && !background.loadError}
       onClick={() => background.loadError ? background.retry() : setDialogOpen(true)}>
       <span className="text-control-label text-foreground">{t("settings.appearance.background")}</span>
       <span className="background-settings-trigger">
@@ -67,6 +73,15 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
             : <span className="text-muted-foreground">{t("settings.appearance.backgroundChoose")}</span>}
       </span>
     </button>
+    {background.loadError ? (
+      <LocalToastViewport surface="catalog">
+        <PersistentToast
+          tone="error"
+          message={t("settings.status.loadError")}
+          action={{ label: t("common.retry"), run: background.retry }}
+        />
+      </LocalToastViewport>
+    ) : null}
     <Dialog open={open} onOpenChange={setDialogOpen}>
       <DialogContent className="background-settings-dialog" aria-describedby={undefined} showCloseButton={false}
         onCloseAutoFocus={event => {
@@ -82,10 +97,22 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
             "--custom-background-tint": `${selectedVeil / 100}`,
           } as CSSProperties}>
           <BlurMorph contentKey={hasPreview ? "has-image" : "empty"} variant="block" className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center">
-            {hasPreview ? <span className="background-settings-preview-action pointer-events-auto">
-              <ImagePlus className="h-3.5 w-3.5" aria-hidden />
-              {t("settings.appearance.backgroundReplace")}
-            </span> : <span className="background-settings-empty">
+            {hasPreview ? (
+              <>
+                <span aria-hidden="true" className="pointer-events-none flex max-w-[85%] flex-col gap-1 px-4 pb-8 text-left">
+                  <span className="text-[13px] font-medium leading-snug text-foreground">
+                    {t("settings.appearance.backgroundSampleTitle", { defaultValue: "Sample conversation text" })}
+                  </span>
+                  <span className="text-[11.5px] leading-4 text-muted-foreground">
+                    {t("settings.appearance.backgroundSampleBody", { defaultValue: "Check that messages stay easy to read over your background." })}
+                  </span>
+                </span>
+                <span className="background-settings-preview-action pointer-events-auto">
+                  <ImagePlus className="h-3.5 w-3.5" aria-hidden />
+                  {t("settings.appearance.backgroundReplace")}
+                </span>
+              </>
+            ) : <span className="background-settings-empty">
               <ImagePlusLargeIcon className="h-6 w-6" aria-hidden />
               <span>{t("settings.appearance.backgroundChoose")}</span>
             </span>}
@@ -119,21 +146,29 @@ export function BackgroundSettings({ onApply }: { onApply?: () => void }) {
               </output>
             </div>
             <input id={veilId} type="range" min={0} max={100} step={1} value={selectedVeil} disabled={background.busy}
+              aria-describedby={lowFadeWarning ? fadeWarningId : undefined}
               style={{ "--slider-progress": `${selectedVeil}%` } as CSSProperties}
               onChange={event => setSelectedVeil(Number(event.currentTarget.value))} />
+            {lowFadeWarning ? (
+              <p id={fadeWarningId} role="status" className="text-[12px] leading-4 text-amber-700 dark:text-amber-300">
+                {t("settings.appearance.backgroundLowFadeWarning", {
+                  defaultValue: "Low background fade may make text harder to read.",
+                })}
+              </p>
+            ) : null}
           </div>
         </AnimatedPresencePanel>
-        <AnimatedPresencePanel open={background.loadError}>
-          <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
-            <span>{t("settings.status.loadError")}</span>
-            <Button type="button" variant="ghost" size="sm" onClick={background.retry}>{t("common.retry")}</Button>
-          </div>
-        </AnimatedPresencePanel>
+        {background.error ? (
+          <LocalToastViewport surface="catalog">
+            <PersistentToast
+              tone="error"
+              message={t(imageSaved ? "settings.appearance.backgroundPartialError" : "settings.appearance.backgroundError")}
+              secondaryAction={{ label: t("common.dismiss"), run: background.clearError }}
+            />
+          </LocalToastViewport>
+        ) : null}
         <AnimatedPresencePanel open={fileError}>
           <p role="alert" className="text-xs text-destructive">{t("settings.appearance.backgroundTooLarge")}</p>
-        </AnimatedPresencePanel>
-        <AnimatedPresencePanel open={Boolean(background.error)}>
-          <p role="alert" className="text-xs text-destructive">{t(imageSaved ? "settings.appearance.backgroundPartialError" : "settings.appearance.backgroundError")}</p>
         </AnimatedPresencePanel>
         <DialogFooter className="background-settings-footer">
           <AnimatedPresencePanel open={hasPreview} className="background-settings-remove">

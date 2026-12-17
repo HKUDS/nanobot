@@ -441,7 +441,8 @@
     "configure": "Konfigurasi",
     "exit": {
       "unsavedTitle": "Perubahan belum disimpan",
-      "unsavedDescription": "Simpan atau buang perubahan pengaturan sebelum keluar."
+      "unsavedDescription": "Simpan atau buang perubahan pengaturan sebelum keluar.",
+      "incompleteDescription": "Beberapa pengaturan belum lengkap atau tidak valid sehingga tidak dapat disimpan. Buang perubahan tersebut untuk melanjutkan, atau tetap di sini untuk memperbaikinya."
     },
     "network": {
       "useProxy": "Gunakan proxy",
@@ -848,7 +849,10 @@
       "streamPhraseHelp": "Tampilkan setiap frasa sekaligus setelah lengkap. Kode tetap muncul halus per karakter.",
       "streamPreviewPrompt": "Tulis pembuka cerita pendek tentang sebuah mercusuar.",
       "streamPlay": "Putar pratinjau",
-      "streamPause": "Jeda pratinjau"
+      "streamPause": "Jeda pratinjau",
+      "backgroundSampleTitle": "Contoh teks percakapan",
+      "backgroundSampleBody": "Pastikan pesan tetap mudah dibaca di atas latar belakang Anda.",
+      "backgroundLowFadeWarning": "Pemudaran latar yang rendah dapat membuat teks lebih sulit dibaca."
     },
     "readingTextSize": {
       "small": "Teks bacaan kecil",
@@ -1065,7 +1069,22 @@
       },
       "mostUsedBadge": "Paling sering",
       "showMoreModels": "Tampilkan {{count}} model lainnya",
-      "showFewerModels": "Tampilkan lebih sedikit"
+      "showFewerModels": "Tampilkan lebih sedikit",
+      "detailsUnavailable": "Tidak dapat memuat rincian penggunaan.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} token",
+      "total30dAria": "{{tokens}} token dalam 30 hari terakhir",
+      "tokensCount": "{{tokens}} token",
+      "cachedTokensCount": "{{tokens}} token dari cache",
+      "peakDayTokensCount": "{{tokens}} token pada puncak harian",
+      "throughputValue": "{{value}} token/dtk",
+      "ttftValue": "TTFT {{seconds}} dtk",
+      "throughputUnit": "token/dtk",
+      "secondsUnit": "dtk",
+      "ttftShort": "TTFT",
+      "tokensUnit": "token",
+      "ttftSpoken": "{{seconds}} detik ke token pertama",
+      "cacheHitSpoken": "{{percent}} kecocokan cache",
+      "modelDayLabel": "{{date}}: {{tokens}} token"
     },
     "providers": {
       "manageProviders": "Kelola penyedia",
@@ -1857,6 +1876,9 @@
       "configureProvider": "Konfigurasi penyedia",
       "languageAuto": "Otomatis",
       "invalidLanguage": "Gunakan 2–3 huruf, misalnya id"
+    },
+    "validation": {
+      "numberRange": "Masukkan angka antara {{min}} dan {{max}}."
     }
   },
   "chat": {

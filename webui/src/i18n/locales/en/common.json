@@ -441,7 +441,8 @@
     "configure": "Configure",
     "exit": {
       "unsavedTitle": "Unsaved changes",
-      "unsavedDescription": "Save or discard your unsaved settings before leaving."
+      "unsavedDescription": "Save or discard your unsaved settings before leaving.",
+      "incompleteDescription": "Some settings are incomplete or invalid and could not be saved. Discard those changes to continue, or stay to fix them."
     },
     "network": {
       "useProxy": "Use proxy",
@@ -908,7 +909,10 @@
       "streamPhraseHelp": "Reveal each phrase together once complete. Code still streams smoothly by character.",
       "streamPreviewPrompt": "Write the opening of a short story about a lighthouse.",
       "streamPlay": "Play preview",
-      "streamPause": "Pause preview"
+      "streamPause": "Pause preview",
+      "backgroundSampleTitle": "Sample conversation text",
+      "backgroundSampleBody": "Check that messages stay easy to read over your background.",
+      "backgroundLowFadeWarning": "Low background fade may make text harder to read."
     },
     "readingTextSize": {
       "small": "Small reading text",
@@ -1259,7 +1263,22 @@
       },
       "mostUsedBadge": "Most used",
       "showMoreModels": "Show {{count}} more models",
-      "showFewerModels": "Show fewer"
+      "showFewerModels": "Show fewer",
+      "detailsUnavailable": "Could not load detailed usage breakdown.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} tokens",
+      "total30dAria": "{{tokens}} tokens in the last 30 days",
+      "tokensCount": "{{tokens}} tokens",
+      "cachedTokensCount": "{{tokens}} cached tokens",
+      "peakDayTokensCount": "{{tokens}} peak day tokens",
+      "throughputValue": "{{value}} tok/s",
+      "ttftValue": "TTFT {{seconds}}s",
+      "throughputUnit": "tok/s",
+      "secondsUnit": "s",
+      "ttftShort": "TTFT",
+      "tokensUnit": "tokens",
+      "ttftSpoken": "{{seconds}}s to first token",
+      "cacheHitSpoken": "{{percent}} cache hit",
+      "modelDayLabel": "{{date}}: {{tokens}} tokens"
     },
     "providers": {
       "manageProviders": "Manage providers",
@@ -1857,6 +1876,9 @@
       "configureProvider": "Configure provider",
       "languageAuto": "Auto",
       "invalidLanguage": "Use 2 or 3 letters, e.g. en"
+    },
+    "validation": {
+      "numberRange": "Enter a number between {{min}} and {{max}}."
     }
   },
   "chat": {

@@ -236,7 +236,7 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
     await expect(page.getByRole("listbox", { name: "Search settings" })).toHaveCount(0);
     await page.getByRole("button", { name: "Search settings" }).click();
 
-    const searchInput = page.getByRole("textbox", { name: "Search settings" });
+    const searchInput = page.getByRole("combobox", { name: "Search settings" });
     await expect(searchInput).toBeVisible();
     await expect(page.getByRole("listbox", { name: "Search settings" })).toHaveCount(0);
 
@@ -268,7 +268,7 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
 
     // Nested capability dialog jump
     await page.getByRole("button", { name: "Search settings" }).click();
-    await page.getByRole("textbox", { name: "Search settings" }).fill("Jina reader");
+    await page.getByRole("combobox", { name: "Search settings" }).fill("Jina reader");
     await page.getByRole("listbox", { name: "Search settings" }).getByRole("option", { name: /Jina reader/ }).click();
 
     const jinaSwitch = page.getByRole("switch", { name: "Jina reader" });
@@ -280,7 +280,7 @@ test.describe("settings shell exit guard, restart notice, and narrow sign out", 
     // Mobile header search popover
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Search settings" }).click();
-    const mobileInput = page.getByRole("textbox", { name: "Search settings" });
+    const mobileInput = page.getByRole("combobox", { name: "Search settings" });
     await expect(mobileInput).toBeVisible();
     await mobileInput.fill("gateway.port");
     await page.getByRole("listbox", { name: "Search settings" }).getByRole("option", { name: /Gateway port/ }).click();
