@@ -21,7 +21,15 @@ from nanobot.agent.tools.cli_apps_config import CliAppsToolConfig
 from nanobot.agent.tools.filesystem_config import FileToolsConfig
 from nanobot.agent.tools.image_generation_config import ImageGenerationToolConfig
 from nanobot.agent.tools.shell_config import ExecToolConfig
-from nanobot.agent.tools.web_config import WebToolsConfig
+from nanobot.agent.tools.web_config import (
+    WebFetchConfig as WebFetchConfig,
+)
+from nanobot.agent.tools.web_config import (
+    WebSearchConfig as WebSearchConfig,
+)
+from nanobot.agent.tools.web_config import (
+    WebToolsConfig,
+)
 from nanobot.config.home import get_default_workspace, get_selected_home_path
 from nanobot.config.network import NetworkConfig
 from nanobot.config.timezone import detect_system_timezone

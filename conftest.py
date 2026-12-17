@@ -254,7 +254,7 @@ class DisplayHistoryFixture:
         ))
 
     def read(self, key):
-        from nanobot.session.display_history import record_from_fact
+        from nanobot.webui.history import record_from_fact
 
         return self.sessions._store.project_history(
             key, lambda snapshot: [record_from_fact(fact, key) for fact in snapshot.all_facts()],

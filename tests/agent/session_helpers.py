@@ -152,7 +152,7 @@ def append_transcript_object(
     session_key: str, obj: dict[str, Any], *, sessions: SessionManager,
 ) -> None:
     """Offline test fixture helper; runtime writes through the async recorder."""
-    from nanobot.session.display_history import fact_from_record
+    from nanobot.webui.history import fact_from_record
     from nanobot.webui.transcript import _record_for_append
 
     append_session_history(sessions, session_key, [fact_from_record(_record_for_append(obj))])

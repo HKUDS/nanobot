@@ -42,7 +42,7 @@ function setup() {
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 test("shares task snapshots, title updates, and promotion across views", async () => {
-  const { store, open, read, watch, release } = setup();
+  const { open, read, watch, release } = setup();
   const a = open();
   const b = open();
   await flush();

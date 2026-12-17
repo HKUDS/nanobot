@@ -168,6 +168,7 @@ export function commandMenuTheme(palette: Palette): CommandMenuTheme {
 export function runtimeControlsTheme(palette: Palette) {
   return {
     ...commandMenuTheme(palette),
+    accent: palette.accent,
     faint: palette.faint,
   }
 }

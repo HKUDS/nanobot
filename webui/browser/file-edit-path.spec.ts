@@ -44,7 +44,8 @@ for (const width of [360, 1024]) {
     expect(hintBounds!.x + hintBounds!.width).toBeLessThanOrEqual(width);
     expect(await surface.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("full-path-hint.png") });
-    await page.mouse.move(0, 0);
+    await page.mouse.move(0, 0, { steps: 2 });
+    await page.keyboard.press("Escape");
     await expect(hint).toBeHidden();
 
     const imagePath = page.getByTestId("interactive-image-file-reference");
@@ -69,7 +70,9 @@ for (const width of [360, 1024]) {
     const marker = expandable.getByRole("img", { name: "Edited", exact: true });
     await marker.hover();
     await expect(hint).toHaveText("Edited");
-    await page.mouse.move(0, 0);
+    await page.mouse.move(0, 0, { steps: 2 });
+    await page.keyboard.press("Escape");
+    await expect(hint).toBeHidden();
     const toggle = expandable.getByTestId("file-edit-diff-toggle");
     const diff = expandable.getByTestId("file-edit-diff");
     await toggle.click();

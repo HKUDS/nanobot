@@ -510,25 +510,6 @@ def _office_archive_error(path: Path) -> str | None:
     return None
 
 
-def _is_text_extension(ext: str) -> bool:
-    return ext in {
-        ".txt",
-        ".md",
-        ".csv",
-        ".json",
-        ".xml",
-        ".svg",
-        ".html",
-        ".htm",
-        ".log",
-        ".yaml",
-        ".yml",
-        ".toml",
-        ".ini",
-        ".cfg",
-    }
-
-
 def is_image_file(path: str) -> bool:
     """Check whether *path* looks like an image file.
 

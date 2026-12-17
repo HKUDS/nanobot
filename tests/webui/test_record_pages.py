@@ -648,7 +648,7 @@ async def test_http_record_pages_and_fragment_recovery_routes(tmp_path, monkeypa
                     rows.insert(5, {"event": "user", "text": "question"})
                 from agent.session_helpers import append_transcript_object
 
-                from nanobot.session.display_history import record_from_fact
+                from nanobot.webui.history import record_from_fact
 
                 for row in rows:
                     append_transcript_object(key, row, sessions=sessions)

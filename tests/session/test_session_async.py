@@ -518,7 +518,7 @@ async def test_header_metadata_peek_isolation_and_lock_separation(tmp_path, monk
 
     with monkeypatch.context() as mp:
         mp.setattr(owner, "deepcopy", paused_copy)
-        history = asyncio.create_task(asyncio.to_thread(state3.peek, "chat:child"))
+        history = asyncio.create_task(asyncio.to_thread(peek_session, state3, "chat:child"))
         try:
             assert await asyncio.to_thread(started.wait, 2)
             assert state3.peek_metadata("chat:child")["title"] == "committed"
