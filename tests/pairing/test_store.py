@@ -3,8 +3,14 @@ from contextlib import contextmanager
 
 import pytest
 
+from nanobot.command.results import render
 from nanobot.pairing import __all__ as pairing_all
 from nanobot.pairing import store
+from nanobot.pairing.command import pairing_command_lines
+
+
+def _run_pairing_command(channel: str, subcommand_text: str, *, on_change=None) -> str:
+    return render(tuple(pairing_command_lines(channel, subcommand_text, on_change=on_change)), "en")
 
 
 @pytest.fixture(autouse=True)
@@ -152,7 +158,6 @@ class TestApproveDenyRevokeAndList:
             assert store.is_approved("telegram", "123") is False
             assert store.approve_code(code) == ("telegram", "123")
             assert store.is_approved("telegram", "123") is True
-            assert store.get_approved("telegram") == ["123"]
 
         # Deny removes pending; unknown returns False
         with _fresh_store(tmp_path, monkeypatch, "deny"):
@@ -168,7 +173,6 @@ class TestApproveDenyRevokeAndList:
             assert store.is_approved("telegram", "123") is True
             assert store.revoke("telegram", "123") is True
             assert store.is_approved("telegram", "123") is False
-            assert store.get_approved("telegram") == []
             assert store.revoke("telegram", "999") is False
 
         # clear_channel removes approved + pending for channel only; empty returns zero counts
@@ -202,7 +206,7 @@ class TestHandlePairingCommand:
     def test_pairing_commands_and_error_responses(self, tmp_path, monkeypatch) -> None:
         # Empty list and all error responses
         with _fresh_store(tmp_path, monkeypatch, "cmd_empty"):
-            assert store.handle_pairing_command("telegram", "list") == "No pending pairing requests."
+            assert _run_pairing_command("telegram", "list") == "No pending pairing requests."
             error_cases = [
                 ("approve BAD-CODE", "Invalid or expired"),
                 ("approve", "Usage:"),
@@ -212,32 +216,32 @@ class TestHandlePairingCommand:
                 ("foo", "Unknown pairing command"),
             ]
             for command, expected in error_cases:
-                assert expected in store.handle_pairing_command("telegram", command), command
+                assert expected in _run_pairing_command("telegram", command), command
 
         # List pending and default empty command -> list
         with _fresh_store(tmp_path, monkeypatch, "cmd_list"):
             store.generate_code("telegram", "123")
-            reply = store.handle_pairing_command("telegram", "list")
+            reply = _run_pairing_command("telegram", "list")
             assert "Pending pairing requests:" in reply and "telegram" in reply and "123" in reply
-            assert "Pending pairing requests:" in store.handle_pairing_command("telegram", "")
+            assert "Pending pairing requests:" in _run_pairing_command("telegram", "")
 
         # Approve, revoke current channel, revoke other channel, and deny
         with _fresh_store(tmp_path, monkeypatch, "cmd_actions"):
             code = store.generate_code("telegram", "123")
-            reply = store.handle_pairing_command("telegram", f"approve {code}")
+            reply = _run_pairing_command("telegram", f"approve {code}")
             assert "Approved" in reply and "123" in reply
             assert store.is_approved("telegram", "123") is True
 
-            assert "Revoked" in store.handle_pairing_command("telegram", "revoke 123")
+            assert "Revoked" in _run_pairing_command("telegram", "revoke 123")
             assert store.is_approved("telegram", "123") is False
 
             dcode = store.generate_code("discord", "456")
             store.approve_code(dcode)
-            assert "Revoked" in store.handle_pairing_command("telegram", "revoke discord 456")
+            assert "Revoked" in _run_pairing_command("telegram", "revoke discord 456")
             assert store.is_approved("discord", "456") is False
 
             deny_code = store.generate_code("telegram", "789")
-            assert "Denied" in store.handle_pairing_command("telegram", f"deny {deny_code}")
+            assert "Denied" in _run_pairing_command("telegram", f"deny {deny_code}")
             assert store.approve_code(deny_code) is None
 
 
@@ -248,7 +252,6 @@ class TestNonStringSenderId:
             assert store.approve_code(code) == ("telegram", "12345")
             assert store.is_approved("telegram", 12345) is True
             assert store.is_approved("telegram", "12345") is True
-            assert store.get_approved("telegram") == ["12345"]
             assert store.revoke("telegram", 12345) is True
             assert store.is_approved("telegram", "12345") is False
 
@@ -262,7 +265,7 @@ class TestNonStringSenderId:
             assert store.approve_code("ABCD-EFGH") == ("telegram", "222")
             assert store.is_approved("telegram", 222) is True
             store.generate_code("telegram", 333)
-            assert store.get_approved("telegram") == ["111", "222"]
+            assert store._load()["approved"]["telegram"] == {"111", "222"}
 
         with _fresh_store(tmp_path, monkeypatch, "num_approved") as path:
             path.write_text('{"approved": {"telegram": [12345]}, "pending": {}}', encoding="utf-8")
@@ -285,14 +288,12 @@ class TestStoreDurability:
             path.write_text('{"approved": {"telegram": null, "discord": ["456"]}, "pending": {}}', encoding="utf-8")
             assert store.is_approved("telegram", "123") is False
             assert store.is_approved("discord", "456") is True
-            assert store.get_approved("telegram") == []
 
         # Null approved and pending maps
         with _fresh_store(tmp_path, monkeypatch, "null_maps") as path:
             path.write_text('{"approved": null, "pending": null}', encoding="utf-8")
             assert store.is_approved("telegram", "123") is False
             assert store.list_pending() == []
-            assert store.get_approved("telegram") == []
 
         # Non-object approved / pending maps
         for field, value in (("approved", "corrupt"), ("pending", ["corrupt"])):
@@ -348,7 +349,6 @@ class TestTransientReadFailure:
                 _fail_reads_of(mp, store._store_path())
                 assert store.is_approved("telegram", "123") is False
                 assert store.list_pending() == []
-                assert store.get_approved("telegram") == []
             assert store.is_approved("telegram", "123") is True
 
         # Approve command reports store unavailable while preserving pending code
@@ -356,7 +356,7 @@ class TestTransientReadFailure:
             code = store.generate_code("telegram", "123")
             with monkeypatch.context() as mp:
                 _fail_reads_of(mp, store._store_path())
-                reply = store.handle_pairing_command("telegram", f"approve {code}")
+                reply = _run_pairing_command("telegram", f"approve {code}")
             assert "unavailable" in reply.lower()
             assert store.approve_code(code) == ("telegram", "123")
 
@@ -398,18 +398,18 @@ class TestChangeNotifications:
                 changes.append(json.loads(store._store_path().read_text()))
 
             code = store.generate_code("telegram", "alice")
-            assert "Approved" in store.handle_pairing_command("cli", f"approve {code}", on_change=on_cmd_change)
+            assert "Approved" in _run_pairing_command("cli", f"approve {code}", on_change=on_cmd_change)
             assert changes[-1]["approved"] == {"telegram": ["alice"]}
-            store.handle_pairing_command("cli", "list", on_change=on_cmd_change)
-            store.handle_pairing_command("cli", "approve invalid", on_change=on_cmd_change)
+            _run_pairing_command("cli", "list", on_change=on_cmd_change)
+            _run_pairing_command("cli", "approve invalid", on_change=on_cmd_change)
             assert len(changes) == 1
-            store.handle_pairing_command("cli", "revoke telegram alice", on_change=on_cmd_change)
-            store.handle_pairing_command("cli", "revoke telegram alice", on_change=on_cmd_change)
+            _run_pairing_command("cli", "revoke telegram alice", on_change=on_cmd_change)
+            _run_pairing_command("cli", "revoke telegram alice", on_change=on_cmd_change)
             code = store.generate_code("telegram", "bob")
-            store.handle_pairing_command("cli", f"deny {code}", on_change=on_cmd_change)
+            _run_pairing_command("cli", f"deny {code}", on_change=on_cmd_change)
             code = store.generate_code("telegram", "carol")
-            store.handle_pairing_command("cli", f"approve {code}", on_change=on_cmd_change)
-            store.handle_pairing_command("cli", "revoke telegram carol", on_change=on_cmd_change)
+            _run_pairing_command("cli", f"approve {code}", on_change=on_cmd_change)
+            _run_pairing_command("cli", "revoke telegram carol", on_change=on_cmd_change)
             assert len(changes) == 5 and changes[-1] == {"approved": {}, "pending": {}}
 
         # 3. Failed persistence does not invoke on_change

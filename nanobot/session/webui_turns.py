@@ -10,7 +10,7 @@ from uuid import uuid4
 from loguru import logger
 
 from nanobot.agent.subagent import SUBAGENT_RUN_META
-from nanobot.agent.tools.context import current_request_context
+from nanobot.agent.tools.context import BACKGROUND_CHECK_META, current_request_context
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import (
     GoalStateSyncEvent,
@@ -37,7 +37,7 @@ from nanobot.channels.notification_routes import TurnRoute
 from nanobot.providers.base import LLMUsage
 from nanobot.providers.fallback_provider import FallbackModelObserver, FallbackModelSelection
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
-from nanobot.session.manager import Session, SessionManager
+from nanobot.session.manager import SessionManager
 from nanobot.session.session_messages import (
     SESSION_MESSAGE_METADATA_KEY,
     session_message_envelope,
@@ -47,6 +47,7 @@ from nanobot.session.sqlite_store import SessionConflictError
 from nanobot.webui.goal_state import goal_state_ws_blob
 from nanobot.webui.metadata import (
     WEBSOCKET_TURN_OWNER_METADATA_KEY,
+    WEBUI_MESSAGE_SOURCE_METADATA_KEY,
     WEBUI_SESSION_TOOLS_METADATA_KEY,
     WEBUI_TURN_METADATA_KEY,
 )
@@ -98,14 +99,6 @@ def _sync_websocket_turn_projection(chat_id: str) -> None:
         _WEBSOCKET_TURN_IDS.pop(chat_id, None)
     else:
         _WEBSOCKET_TURN_IDS[chat_id] = turn.turn_id
-
-
-def mark_webui_session(session: Session, metadata: dict[str, Any]) -> bool:
-    """Persist a WebUI marker only when the inbound websocket frame opted in."""
-    if metadata.get(WEBUI_SESSION_METADATA_KEY) is not True:
-        return False
-    session.metadata[WEBUI_SESSION_METADATA_KEY] = True
-    return True
 
 
 def websocket_turn_wall_started_at(chat_id: str) -> float | None:
@@ -286,7 +279,11 @@ class WebuiTurnRoutePolicy:
                     "_wants_stream": True,
                     WEBUI_TURN_METADATA_KEY: turn_id,
                 })
-                if isinstance(subagent_run_id, str) and subagent_run_id and is_webui_session_key(session_key):
+                if subagent_wakeup and WEBUI_MESSAGE_SOURCE_METADATA_KEY in msg.metadata:
+                    metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] = msg.metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY]
+                # Scheduled children already have the job title. Don't ask them to rename the chat.
+                if (isinstance(subagent_run_id, str) and subagent_run_id and is_webui_session_key(session_key)
+                        and not msg.metadata.get(BACKGROUND_CHECK_META)):
                     tools_scope = [route.chat_id, session_key]
                     metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = tools_scope
                     msg.metadata[WEBUI_SESSION_TOOLS_METADATA_KEY] = tools_scope

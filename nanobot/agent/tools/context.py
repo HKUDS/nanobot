@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.utils.llm_runtime import LLMRuntime
 
+BACKGROUND_CHECK_META = "_background_check"
+
 _CURRENT_REQUEST_CONTEXT: ContextVar["RequestContext | None"] = ContextVar(
     "nanobot_tool_request_context",
     default=None,

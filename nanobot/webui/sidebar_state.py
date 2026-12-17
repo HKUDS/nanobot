@@ -338,11 +338,6 @@ async def ensure_webui_archives_imported(sessions: SessionState) -> None:
         await asyncio.to_thread(remove_legacy_archived_keys)
 
 
-async def ensure_webui_session_archives(sessions: SessionState) -> list[str]:
-    await ensure_webui_archives_imported(sessions)
-    return await sessions.archived_keys()
-
-
 class WebUISidebarState:
     def __init__(self, sessions: SessionState | None) -> None:
         self._sessions = sessions

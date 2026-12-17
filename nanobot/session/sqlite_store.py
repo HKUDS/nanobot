@@ -46,8 +46,15 @@ _SUBAGENT_ORIGIN_FILTER = (
 )
 
 # Field names above are fixed by the schema; all caller-supplied values are bound.
-_METADATA_SELECT = "SELECT key, created_at, updated_at, metadata FROM sessions"
-_CHILD_OF = f"{_SUBAGENT_PARENT}=? AND json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'"
+_CHILD_HEADERS = "SELECT key, created_at, updated_at, metadata FROM sessions INDEXED BY sessions_child_listing"
+_HAS_PARENT = f"json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'"
+_CHILD_OF = f"{_SUBAGENT_PARENT}=? AND {_HAS_PARENT}"
+_SCHEDULED_HISTORY_LIMIT = 20
+_TASK_CREATED = "json_extract(metadata, '$.subagent_task.created_at')"
+_TERMINAL_SCHEDULED = f"""CASE WHEN json_extract(metadata, '$.{SESSION_TYPE_KEY}')='subagent'
+    AND json_type(metadata, '$.subagent_task.scheduled')='true'
+    AND json_extract(metadata, '$.subagent_task.state') IN ('done','incomplete','error','cancelled','interrupted')
+    THEN 1 ELSE 0 END"""
 
 
 def _encode(value: object) -> str:
@@ -296,11 +303,11 @@ class SqliteSessionStore:
             sqlite_catalog.ensure_indexes(db)
             db.execute("""CREATE INDEX IF NOT EXISTS history_message_bodies ON history_entries
                        (session_key,turn_ordinal,position) WHERE kind IN ('input','answer','answer_segment')""")
-            db.execute(
-                """CREATE INDEX IF NOT EXISTS sessions_parent_session_key ON sessions (
-                    json_extract(metadata, '$.parent_session_key')
-                ) WHERE json_type(metadata, '$.parent_session_key') = 'text'"""
-            )
+            # Separate seeks for uncapped children and the newest scheduled history per parent.
+            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_child_listing ON sessions (
+                {_SUBAGENT_PARENT}, {_TERMINAL_SCHEDULED}, {_TASK_CREATED}
+            ) WHERE {_HAS_PARENT}""")
+            db.execute("DROP INDEX IF EXISTS sessions_parent_session_key")
             db.execute(
                 """CREATE INDEX IF NOT EXISTS history_entries_session_kind ON history_entries (
                     session_key, kind, turn_ordinal, position
@@ -939,14 +946,6 @@ class SqliteSessionStore:
                 (parent_key,),
             )]
 
-    def typed_session_headers(self, session_type: str) -> list[tuple[str, dict[str, Any]]]:
-        """Read just this owner's metadata, without rehydrating messages, checkpoints or inputs."""
-        with self.transaction(write=False) as db:
-            return [(key, _object(metadata)) for key, metadata in db.execute(
-                f"""SELECT key, metadata FROM sessions WHERE json_extract(metadata, '$.{SESSION_TYPE_KEY}')=?
-                    ORDER BY updated_at DESC, rowid""", (session_type,),
-            )]
-
     def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
         """Read all sessions (background or promoted) whose subagent_task is still queued or running."""
         with self.transaction(write=False) as db:
@@ -962,20 +961,16 @@ class SqliteSessionStore:
                     for key, created, updated, metadata in db.execute(query, params)]
 
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
-        """Read child headers from one snapshot, excluding checkpoints and pending inputs."""
-        return self._read_headers(f"{_METADATA_SELECT} WHERE {_CHILD_OF} ORDER BY updated_at DESC", (parent_key,))
-
-    def read_child_session_metadata(
-        self, parent_key: str, child_keys: Sequence[str],
-    ) -> list[SessionMetadataPayload]:
-        """Read named child headers in one query, excluding checkpoints and pending inputs."""
-        keys = [key for key in child_keys if key]
-        if not keys:
-            return []
-        return self._read_headers(
-            f"{_METADATA_SELECT} WHERE key IN (SELECT value FROM json_each(?)) AND {_CHILD_OF}",
-            (_encode(keys), parent_key),
-        )
+        """Bound only private, finished scheduled tasks; cleanup uses all child_session_keys."""
+        return self._read_headers(f"""
+            WITH recent AS (
+                {_CHILD_HEADERS} WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=1
+                ORDER BY {_TASK_CREATED} DESC, rowid DESC LIMIT {_SCHEDULED_HISTORY_LIMIT}
+            )
+            {_CHILD_HEADERS} WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=0
+            UNION ALL SELECT * FROM recent
+            ORDER BY updated_at DESC
+        """, (parent_key, parent_key))
 
     def list_metadata(self, *, archived: bool | None = None, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         with self.transaction(write=False) as db:

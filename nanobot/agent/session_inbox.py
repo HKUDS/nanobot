@@ -123,12 +123,6 @@ class SessionInboxes(Mapping[str, SessionInbox]):
         if self._closed:
             raise SessionExecutionClosedError("Session execution is closing")
 
-    def install(self, key: str, inbox: SessionInbox) -> None:
-        self.check_admission()
-        if key in self:
-            raise RuntimeError("Cannot replace a live session inbox")
-        self._active[key] = inbox
-
     def detach(self, key: str, inbox: SessionInbox) -> None:
         if self.get(key) is inbox:
             del self._active[key]

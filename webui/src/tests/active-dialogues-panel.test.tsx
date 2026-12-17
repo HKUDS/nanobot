@@ -612,3 +612,52 @@ it("pins durable topics in flat, status-grouped, and split-pane views while omit
   expect(within(sheet).getByTestId("active-dialogue-pin-s1")).toHaveAttribute("aria-pressed", "true");
   expect(select).not.toHaveBeenCalled();
 });
+
+it("opens split-group submenu via ArrowRight/Escape on desktop and via explicit chevron trigger on coarse pointers", async () => {
+  const user = userEvent.setup();
+  const select = vi.fn();
+  const items: readonly ActiveDialogue[] = [
+    { key: "p1", title: "Left pane", reason: "updated", workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
+    { key: "p2", title: "Right pane", reason: "viewed", workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
+  ];
+  preferPopover();
+  const { unmount } = render(
+    <ActiveDialoguesPanel items={items} activeKey="p1" visibleKeys={new Set(["p1", "p2"])} onSelectSession={select} mobile={false} />,
+  );
+  await user.click(trigger());
+  const groupRow = screen.getByTestId("active-dialogue-group-tab-1");
+  groupRow.focus();
+  await user.keyboard("{ArrowRight}");
+  const submenu = await screen.findByTestId("active-dialogue-group-menu-tab-1");
+  expect(within(submenu).getByRole("button", { name: /Left pane/ })).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(within(submenu).getByRole("button", { name: /Right pane/ })).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByTestId("active-dialogue-group-menu-tab-1")).toBeNull();
+  expect(groupRow).toHaveFocus();
+  unmount();
+
+  const originalMatchMedia = window.matchMedia;
+  vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+    matches: query === "(pointer: coarse)",
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })));
+  try {
+    render(
+      <ActiveDialoguesPanel items={items} activeKey="p1" visibleKeys={new Set(["p1", "p2"])} onSelectSession={select} mobile={false} />,
+    );
+    await user.click(trigger());
+    const expandButton = screen.getByRole("button", { name: "Expand Split tab" });
+    await user.click(expandButton);
+    expect(await screen.findByTestId("active-dialogue-group-menu-tab-1")).toBeVisible();
+    expect(select).not.toHaveBeenCalled();
+  } finally {
+    vi.stubGlobal("matchMedia", originalMatchMedia);
+  }
+});

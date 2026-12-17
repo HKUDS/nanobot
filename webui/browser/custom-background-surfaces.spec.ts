@@ -1,11 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { canonicalThreadPayload } from "../src/tests/thread-test-payload";
 
 // This visual fixture supplies its own API; the installed service worker must not bypass it.
 test.use({ serviceWorkers: "block" });
 
-const ONE_PIXEL_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8bQAAAAASUVORK5CYII=",
+const TEST_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNUKF7GwMAAAAWlATsS0nsIAAAAAElFTkSuQmCC",
   "base64",
 );
 
@@ -17,8 +17,9 @@ const THREAD_HISTORY = canonicalThreadPayload({
   ],
 });
 
-test("custom background clears the top bar, reveals overview, and frosts the overview header on scroll", async ({ page }) => {
+async function installWallpaper(page: Page, colorScheme: "light" | "dark") {
   await page.setViewportSize({ width: 1280, height: 720 });
+  await page.emulateMedia({ colorScheme });
   await page.addInitScript(() => {
     localStorage.setItem("nanobot.locale", "en");
     localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: true }));
@@ -31,7 +32,6 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
     preview: `Preview ${index + 1}`,
   }));
 
-  let hasCustomBackground = true;
   await page.route("**/webui/bootstrap*", (route) => route.fulfill({
     json: {
       token: "fixture",
@@ -45,9 +45,7 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/settings/background") {
-      return hasCustomBackground
-        ? route.fulfill({ status: 200, contentType: "image/png", body: ONE_PIXEL_PNG })
-        : route.fulfill({ status: 404, body: "" });
+      return route.fulfill({ status: 200, contentType: "image/png", body: TEST_PNG });
     }
     if (url.pathname === "/api/settings/background-style") {
       return route.fulfill({ json: { blur: 5, veil: 88 } });
@@ -63,7 +61,10 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
     if (url.pathname.endsWith("/webui-thread")) return route.fulfill({ json: THREAD_HISTORY });
     return route.fulfill({ status: 404, json: {} });
   });
+}
 
+test("custom background clears the top bar, reveals overview, and frosts the overview header on scroll", async ({ page }) => {
+  await installWallpaper(page, "light");
   await page.goto("/#/overview");
   const overview = page.getByTestId("mission-control-view");
   const topBar = page.getByTestId("workspace-top-bar");
@@ -123,13 +124,100 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   await expect(topBar).toHaveCSS("background-image", "none");
   expect(await settingsScrollport.evaluate((element) => getComputedStyle(element).maskImage)).not.toBe("none");
 
-  // Without a custom background, standard opaque surfaces and top-bar gradient remain intact.
-  hasCustomBackground = false;
-  await page.evaluate(() => { delete document.documentElement.dataset.customBackground; });
+  // Choosing Default restores opaque surfaces and the top-bar gradient.
+  await page.goto("/#/settings?section=appearance");
+  await page.getByRole("radio", { name: "Default", exact: true }).check();
+  await expect(page.locator("html")).not.toHaveAttribute("data-custom-background");
   await expect(topBar).not.toHaveCSS("background-image", "none");
   await page.getByTestId("topbar-overview-button").click();
   await expect(overview).toBeVisible();
   expect(await overview.evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgb\(/);
+});
+
+async function openAppearance(page: Page, colorScheme: "light" | "dark") {
+  await installWallpaper(page, colorScheme);
+  await page.goto("/#/settings?section=appearance");
+  const root = page.locator("html");
+  const custom = page.getByRole("button", { name: "Custom", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Custom style" });
+  const threadViewport = page.locator(".thread-message-viewport");
+  const artwork = () => page.locator(".thread-viewport").evaluate(node => {
+    const style = getComputedStyle(node, "::before");
+    return { image: style.backgroundImage, mask: style.maskImage };
+  });
+  await expect(custom).toHaveAttribute("aria-pressed", "true");
+  return { root, custom, dialog, threadViewport, artwork };
+}
+
+test("built-in styles follow the theme and preserve the wallpaper across reloads", async ({ page }) => {
+  const { root, custom, dialog, threadViewport, artwork } = await openAppearance(page, "light");
+  await page.getByRole("radio", { name: "Paper" }).check();
+  await expect(root).toHaveAttribute("data-theme-style", "paper");
+  await expect(root).not.toHaveAttribute("data-custom-background");
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await expect(root).toHaveAttribute("data-theme-style", "sunset");
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Sunset" })).toBeChecked();
+  await expect(custom).toBeVisible();
+  await page.goto("/#/new");
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("sunset-light"), mask: "none" });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("sunset-dark") });
+  await page.goto("/#/chat/websocket%3Atopic-1");
+  await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+  await expect.poll(artwork).toMatchObject({ mask: expect.stringContaining("linear-gradient") });
+  await page.goto("/#/settings?section=appearance");
+  await expect(root).toHaveClass(/dark/);
+  const reading = page.locator(".appearance-reading-card");
+  const card = await root.evaluate(node => getComputedStyle(node).getPropertyValue("--card"));
+  await expect(reading).toHaveCSS("--settings-surface", card);
+  await custom.click();
+  await expect(dialog.getByRole("radio", { name: "Wallpaper" })).toBeChecked();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(root).not.toHaveAttribute("data-theme-style");
+  await expect(root).toHaveAttribute("data-custom-background", "");
+});
+
+test("custom textures persist, switch with the theme and can be removed without losing the wallpaper", async ({ page }) => {
+  const { root, custom, dialog, threadViewport, artwork } = await openAppearance(page, "dark");
+  await custom.click();
+  await dialog.getByRole("radio", { name: "Texture" }).click();
+  const inputs = dialog.locator('input[type="file"]');
+  const png = { name: "sky.png", mimeType: "image/png", buffer: TEST_PNG };
+  await inputs.first().setInputFiles({ ...png, buffer: Buffer.from("broken") });
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await inputs.first().setInputFiles(png);
+  await expect(dialog.getByRole("button", { name: "Light, Remove" })).toBeVisible();
+  await inputs.last().setInputFiles(png);
+  await expect(dialog.getByRole("button", { name: "Dark, Remove" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(root).toHaveAttribute("data-theme-style", "custom");
+  await expect(root).not.toHaveAttribute("data-custom-background");
+  await page.reload();
+  await expect(custom).toHaveAttribute("aria-pressed", "true");
+  await page.goto("/#/new");
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("blob:"), mask: "none" });
+  const darkImage = (await artwork()).image;
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(async () => (await artwork()).image).not.toBe(darkImage);
+  await page.goto("/#/chat/websocket%3Atopic-1");
+  await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("blob:"), mask: expect.stringContaining("linear-gradient") });
+  await page.goto("/#/settings?section=appearance");
+  await page.getByRole("radio", { name: "Paper" }).check();
+  await custom.click();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(root).toHaveAttribute("data-theme-style", "custom");
+  await custom.click();
+  await dialog.getByRole("button", { name: "Light, Remove" }).click();
+  await dialog.getByRole("button", { name: "Dark, Remove" }).click();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("radio", { name: "Default", exact: true })).toBeChecked();
+  await expect(root).not.toHaveAttribute("data-custom-background");
+  await custom.click();
+  await expect(dialog.getByRole("radio", { name: "Wallpaper" })).toBeChecked();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(root).toHaveAttribute("data-custom-background", "");
 });
 
 test("capability forms share the dialog glass and keep the selected option under the pointer", async ({ page }) => {
@@ -162,5 +250,8 @@ test("capability forms share the dialog glass and keep the selected option under
   await expect(ratio).toHaveCSS("background-color", /^rgb\(/);
   await expect(ratio).not.toHaveCSS("border-color", "rgba(0, 0, 0, 0)");
   await page.keyboard.press("Escape");
+  await expect(card).toHaveCSS("background-color", /^rgb\(/);
+  await expect(card).toHaveCSS("backdrop-filter", "none");
+  await page.emulateMedia({ contrast: "no-preference" });
   await expect(card).toHaveCSS("background-color", /^rgba\(/);
 });

@@ -6,13 +6,22 @@ import type { LinearInstallationSummary } from "./types";
 interface WorkspaceSnapshot {
   installations: LinearInstallationSummary[] | null;
   logos: Record<string, string | null>;
+  webhookUrl: string;
+  redirectUri: string;
   loading: boolean;
   error: string | null;
 }
 
 /** Display cache only: access writes and request admission still validate on the server. */
 class LinearWorkspaceStore {
-  private snapshot: WorkspaceSnapshot = { installations: null, logos: {}, loading: false, error: null };
+  private snapshot: WorkspaceSnapshot = {
+    installations: null,
+    logos: {},
+    webhookUrl: "",
+    redirectUri: "",
+    loading: false,
+    error: null,
+  };
   private listeners = new Set<() => void>();
   private version = 0;
   private fetchedAt = 0;
@@ -49,7 +58,11 @@ class LinearWorkspaceStore {
       this.fetchedAt = Date.now();
       const installations = payload.installations ?? [];
       const ids = new Set(installations.map(item => item.organization_id));
-      this.update({ installations, loading: false,
+      this.update({
+        installations,
+        webhookUrl: payload.webhook_url ?? this.snapshot.webhookUrl,
+        redirectUri: payload.redirect_uri ?? this.snapshot.redirectUri,
+        loading: false,
         logos: Object.fromEntries(Object.entries(this.snapshot.logos).filter(([id]) => ids.has(id))),
       });
       // Logos must never delay cards, member lists, or other workspace logos.

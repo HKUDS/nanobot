@@ -88,9 +88,13 @@ describe("MarkdownTextRenderer", () => {
       </MarkdownTextRenderer>,
     );
     expect(screen.getByRole("link", { name: "HTTPS" })).toHaveAttribute("href", "https://example.com");
+    expect(screen.getByRole("link", { name: "HTTPS" })).toHaveAttribute("target", "_blank");
     expect(screen.getByRole("link", { name: "Mail" })).toHaveAttribute("href", "mailto:hello@example.com");
+    expect(screen.getByRole("link", { name: "Mail" })).not.toHaveAttribute("target");
     expect(screen.getByRole("link", { name: "Relative" })).toHaveAttribute("href", "/docs/getting-started");
+    expect(screen.getByRole("link", { name: "Relative" })).toHaveAttribute("target", "_blank");
     expect(screen.getByRole("link", { name: "Fragment" })).toHaveAttribute("href", "#install");
+    expect(screen.getByRole("link", { name: "Fragment" })).not.toHaveAttribute("target");
   });
 
   it("handles file preview references, availability probes, inferred text, and non-file/glob boundaries", async () => {
@@ -674,6 +678,28 @@ describe("MarkdownTextRenderer", () => {
     expect(screen.getByText("这里是被折叠的内容。")).toBeInTheDocument();
     expect(screen.getByText("可以放列表")).toBeInTheDocument();
     expect(detailsView.container).not.toHaveTextContent("</details>");
+    cleanup();
+
+    const compactDetails = render(
+      <MarkdownTextRenderer>
+        {"<details><summary>Compact summary</summary>Compact body text</details>"}
+      </MarkdownTextRenderer>,
+    );
+    expect(compactDetails.container.querySelector("details")).toBeInTheDocument();
+    expect(compactDetails.container.querySelector("summary")).toHaveTextContent("Compact summary");
+    expect(compactDetails.container).toHaveTextContent("Compact body text");
+    expect(compactDetails.container).not.toHaveTextContent("<details>");
+    expect(compactDetails.container).not.toHaveTextContent("</details>");
+    cleanup();
+
+    const unsafeCompactDetails = render(
+      <MarkdownTextRenderer>
+        {"<details><summary>Safe</summary><script>alert(1)</script></details>"}
+      </MarkdownTextRenderer>,
+    );
+    expect(unsafeCompactDetails.container.querySelector("details")).toBeInTheDocument();
+    expect(unsafeCompactDetails.container.querySelector("script")).toBeNull();
+    expect(unsafeCompactDetails.container).toHaveTextContent("<script>alert(1)</script>");
   });
 
   it("renders task lists, loose ordered lists, and responsive GFM tables", () => {
@@ -683,9 +709,26 @@ describe("MarkdownTextRenderer", () => {
       </MarkdownTextRenderer>,
     );
     expect(tasks.container.querySelectorAll("input[type='checkbox']")).toHaveLength(0);
-    expect(screen.getAllByTestId("markdown-task-checkbox")).toHaveLength(3);
+    const checkboxes = screen.getAllByTestId("markdown-task-checkbox");
+    expect(checkboxes).toHaveLength(3);
+    expect(checkboxes[0]).not.toHaveAttribute("aria-hidden");
+    expect(checkboxes[0]).toHaveAttribute("role", "img");
+    expect(checkboxes[0]).toHaveAccessibleName("Completed");
+    expect(checkboxes[2]).toHaveAccessibleName("Incomplete");
     expect(tasks.container.querySelectorAll(".task-list-item")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: /tasks/i })).not.toBeInTheDocument();
+    cleanup();
+
+    const longInline = "a".repeat(140);
+    const listInline = render(
+      <MarkdownTextRenderer>
+        {`- Item with \`${longInline}\` inside\n\n> Quote with \`${longInline}\` inside`}
+      </MarkdownTextRenderer>,
+    );
+    for (const codeEl of listInline.container.querySelectorAll("code")) {
+      expect(codeEl).toHaveClass("markdown-inline-code", "markdown-wide-inline-code", "inline", "whitespace-break-spaces");
+      expect(codeEl).not.toHaveClass("block", "overflow-x-auto");
+    }
     cleanup();
 
     const ordered = render(
@@ -710,7 +753,9 @@ describe("MarkdownTextRenderer", () => {
       </MarkdownTextRenderer>,
     );
     const surface = screen.getByTestId("markdown-data-table");
-    expect(surface).toHaveClass("overflow-x-auto", "rounded-lg", "mb-5");
+    expect(surface).toHaveClass("overflow-x-auto", "rounded-lg");
+    expect(surface.parentElement).toHaveClass("mb-5");
+    expect(surface.nextElementSibling).toHaveAttribute("data-scrollbar", "x");
     expect(surface).toHaveAttribute("role", "region");
     expect(surface).toHaveAttribute("tabindex", "0");
     expect(surface).toHaveAccessibleName("Data table");

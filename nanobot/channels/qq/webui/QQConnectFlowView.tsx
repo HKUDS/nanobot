@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/motion-primitives";
 import type { ChannelRuntimeStatus } from "@/lib/types";
 
-export type QQConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels"> & {
+type QQConnectFlowViewProps = Omit<ChannelQrConnectFlowViewProps, "labels"> & {
   configured?: boolean;
   appId?: string;
   runtimeStatus?: ChannelRuntimeStatus;
@@ -91,7 +91,7 @@ export function QQConnectFlowView({
     </AnimatedPresencePanel>
     <ChannelQrConnectFlowView {...props}
       onStart={() => {
-        if (configured) {
+        if (configured && !pending) {
           rebindTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           setRebindOpen(true);
         } else {

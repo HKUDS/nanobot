@@ -37,7 +37,7 @@ export function useUsagePolling({
     const cached = details ? (cache.models ?? cache.overview) : cache.overview;
     setUsage(cached);
     setLoading(details ? !cache.models : !cache.overview);
-    if (cached) setError(false);
+    if (details ? cache.models : cache.overview) setError(false);
   }, [cache, details]);
 
   useEffect(() => {
@@ -67,8 +67,9 @@ export function useUsagePolling({
           setError(false);
         }
       } catch {
-        // Keep the last telemetry snapshot during transient failures; only surface an error when no snapshot exists.
-        if (!controller.signal.aborted && !cache[key] && !cache.overview) {
+        // Keep the last telemetry snapshot during transient failures; surface an error whenever
+        // the active view (`overview` or `models` details) has not loaded a snapshot yet.
+        if (!controller.signal.aborted && !cache[key]) {
           setError(true);
         }
       } finally {
@@ -114,7 +115,7 @@ export function TokenUsageOverview({
     if (!error) setErrorDismissed(false);
   }, [error]);
 
-  const showErrorToast = error && !usage && !errorDismissed;
+  const showErrorToast = !details && error && !usage && !errorDismissed;
   const handleRetry = useCallback(() => {
     setErrorDismissed(false);
     retry();
@@ -138,6 +139,8 @@ export function TokenUsageOverview({
         loading={loading && !usage}
         unavailablePlaceholder={showErrorToast}
         detailsLoading={details && loading}
+        detailsError={details && error}
+        onRetryDetails={handleRetry}
         onDetailsOpenChange={setDetails}
         onOpenUsagePage={onOpenUsagePage}
       />

@@ -300,6 +300,67 @@ describe("McpManagementDialog", () => {
       cleanup();
     }
   });
+
+  it("keeps unsaved tools bar across tabs, displays persisted counts on Overview, guards close/Reconnect/Remove, and supports Connection secret visibility and Save & reconnect", async () => {
+    const onToolsChange = vi.fn().mockResolvedValue(true);
+    const onAction = vi.fn();
+    const secretPreset: McpPresetInfo = {
+      ...connectedPreset,
+      required_fields: [
+        { name: "api_key", label: "API Key", secret: true, required: true, configured: true },
+        { name: "webhook_secret", label: "Webhook Secret", secret: true, required: false, configured: false },
+      ],
+    };
+    renderDialog({ initialTab: "tools", onToolsChange, onAction, preset: secretPreset });
+
+    const dialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /search_docs/ }));
+    expect(within(dialog).getByText("2 enabled")).toBeInTheDocument();
+
+    // Switch to Overview: sticky unsaved bar stays visible, while Overview still shows persisted count (3 / 3).
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Overview" }));
+    expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeVisible();
+    const toolsTerm = within(dialog).getByText("Tools", { selector: "dt" });
+    expect(toolsTerm.nextElementSibling).toHaveTextContent("3 / 3");
+
+    // Closing while dirty opens unsaved-changes confirmation instead of silently discarding.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    const unsavedDialog = await screen.findByRole("alertdialog", { name: "Unsaved tool changes" });
+    fireEvent.click(within(unsavedDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog", { name: "Docs MCP" })).toBeVisible();
+
+    // Connection tab: secret reveal toggle, "Not configured" status, Save & reconnect button, and Reconnect unsaved guard.
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
+    expect(within(dialog).getByText("Not configured")).toBeVisible();
+    const apiKeyInput = within(dialog).getByLabelText("API Key");
+    expect(apiKeyInput).toHaveAttribute("type", "password");
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Show secret" })[0]);
+    expect(apiKeyInput).toHaveAttribute("type", "text");
+
+    fireEvent.change(apiKeyInput, { target: { value: "sk-new-secret" } });
+    const saveAndReconnect = within(dialog).getByRole("button", { name: "Save & reconnect" });
+    expect(saveAndReconnect).toBeVisible();
+    fireEvent.click(saveAndReconnect);
+
+    // Reconnect while tools are dirty opens confirmation -> Save changes saves tools then reconnects.
+    const reconnectConfirm = await screen.findByRole("alertdialog", { name: "Unsaved tool changes" });
+    fireEvent.click(within(reconnectConfirm).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onToolsChange).toHaveBeenCalledWith("docs", ["write_note", "list_sources"]));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith("reconnect", "docs", { api_key: "sk-new-secret" }));
+
+    // Remove connection requires AlertDialog confirmation before invoking remove.
+    cleanup();
+    renderDialog({ initialTab: "connection", onAction, preset: secretPreset });
+    const removeTargetDialog = screen.getByRole("dialog", { name: "Docs MCP" });
+    fireEvent.click(within(removeTargetDialog).getByRole("button", { name: "Remove connection" }));
+    const removeDialog = await screen.findByRole("alertdialog", { name: "Remove Docs MCP?" });
+    fireEvent.click(within(removeDialog).getByRole("button", { name: "Cancel" }));
+    expect(onAction).not.toHaveBeenCalledWith("remove", "docs");
+    fireEvent.click(within(removeTargetDialog).getByRole("button", { name: "Remove connection" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Remove Docs MCP?" })).getByRole("button", { name: "Remove" }));
+    expect(onAction).toHaveBeenCalledWith("remove", "docs");
+  });
 });
 
 function renderDialog({
@@ -591,6 +652,16 @@ describe("MCP connection draft lifecycle", () => {
     expect(actionHook.result.current.state.mcpFieldValues).toEqual({
       metabase: { mcp_url: actionDrafts.metabase.mcp_url }, docs: actionDrafts.docs,
     });
+
+    // Successful reconnect clears plaintext credential drafts for that server.
+    await act(async () => actionHook.result.current.state.setMcpFieldValues({
+      metabase: { api_key: "sk-plaintext" }, docs: { use_proxy: "true" },
+    }));
+    requestMutationMock.mockResolvedValueOnce({
+      presets: [{ ...metabasePreset, configured: true }], installed_count: 1,
+    });
+    await act(async () => actionHook.result.current.actions.handleMcpPresetAction("reconnect", "metabase", { api_key: "sk-plaintext" }));
+    expect(actionHook.result.current.state.mcpFieldValues).toEqual({ docs: { use_proxy: "true" } });
   });
 });
 

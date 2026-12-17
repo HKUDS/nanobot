@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "@/icons";
@@ -29,7 +29,7 @@ import {
 } from "@/components/settings/usage-activity";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
-export type UsageActivityMode = "daily" | "weekly";
+type UsageActivityMode = "daily" | "weekly";
 
 function showLatestWeek(viewport: HTMLDivElement | null) {
   if (!viewport) return;
@@ -52,6 +52,75 @@ function DailyHeatmapStage({
 }) {
   const { t } = useTranslation();
   const { display, exact, percent } = usageFormats(locale);
+  const [focusedDate, setFocusedDate] = useState<string | null>(null);
+  const cellRefs = useRef(new Map<string, HTMLSpanElement>());
+
+  const interactiveCells = useMemo(() => {
+    const list: Array<{ cell: HeatmapCell; col: number; row: number }> = [];
+    grid.columns.forEach((column, col) => {
+      column.forEach((cell, row) => {
+        if (!cell.future && (cell.tokens > 0 || (cell.usage?.requests ?? 0) > 0)) {
+          list.push({ cell, col, row });
+        }
+      });
+    });
+    return list;
+  }, [grid.columns]);
+
+  const activeDate = useMemo(() => {
+    if (!interactiveCells.length) return null;
+    if (focusedDate && interactiveCells.some((item) => item.cell.date === focusedDate)) {
+      return focusedDate;
+    }
+    return interactiveCells[interactiveCells.length - 1].cell.date;
+  }, [focusedDate, interactiveCells]);
+
+  const handleCellKeyDown = (event: KeyboardEvent<HTMLSpanElement>, col: number, row: number, date: string) => {
+    const currentIndex = interactiveCells.findIndex((item) => item.cell.date === date);
+    if (currentIndex === -1) return;
+    let target: { cell: HeatmapCell; col: number; row: number } | undefined;
+    if (event.key === "Home") {
+      target = interactiveCells[0];
+    } else if (event.key === "End") {
+      target = interactiveCells[interactiveCells.length - 1];
+    } else if (event.key === "ArrowDown") {
+      target = interactiveCells[Math.min(interactiveCells.length - 1, currentIndex + 1)];
+    } else if (event.key === "ArrowUp") {
+      target = interactiveCells[Math.max(0, currentIndex - 1)];
+    } else if (event.key === "ArrowRight") {
+      target =
+        interactiveCells.find((item) => item.col > col && item.row === row)
+        ?? interactiveCells.find((item) => item.col > col)
+        ?? interactiveCells[Math.min(interactiveCells.length - 1, currentIndex + 1)];
+    } else if (event.key === "ArrowLeft") {
+      for (let i = interactiveCells.length - 1; i >= 0; i -= 1) {
+        const item = interactiveCells[i];
+        if (item.col < col && item.row === row) {
+          target = item;
+          break;
+        }
+      }
+      if (!target) {
+        for (let i = interactiveCells.length - 1; i >= 0; i -= 1) {
+          const item = interactiveCells[i];
+          if (item.col < col) {
+            target = item;
+            break;
+          }
+        }
+      }
+      target ??= interactiveCells[Math.max(0, currentIndex - 1)];
+    } else {
+      return;
+    }
+    event.preventDefault();
+    if (!target) return;
+    setFocusedDate(target.cell.date);
+    onHoverCell(target.cell);
+    const node = cellRefs.current.get(target.cell.date);
+    node?.focus();
+    node?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  };
 
   return (
     <div className="select-none" onPointerLeave={() => onHoverCell(null)}>
@@ -65,7 +134,7 @@ function DailyHeatmapStage({
           <TooltipProvider delayDuration={0} disableHoverableContent>
             {grid.columns.map((column, colIndex) => (
               <div key={colIndex} className="grid grid-rows-7 gap-[3px] sm:gap-[4px]">
-                {column.map((cell) => {
+                {column.map((cell, rowIndex) => {
                   if (cell.future) {
                     return (
                       <span
@@ -103,15 +172,23 @@ function DailyHeatmapStage({
                     <Tooltip key={cell.date}>
                       <TooltipTrigger asChild>
                         <span
-                          tabIndex={0}
+                          ref={(node) => {
+                            if (node) cellRefs.current.set(cell.date, node);
+                            else cellRefs.current.delete(cell.date);
+                          }}
+                          tabIndex={cell.date === activeDate ? 0 : -1}
                           role="img"
                           aria-label={fullLabel}
                           data-level={cell.level}
                           data-today={cell.isToday ? "true" : undefined}
                           data-interactive="true"
                           onPointerEnter={() => onHoverCell(cell)}
-                          onFocus={() => onHoverCell(cell)}
+                          onFocus={() => {
+                            setFocusedDate(cell.date);
+                            onHoverCell(cell);
+                          }}
                           onBlur={() => onHoverCell(null)}
+                          onKeyDown={(event) => handleCellKeyDown(event, colIndex, rowIndex, cell.date)}
                           className={cn(
                             "token-heatmap-cell relative block aspect-square w-full cursor-pointer rounded-[3px]",
                             hoveredCell && !isHovered && "opacity-75",
@@ -168,15 +245,18 @@ function DailyHeatmapStage({
         </div>
 
         <div className="relative mt-2.5 h-4 min-w-[440px] text-[11px] tabular-nums text-muted-foreground/80" aria-hidden>
-          {grid.months.map((anchor) => (
-            <span
-              key={`${anchor.col}-${anchor.date}`}
-              className="absolute top-0 whitespace-nowrap"
-              style={{ left: `${(anchor.col / grid.weeks) * 100}%` }}
-            >
-              {formatMonthShort(anchor.date, locale)}
-            </span>
-          ))}
+          {grid.months.map((anchor) => {
+            const trailing = anchor.col >= grid.weeks - 2;
+            return (
+              <span
+                key={`${anchor.col}-${anchor.date}`}
+                className="absolute top-0 whitespace-nowrap"
+                style={trailing ? { insetInlineEnd: 0 } : { insetInlineStart: `${(anchor.col / grid.weeks) * 100}%` }}
+              >
+                {formatMonthShort(anchor.date, locale)}
+              </span>
+            );
+          })}
         </div>
       </div>
 
@@ -254,7 +334,12 @@ function WeeklyPulseStage({
               const heightPct = peak > 0 && bucket.totalTokens > 0
                 ? Math.max(6, (bucket.totalTokens / peak) * 100)
                 : 0;
-              const label = `${bucket.startDate} – ${bucket.endDate}: ${exact(bucket.totalTokens)} tokens`;
+              const label = t("settings.usage.weeklyBarLabel", {
+                defaultValue: "{{start}} – {{end}}: {{tokens}} tokens",
+                start: bucket.startDate,
+                end: bucket.endDate,
+                tokens: exact(bucket.totalTokens),
+              });
               if (bucket.totalTokens === 0) {
                 return (
                   <span key={bucket.startDate} role="img" aria-label={label} className="flex h-full items-end">
@@ -327,15 +412,18 @@ function WeeklyPulseStage({
       </div>
 
       <div className="relative mt-2.5 h-4 text-[11px] tabular-nums text-muted-foreground/80" aria-hidden>
-        {monthAnchors.map((anchor) => (
-          <span
-            key={anchor.date}
-            className="absolute top-0 whitespace-nowrap"
-            style={{ left: `${(anchor.index / Math.max(1, buckets.length)) * 100}%` }}
-          >
-            {formatMonthShort(anchor.date, locale)}
-          </span>
-        ))}
+        {monthAnchors.map((anchor) => {
+          const trailing = anchor.index >= buckets.length - 2;
+          return (
+            <span
+              key={anchor.date}
+              className="absolute top-0 whitespace-nowrap"
+              style={trailing ? { insetInlineEnd: 0 } : { insetInlineStart: `${(anchor.index / Math.max(1, buckets.length)) * 100}%` }}
+            >
+              {formatMonthShort(anchor.date, locale)}
+            </span>
+          );
+        })}
       </div>
     </div>
   );
@@ -349,6 +437,8 @@ export function TokenUsageCard({
   onDetailsOpenChange,
   onOpenUsagePage,
   detailsLoading,
+  detailsError,
+  onRetryDetails,
   variant = "overview",
 }: {
   usage?: Usage;
@@ -356,6 +446,8 @@ export function TokenUsageCard({
   loading?: boolean;
   unavailablePlaceholder?: boolean;
   detailsLoading?: boolean;
+  detailsError?: boolean;
+  onRetryDetails?: () => void;
   onDetailsOpenChange?: (open: boolean) => void;
   onOpenUsagePage?: () => void;
   variant?: "overview" | "studio";
@@ -448,7 +540,10 @@ export function TokenUsageCard({
             {!isStudio && (
               <p
                 className="mt-2 text-3xl font-semibold tracking-tight tabular-nums text-foreground"
-                aria-label={usage ? `${exact(metrics.total30d)} tokens in the last 30 days` : undefined}
+                aria-label={usage ? t("settings.usage.total30dAria", {
+                  defaultValue: "{{tokens}} tokens in the last 30 days",
+                  tokens: exact(metrics.total30d),
+                }) : undefined}
               >
                 <RollingNumber value={usage ? compact(activeValue) : "-"} numericValue={usage ? activeValue : undefined} />
               </p>
@@ -488,6 +583,8 @@ export function TokenUsageCard({
                   days={days30}
                   onOpenChange={onDetailsOpenChange}
                   loading={detailsLoading}
+                  error={detailsError}
+                  onRetry={onRetryDetails}
                 />
               )
             )}
@@ -558,7 +655,13 @@ export function TokenUsageCard({
                           <dt className="min-w-0 break-words text-muted-foreground">
                             <UsageSourceLabel source={item.source} />
                           </dt>
-                          <dd className="shrink-0 tabular-nums text-foreground/85" title={`${exact(item.tokens)} tokens`}>
+                          <dd
+                            className="shrink-0 tabular-nums text-foreground/85"
+                            title={t("settings.usage.tokensCount", {
+                              defaultValue: "{{tokens}} tokens",
+                              tokens: exact(item.tokens),
+                            })}
+                          >
                             {formatSharePercent(item.share, percent)}
                           </dd>
                         </div>

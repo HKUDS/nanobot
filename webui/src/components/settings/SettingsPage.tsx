@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogLayoutContext, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useAutomationDeletion } from "@/components/AutomationDeletion";
-import { PersistentToast, ToastViewport } from "@/components/ui/toast";
+import { PersistentToast, ToastViewport, useToast, type ToastController } from "@/components/ui/toast";
 import { imageInputPresetFromFocus, type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
 import { isAppsSection, isCapabilitySection, type AppsSectionKey, type SettingsSectionKey } from "@/components/settings/contracts";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -15,10 +15,10 @@ import { SettingsSectionSkeleton } from "@/components/settings/shared/SettingsSe
 
 import { SkillsCatalogPage, useSkillsCatalogSearch } from "@/components/settings/SkillsCatalogSettings";
 import { CatalogSearch, CatalogSectionTransitionContext } from "@/components/settings/shared/CatalogToolbar";
-import { ImageGenerationSettings } from "@/components/settings/capabilities/ImageGenerationSettings";
+import { ImageGenerationSettings, imageGenerationNumbersValid } from "@/components/settings/capabilities/ImageGenerationSettings";
 import { AdvancedSettings } from "@/components/settings/capabilities/SecuritySettings";
-import { TranscriptionSettings } from "@/components/settings/capabilities/TranscriptionSettings";
-import { WebSettings } from "@/components/settings/capabilities/WebSettings";
+import { TranscriptionSettings, transcriptionNumbersValid } from "@/components/settings/capabilities/TranscriptionSettings";
+import { WebSettings, webSearchNumbersValid } from "@/components/settings/capabilities/WebSettings";
 import {
   ModelPresetDeleteDialog,
   ModelsSettings,
@@ -64,6 +64,7 @@ import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import type { ThemePreference } from "@/hooks/useTheme";
 import type { ChatSummary, SessionAutomationJob, SkillSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 interface SettingsPageProps {
   registerExitGuard?: (guard: SettingsExitGuard | null) => void;
@@ -93,6 +94,9 @@ interface SettingsPageProps {
 }
 
 type SectionEditOwner = Pick<EditCompletion, "commit" | "needsCompletion">;
+type PendingNavigation =
+  | { kind: "manual"; leave: () => void }
+  | { kind: "blocked"; leave: () => void; scopeSection?: SettingsSectionKey; failedSection?: SettingsSectionKey };
 
 export function SettingsPage({
   registerExitGuard,
@@ -127,10 +131,12 @@ export function SettingsPage({
     trigger: HTMLButtonElement | null;
     onAdded?: (provider: string) => void;
   } | null>(null);
-  const [pendingExit, setPendingExit] = useState<(() => void) | null>(null);
+  const [pendingExit, setPendingExit] = useState<PendingNavigation | null>(null);
   const [savingBeforeExit, setSavingBeforeExit] = useState(false);
   const [dismissedRestartKey, setDismissedRestartKey] = useState<string | null>(null);
   const mobile = useMediaQuery("(max-width: 1023px)");
+  const showToast = useToast();
+  const errorToastRef = useRef<ToastController | null>(null);
   const [automationDetailReturn, setAutomationDetailReturn] =
     useState<SessionAutomationJob | null>(null);
   const [searchEnglishReady, setSearchEnglishReady] = useState(0);
@@ -145,17 +151,21 @@ export function SettingsPage({
     systemState,
     systemActions,
     activeSection,
+    clearError,
     closeProviderOAuthFlow,
+    discardAutoDrafts,
     error,
     featureCatalog,
     hostEngineApplying,
     imageGenerationDirty,
+    loadError,
     loading,
     localPrefs,
     modelDirty,
     networkSafetyDirty,
     remoteBrowserAccess,
     restartViaSettingsSurface,
+    retryLoadSettings,
     selectSection: selectSectionNow,
     setLocalPrefs,
     settings,
@@ -211,23 +221,38 @@ export function SettingsPage({
   ]);
   const latestEditOwners = useRef(editOwners);
   latestEditOwners.current = editOwners;
-  const flushEdits = useCallback(async () => {
-    const results = await Promise.all([
-      ...[...latestEditOwners.current.values()].flat().map((edits) => edits.commit()),
-      channelCompletion.current?.() ?? true,
-    ]);
-    return results.every(Boolean);
+  const flushEdits = useCallback(async (): Promise<{ ok: boolean; failedSection?: SettingsSectionKey }> => {
+    const entries = [...latestEditOwners.current.entries()];
+    const sectionResults = await Promise.all(
+      entries.map(async ([section, owners]) => {
+        const results = await Promise.all(owners.map((edits) => edits.commit()));
+        return { section, ok: results.every(Boolean) };
+      }),
+    );
+    const channelOk = await (channelCompletion.current?.() ?? true);
+    const failed = sectionResults.find((entry) => !entry.ok);
+    if (failed) return { ok: false, failedSection: failed.section };
+    if (!channelOk) return { ok: false, failedSection: "channels" };
+    return { ok: true };
   }, []);
   const needsCompletion = useCallback(() => {
     return Boolean(channelCompletion.current) ||
       [...latestEditOwners.current.values()].flat().some((edits) => edits.needsCompletion());
+  }, []);
+  const focusFirstInvalidField = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      const invalid = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+      invalid?.focus?.({ preventScroll: false });
+      invalid?.scrollIntoView?.({ block: "center" });
+    });
   }, []);
   const selectSection = (section: SettingsSectionKey, onSelected?: () => void) => {
     if (section === activeSection) {
       onSelected?.();
       return;
     }
-    const owners = editOwners.get(isCapabilitySection(activeSection) ? "capabilities" : activeSection) ?? [];
+    const currentGroup: SettingsSectionKey = isCapabilitySection(activeSection) ? "capabilities" : activeSection;
+    const owners = editOwners.get(currentGroup) ?? [];
     const channel = activeSection === "channels" ? channelCompletion.current : null;
     if (!channel && !owners.some((edits) => edits.needsCompletion())) {
       selectSectionNow(section);
@@ -238,6 +263,16 @@ export function SettingsPage({
       if (results.every(Boolean)) {
         selectSectionNow(section);
         onSelected?.();
+      } else {
+        setPendingExit({
+          kind: "blocked",
+          scopeSection: currentGroup,
+          failedSection: currentGroup,
+          leave: () => {
+            selectSectionNow(section);
+            onSelected?.();
+          },
+        });
       }
     });
   };
@@ -246,7 +281,6 @@ export function SettingsPage({
       searchRevealNonce.current += 1;
       setSearchReveal({ ...destination, nonce: searchRevealNonce.current });
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSection]);
 
   const sandboxSupported = webuiCapabilities.includes("webui.sandbox-settings.v1");
@@ -265,7 +299,6 @@ export function SettingsPage({
       runtimeValue: controller.runtimeConfigState.value,
       sandboxSupported,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     activeLocale,
     controller.runtimeConfigState.value,
@@ -309,11 +342,14 @@ export function SettingsPage({
   const configureCapabilityProviders = () => selectSectionNow("models");
   const requestExit = useCallback<SettingsExitGuard>((leave, { promptRestart = true } = {}) => {
     const finish = () => {
-      if (promptRestart && hasManualDrafts.current()) setPendingExit(() => leave);
+      if (promptRestart && hasManualDrafts.current()) setPendingExit({ kind: "manual", leave });
       else leave();
     };
     if (!needsCompletion()) finish();
-    else void flushEdits().then((saved) => { if (saved) finish(); });
+    else void flushEdits().then(({ ok, failedSection }) => {
+      if (ok) finish();
+      else setPendingExit({ kind: "blocked", failedSection, leave });
+    });
   }, [flushEdits, needsCompletion]);
   useEffect(() => {
     registerExitGuard?.(requestExit);
@@ -370,7 +406,10 @@ export function SettingsPage({
               openSignal={searchReveal?.featureDialog === "image" ? searchReveal.nonce : undefined}
               onClose={() => { void controller.imageEdits.commit(); }} title={t("settings.rows.imageGeneration")} enabled={capabilityState.imageGenerationForm.enabled}
               error={capabilityState.imageGenerationForm.enabled && !settings.image_generation.providers.find((provider) => provider.name === capabilityState.imageGenerationForm.provider)?.configured
-                ? t("settings.image.missingCredential") : capabilityState.capabilityErrors.image}
+                ? t("settings.image.missingCredential")
+                : !imageGenerationNumbersValid(capabilityState.imageGenerationForm)
+                  ? t("settings.runtimeConfig.numberError")
+                  : capabilityState.capabilityErrors.image}
               disabled={restartInProgress || capabilityState.imageGenerationSaving} initialOpen={activeSection === "image"}
               onChange={(enabled) => capabilityState.setImageGenerationForm((prev) => ({ ...prev, enabled }))}>
               {renderSection("image", true)}
@@ -378,7 +417,9 @@ export function SettingsPage({
             <SettingsFeature targetId="capabilities:voice"
               openSignal={searchReveal?.featureDialog === "voice" ? searchReveal.nonce : undefined}
               onClose={() => { void controller.transcriptionEdits.commit(); }} title={t("settings.rows.transcription")} enabled={capabilityState.transcriptionForm.enabled}
-              error={capabilityState.capabilityErrors.voice}
+              error={!transcriptionNumbersValid(capabilityState.transcriptionForm)
+                ? t("settings.runtimeConfig.numberError")
+                : capabilityState.capabilityErrors.voice}
               disabled={restartInProgress || capabilityState.transcriptionSaving} initialOpen={activeSection === "voice"}
               onChange={(enabled) => capabilityState.setTranscriptionForm((prev) => ({ ...prev, enabled }))}>
               {renderSection("voice", true)}
@@ -388,7 +429,10 @@ export function SettingsPage({
               onClose={() => { void controller.webEdits.commit(); }} title={t("settings.runtimeConfig.groups.web.title")}
               enabled={settings.runtime_config ? state.value("tools.web.enable") === true : settings.web.enable}
               disabled={restartInProgress || state.saving === "web" || !settings.runtime_config}
-              initialOpen={activeSection === "browser"} error={state.errors.web || capabilityState.capabilityErrors.web}
+              initialOpen={activeSection === "browser"}
+              error={!webSearchNumbersValid(settings, capabilityState.webSearchForm)
+                ? t("settings.runtimeConfig.numberError")
+                : state.errors.web || capabilityState.capabilityErrors.web}
               onChange={(enabled) => toggleRuntime("tools.web.enable", enabled)}>
               {renderSection("browser", true)}
             </SettingsFeature>
@@ -420,8 +464,6 @@ export function SettingsPage({
         return <TokenUsagePage initialUsage={settings.usage} timeZone={settings.agent.timezone} />;
       case "about":
         return <AboutSettings settings={settings} />;
-      case "notifications":
-        return <NotificationSettings localPrefs={localPrefs} onChangeLocalPrefs={setLocalPrefs} />;
       case "models":
         return (
           <div className="settings-stack">
@@ -643,6 +685,8 @@ export function SettingsPage({
       case "appearance":
         return <AppearanceSettings themePreference={themePreference} onChangeTheme={onChangeTheme}
           localPrefs={localPrefs} onChangeLocalPrefs={setLocalPrefs} />;
+      case "notifications":
+        return <NotificationSettings localPrefs={localPrefs} onChangeLocalPrefs={setLocalPrefs} />;
       case "channels":
         return (
           <ChannelsSettings
@@ -771,7 +815,7 @@ export function SettingsPage({
         return renderSettingsSection(section, embedded);
     }
   };
-  // Appearance reads only browser-local preferences, not the gateway settings snapshot.
+  // Appearance and Notifications read only browser-local preferences, not the gateway settings snapshot.
   const appsSection = isAppsSection(activeSection);
   const breadcrumbPage = !showSidebar && (appsSection || activeSection === "automations");
   const catalogSearch = activeSection === "skills" ? {
@@ -791,9 +835,25 @@ export function SettingsPage({
       onClear: () => { systemState.setAppsQuery(""); catalogSearchRef.current?.focus(); },
       placeholder: t("settings.apps.searchPlaceholder"),
     } : null;
-  const localSection = activeSection === "appearance";
+  const localSection = activeSection === "appearance" || activeSection === "notifications";
   const sectionReady = localSection || settings !== null || activeSection === "skills" || activeSection === "apps"
     || activeSection === "channels" || activeSection === "automations";
+  const showPageActionError = Boolean(error && (!localSection || settings !== null));
+  useEffect(() => {
+    errorToastRef.current?.dismiss();
+    errorToastRef.current = null;
+    if (!showPageActionError || !error || !showToast) return;
+    errorToastRef.current = showToast({
+      tone: "error",
+      message: error,
+      dedupeKey: "settings-page-error",
+      secondaryAction: { label: t("common.dismiss"), run: clearError },
+    });
+    return () => {
+      errorToastRef.current?.dismiss();
+      errorToastRef.current = null;
+    };
+  }, [clearError, error, showPageActionError, showToast, t]);
   const sectionKey = appsSection ? "apps" : activeSection;
   const initialSectionKeyRef = useRef(sectionKey);
   const animateSectionSwitch = sectionKey !== initialSectionKeyRef.current;
@@ -848,30 +908,62 @@ export function SettingsPage({
           />
         </ToastViewport>
       ) : null}
+      {!showToast && showPageActionError && error ? (
+        <ToastViewport>
+          <PersistentToast
+            tone="error"
+            message={error}
+            secondaryAction={{ label: t("common.dismiss"), run: clearError }}
+          />
+        </ToastViewport>
+      ) : null}
       <Dialog open={pendingExit !== null} onOpenChange={(open) => { if (!open && !savingBeforeExit) setPendingExit(null); }}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>{t("settings.exit.unsavedTitle")}</DialogTitle>
-            <DialogDescription>{t("settings.exit.unsavedDescription")}</DialogDescription>
+            <DialogDescription>
+              {pendingExit?.kind === "blocked"
+                ? t("settings.exit.incompleteDescription", {
+                    defaultValue: "Some settings are incomplete or invalid and could not be saved. Discard those changes to continue, or stay to fix them.",
+                  })
+                : t("settings.exit.unsavedDescription")}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" disabled={savingBeforeExit} onClick={() => setPendingExit(null)}>{t("settings.actions.cancel")}</Button>
-            <Button variant="outline" disabled={savingBeforeExit} onClick={() => {
-              const leave = pendingExit;
-              controller.runtimeConfigState.discardManual();
+            <Button variant="ghost" disabled={savingBeforeExit} onClick={() => {
+              const current = pendingExit;
               setPendingExit(null);
-              leave?.();
+              if (current?.kind === "blocked") {
+                const currentGroup = isCapabilitySection(activeSection) ? "capabilities" : activeSection;
+                if (current.failedSection && current.failedSection !== currentGroup) {
+                  selectSectionNow(current.failedSection);
+                }
+                focusFirstInvalidField();
+              }
+            }}>{t("settings.actions.cancel")}</Button>
+            <Button variant="outline" disabled={savingBeforeExit} onClick={() => {
+              const current = pendingExit;
+              if (current?.kind === "blocked") {
+                discardAutoDrafts(current.scopeSection);
+                if (!current.scopeSection) controller.runtimeConfigState.discardManual();
+              } else {
+                controller.runtimeConfigState.discardManual();
+              }
+              setPendingExit(null);
+              current?.leave();
             }}>{t("settings.runtimeConfig.discard")}</Button>
-            <Button disabled={savingBeforeExit} onClick={() => {
-              const leave = pendingExit;
-              setSavingBeforeExit(true);
-              void controller.runtimeConfigState.saveManual().then(({ ok, failedSection }) => {
-                setSavingBeforeExit(false);
-                setPendingExit(null);
-                if (ok) leave?.();
-                else if (failedSection && failedSection !== activeSection) selectSectionNow(failedSection);
-              });
-            }}>{savingBeforeExit ? t("settings.actions.saving") : t("settings.runtimeConfig.save")}</Button>
+            {pendingExit?.kind === "manual" ? (
+              <Button disabled={savingBeforeExit} onClick={() => {
+                const leave = pendingExit.leave;
+                setSavingBeforeExit(true);
+                void controller.runtimeConfigState.saveManual().then(({ ok, failedSection }) => {
+                  setSavingBeforeExit(false);
+                  setPendingExit(null);
+                  if (ok) leave();
+                  else if (failedSection && failedSection !== activeSection) selectSectionNow(failedSection);
+                });
+              }}>{savingBeforeExit ? t("settings.actions.saving") : t("settings.runtimeConfig.save")}</Button>
+            ) : null}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -950,11 +1042,9 @@ export function SettingsPage({
       <div
         ref={scrollportRef}
         data-settings-scrollport=""
-        className={cn(
-          "min-w-0 flex-1 overflow-y-auto bg-settings-canvas [scrollbar-gutter:stable]",
-          breadcrumbPage && "sm:[scrollbar-gutter:stable_both-edges]",
-        )}
+        className="min-w-0 flex-1 overflow-y-auto bg-settings-canvas"
       >
+        <Scrollbar />
         <div
           className={cn(
             showSidebar
@@ -1002,10 +1092,21 @@ export function SettingsPage({
           {loading && !sectionReady ? (
             <SettingsSectionSkeleton section={activeSection} showRestart={!showSidebar}
               sandboxSupported={webuiCapabilities.includes("webui.sandbox-settings.v1")} />
-          ) : error && !sectionReady ? (
+          ) : loadError && !sectionReady ? (
             <SettingsGroup>
               <SettingsRow title={t("settings.status.loadError")}>
-                <span className="max-w-[520px] text-sm text-muted-foreground">{error}</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span role="alert" className="max-w-[520px] text-sm text-muted-foreground">{loadError}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={retryLoadSettings}
+                    className="rounded-full"
+                  >
+                    {t("common.retry")}
+                  </Button>
+                </div>
               </SettingsRow>
             </SettingsGroup>
           ) : sectionReady ? (
@@ -1015,11 +1116,6 @@ export function SettingsPage({
                 activeSection === "about" && "flex flex-1 flex-col",
               )}
             >
-              {error && (!localSection || settings !== null) ? (
-                <div className="col-span-full rounded-floating border border-destructive/20 bg-destructive/5 px-4 py-3 text-[13px] text-destructive">
-                  {error}
-                </div>
-              ) : null}
               {appsSection && !showSidebar ? (
                 <SegmentedControl<AppsSectionKey>
                   value={activeSection}

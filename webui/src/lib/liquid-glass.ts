@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
  *   channels to avoid Display-P3 chromatic drift) for compact floating controls & panels
  */
 
-export interface LiquidGlassOptions {
+interface LiquidGlassOptions {
   /** Specular rim lighting style: "along" for toolbar capsules/pills, "diagonal" for panels/cards. */
   rim?: "along" | "diagonal";
   /** Enable Chromium SVG bezel optical refraction when settled and compact. */

@@ -149,8 +149,74 @@ describe("Settings system domains", () => {
     expect(screen.getAllByText("Could not export diagnostics.")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    fireEvent.click(await screen.findByRole("button", { name: "Diagnostics" }));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Diagnostics exported to /diagnostics/report.zip.");
+    // NAN-890: Exported diagnostics path is announced via visible Toast with a Copy path action (not hidden in a closed tooltip).
+    expect(await screen.findByRole("status")).toHaveTextContent("Diagnostics exported to /diagnostics/report.zip.");
+    const copyPathButton = screen.getByRole("button", { name: "Copy path" });
+    expect(copyPathButton).toBeVisible();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      fireEvent.click(copyPathButton);
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith("/diagnostics/report.zip"));
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("reports unavailable host actions via Toast and isolates Langfuse errors from channel capability errors", async () => {
+    vi.stubGlobal("nanobotHost", undefined);
+    renderSettingsView({
+      initialSection: "runtime",
+      initialSettings: {
+        ...settingsPayload(), surface: "native",
+        runtime_capabilities: { can_restart_engine: false, can_open_logs: true, can_export_diagnostics: true },
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("These actions are only available in the desktop app.");
+    resetScenario();
+
+    // Channel feature failure must not bleed into RuntimeSettings Observability (Langfuse), while Langfuse failure emits an alert Toast.
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return jsonResponse(settingsPayload());
+      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [], installed_count: 0 });
+      if (url === "/api/settings/nanobot-features") {
+        return jsonResponse({
+          features: [
+            {
+              name: "telegram", display_name: "Telegram", type: "channel",
+              enabled: false, configured: true, installed: true, ready: true, status: "not_enabled",
+              install_supported: true, requires_restart: false,
+            },
+            {
+              name: "langfuse", display_name: "Langfuse", type: "observability",
+              enabled: false, configured: false, installed: false, ready: false, status: "missing_dependency",
+              install_supported: true, requires_restart: true,
+            },
+          ],
+          enabled_count: 0,
+        });
+      }
+      return jsonResponse({});
+    }));
+    requestMutationMock
+      .mockRejectedValueOnce(new Error("Telegram channel failed"))
+      .mockRejectedValueOnce(new Error("Langfuse install failed"));
+    renderSettingsView({ initialSection: "channels" });
+    const telegramSwitch = await screen.findByRole("switch", { name: "Telegram channel" });
+    fireEvent.click(telegramSwitch);
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(1));
+
+    // Switch to System (RuntimeSettings): Telegram error must not appear under Langfuse.
+    fireEvent.click(screen.getByRole("button", { name: "System" }));
+    expect(await screen.findByRole("button", { name: "Install tracing support" })).toBeVisible();
+    expect(screen.queryByText("Telegram channel failed")).not.toBeInTheDocument();
+
+    // Trigger Langfuse install failure -> emits role="alert" Toast.
+    fireEvent.click(screen.getByRole("button", { name: "Install tracing support" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Langfuse install failed");
   });
 
   it("keeps enabled Agent Plugins out of MCP attachments and supports explicit enable and disable", async () => {
@@ -416,7 +482,8 @@ describe("Settings system domains", () => {
     expect(toggle).toBeDisabled();
     expect(within(detail).queryByRole("status", { name: "Loading skill details" })).not.toBeInTheDocument();
     await act(async () => fail(new Error("Read failed")));
-    expect(within(detail).getByRole("alert")).toHaveTextContent("Could not load skill details.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load skill details.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
     expect(within(detail).getByText("Skill instructions")).toBeVisible();
     expect(toggle).toBeEnabled();
     resetScenario();
@@ -503,7 +570,7 @@ describe("Settings system domains", () => {
         return jsonResponse({
           jobs: [
             {
-              id: "heartbeat", name: "heartbeat", enabled: true, protected: true,
+              id: "dream", name: "dream", enabled: true, protected: true,
               schedule: { kind: "every", every_ms: 1_800_000 },
               payload: { message: "System-managed automation" }, state: { next_run_at_ms: Date.now() + 60_000 },
             },
@@ -529,7 +596,7 @@ describe("Settings system domains", () => {
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Disabled 1" }));
     expect(screen.getByRole("button", { name: "Filter: Disabled" })).toBeVisible();
     expect(screen.getByRole("button", { name: /Paused reminder/ })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /heartbeat/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /dream/ })).not.toBeInTheDocument();
     resetScenario();
 
     let resolveAutomations!: (response: Response) => void;
@@ -645,6 +712,11 @@ describe("Settings system domains", () => {
     renderSettingsView({ client });
     expect(await screen.findByText("AnyGen")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Uninstall app" }));
+    const uninstallConfirm = await screen.findByRole("alertdialog", { name: "Uninstall AnyGen?" });
+    fireEvent.click(within(uninstallConfirm).getByRole("button", { name: "Cancel" }));
+    expect(requestMutationMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Uninstall app" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Uninstall AnyGen?" })).getByRole("button", { name: "Uninstall app" }));
     await waitFor(() =>
       expect(requestMutationMock).toHaveBeenCalledWith("settings.cli_app.uninstall", { name: "anygen" }, 20_000),
     );
@@ -656,6 +728,29 @@ describe("Settings system domains", () => {
     expect(screen.getByText("AnyGen")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Uninstall app" })).not.toBeInTheDocument();
     expect(uninstallFetch.mock.calls.filter(([url]) => String(url).includes("cli-apps"))).toHaveLength(0);
+    resetScenario();
+
+    // NAN-878: Initial catalog load error unwraps JSON error, avoids blank 0 / empty message, and recovers on Retry.
+    let failFirst = true;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return jsonResponse(settingsPayload());
+      if (url === "/api/settings/cli-apps" || url === "/api/settings/mcp-presets") {
+        if (failFirst) {
+          return { ok: false, status: 500, text: async () => JSON.stringify({ detail: "Catalog service unavailable" }) } as Response;
+        }
+        if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [installedAnyGen], installed_count: 1 });
+        return jsonResponse({ presets: [], installed_count: 0 });
+      }
+      return jsonResponse({});
+    }));
+    renderSettingsView({ initialSection: "apps" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Catalog service unavailable");
+    expect(screen.queryByText("No tools available")).not.toBeInTheDocument();
+    expect(screen.queryByText(/\{"detail":/)).not.toBeInTheDocument();
+    failFirst = false;
+    fireEvent.click(screen.getAllByRole("button", { name: "Retry" })[0]);
+    expect(await screen.findByRole("heading", { name: "AnyGen" })).toBeVisible();
   });
 
   it("installs optional channel support before enabling, configuring, and disabling it", async () => {

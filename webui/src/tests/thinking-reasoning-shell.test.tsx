@@ -210,4 +210,101 @@ describe("ThinkingReasoningShell", () => {
     view.rerender(shell(false, 20));
     expect(scrollport).not.toHaveClass("overscroll-y-contain");
   });
+
+  it("omits aria-live on the header button and announces verb transitions in a dedicated sr-only live region without 1s timer spam", () => {
+    vi.useFakeTimers();
+    try {
+      let verb = "Thinking";
+      const renderClocked = () => (
+        <ThinkingReasoningShell
+          active
+          clockActive
+          expanded={false}
+          resolveHeader={(nowMs) => ({
+            label: verb,
+            announcement: verb,
+            elapsed: { text: `${Math.max(1, Math.floor((nowMs - startMs) / 1000))}s`, ms: nowMs - startMs },
+          })}
+          onToggle={vi.fn()}
+        >
+          <div>Step</div>
+        </ThinkingReasoningShell>
+      );
+      const startMs = Date.now();
+      const view = render(renderClocked());
+      const button = screen.getByRole("button");
+      expect(button).not.toHaveAttribute("aria-live");
+
+      const liveRegion = view.container.querySelector<HTMLElement>('.sr-only[aria-live="polite"]')!;
+      expect(liveRegion).toBeInTheDocument();
+      expect(liveRegion).toHaveTextContent("");
+
+      // 1s timer ticks must not populate or churn the live announcement region.
+      act(() => { vi.advanceTimersByTime(3_000); });
+      expect(liveRegion).toHaveTextContent("");
+
+      // Verb transition announces once in the dedicated sr-only region.
+      verb = "Running command";
+      view.rerender(renderClocked());
+      expect(liveRegion).toHaveTextContent("Running command");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pauses live auto-follow when the user drags TrajectoryScrollRail", () => {
+    let now = 0;
+    let nextId = 1;
+    const queued = new Map<number, FrameRequestCallback>();
+    const rafSpy = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextId++;
+      queued.set(id, cb);
+      return id;
+    });
+    const cafSpy = vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) => {
+      queued.delete(id);
+    });
+    const stepFrames = (count: number) => {
+      for (let i = 0; i < count && queued.size > 0; i += 1) {
+        now += 16;
+        const batch = [...queued.values()];
+        queued.clear();
+        act(() => {
+          for (const cb of batch) cb(now);
+        });
+      }
+    };
+
+    try {
+      const renderLive = (count: number) => (
+        <ThinkingReasoningShell active expanded label="Working" onToggle={vi.fn()}>
+          {Array.from({ length: count }, (_, index) => <div key={index}>Step {index + 1}</div>)}
+        </ThinkingReasoningShell>
+      );
+      const view = render(renderLive(12));
+      const scrollport = view.container.querySelector(".trajectory-shell-scrollport") as HTMLDivElement;
+      let mockScrollHeight = 600;
+      Object.defineProperty(scrollport, "clientHeight", { configurable: true, get: () => 200 });
+      Object.defineProperty(scrollport, "scrollHeight", { configurable: true, get: () => mockScrollHeight });
+
+      view.rerender(renderLive(14));
+      stepFrames(40);
+      expect(scrollport.scrollTop).toBe(400);
+
+      // Grabbing the scroll rail lens pauses auto-follow even while still near the bottom.
+      const lens = view.container.querySelector<HTMLElement>(".trajectory-scroll-lens")!;
+      fireEvent.pointerDown(lens, { button: 0, pointerId: 1, clientY: 180 });
+      scrollport.scrollTop = 120;
+      fireEvent.scroll(scrollport);
+      fireEvent.pointerUp(lens, { button: 0, pointerId: 1, clientY: 60 });
+
+      mockScrollHeight = 820;
+      view.rerender(renderLive(18));
+      stepFrames(40);
+      expect(scrollport.scrollTop).toBe(120);
+    } finally {
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+    }
+  });
 });

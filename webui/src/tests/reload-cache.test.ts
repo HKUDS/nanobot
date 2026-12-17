@@ -116,7 +116,7 @@ describe("tab reload cache", () => {
     }]);
     expect(readReloadSessions(reload)).toEqual([{
       key: "websocket:a", channel: "websocket", chatId: "a", preview: "Answer", title: "Topic",
-      createdAt: null, updatedAt: null, conversationActivityMs: null,
+      createdAt: null, updatedAt: null,
     }]);
   });
 });

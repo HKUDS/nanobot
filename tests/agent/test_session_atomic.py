@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from nanobot.providers.base import ProviderConversationState
 from nanobot.session.manager import Session, SessionManager
 
@@ -29,7 +31,7 @@ def test_provider_state_round_trips_in_private_record_only(tmp_path: Path):
     session.add_message("user", "hello")
     mgr.save(session)
 
-    mgr.invalidate(session.key)
+    mgr.state.forget_transient(session.key)
     loaded = mgr.get_or_create(session.key)
     assert loaded.provider_state is not None
     assert loaded.provider_state.to_private_record() == session.provider_state.to_private_record()
@@ -60,7 +62,8 @@ def test_provider_state_does_not_consume_list_preview_budget(
 
     assert mgr.list_sessions()[0]["preview"] == "visible preview"
 
-def test_clear_and_fork_discard_provider_state(tmp_path: Path):
+@pytest.mark.asyncio
+async def test_clear_and_fork_discard_provider_state(tmp_path: Path):
     mgr = SessionManager(tmp_path)
     state = ProviderConversationState(
         kind="openai_responses",
@@ -73,11 +76,14 @@ def test_clear_and_fork_discard_provider_state(tmp_path: Path):
     source.add_message("user", "hello")
     mgr.save(source)
 
-    fork = mgr.fork_session_before_user_index(
-        source.key,
-        "test:state-fork",
-        1,
-    )
+    try:
+        fork = await mgr.state.fork(
+            source.key,
+            "test:state-fork",
+            1,
+        )
+    finally:
+        await mgr.state.aclose()
     assert fork is not None
     assert fork.provider_state is None
 

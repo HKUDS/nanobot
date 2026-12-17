@@ -32,6 +32,7 @@ import type {
   SettingsSearchItem,
 } from "@/components/settings/settings-search-index";
 import { Button } from "@/components/ui/button";
+import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -267,15 +268,6 @@ function MobileSettingsNavigation({
     : "text-muted-foreground hover:text-foreground";
   const restartIcon = isRestarting ? <LoadingRing className="h-4 w-4" />
     : <RestartIcon className="h-4 w-4" aria-hidden />;
-  const restartAction = onRestart ? (
-    <Button type="button" variant="ghost" disabled={isRestarting}
-      onClick={restart}
-      className={cn("h-11 shrink-0 gap-2 px-3 text-sm font-normal", restartTone)}
-    >
-      {restartIcon}
-      {restartLabel}
-    </Button>
-  ) : null;
 
   return (
     <aside className={cn("shrink-0 bg-settings-canvas",
@@ -367,12 +359,20 @@ function MobileSettingsNavigation({
         </div>
       </div>
       {onRestart && (restartPending || isRestarting) ? (
-        <div className="flex min-h-11 items-center justify-between gap-2 px-4 pb-1">
-          <p role="status" className="text-xs leading-5 text-muted-foreground">
-            {isRestarting ? restartLabel : t("settings.status.savedRestartApply")}
-          </p>
-          {restartAction}
-        </div>
+        <ToastViewport surface="settings-restart">
+          <PersistentToast
+            statusId="settings-restart-status"
+            tone="success"
+            icon={isRestarting ? <LoadingRing className="h-4 w-4" /> : RestartIcon}
+            iconClassName={isRestarting ? undefined : "text-orange-600 dark:text-orange-400"}
+            message={isRestarting ? restartLabel : t("settings.status.savedRestartApply")}
+            action={{
+              label: restartLabel,
+              disabled: isRestarting,
+              run: restart,
+            }}
+          />
+        </ToastViewport>
       ) : null}
     </aside>
   );

@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 import pytest
+from agent.session_helpers import append_transcript_object
 from websockets.datastructures import Headers
 from websockets.http11 import Request
 
@@ -117,14 +118,14 @@ def test_prompt_index_navigation_oversized_turns_and_summary_deltas(history, tmp
     changed = history.prompt_response(key, appended["revision"])
     assert changed["replaceFrom"] == 100
     assert changed["prompts"][0]["answerPreview"] == "answer"
-    history.sessions.delete_session(key)
+    history.sessions._store.delete(key)
     history.append(key, {"event": "user", "text": "replacement"})
     replaced = history.prompt_response(key, changed["revision"])
     assert replaced["replaceFrom"] == 0
     assert len(replaced["prompts"]) == 1
     transcript._PROMPT_SNAPSHOTS.clear()
     assert history.prompt_response(key, replaced["revision"])["replaceFrom"] == 0
-    history.sessions.delete_session(key)
+    history.sessions._store.delete(key)
     assert history.prompt_response(key, replaced["revision"])["prompts"] == ()
 
 
@@ -271,7 +272,7 @@ async def test_navigation_http_routes_auth_validators_and_canonical_timestamps(t
         path = "/api/sessions/websocket%3Atest/webui-thread"
         denied = await gateway.http._dispatch_session_routes(Request(path + "/prompts", Headers()), path + "/prompts")
         assert denied.status_code == 401
-        transcript.append_transcript_object("websocket:test", {"event": "user", "chat_id": "test", "text": "hello"}, sessions=manager)
+        append_transcript_object("websocket:test", {"event": "user", "chat_id": "test", "text": "hello"}, sessions=manager)
         response = await gateway.http._dispatch_session_routes(Request(path + "/prompts", headers), path + "/prompts")
         prompt = json.loads(response.body)["prompts"][0]
         revision = json.loads(response.body)["revision"]
@@ -305,7 +306,7 @@ async def test_navigation_http_routes_auth_validators_and_canonical_timestamps(t
         ]
         manager.save(session)
         for event in ({"event": "message", "text": "answer"}, {"event": "turn_end"}):
-            transcript.append_transcript_object(key, event, sessions=manager)
+            append_transcript_object(key, event, sessions=manager)
         gateway = _build_gateway(manager, case_dir)
         base = "/api/sessions/websocket%3Acanonical-revision/webui-thread"
         initial = {}
@@ -358,11 +359,11 @@ async def test_cached_history_routes_and_canonical_change_race_consistency(tmp_p
                     {"role": "assistant", "content": f"answer {i}"},
                 ])
                 if not missing_user or i < 2:
-                    transcript.append_transcript_object(
+                    append_transcript_object(
                         key, {"event": "user", "text": f"question {i}", "turn_id": f"input-{i}"}, sessions=manager,
                     )
-                transcript.append_transcript_object(key, {"event": "message", "text": f"answer {i}"}, sessions=manager)
-                transcript.append_transcript_object(key, {"event": "turn_end"}, sessions=manager)
+                append_transcript_object(key, {"event": "message", "text": f"answer {i}"}, sessions=manager)
+                append_transcript_object(key, {"event": "turn_end"}, sessions=manager)
             manager.save(session)
             gateway = _build_gateway(manager, case_dir)
             base = "/api/sessions/websocket%3Acached-history/webui-thread"
@@ -417,7 +418,7 @@ async def test_cached_history_routes_and_canonical_change_race_consistency(tmp_p
             ]
             manager.save(session)
             for event in ({"event": "message", "text": "answer"}, {"event": "turn_end"}):
-                transcript.append_transcript_object(key, event, sessions=manager)
+                append_transcript_object(key, event, sessions=manager)
             gateway = _build_gateway(manager, case_dir)
             original_read = manager.read_session_file
             external = SessionManager(case_dir)

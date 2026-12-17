@@ -1,6 +1,7 @@
 import { decodeNotification, isRecoveryState } from "../../../packages/client-events/notifications"
 
 import type {
+  FileDiff,
   FileEditEvent,
   InboundEvent,
   MediaAttachment,
@@ -10,13 +11,6 @@ import type {
   UserEditInput,
   WorkspaceScopePayload,
 } from "./types"
-
-interface FileDiff {
-  format: "unified" | string
-  context?: number
-  truncated?: boolean
-  text?: string
-}
 
 const CHAT_EVENTS = new Set([
   "attached",
@@ -94,9 +88,7 @@ export function isTokenUsage(value: unknown): value is TokenUsage {
     "total_tokens",
     "context_tokens",
     "request_count",
-    "provider_tokens",
     "estimated_tokens",
-    "cost_usd",
     "generation_ms",
     "measured_completion_tokens",
     "ttft_ms",
@@ -119,7 +111,7 @@ export function isWorkspaceScope(value: unknown): value is WorkspaceScopePayload
     && optional(value.restrict_to_workspace, "boolean")
 }
 
-export function isSidebarState(value: unknown): value is SidebarStatePayload {
+function isSidebarState(value: unknown): value is SidebarStatePayload {
   if (!isRecord(value)) return false
   if (!optional(value.schema_version, "number")) return false
   if (
@@ -139,7 +131,7 @@ export function isSidebarState(value: unknown): value is SidebarStatePayload {
   return true
 }
 
-export interface WebUIResponseEvent {
+interface WebUIResponseEvent {
   event: "webui_response"
   request_id: string
   ok: boolean

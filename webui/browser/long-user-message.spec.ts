@@ -1,6 +1,37 @@
 import { expect, test } from "@playwright/test";
 
 for (const theme of ["light", "dark"] as const) {
+  test(`the fold and pull tab follow the message color in ${theme} mode`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/browser/fixture.html?case=long-user-message${theme === "dark" ? "&dark" : ""}`);
+    await page.evaluate(() => { document.documentElement.dataset.themeStyle = "paper"; });
+    const bubble = page.locator("[data-user-text-bubble]").last();
+    const toggle = bubble.locator("[data-user-message-toggle]");
+    const tab = toggle.locator("[data-user-message-pull-tab]");
+    const checkFold = async () => {
+      const [first, second, pull] = await toggle.evaluate(el => {
+        const parts = el.querySelectorAll(".user-message-stack-sheet, [data-user-message-pull-tab]");
+        const colors = () => Array.from(parts, part => getComputedStyle(part).backgroundColor);
+        const themed = colors();
+        // Isolate the message color from the style's changes to the page background.
+        el.style.setProperty("--style-message", "initial");
+        const plain = colors();
+        el.style.removeProperty("--style-message");
+        return themed.map((fill, i) => ({ fill, plain: plain[i] }));
+      });
+      expect(first.fill).not.toBe(first.plain);
+      expect(second.fill).not.toBe(second.plain);
+      expect(pull.fill).toBe(second.fill);
+    };
+
+    await checkFold();
+    await toggle.hover();
+    await checkFold();
+    await toggle.click();
+    const message = await bubble.locator(".user-message-surface").evaluate(node => getComputedStyle(node).backgroundColor);
+    await expect(tab).toHaveCSS("background-color", message);
+  });
+
   for (const width of [1280, 390]) {
     test(`collapses user messages exceeding half viewport height at ${width}px in ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
@@ -101,6 +132,20 @@ for (const theme of ["light", "dark"] as const) {
             );
           }, collapsedMetrics.sheet2Bottom);
         }).toBe(true);
+
+        // Equal CSS fills can still paint differently if the tab covers the upper sheet's shadow.
+        const sheet = await stack.locator(".user-message-stack-sheet-second").screenshot({ scale: "css" });
+        const [paper, tab] = await page.evaluate(async (png) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${png}`;
+          await image.decode();
+          const ctx = document.createElement("canvas").getContext("2d")!;
+          ctx.canvas.width = image.width;
+          ctx.drawImage(image, 0, 0);
+          const pixel = (x: number) => Array.from(ctx.getImageData(x, image.height - 3, 1, 1).data);
+          return [pixel(image.width / 4), pixel(image.width / 2)];
+        }, sheet.toString("base64"));
+        expect(tab).toEqual(paper);
 
         const nextRowTop = await longBubble.evaluate((el) => {
           const nextRow = el.closest<HTMLElement>("[data-thread-display-unit]")?.nextElementSibling as HTMLElement | null;

@@ -171,13 +171,9 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
         "model_call_order_editable",
         "image_fallback_configured",
         "model_configuration_migratable",
-        "model_api_resolution_supported",
-        "provider_api_configuration_supported",
-        "model_request_overrides_supported",
         "providers",
     }
     assert payload["agent"]["model"] == "openai/gpt-5.4"
-    assert payload["model_api_resolution_supported"] is True
 
     # Context window accepts valid custom token counts.
     for tokens in (128_000, 131_072, 1_000_000):

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable
 
 import pytest
+from agent.session_helpers import run_cron_job
 
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronPayload, CronSchedule
@@ -265,7 +266,7 @@ async def test_start_and_run_job_corrupt_store_recovery_and_running_state(
     store_path = _corrupt_store(stopped_dir)
     service = CronService(store_path)
     with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
-        await service.run_job("missing")
+        await run_cron_job(service, "missing")
     assert service._running is False
     _assert_single_corrupt_backup(store_path)
 
@@ -277,7 +278,7 @@ async def test_start_and_run_job_corrupt_store_recovery_and_running_state(
     service._running = True
     service._arm_timer = lambda: None
     with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
-        await service.run_job("missing")
+        await run_cron_job(service, "missing")
     assert service._running is True
     service.stop()
 

@@ -40,6 +40,7 @@ function fakeClient(reload?: ReloadCache) {
     requestMutation: vi.fn(),
     onStatus: () => () => {},
     runStore: new ClientRunLedger(),
+    stops: { getSnapshot: () => false, subscribe: () => () => {} },
     onRunCompletion: () => () => {},
     onError: () => () => {},
     onChat: () => () => {},
@@ -990,7 +991,7 @@ describe("useSessions", () => {
         fork_boundary_message_count: 1,
         page: {
           before_cursor: "selected-cursor", has_more_before: true,
-          loaded_event_count: 1, user_message_offset: 4,
+          user_message_offset: 4,
         },
       }));
       const { result, rerender } = renderHook(({ sessionKey }) => useHistoryOnly(sessionKey), {
@@ -1126,7 +1127,7 @@ describe("useSessions", () => {
             { id: "u2", role: "user", content: "new question", createdAt: 2 },
             { id: "a2", role: "assistant", content: "new answer", createdAt: 3 },
           ],
-          page: { before_cursor: "cursor-2", has_more_before: true, loaded_event_count: 2, user_message_offset: 1 },
+          page: { before_cursor: "cursor-2", has_more_before: true, user_message_offset: 1 },
         }))
         .mockResolvedValueOnce(canonicalThreadPayload({
           schemaVersion: 3,
@@ -1134,7 +1135,7 @@ describe("useSessions", () => {
             { id: "u1", role: "user", content: "old question", createdAt: 0 },
             { id: "a1", role: "assistant", content: "old answer", createdAt: 1 },
           ],
-          page: { before_cursor: null, has_more_before: false, loaded_event_count: 2, user_message_offset: 0 },
+          page: { before_cursor: null, has_more_before: false, user_message_offset: 0 },
         }));
 
       const { result } = renderHook(() => useHistoryOnly("websocket:paged"), { wrapper: wrap(fakeClient()) });
@@ -1244,13 +1245,13 @@ describe("useSessions", () => {
         .mockResolvedValueOnce(canonicalThreadPayload({
           schemaVersion: 3,
           messages: [{ id: "u2", role: "user", content: "latest question", createdAt: 2 }],
-          page: { before_cursor: "cursor-2", has_more_before: true, loaded_event_count: 1, user_message_offset: 1 },
+          page: { before_cursor: "cursor-2", has_more_before: true, user_message_offset: 1 },
         }))
         .mockRejectedValueOnce(new Error("offline"))
         .mockResolvedValueOnce(canonicalThreadPayload({
           schemaVersion: 3,
           messages: [{ id: "u1", role: "user", content: "earliest question", createdAt: 1 }],
-          page: { before_cursor: null, has_more_before: false, loaded_event_count: 1, user_message_offset: 0 },
+          page: { before_cursor: null, has_more_before: false, user_message_offset: 0 },
         }));
 
       const { result } = renderHook(() => useHistoryOnly("websocket:retry-older"), { wrapper: wrap(fakeClient()) });
@@ -1273,7 +1274,7 @@ describe("useSessions", () => {
       const latest = canonicalThreadPayload({
         schemaVersion: 3,
         messages: [{ id: "u2", role: "user", content: "question", createdAt: 2 }],
-        page: { before_cursor: "cursor-2", has_more_before: true, loaded_event_count: 1, user_message_offset: 1 },
+        page: { before_cursor: "cursor-2", has_more_before: true, user_message_offset: 1 },
       });
       vi.mocked(api.fetchWebuiThread)
         .mockResolvedValueOnce(latest)
@@ -1349,7 +1350,7 @@ describe("useSessions", () => {
         .mockResolvedValueOnce(canonicalThreadPayload({
           schemaVersion: 3,
           messages: [{ id: "u2", role: "user", content: "latest question", createdAt: 2 }],
-          page: { before_cursor: "cursor-2", has_more_before: true, loaded_event_count: 1, user_message_offset: 1 },
+          page: { before_cursor: "cursor-2", has_more_before: true, user_message_offset: 1 },
         }))
         .mockImplementationOnce((_token, _key, optionsOrBase) => new Promise((_resolve, reject) => {
           if (typeof optionsOrBase !== "string") olderSignal = optionsOrBase?.signal;
@@ -1381,7 +1382,7 @@ describe("useSessions", () => {
             { id: "u2", role: "user", content: "middle question", turnId: "turn-2", turnSeq: 1, createdAt: 2 },
             { id: "a2", role: "assistant", content: "middle answer", turnId: "turn-2", turnSeq: 2, createdAt: 3 },
           ],
-          page: { before_cursor: "cursor-middle", has_more_before: true, loaded_event_count: 2, user_message_offset: 1 },
+          page: { before_cursor: "cursor-middle", has_more_before: true, user_message_offset: 1 },
         }))
         .mockResolvedValueOnce(canonicalThreadPayload({
           schemaVersion: 3,
@@ -1389,7 +1390,7 @@ describe("useSessions", () => {
             { id: "u1", role: "user", content: "old question", createdAt: 0 },
             { id: "a1", role: "assistant", content: "old answer", createdAt: 1 },
           ],
-          page: { before_cursor: null, has_more_before: false, loaded_event_count: 2, user_message_offset: 0 },
+          page: { before_cursor: null, has_more_before: false, user_message_offset: 0 },
         }))
         .mockResolvedValueOnce(canonicalThreadPayload({
           schemaVersion: 3,
@@ -1400,7 +1401,7 @@ describe("useSessions", () => {
             { id: "u3", role: "user", content: "latest question", turnId: "turn-3", createdAt: 4 },
             { id: "a3", role: "assistant", content: "latest answer", turnId: "turn-3", createdAt: 5 },
           ],
-          page: { before_cursor: "cursor-shifted", has_more_before: true, loaded_event_count: 3, user_message_offset: 1 },
+          page: { before_cursor: "cursor-shifted", has_more_before: true, user_message_offset: 1 },
         }));
 
       const { result } = renderHook(() => useHistoryOnly("websocket:paged-refresh"), { wrapper: wrap(fakeClient()) });
@@ -1562,7 +1563,7 @@ describe("useSessions", () => {
             { id: "u2", role: "user", content: "current question", createdAt: 2 },
             { id: "a2", role: "assistant", content: "partial answer", createdAt: 3 },
           ],
-          page: { before_cursor: "cursor-active", has_more_before: true, loaded_event_count: 2, user_message_offset: 1 },
+          page: { before_cursor: "cursor-active", has_more_before: true, user_message_offset: 1 },
         }))
         .mockResolvedValueOnce(canonicalThreadPayload({
           schemaVersion: 3,
@@ -1571,7 +1572,7 @@ describe("useSessions", () => {
             { id: "u1", role: "user", content: "old question", createdAt: 0 },
             { id: "a1", role: "assistant", content: "old answer", createdAt: 1 },
           ],
-          page: { before_cursor: null, has_more_before: false, loaded_event_count: 2, user_message_offset: 0 },
+          page: { before_cursor: null, has_more_before: false, user_message_offset: 0 },
         }));
 
       const { result } = renderHook(() => useHistoryOnly("websocket:paged-active"), { wrapper: wrap(fakeClient()) });
@@ -1592,7 +1593,7 @@ describe("useSessions", () => {
           schemaVersion: 3,
           has_pending_tool_calls: false,
           messages: [{ id: "t2", role: "tool", kind: "trace", content: "completed trace", traces: ["completed trace"], createdAt: 2 }],
-          page: { before_cursor: "cursor-complete", has_more_before: true, loaded_event_count: 1, user_message_offset: 1 },
+          page: { before_cursor: "cursor-complete", has_more_before: true, user_message_offset: 1 },
         }))
         .mockResolvedValueOnce(canonicalThreadPayload({
           schemaVersion: 3,
@@ -1600,7 +1601,7 @@ describe("useSessions", () => {
             { id: "u1", role: "user", content: "old question", createdAt: 0 },
             { id: "a1", role: "assistant", content: "old answer", createdAt: 1 },
           ],
-          page: { before_cursor: null, has_more_before: false, loaded_event_count: 2, user_message_offset: 0 },
+          page: { before_cursor: null, has_more_before: false, user_message_offset: 0 },
         }));
 
       const { result } = renderHook(() => useHistoryOnly("websocket:paged-complete"), { wrapper: wrap(fakeClient()) });

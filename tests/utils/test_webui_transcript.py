@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from agent.session_helpers import append_session_history
 
 import nanobot.webui.transcript as transcript_module
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
@@ -241,7 +242,7 @@ def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
     key = "websocket:paged"
     _write_history_turns(history, tmp_path, monkeypatch, key, "paged", 6)
 
-    latest = history.build(key, limit=4, direction="latest")
+    latest = history.build(key, limit=4)
     assert latest is not None
     assert latest["page"]["has_more_before"] is True
     assert latest["page"]["user_message_offset"] == 4
@@ -252,7 +253,7 @@ def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
     assert older["page"]["user_message_offset"] == 2
     assert _message_contents(older) == _numbered_turn_texts(3, 4)
 
-    latest_again = history.build(key, limit=4, direction="latest")
+    latest_again = history.build(key, limit=4)
     full = history.build(key)
     assert latest_again is not None and full is not None
     assert [m["id"] for m in _conversation_events(latest_again)] == [
@@ -273,12 +274,12 @@ def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
         assert bounded is not None
         assert _message_contents(bounded) == _numbered_turn_texts(3, 4)
         assert bounded["page"]["has_more_before"] is True
-        assert bounded["page"]["loaded_event_count"] == 6
+        assert len(bounded["events"]) == 6
 
     # Page cursor survives appends after latest page
     key_cursor = "websocket:stable-cursor"
     _write_history_turns(history, tmp_path, monkeypatch, key_cursor, "stable-cursor", 7)
-    latest_c = history.build(key_cursor, limit=4, direction="latest")
+    latest_c = history.build(key_cursor, limit=4)
     assert latest_c is not None
     cursor = latest_c["page"]["before_cursor"]
     assert cursor
@@ -341,12 +342,12 @@ def test_compaction_reason_and_model_request_persist_across_sqlite_reload(histor
         reopened = SessionManager(tmp_path)
 
         def build(k=key, mgr=reopened, **kwargs):
-            return mgr.project_history(
+            return mgr._store.project_history(
                 k,
                 lambda snapshot: transcript_module.build_webui_thread_response(k, history=snapshot, **kwargs),
             )
 
-        latest = build(limit=2, direction="latest")
+        latest = build(limit=2)
         assert latest is not None
         older = build(limit=2, before=latest["page"]["before_cursor"])
         assert older is not None
@@ -381,7 +382,7 @@ def test_compaction_reason_and_model_request_persist_across_sqlite_reload(histor
             record = {**projection.payload, "turn_id": "turn", "turn_seq": 2}
             history.append(key, record)
             reopened = SessionManager(tmp_path)
-            response = reopened.project_history(
+            response = reopened._store.project_history(
                 key,
                 lambda snapshot, k=key: transcript_module.build_webui_thread_response(
                     k, history=snapshot, include_model_requests=True,
@@ -415,7 +416,7 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         ]
         for ev in events:
             history.append(key, ev)
-        payload = history.build(key, limit=40, direction="latest") if include_done else history.build(key)
+        payload = history.build(key, limit=40) if include_done else history.build(key)
         assert payload is not None
         if not include_done:
             assert "messages" not in payload
@@ -449,7 +450,7 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         ):
             history.append(key, rec)
         original_rows = history.read(key)
-        payload = history.build(key, limit=40, direction="latest")
+        payload = history.build(key, limit=40)
         assert payload is not None
         trace_events = [ev for ev in payload["events"] if ev.get("kind") == "progress"]
         assert len(trace_events) == 2
@@ -481,7 +482,7 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         {"event": "turn_end", "chat_id": "deferred-trace-error"},
     ):
         history.append(key_err, ev)
-    err_payload = history.build(key_err, limit=40, direction="latest")
+    err_payload = history.build(key_err, limit=40)
     assert err_payload is not None
     err_trace = next(ev for ev in err_payload["events"] if ev.get("kind") == "progress")
     assert len(json.dumps(err_trace).encode("utf-8")) < 4_096
@@ -506,11 +507,12 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         {"event": "message", "chat_id": "deferred-many-traces", "text": "done"},
         {"event": "turn_end", "chat_id": "deferred-many-traces"},
     ]
-    history.sessions.append_history(
+    append_session_history(
+        history.sessions,
         key_many,
         [fact_from_record({**row, "created_at_ms": 1_700_000_000_000}) for row in rows],
     )
-    many_payload = history.build(key_many, limit=40, direction="latest")
+    many_payload = history.build(key_many, limit=40)
     assert many_payload is not None
     many_trace = next(ev for ev in many_payload["events"] if ev.get("kind") == "progress")
     assert many_trace["trace_detail"]["traceCount"] == trace_count
@@ -625,7 +627,7 @@ def test_summary_receipts_and_oversized_turn_slicing(history, tmp_path, monkeypa
                 })
         history.append(key_slice, {"event": "message", "chat_id": "truncated-trace-detail", "text": "done"})
         history.append(key_slice, {"event": "turn_end", "chat_id": "truncated-trace-detail"})
-        sliced = history.build(key_slice, limit=40, direction="latest")
+        sliced = history.build(key_slice, limit=40)
         assert sliced is not None
         assert sliced["page"]["truncated_oversized_turn"] is True
         traces = [ev for ev in sliced["events"] if ev.get("kind") == "progress"]
@@ -828,7 +830,7 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
     def fail_if_loaded() -> list[dict]:
         raise AssertionError("complete transcripts must not read canonical session history")
 
-    fast_out = history.build(key_fast, limit=4, direction="latest", session_messages_loader=fail_if_loaded)
+    fast_out = history.build(key_fast, limit=4, session_messages_loader=fail_if_loaded)
     assert fast_out is not None
     assert [(m["role"], m["content"]) for m in _conversation_events(fast_out)] == [
         ("user", "question"),
@@ -1005,7 +1007,7 @@ def test_shell_output_formatting_reload_and_canonical_command_identity(history, 
         pytest.fail("Recorded output formatting must not load model history")
 
     def build(**kwargs):
-        return reopened.project_history(
+        return reopened._store.project_history(
             key,
             lambda snapshot: transcript_module.build_webui_thread_response(
                 key,
@@ -1016,7 +1018,7 @@ def test_shell_output_formatting_reload_and_canonical_command_identity(history, 
             ),
         )
 
-    latest = build(limit=2, direction="latest")
+    latest = build(limit=2)
     older = build(limit=2, before=latest["page"]["before_cursor"])
     [answer] = [ev for ev in older["events"] if ev["event"] == "message"]
     assert answer["text"] == output

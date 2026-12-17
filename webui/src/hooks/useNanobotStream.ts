@@ -103,7 +103,7 @@ export function createSendingMessage(content: string, images?: SendAttachment[],
   } satisfies UIMessage;
 }
 
-export interface SubmittedTurn {
+interface SubmittedTurn {
   delivery?: Promise<void>;
   turnId: string;
   sideChannel: boolean;
@@ -248,19 +248,15 @@ export function useNanobotStream(
   const publishHistory = useCallback(() => setHistoryState(transcriptRef.current.paging), []);
   const [refreshSeq, setRefreshSeq] = useState(0);
   const refreshHistory = useCallback(() => setRefreshSeq((value) => value + 1), []);
-  const { runStore } = client;
+  const { runStore, stops } = client;
   const { active: isStreaming, startedAt: runStartedAt, goalState } = useSyncExternalStore(
     useCallback((notify) => runStore.subscribe(chatId, notify), [chatId, runStore]),
     () => runStore.getSnapshot(chatId),
   );
-  const [stopPending, setStopPending] = useState(false);
-  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearStop = useCallback(() => {
-    if (stopTimer.current !== null) clearTimeout(stopTimer.current);
-    stopTimer.current = null;
-    setStopPending(false);
-  }, []);
-  useEffect(() => { clearStop(); return clearStop; }, [chatId, client, clearStop]);
+  const stopPending = useSyncExternalStore(
+    useCallback((notify) => stops.subscribe(chatId, notify), [chatId, stops]),
+    () => stops.getSnapshot(chatId),
+  );
   const historyRunGenerationRef = useRef({ chatId, generation: chatId ? client.getRunGeneration(chatId) : 0 });
   if (historyRunGenerationRef.current.chatId !== chatId) {
     historyRunGenerationRef.current = { chatId, generation: chatId ? client.getRunGeneration(chatId) : 0 };
@@ -521,7 +517,6 @@ export function useNanobotStream(
     if (!chatId) return;
     return client.onRunStatus((runChatId, state) => {
       if (runChatId !== chatId || state.active) return;
-      clearStop();
       flushPendingStreamEvents();
       setMessages((prev) => {
         const settled = prev.map((message) => (
@@ -534,7 +529,7 @@ export function useNanobotStream(
         return settled;
       });
     });
-  }, [chatId, client, clearStop, flushPendingStreamEvents, setMessages]);
+  }, [chatId, client, flushPendingStreamEvents, setMessages]);
 
   // Reset local state when switching chats. Do not reset on every
   // ``initialMessages`` update: a brand-new chat can receive an empty/404
@@ -1107,7 +1102,6 @@ export function useNanobotStream(
     const unsubStatus = client.onStatus((status) => {
       if (status !== "open") {
         lastReply = undefined;
-        clearStop();
         setLiveInputs(null);
         flushPendingStreamEvents();
         taintStreamingRows();
@@ -1155,7 +1149,6 @@ export function useNanobotStream(
     chatId,
     closeActiveAssistantStream,
     client,
-    clearStop,
     clearActivitySegment,
     drainStreamEvents,
     flushPendingStreamEvents,
@@ -1233,13 +1226,8 @@ export function useNanobotStream(
   );
 
   const stop = useCallback(() => {
-    if (!chatId || client.status !== "open" || stopTimer.current !== null || !client.getRunState(chatId).active) return;
-    if (!client.sendMessage(chatId, "/stop")) return;
-    // The command is fire-and-forget. Allow retry if no terminal update arrives,
-    // but never retire the run or advance its queue on a local timer.
-    stopTimer.current = setTimeout(clearStop, 5_000);
-    setStopPending(true);
-  }, [chatId, client, clearStop]);
+    if (chatId) stops.request(chatId, (command) => client.sendMessage(chatId, command));
+  }, [chatId, client, stops]);
 
   const transcribeAudio = useCallback(
     (dataUrl: string, options?: { durationMs?: number }) =>

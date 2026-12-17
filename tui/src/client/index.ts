@@ -10,22 +10,20 @@ export {
   fetchSessionCatalog,
   fetchSessionContext,
   fetchSessionUsage,
-  fetchSessions,
   fetchSettingsSnapshot,
   fetchSlashCommands,
 } from "./api"
 export {
-  GatewayConnectionError,
   connectionEndpoint,
   fetchGatewayConnection,
   fetchGatewayHealth,
-  sanitizeConnectionFailure,
 } from "./connection"
 export { NanobotClient } from "./nanobot-client"
 export { editSourceId } from "./validation"
 export type {
   ApiReauthenticator,
   ChannelFeatureInfo,
+  ChannelSetupField,
   ChannelValidationResult,
   CodexFastMode,
   ConnectionStatus,

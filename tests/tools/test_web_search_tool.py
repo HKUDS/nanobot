@@ -11,8 +11,9 @@ import pytest
 
 from nanobot.agent.tools.registry import is_tool_error_result
 from nanobot.agent.tools.web import SEARCH_PROVIDER_OPTIONS, WebSearchTool
+from nanobot.agent.tools.web_config import WebSearchConfig
 from nanobot.config.loader import resolve_config_env_vars
-from nanobot.config.schema import Config, WebSearchConfig
+from nanobot.config.schema import Config
 
 
 @pytest.fixture(autouse=True)

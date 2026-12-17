@@ -44,8 +44,8 @@ RULES = (
      "shared packaged and Docker upgrade verification"),
     (("tests/test_docker*.py",), PYTHON | DOCKER, "Docker Python regression tests"),
     (("render.yaml",), PYTHON, "Render Blueprint startup contract"),
-    (("Dockerfile", "Dockerfile.*", ".dockerignore", "docker-compose*.yml", "entrypoint.sh",
-      "render-config.json", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
+    (("Dockerfile", "Dockerfile.*", ".dockerignore", "docker-compose*.yml",
+      "deploy/entrypoint.sh", "deploy/render-config.json", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
       "tests/test_docker*", "scripts/docker_compose_smoke.py", "scripts/docker_upgrade_smoke.py"), DOCKER, "Docker input or acceptance"),
     # Shared fixture consumers live in tests/webui and webui/src/tests; the
     # SQLite migration and release-trust fixtures have separate Python owners.

@@ -368,24 +368,6 @@ def truncate_text(text: str, max_chars: int) -> str:
     return text[:max_chars] + _TRUNCATED_SUFFIX
 
 
-def truncate_text_to_tokens(text: str, max_tokens: int) -> str:
-    """Truncate text to a cl100k_base token budget with a stable suffix."""
-    if max_tokens <= 0:
-        return text
-    enc = _get_token_encoding()
-    tokens = enc.encode_ordinary(text)
-    if len(tokens) <= max_tokens:
-        return text
-    body_budget = max_tokens - len(enc.encode_ordinary(_TRUNCATED_SUFFIX))
-    if body_budget <= 0:
-        return enc.decode(tokens[:max_tokens])
-    for candidate_budget in range(body_budget, -1, -1):
-        result = enc.decode(tokens[:candidate_budget]) + _TRUNCATED_SUFFIX
-        if len(enc.encode_ordinary(result)) <= max_tokens:
-            return result
-    return enc.decode(tokens[:max_tokens])
-
-
 def recent_message_start_index(
     messages: list[dict[str, Any]],
     max_messages: int,

@@ -42,7 +42,6 @@ def _make_loop(
         context_window_tokens=context_window_tokens,
     )
     loop.tools.get_definitions = MagicMock(return_value=[])
-    loop.consolidator._SAFETY_BUFFER = 0
     return loop
 
 

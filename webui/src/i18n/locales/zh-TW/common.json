@@ -215,46 +215,46 @@
     "manageConnections": "管理連線",
     "preparing": "正在连接 {{name}}",
     "cancelSwitch": "取消切换",
-    "sshHosts": "From your SSH config",
-    "refreshHosts": "Refresh SSH hosts",
-    "useHost": "Use {{host}}",
-    "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
-    "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
+    "sshHosts": "來自你的 SSH 設定",
+    "refreshHosts": "重新整理 SSH 主機",
+    "useHost": "使用 {{host}}",
+    "partialHosts": "部分項目無法列出，你仍可手動輸入主機別名或位址。",
+    "discoveryError": "無法讀取 SSH 主機。請重試或手動輸入位址。",
     "portPlaceholder": "沿用 SSH 設定",
     "loading": "正在讀取連線",
     "retry": "重試",
     "unavailable": "請從本機執行的 nanobot 開啟此頁面，才能透過 SSH 連線伺服器。",
-    "back": "Back",
-    "disconnect": "Disconnect",
+    "back": "返回",
+    "disconnect": "中斷連線",
     "verifyTitle": "身份驗證",
     "verifyDescription": "首次連線前請核對 SSH 指紋\n\n第一次連線前，請與伺服器控制檯或管理員核對下面的 SSH 指紋。",
-    "verifyHint": "Continue only if it matches. Only this server's public key is saved; your system SSH config is unchanged.",
-    "verifyConnect": "Connect to verified host",
-    "title": "Remote connections",
-    "local": "Local nanobot",
-    "current": "Currently using",
+    "verifyHint": "僅在指紋相符時繼續。只會儲存這台伺服器的公鑰，不會修改你的系統 SSH 設定。",
+    "verifyConnect": "指紋相符，繼續連線",
+    "title": "遠端連線",
+    "local": "本機 nanobot",
+    "current": "目前使用中",
     "returnLocal": "切回本地",
     "add": "連線至遠端 nanobot",
     "addTitle": "新增連線",
     "addDescription": "連線已有 nanobot，資料留在伺服器",
-    "host": "SSH address",
-    "name": "Name (optional)",
-    "namePlaceholder": "Team server",
-    "sshPort": "SSH port",
+    "host": "SSH 位址",
+    "name": "名稱（選填）",
+    "namePlaceholder": "團隊伺服器",
+    "sshPort": "SSH 連接埠",
     "ssh_config": "SSH 配置",
     "identity_file": "私鑰路徑",
     "config_path": "配置路徑",
     "runtime_user": "執行賬號",
-    "connecting": "Connecting",
-    "opening": "Opening your server",
-    "frameTitle": "nanobot on {{name}}",
-    "offline": "Server connection lost",
-    "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
-    "reconnect": "Reconnect",
-    "manage": "Manage {{name}}",
-    "edit": "Edit connection",
+    "connecting": "正在連線",
+    "opening": "正在開啟伺服器",
+    "frameTitle": "{{name}} 上的 nanobot",
+    "offline": "伺服器連線已中斷",
+    "noFallback": "你目前仍在使用遠端 nanobot，不會將任何操作傳送至本機 nanobot。",
+    "reconnect": "重新連線",
+    "manage": "管理 {{name}}",
+    "edit": "編輯連線",
     "forget": "移除連線",
-    "forgetTitle": "Forget {{name}}?",
+    "forgetTitle": "要忘記 {{name}} 嗎？",
     "forgetDescription": "僅移除本機連線，伺服器資料和金鑰保留\n\n只移除本機儲存的連線。伺服器上的 nanobot、金鑰和會話都不會被刪除。",
     "errors": {
       "webui_compatibility_unknown": "這台伺服器尚未提供受支援的 WebUI 通訊協定資訊。請更新伺服器上的 nanobot，然後重新連線。",
@@ -266,14 +266,14 @@
       "disconnected": "此共用連線已中斷，需要時可重新連線。",
       "instance_changed": "此伺服器的連線已發生變化。重新連線會重新開啟頁面，未傳送的草稿可能遺失。",
       "pair_authorization_rejected": "伺服器不再接受這台裝置的金鑰，授權可能已撤銷或過期。請從伺服器終端重新配對。",
-      "pair_route_mismatch": "Choose an SSH connection that resolves to this same server.",
-      "pair_route_unsupported": "This saved route uses a jump host. Use the existing SSH connection instead.",
-      "pair_invalid": "This code is invalid or belongs to another request. Copy it again from your server terminal.",
-      "pair_expired": "This pairing request expired. Generate a new command.",
-      "pair_authorization_expired": "This device authorization expired. Pair the server again.",
-      "pair_used": "This request was already used. Generate a new one.",
-      "pair_limit": "Close unused pairing windows and try again.",
-      "pair_managed": "Pair again to change the server or credentials.",
+      "pair_route_mismatch": "請選擇解析至同一台伺服器的 SSH 連線。",
+      "pair_route_unsupported": "此已儲存的路由使用了跳板機，請改用現有的 SSH 連線。",
+      "pair_invalid": "此代碼無效或屬於其他要求，請從伺服器終端機重新複製。",
+      "pair_expired": "此配對要求已到期，請重新產生指令。",
+      "pair_authorization_expired": "此裝置授權已到期，請重新配對伺服器。",
+      "pair_used": "此要求已被使用，請重新產生一組新的。",
+      "pair_limit": "請關閉未使用的配對視窗後再試一次。",
+      "pair_managed": "若要變更伺服器或憑證，請重新配對。",
       "ssh_connection_closed": "SSH 連線在建立過程中中斷，尚無法判斷是否為金鑰問題。請檢查 VPN／代理，或使用終端機中能登入的 SSH 設定。",
       "ssh_refused": "伺服器拒絕了 SSH 連線。請檢查 SSH 連接埠及服務是否執行。",
       "ssh_host_not_found": "無法解析伺服器名稱。請檢查位址，或從 SSH 設定中選擇主機。",
@@ -288,37 +288,37 @@
       "invalid_ssh_command": "可輸入主機別名、使用者@伺服器，或含 -p、-i、-F、-l 的 ssh 指令。含空格的路徑請加引號；其他選項請寫入 SSH 設定，不支援附帶遠端指令。",
       "view_limit": "已保留 3 个服务器界面。请在管理连接中断开其中一个，再打开新服务器。",
       "view_load_failed": "服务器界面加载较慢，请重试。当前界面保持不变。",
-      "same_instance": "This is the nanobot you are already using. No remote connection is needed.",
-      "ssh_config_unreadable": "This SSH config could not be read. Check its path, permissions and format.",
-      "local_port_in_use": "This connection's local port is in use. Close the conflicting application, or forget and add this server again.",
-      "host_key_scan_failed": "Couldn't retrieve this server's fingerprint. For jump hosts, verify it through your existing SSH configuration.",
-      "unknown": "Couldn't connect. Check the server and try again.",
-      "directory_unavailable": "Couldn't read your saved servers. Please try again.",
-      "ssh_unavailable": "Install the OpenSSH client on this machine to connect.",
-      "ssh_auth_failed": "SSH couldn't sign in. Check the username and key, and unlock your key in the system SSH agent if needed.",
-      "ssh_unreachable": "Can't reach SSH on this server. Check the address, port and network.",
-      "host_key_unknown": "This server hasn't been verified by SSH on this machine yet. Verify its host fingerprint with your administrator before connecting.",
-      "host_key_changed": "The server's SSH identity has changed. Connection blocked. Confirm this change with your administrator; don't bypass the warning.",
-      "local_file_not_found": "The SSH config or private key file couldn't be found on this machine.",
+      "same_instance": "這正是你目前使用的 nanobot，無需建立遠端連線。",
+      "ssh_config_unreadable": "無法讀取此 SSH 設定，請檢查路徑、權限與格式。",
+      "local_port_in_use": "此連線的本機連接埠正在使用中。請關閉衝突的應用程式，或忘記並重新新增此伺服器。",
+      "host_key_scan_failed": "無法取得這台伺服器的指紋。若使用跳板機，請透過現有的 SSH 設定驗證身分。",
+      "unknown": "無法連線，請檢查伺服器後再試一次。",
+      "directory_unavailable": "暫時無法讀取已儲存的伺服器，請再試一次。",
+      "ssh_unavailable": "請先在這台機器上安裝 OpenSSH 用戶端才能連線。",
+      "ssh_auth_failed": "SSH 無法登入。請檢查使用者名稱與金鑰；如有需要，請先在系統 SSH agent 中解鎖金鑰。",
+      "ssh_unreachable": "無法連線至此伺服器的 SSH，請檢查位址、連接埠與網路。",
+      "host_key_unknown": "這台機器尚未透過 SSH 驗證此伺服器。連線前請先向管理員核對主機指紋。",
+      "host_key_changed": "伺服器的 SSH 身分已變更，已封鎖連線。請先向管理員確認，切勿略過此警告。",
+      "local_file_not_found": "在這台機器上找不到指定的 SSH 設定檔或私鑰檔案。",
       "file_picker_unavailable": "無法開啟檔案選擇視窗，也可以直接填寫本機檔案路徑。",
-      "runtime_user_denied": "SSH signed in, but cannot read as that service account without a password. Check the account with your server administrator.",
-      "python_unavailable": "SSH signed in, but couldn't start Python 3. Make python3 or python available to the SSH login on the server.",
-      "config_not_found": "nanobot's config wasn't found. Set its server-side path in Connection options.",
-      "config_permission": "This SSH user can't read nanobot's config. Set the nanobot service account in Connection options.",
-      "config_invalid": "Couldn't read the server's nanobot configuration. Check that the selected file is valid UTF-8 JSON.",
-      "webui_disabled": "The server's WebUI is disabled. Enable it on the server first.",
-      "webui_auth_required": "The server needs a WebUI login secret in its config. No model key is needed here.",
-      "remote_auth_failed": "The server rejected its saved WebUI credential. Check its running configuration.",
-      "incompatible_gateway": "This endpoint isn't a compatible nanobot gateway. Update the server or check its configuration.",
-      "remote_unreachable": "SSH connected, but the nanobot WebUI isn't responding. Check that it's running.",
-      "profile_store_invalid": "Saved connections couldn't be read. They haven't been overwritten.",
-      "invalid_profile": "Check the address, port and Connection options fields.",
-      "profile_not_found": "This saved server no longer exists. Refresh the list.",
+      "runtime_user_denied": "SSH 已登入，但無法在無密碼的情況下以該服務帳號讀取。請向伺服器管理員確認帳號權限。",
+      "python_unavailable": "SSH 已登入，但無法啟動 Python 3。請確認伺服器上的 SSH 登入帳號可執行 python3 或 python。",
+      "config_not_found": "找不到 nanobot 設定，請在「連線選項」中設定它在伺服器上的路徑。",
+      "config_permission": "此 SSH 使用者無權讀取 nanobot 設定，請在「連線選項」中設定 nanobot 服務帳號。",
+      "config_invalid": "無法讀取伺服器上的 nanobot 設定。請確認所選檔案是有效的 UTF-8 JSON。",
+      "webui_disabled": "伺服器的 WebUI 已停用，請先在伺服器上啟用。",
+      "webui_auth_required": "伺服器設定需要 WebUI 登入密鑰。這裡不需要模型金鑰。",
+      "remote_auth_failed": "伺服器拒絕了已儲存的 WebUI 憑證，請檢查其執行中的設定。",
+      "incompatible_gateway": "此位址不是相容的 nanobot 閘道。請更新伺服器或檢查其設定。",
+      "remote_unreachable": "SSH 已連線，但 nanobot WebUI 沒有回應，請確認它正在執行。",
+      "profile_store_invalid": "無法讀取已儲存的連線，原設定檔未被覆寫。",
+      "invalid_profile": "請檢查位址、連接埠與「連線選項」欄位。",
+      "profile_not_found": "此已儲存的伺服器已不存在，請重新整理清單。",
       "profile_limit": "最多儲存 20 筆連線。請先在連線詳情中移除不再使用的授權，或忘記不再使用的伺服器。",
-      "connection_limit": "Disconnect an existing server before opening another connection.",
-      "disconnect_before_edit": "Disconnect this server before editing it.",
-      "local_io_error": "Couldn't save or open the connection. Check local file permissions.",
-      "invalid_remote_url": "The connection returned an unexpected address. It was blocked."
+      "connection_limit": "請先中斷一台現有伺服器，再建立新連線。",
+      "disconnect_before_edit": "編輯連線資訊前，請先中斷與這台伺服器的連線。",
+      "local_io_error": "無法儲存或開啟連線，請檢查本機檔案權限。",
+      "invalid_remote_url": "連線傳回了非預期的位址，已封鎖開啟。"
     }
   },
   "previewTabs": {
@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "無法連線到 nanobot",
-      "gatewayHint": "請確認閘道已啟動（`nanobot gateway`），並且目前瀏覽器可以存取它的 WebUI 位址。"
+      "gatewayHint": "請確認閘道已啟動（`nanobot gateway`），並且目前瀏覽器可以存取它的 WebUI 位址。",
+      "signIn": "登入",
+      "sessionsLoadFailed": "無法載入話題列表。",
+      "sidebarStateLoadFailed": "無法載入工作區偏好設定。",
+      "sidebarStateSaveFailed": "無法儲存工作區偏好設定。"
     },
     "auth": {
       "title": "連線到 nanobot",
@@ -359,7 +363,8 @@
       "submit": "連線",
       "required": "請輸入密碼",
       "invalid": "密碼不正確，請重試",
-      "helpLoginLink": "在終端機執行以下命令取得免登入連結，貼到此分頁即可自動登入："
+      "helpLoginLink": "在終端機執行以下命令取得免登入連結，貼到此分頁即可自動登入：",
+      "sessionExpired": "登入已過期，請重新登入以繼續。"
     },
     "account": {
       "logout": "退出登入"
@@ -377,7 +382,8 @@
       "restartingEngine": "正在重新啟動引擎"
     },
     "restart": {
-      "completed": "重新啟動已完成，耗時 {{seconds}} 秒。"
+      "completed": "重新啟動已完成，耗時 {{seconds}} 秒。",
+      "failed": "無法重新啟動 nanobot。"
     },
     "documentTitle": {
       "base": "nanobot",
@@ -399,7 +405,15 @@
       "noMatch": "沒有待處理請求符合此配對碼。",
       "deny": "拒絕",
       "snooze": "稍後處理",
-      "pendingBadge": "待配對 ({{count}})"
+      "pendingBadge": "待配對 ({{count}})",
+      "expiresSoon": "很快",
+      "codeExpired": "配對碼已過期。",
+      "expiresSeconds": "{{count}} 秒後",
+      "expiresMinutes": "{{count}} 分鐘後",
+      "previousRequest": "上一筆配對請求",
+      "nextRequest": "下一筆配對請求",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "確認拒絕"
     }
   },
   "temporaryChat": {
@@ -410,7 +424,8 @@
     "sectionTitle": "臨時聊天",
     "closeAction": "關閉臨時聊天：{{title}}",
     "disconnectedToast": "連線已中斷，目前臨時對話已保留為唯讀狀態，方便複製內容。",
-    "disconnectedPlaceholder": "連線已中斷，可複製所需內容，或關閉此臨時對話。"
+    "disconnectedPlaceholder": "連線已中斷，可複製所需內容，或關閉此臨時對話。",
+    "closingToast": "臨時對話即將關閉"
   },
   "sidebar": {
     "newChat": "新增話題",
@@ -423,14 +438,17 @@
       "ariaLabel": "切換語言"
     },
     "apps": "應用程式",
-    "automations": "任務"
+    "automations": "任務",
+    "searchFilterPlaceholder": "in:專案 is:已封存 is:進行中 @使用者",
+    "includeArchived": "包含已封存對話"
   },
   "settings": {
     "timezoneNoMatches": "沒有符合的時區",
     "configure": "設定",
     "exit": {
       "unsavedTitle": "有未儲存的變更",
-      "unsavedDescription": "離開前請儲存或放棄尚未儲存的設定。"
+      "unsavedDescription": "離開前請儲存或放棄尚未儲存的設定。",
+      "incompleteDescription": "部分設定不完整或無效，未能儲存。放棄這些變更以繼續，或留在此處修正。"
     },
     "network": {
       "useProxy": "使用代理",
@@ -522,14 +540,6 @@
         "agents_defaults_dream_enabled": {
           "label": "記憶整理",
           "help": "自動整理記憶；關閉後仍可用已有記憶\n\n自動整理對話中的有用資訊。關閉後停止整理，已有記憶仍可使用。"
-        },
-        "gateway_heartbeat_enabled": {
-          "label": "定期檢查",
-          "help": "定期檢查 HEARTBEAT.md 任務\n\n定期檢查 HEARTBEAT.md 中的任務。"
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "檢查間隔",
-          "help": "心跳任務的檢查間隔，單位秒"
         },
         "agents_defaults_max_tool_iterations": {
           "label": "互動上限",
@@ -673,10 +683,6 @@
           "title": "記憶",
           "help": "開啟或關閉自動記憶整理"
         },
-        "heartbeat": {
-          "title": "定期檢查排程",
-          "help": "設定定期任務檢查"
-        },
         "execution": {
           "title": "執行限制",
           "help": "設定工具上限和請求重試方式"
@@ -753,7 +759,9 @@
       "standard": "標準",
       "persistent": "持續",
       "unavailable": "更新閘道後可編輯這些設定。",
-      "advancedOptions": "進階選項"
+      "advancedOptions": "進階選項",
+      "numberMinError": "請輸入不小於 {{min}} 的整數。",
+      "numberRangeError": "請輸入 {{min}} 到 {{max}} 之間的整數。"
     },
     "backToChat": "返回聊天",
     "sidebar": {
@@ -818,6 +826,15 @@
     "appearance": {
       "background": "背景圖片",
       "backgroundChoose": "選擇圖片",
+      "style": "風格",
+      "paper": "紙張",
+      "sunset": "日落",
+      "customStyle": "自訂風格",
+      "texture": "主題紋理",
+      "wallpaper": "全域桌布",
+      "wallpaperHelp": "填滿整個視窗。此執行個體的所有裝置共用桌布、模糊及淡化設定。",
+      "customStyleHelp": "淺色和深色模式可共用一張圖片，也可分別設定。圖片僅儲存在此瀏覽器中。",
+      "invalidArtwork": "請選擇有效的 PNG、JPEG 或 WebP 圖片",
       "backgroundTooLarge": "圖片不能超過 6 MiB",
       "backgroundFade": "背景淡化",
       "backgroundBlur": "模糊程度",
@@ -846,7 +863,10 @@
       "streamPhraseHelp": "等每個短句完整到達後整體柔化淡入；程式碼區塊仍按字平滑顯示。",
       "streamPreviewPrompt": "寫一段關於燈塔的故事開頭。",
       "streamPlay": "播放預覽",
-      "streamPause": "暫停預覽"
+      "streamPause": "暫停預覽",
+      "backgroundSampleTitle": "範例對話文字",
+      "backgroundSampleBody": "確認訊息在目前背景下是否依然清晰易讀。",
+      "backgroundLowFadeWarning": "較低的背景淡化可能會降低文字可讀性。"
     },
     "readingTextSize": {
       "small": "閱讀字級：小",
@@ -965,7 +985,9 @@
       "open": "開啟",
       "export": "匯出",
       "opening": "正在開啟",
-      "exporting": "正在匯出"
+      "exporting": "正在匯出",
+      "copyPath": "複製路徑",
+      "discardChanges": "放棄變更"
     },
     "byok": {
       "apiKey": "API 金鑰",
@@ -989,7 +1011,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "填寫必要憑證後才能儲存。",
         "saveHint": "變更會套用至新的網路搜尋請求。"
-      }
+      },
+      "editApiKey": "編輯 API 金鑰",
+      "keepExistingKey": "保留原金鑰"
     },
     "overview": {
       "model": "目前模型",
@@ -1063,7 +1087,22 @@
       },
       "mostUsedBadge": "最常用",
       "showMoreModels": "展開其餘 {{count}} 個模型",
-      "showFewerModels": "收合"
+      "showFewerModels": "收合",
+      "detailsUnavailable": "無法載入詳細用量明細。",
+      "weeklyBarLabel": "{{start}} – {{end}}：{{tokens}} 個 Token",
+      "total30dAria": "過去 30 天共 {{tokens}} 個 Token",
+      "tokensCount": "{{tokens}} 個 Token",
+      "cachedTokensCount": "快取命中 {{tokens}} 個 Token",
+      "peakDayTokensCount": "單日峰值 {{tokens}} 個 Token",
+      "throughputValue": "{{value}} Token/秒",
+      "ttftValue": "首字延遲 {{seconds}}秒",
+      "throughputUnit": "Token/秒",
+      "secondsUnit": "秒",
+      "ttftShort": "首字延遲",
+      "tokensUnit": "Token",
+      "ttftSpoken": "首字延遲 {{seconds}}秒",
+      "cacheHitSpoken": "快取命中 {{percent}}",
+      "modelDayLabel": "{{date}}：{{tokens}} 個 Token"
     },
     "providers": {
       "manageProviders": "管理提供商",
@@ -1205,7 +1244,6 @@
       "convertHelp": "將主模型和備用模型轉為預設",
       "converting": "正在轉換",
       "convertAction": "轉為預設",
-      "dragToReorder": "拖曳調整順序",
       "removeFromOrder": "停用預設",
       "disabled": "未啟用",
       "removeBeforeDelete": "無法刪除主要模型",
@@ -1223,7 +1261,17 @@
       "providerNotConfigured": "載入模型前請先設定此供應商。",
       "autoProviderCustomOnly": "自動選擇供應商時，請手動輸入模型 ID。",
       "catalogAuthError": "驗證失敗，請檢查 API 金鑰。",
-      "presetCreated": "預設已儲存"
+      "presetCreated": "預設已儲存",
+      "modelRequired": "請選擇或輸入一個模型。",
+      "presetNameRequired": "請輸入預設名稱。",
+      "presetNameReserved": "「default」為保留預設名稱，無法使用。",
+      "presetNameTooLong": "預設名稱不能超過 48 個字元。",
+      "presetNameUnsupported": "預設名稱包含不支援的字元。",
+      "reorderPreset": "調整 {{name}} 順序。請使用上下方向鍵。",
+      "reorderedAnnouncement": "已將 {{name}} 移至第 {{position}} 位（共 {{total}} 項）。",
+      "savePresetBeforeParameters": "請先儲存目前的預設變更，再編輯請求參數。",
+      "temperatureError": "請輸入 {{min}} 到 {{max}} 之間的溫度值。",
+      "temperatureHint": "允許範圍：{{min}} 到 {{max}}。"
     },
     "timezone": {
       "select": "選擇時區"
@@ -1239,7 +1287,9 @@
       "update": "更新 CLI",
       "uninstall": "解除安裝 CLI",
       "install": "安裝 CLI",
-      "unavailable": "不可用"
+      "unavailable": "不可用",
+      "uninstallConfirmTitle": "解除安裝 {{name}}？",
+      "uninstallConfirmDescription": "這將從 nanobot 中解除安裝 {{name}} CLI 應用程式。"
     },
     "about": {
       "updateNotice": "有可用更新",
@@ -1357,7 +1407,12 @@
         "linear": "查詢和管理任務、專案及評論",
         "github": "管理倉庫、Issue 和 PR",
         "supabase": "檢視和管理專案"
-      }
+      },
+      "removeConfirmTitle": "移除 {{name}}？",
+      "removeConfirmDescription": "這將中斷 {{name}} 的連線並移除已儲存的 MCP 設定。",
+      "saveAndReconnect": "儲存並重新連線",
+      "unsavedToolsTitle": "工具變更尚未儲存",
+      "unsavedToolsDescription": "您對已啟用的工具有尚未儲存的變更。要在繼續前儲存還是放棄這些變更？"
     },
     "observability": {
       "title": "執行追蹤",
@@ -1400,7 +1455,8 @@
       "pluginSkillCount": "包含 {{count}} 個",
       "searchPluginSkills": "搜尋技能",
       "noMatchingPluginSkills": "找不到符合的技能",
-      "viewAllSkills": "查看全部"
+      "viewAllSkills": "查看全部",
+      "loadFailed": "無法載入工具列表。"
     },
     "channels": {
       "loading": "正在載入通訊管道",
@@ -1452,7 +1508,8 @@
         "connection": "連線",
         "access": "存取權限",
         "behavior": "行為",
-        "security": "安全性"
+        "security": "安全性",
+        "advanced": "進階"
       },
       "validation": {
         "connected": "已連線",
@@ -1469,7 +1526,77 @@
         "unsupported": "此通訊管道尚不支援連線檢查",
         "present": "已填寫",
         "required": "必填",
-        "manual": "此通訊管道尚不支援連線檢查"
+        "manual": "此通訊管道尚不支援連線檢查",
+        "checkMailboxConsent": "信箱讀寫授權",
+        "consentEnabled": "已授予此信箱讀寫權限。",
+        "consentRequired": "請在 nanobot 讀取此信箱前先授予權限。",
+        "checkTrustedAuthservIds": "可信郵件認證服務",
+        "trustedAuthservIdsOk": "已依設定的 authserv-id 限制 Authentication-Results。",
+        "trustedAuthservIdsMissing": "開啟 SPF 或 DKIM 驗證時，請填寫可信郵件認證服務（trustedAuthservIds）。",
+        "trustedAuthservIdsInvalid": "請填寫精確的 authserv-id（請勿使用萬用字元、URL 或空項目）。",
+        "checkImapSettings": "IMAP 設定",
+        "checkImapReachability": "IMAP 連線能力",
+        "checkImapAccount": "IMAP 帳號",
+        "checkImapPort": "IMAP 連接埠",
+        "checkSmtpSettings": "SMTP 設定",
+        "checkSmtpReachability": "SMTP 連線能力",
+        "checkSmtpAccount": "SMTP 帳號",
+        "checkSmtpPort": "SMTP 連接埠",
+        "tcpAccepted": "伺服器已接受 TCP 連線。",
+        "invalidPort": "連接埠必須介於 1 到 65535 之間。",
+        "imapAccountOk": "IMAP 已通過帳號憑證驗證。",
+        "smtpAccountOk": "SMTP 已通過帳號憑證驗證。",
+        "imapMailboxFailed": "IMAP 已連線，但無法開啟指定的信箱資料夾。",
+        "imapAuthFailed": "IMAP 拒絕了使用者名稱或密碼。",
+        "smtpAuthFailed": "SMTP 拒絕了使用者名稱或密碼。",
+        "imapSecurityFailed": "伺服器不接受目前的 IMAP 安全性設定。",
+        "smtpSecurityFailed": "伺服器不接受目前的 SMTP 安全性設定。",
+        "imapRejected": "IMAP 拒絕了連線設定。",
+        "smtpRejected": "SMTP 拒絕了連線設定。",
+        "imapUnreachable": "暫時無法連線到 IMAP，請稍後重試。",
+        "smtpUnreachable": "暫時無法連線到 SMTP，請稍後重試。",
+        "imapVerifyFailed": "暫時無法驗證 IMAP，請稍後重試。",
+        "smtpVerifyFailed": "暫時無法驗證 SMTP，請稍後重試。",
+        "imapEnvMissing": "請設定 IMAP 設定中參照的全部環境變數。",
+        "smtpEnvMissing": "請設定 SMTP 設定中參照的全部環境變數。",
+        "checkNetworkProxy": "網路代理",
+        "checkBotToken": "機器人權杖",
+        "checkTokenFormat": "權杖格式",
+        "checkBotIdentity": "機器人身分",
+        "checkServerInvite": "伺服器邀請",
+        "checkSlackAppToken": "Socket Mode 應用程式權杖",
+        "checkWorkspaceIdentity": "工作區身分",
+        "checkLoginCredentials": "登入憑證",
+        "checkApiToken": "API 權杖",
+        "checkLocalLoginState": "本機登入狀態",
+        "checkTerminalLogin": "掃碼登入",
+        "checkRequiredSetup": "必要設定",
+        "checkPublicCallbacks": "公網回呼網址",
+        "checkLinearOAuthApp": "Linear OAuth 應用程式",
+        "checkTokenEnv": "權杖環境變數",
+        "telegramTokenFormatOk": "符合 BotFather 權杖格式。",
+        "telegramTokenFormatInvalid": "Telegram 權杖格式應類似 123456:ABC...",
+        "telegramAccepted": "Telegram 已驗證機器人權杖。",
+        "telegramRejected": "Telegram 拒絕了此權杖。",
+        "telegramUnreachable": "暫時無法連線至 Telegram，請稍後重試。",
+        "telegramProxyUnreachable": "無法透過網路代理連線至 Telegram。",
+        "telegramVerifyFailed": "暫時無法驗證 Telegram，請稍後重試。",
+        "discordAccepted": "Discord 已驗證機器人權杖。",
+        "discordUnreachable": "暫時無法連線至 Discord，請稍後重試。",
+        "slackAccepted": "Slack 已驗證機器人權杖。",
+        "slackRejected": "Slack 拒絕了此機器人權杖。",
+        "slackUnreachable": "暫時無法連線至 Slack，請稍後重試。",
+        "localStateDetected": "已偵測到本機儲存的登入狀態。",
+        "terminalLoginFlow": "此頻道需要先完成 QR 碼掃碼登入。",
+        "whatsappFinishing": "正在完成 WhatsApp 連線……",
+        "whatsappConnected": "WhatsApp 已連線。",
+        "whatsappExpired": "此次 WhatsApp 登入已過期，請重新開始。",
+        "feishuConnected": "飛書已連線。",
+        "feishuExpired": "此次飛書連線已過期，請重新開始。",
+        "feishuAuthFailed": "授權已取消或已過期。",
+        "feishuCancelled": "已取消飛書連線。",
+        "linearConnected": "Linear 已連線。",
+        "linearCancelled": "已取消 Linear 授權。"
       },
       "search": "搜尋通訊管道",
       "filterEnabled": "已啟用",
@@ -1482,7 +1609,20 @@
       "requiredPackages": "將安裝的相依套件",
       "installDependenciesHint": "安裝所需相依套件後即可設定並連線 {{name}}。",
       "restartAfterInstall": "相依套件已安裝，重新啟動 nanobot 後即可繼續設定。",
-      "restartShort": "重新啟動"
+      "restartShort": "重新啟動",
+      "scanAgain": "重新掃碼",
+      "officialSetup": "開啟官方設定",
+      "qrLoadFailed": "無法產生 QR 碼。",
+      "retry": "重試",
+      "manualInstallHint": "目前環境不支援自動安裝，請手動安裝上方相依套件後重啟 nanobot。",
+      "manualInstallShort": "目前環境不支援自動安裝，請點擊頻道查看所需相依套件。",
+      "saveAndEnable": "儲存並啟用",
+      "applySecretRemoval": "確認移除憑證",
+      "confirmRemoveSecretTitle": "移除已儲存的憑證？",
+      "confirmRemoveSecretDescription": "此操作將永久刪除以下已儲存的金鑰：{{fields}}。",
+      "confirmRemoveSecretAction": "移除憑證",
+      "disabledMatchesHidden": "有 {{count}} 個符合的未啟用頻道被篩選隱藏。",
+      "showAllMatching": "顯示全部符合項目（{{count}}）"
     },
     "nanobotFeatures": {
       "enabled": "已啟用",
@@ -1505,14 +1645,14 @@
         "conflict": "任務已在別處修改，草稿已保留。請重新開啟任務，確認最新設定後再更換。",
         "unavailable": "這個聊天已無法使用，或工作目錄、權限已變更。請選擇其他聊天。",
         "schedulerBusy": "有任務正在執行或排隊。請等任務結束後再試。",
-        "label": "執行對話",
+        "label": "關聯對話",
         "new": "更換為",
         "current": "目前聊天",
         "web": "網頁聊天",
         "change": "更換聊天",
         "previous": "目前",
-        "hint": "在此對話執行，結果預設發到這裡",
-        "effect": "下次起參考新聊天，並在新聊天回覆",
+        "hint": "任務不讀取聊天記錄，結果會傳到這裡",
+        "effect": "下次起，結果會傳到新對話。請把任務所需的資訊寫進指令",
         "message": "任務說明",
         "review": "請檢查說明中的收件人，更換聊天不會自動修改。新聊天的成員可見任務內容和結果。",
         "history": "舊訊息不轉移，執行時間不變",
@@ -1659,7 +1799,8 @@
         "intervalRequired": "間隔必須是正整數。",
         "cronRequired": "Cron 表達式不能為空。",
         "timeRequired": "執行時間不能為空。",
-        "futureRequired": "執行時間必須晚於目前時間。"
+        "futureRequired": "執行時間必須晚於目前時間。",
+        "cronInvalid": "請輸入有效的 5 欄 Cron 運算式（例如 0 9 * * *）。"
       }
     },
     "oauth": {
@@ -1688,7 +1829,10 @@
       "openChatGPT": "開啟 ChatGPT",
       "pasteCallbackToContinue": "貼上回呼 URL 以繼續。",
       "waitingForCallback": "等待完成登入",
-      "finishSignIn": "完成登入"
+      "finishSignIn": "完成登入",
+      "signOutConfirmTitle": "登出 {{provider}}？",
+      "signOutConfirmDescription": "已儲存的 {{provider}} OAuth 憑證將被撤銷。如需繼續使用此供應商的模型，需要重新登入。",
+      "signingOut": "正在登出"
     },
     "skills": {
       "views": "技能檢視",
@@ -1771,6 +1915,9 @@
       "configureProvider": "設定供應商",
       "languageAuto": "自動",
       "invalidLanguage": "用 2–3 個英文字母，如 zh"
+    },
+    "validation": {
+      "numberRange": "請輸入 {{min}} 到 {{max}} 之間的數字。"
     }
   },
   "chat": {
@@ -1807,7 +1954,9 @@
       "project": "專案",
       "clearFilters": "清除篩選",
       "filteredEmpty": "沒有符合條件的活躍話題",
-      "backToGroups": "返回分組"
+      "backToGroups": "返回分組",
+      "expandGroup": "展開 {{title}}",
+      "collapseGroup": "收合 {{title}}"
     },
     "activity": {
       "waiting": "待確認",
@@ -1857,7 +2006,10 @@
     "removeFromGroup": "移出群組",
     "removeFromGroupNamed": "移出群組：{{title}}",
     "group": "分組",
-    "groupNamed": "分組：{{title}}"
+    "groupNamed": "分組：{{title}}",
+    "select": "選取",
+    "deselect": "取消選取",
+    "batchCheckFailed": "無法檢查關聯的自動化。"
   },
   "connection": {
     "idle": "閒置",
@@ -2035,7 +2187,8 @@
         "contextTitle": "上下文",
         "cacheHitRate": "快取命中率",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "生成耗時"
+        "duration": "生成耗時",
+        "resetZoom": "重設縮放"
       },
       "queued": {
         "label": "等待傳送",
@@ -2120,10 +2273,25 @@
       "pasteOutsideWorkspace": "路徑不在目前工作目錄內，已保留為純文字。"
     },
     "scrollToBottom": "捲動到底部",
+    "returnToLive": "回到即時對話",
     "history": {
       "loading": "正在載入更早的訊息",
       "exhausted": "沒有更早的訊息",
-      "retryLabel": "載入失敗，重試"
+      "retryLabel": "載入失敗，重試",
+      "loadingNewer": "正在載入更新的訊息",
+      "jumping": "正在跳轉至訊息",
+      "loadFailed": "無法載入對話歷史",
+      "errors": {
+        "changed": "歷史記錄已變更，請重新選擇該訊息",
+        "unavailable": "歷史記錄已不可用",
+        "cursorStalled": "歷史分頁游標未前進",
+        "placeEvent": "無法定位更早的對話記錄事件",
+        "missingCursor": "更早的歷史記錄缺少分頁游標",
+        "earlierCursorStalled": "更早歷史記錄的分頁游標未前進",
+        "changedDuringLoad": "載入期間歷史記錄已變更",
+        "bridgeMissing": "無法銜接缺失的歷史記錄",
+        "placeHistory": "無法定位更早的歷史記錄"
+      }
     },
     "forkedFromHistory": "從歷史訊息建立分支",
     "promptNavigator": {
@@ -2132,7 +2300,8 @@
       "search": "搜尋訊息",
       "noResults": "沒有匹配的訊息",
       "jumpTo": "跳轉到訊息：{{label}}",
-      "railAria": "我的訊息導航"
+      "railAria": "我的訊息導航",
+      "promptFallback": "第 {{index}} 則訊息"
     }
   },
   "message": {
@@ -2182,8 +2351,6 @@
     "collapseUserMessage": "收起",
     "fileEditDiffUnavailable": "暫無差異",
     "fileEditNoNetChanges": "無淨變更",
-    "fileEditViewDiff": "檢視修改",
-    "fileEditViewLargeDiff": "展開修改",
     "fileEditUnchangedLinesHidden": "已隱藏 {{count}} 行未修改內容",
     "fileEditShowMoreLines": "顯示其餘 {{count}} 行",
     "fileEditShowFewerLines": "收起部分行",
@@ -2548,7 +2715,8 @@
       "rows": "上下排列",
       "grid": "網格",
       "bsp": "BSP",
-      "main-stack": "主次排列"
+      "main-stack": "主次排列",
+      "columnsConstrained": "需要更寬視窗"
     }
   },
   "toast": {
@@ -2567,7 +2735,9 @@
     "automationCount": "{{count}} 個任務",
     "excludeSession": "保留",
     "excludeSessionAria": "從本次刪除中移除「{{title}}」",
-    "triggerCreated": "已建立觸發器：{{name}}"
+    "triggerCreated": "已建立觸發器：{{name}}",
+    "deleteFailedMany": "無法刪除 {{count}} 個話題",
+    "confirmDeleteAutomationsMany": "刪除 {{count}} 個話題及關聯的自動化？"
   },
   "common": {
     "copyCommand": "複製指令",

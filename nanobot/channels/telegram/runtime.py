@@ -36,9 +36,10 @@ from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.channels.base import BaseChannel
+from nanobot.channels.telegram.manifest import BOT_LANGUAGES
 from nanobot.channels.telegram.topic_titles import generate_topic_title
 from nanobot.command.application import build_help_text
-from nanobot.command_copy import catalog, command_text
+from nanobot.command_copy import command_text, locale_code
 from nanobot.config.network import NetworkConfig
 from nanobot.config.paths import get_media_dir
 from nanobot.config_base import Base
@@ -486,6 +487,8 @@ class TelegramConfig(Base):
 
     enabled: bool = False
     token: str = ""
+    # Bot UI language (menus, /help, command replies). Empty follows each user's Telegram language.
+    language: str = ""
     mode: Literal["polling", "webhook"] = "polling"
     allow_from: list[str] = Field(default_factory=list)
     use_proxy: bool = False
@@ -508,6 +511,20 @@ class TelegramConfig(Base):
     webhook_path: str = "/telegram"
     webhook_secret_token: str = ""
     webhook_max_connections: int = Field(default=4, ge=1, le=100)
+
+    @field_validator("language")
+    @classmethod
+    def normalize_language(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return ""
+        # Client locales are best-effort, but a typo in an explicit script must not change it.
+        code = locale_code(value)
+        if code not in BOT_LANGUAGES or not re.fullmatch(
+            r"(?:[a-z]{2}|zh[-_]Han[st])(?:[-_](?:[a-z]{2}|[0-9]{3}))?", value, re.I,
+        ):
+            raise ValueError(f"language must be one of: {', '.join(BOT_LANGUAGES)}")
+        return code
 
     @field_validator("webhook_path")
     @classmethod
@@ -544,16 +561,7 @@ _TELEGRAM_COMMAND_ALIASES = {
     "/dream_log": "/dream-log",
     "/dream_restore": "/dream-restore",
     "/dream_prompt": "/dream-prompt",
-    "/evaluator_prompt": "/evaluator-prompt",
 }
-# ``evaluator-prompt`` has no handler of its own, so the shared handler also
-# accepts its canonical spelling; the remaining canonical names keep theirs.
-_TELEGRAM_BUS_CANONICAL_COMMANDS = ("/evaluator-prompt",)
-_TELEGRAM_DEDICATED_CANONICAL_COMMANDS = tuple(
-    canonical
-    for canonical in _TELEGRAM_COMMAND_ALIASES.values()
-    if canonical not in _TELEGRAM_BUS_CANONICAL_COMMANDS
-)
 # Canonical spelling -> underscore spelling, for adapting control-reply text.
 _TELEGRAM_DISPLAY_NAMES = {
     canonical: alias for alias, canonical in _TELEGRAM_COMMAND_ALIASES.items()
@@ -609,7 +617,7 @@ class TelegramChannel(BaseChannel):
     _MENU_COMMANDS = (
         "start", "new", "compact", "stop", "restart", "status", "goal", "cancel_goal",
         "trigger", "pairing", "model", "skill", "dream", "dream-log", "dream-restore",
-        "dream-prompt", "evaluator-prompt", "help",
+        "dream-prompt", "help",
     )
 
     # Regex for slash commands routed to AgentLoop via ``_forward_command``.
@@ -617,13 +625,12 @@ class TelegramChannel(BaseChannel):
     # Canonical hyphenated commands stay on a separate handler (below).
     TELEGRAM_BUS_SLASH_COMMAND_RE = re.compile(
         rf"^/(?:new|compact|stop|restart|status|dream|goal|cancel_goal|trigger|pairing|model|skill"
-        rf"|{_command_alternation(_TELEGRAM_COMMAND_ALIASES)}"
-        rf"|{_command_alternation(_TELEGRAM_BUS_CANONICAL_COMMANDS)})(?:@\w+)?(?:\s+[\s\S]*)?$"
+        rf"|{_command_alternation(_TELEGRAM_COMMAND_ALIASES)})(?:@\w+)?(?:\s+[\s\S]*)?$"
     )
     # Canonical spellings that need their own handler because Telegram tracks
     # the command entity by its first token.
     TELEGRAM_DEDICATED_COMMAND_RE = re.compile(
-        rf"^/(?:{_command_alternation(_TELEGRAM_DEDICATED_CANONICAL_COMMANDS)})"
+        rf"^/(?:{_command_alternation(_TELEGRAM_COMMAND_ALIASES.values())})"
         rf"(?:@\w+)?(?:\s+[\s\S]*)?$"
     )
 
@@ -863,16 +870,19 @@ class TelegramChannel(BaseChannel):
         # setMyCommands accepts two-letter codes, unlike User.language_code. Chinese
         # has one menu slot, so show both scripts when their descriptions differ.
         languages: dict[str, list[str]] = {}
-        for locale in catalog()["native.startDescription"]:
+        for locale in BOT_LANGUAGES:
             languages.setdefault(locale.split("-")[0], []).append(locale)
         for language, locales in languages.items():
+            # Overwrite existing per-language menus too, not just Telegram's default.
+            if self.config.language:
+                locales = [self.config.language]
             commands: list[BotCommand] = []
             for name in self._MENU_COMMANDS:
                 key = "native.startDescription" if name == "start" else f"palette.{name}.description"
                 description = " / ".join(dict.fromkeys(command_text(key, locale) for locale in locales))
                 commands.append(BotCommand(name.replace("-", "_"), description))
             try:
-                # English is the default menu for users with no matching language.
+                # Use the English slot as the default for clients without a matching menu.
                 await self._call_with_retry(
                     bot.set_my_commands, commands, language_code=None if language == "en" else language,
                 )
@@ -1802,7 +1812,7 @@ class TelegramChannel(BaseChannel):
             await self._send_pairing_code_if_private(sender_id, update.message, user)
             return
         await update.message.reply_text(
-            command_text("native.welcome", getattr(user, "language_code", None), name=user.first_name)
+            command_text("native.welcome", self._ui_locale(user), name=user.first_name)
         )
 
     async def _on_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1813,8 +1823,11 @@ class TelegramChannel(BaseChannel):
         if not self.is_allowed(sender_id):
             await self._send_pairing_code_if_private(sender_id, update.message, user)
             return
-        help_text = build_help_text(locale=getattr(user, "language_code", None))
+        help_text = build_help_text(locale=self._ui_locale(user))
         await update.message.reply_text(_telegram_command_text(help_text))
+
+    def _ui_locale(self, user: User) -> str | None:
+        return self.config.language or getattr(user, "language_code", None)
 
     @staticmethod
     def _sender_id(user: User) -> str:
@@ -1843,17 +1856,17 @@ class TelegramChannel(BaseChannel):
             return None
         return f"telegram:{message.chat_id}:topic:{message_thread_id}"
 
-    @staticmethod
-    def _build_message_metadata(message: Message, user: User) -> dict[str, Any]:
+    def _build_message_metadata(self, message: Message, user: User) -> dict[str, Any]:
         """Build common Telegram inbound metadata payload."""
         reply_to = getattr(message, "reply_to_message", None) or getattr(
             message, "external_reply", None
         )
+        locale = self._ui_locale(user)
         return {
             "message_id": message.message_id,
             "user_id": user.id,
             "username": user.username,
-            **({"locale": locale} if isinstance(locale := getattr(user, "language_code", None), str) else {}),
+            **({"locale": locale} if isinstance(locale, str) else {}),
             "first_name": user.first_name,
             "is_group": message.chat.type != "private",
             "message_thread_id": getattr(message, "message_thread_id", None),
@@ -2450,6 +2463,7 @@ class TelegramChannel(BaseChannel):
             metadata={
                 "callback_query_id": query.id,
                 "button_label": button_label,
+                **({"locale": self.config.language} if self.config.language else {}),
                 "user_id": user.id,
                 "username": user.username,
                 "first_name": user.first_name,

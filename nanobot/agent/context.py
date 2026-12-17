@@ -5,7 +5,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence, cast
+from typing import Any, Mapping, Sequence
 
 from nanobot.agent.memory import MemoryStore
 from nanobot.agent.skills import SkillsLoader
@@ -23,7 +23,7 @@ from nanobot.security.workspace_access import WorkspaceScopeResolver
 from nanobot.session.image_attachments import image_source_block
 from nanobot.session.manager import Session
 from nanobot.session.summary import RecoveredToolBatch, SessionSummary, is_empty_summary
-from nanobot.utils.helpers import detect_image_mime, load_bundled_template, message_content_blocks
+from nanobot.utils.helpers import detect_image_mime, load_bundled_template
 from nanobot.utils.prompt_templates import render_template
 
 
@@ -177,17 +177,6 @@ class ContextBuilder:
             reply_format=self._reply_format_for(channel) if channel and self._reply_format_for else "",
         )
 
-    @staticmethod
-    def _merge_message_content(left: Any, right: Any) -> str | list[dict[str, Any]]:
-        if isinstance(left, str) and isinstance(right, str):
-            if not left:
-                return right
-            if not right:
-                return left
-            return f"{left}\n\n{right}"
-
-        return message_content_blocks(left) + message_content_blocks(right)
-
     def _load_bootstrap_files(self, workspace: Path | None = None, *, include_memory: bool = True) -> str:
         parts: list[str] = []
         sources = [("AGENTS.md", workspace or self.workspace)]
@@ -223,53 +212,6 @@ class ContextBuilder:
         if tpl is not None:
             return content.strip() == tpl.strip()
         return False
-
-    def build_messages(
-        self,
-        history: list[dict[str, Any]],
-        current_message: str | None,
-        *,
-        media: list[str] | None = None,
-        channel: str | None = None,
-        current_role: str = "user",
-        session_summary: SessionSummary | None = None,
-        runtime_context_blocks: Sequence[RuntimeContextBlock] | None = None,
-        workspace: Path | None = None,
-        include_memory: bool = True,
-        has_cron: bool = True,
-    ) -> list[dict[str, Any]]:
-        """Compatibility wrapper for callers that need merged adjacent roles."""
-        messages = self.build_transcript(
-            TranscriptInput(
-                history=history,
-                current_message=current_message,
-                media=media,
-                current_role=current_role,
-                session_summary=session_summary,
-                runtime_context_blocks=runtime_context_blocks,
-            ),
-            channel=channel,
-            workspace=workspace,
-            include_memory=include_memory,
-            has_cron=has_cron,
-        )
-        if current_message is None:
-            return messages
-        current = messages[-1]
-        if len(messages) < 2 or messages[-2].get("role") != current.get("role"):
-            return messages
-
-        merged = dict(messages[-2])
-        merged["content"] = self._merge_message_content(
-            merged.get("content"),
-            current.get("content"),
-        )
-        current_meta = current.get("_meta")
-        if current.get("role") == "user" and isinstance(current_meta, dict):
-            internal_meta = dict(merged.get("_meta") or {})
-            internal_meta.update(cast(dict[str, Any], current_meta))
-            merged["_meta"] = internal_meta
-        return [*messages[:-2], merged]
 
     def build_transcript(
         self,

@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -16,7 +16,6 @@ from nanobot.runtime_context import (
     RUNTIME_CONTEXT_HISTORY_META,
     public_history_message,
 )
-from nanobot.session.display_history import HistoryFact, HistoryReader
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META, is_hidden_history_message
 from nanobot.session.image_attachments import replay_user_image_blocks
 from nanobot.session.location import SessionLocation
@@ -541,9 +540,6 @@ class SessionManager:
         if self._delete_observer is not None:
             self._delete_observer(key)
 
-    def get_cached(self, key: str) -> Session | None:
-        return self.state.peek(key)
-
     def get_cached_metadata(self, key: str) -> dict[str, Any] | None:
         """Return detached committed metadata without copying conversation history."""
         return self._state.peek_metadata(key) if self._state is not None else None
@@ -562,23 +558,9 @@ class SessionManager:
         """Load a detached snapshot for synchronous administrative callers."""
         return self._store.load(key) or Session(key=key)
 
-    def get_existing(self, key: str) -> Session | None:
-        """Read an existing session without recreating a deleted conversation."""
-        return self.get_cached(key) or self._store.load(key)
-
-    def child_session_keys(self, parent_key: str) -> list[str]:
-        """Find persisted children through their declared parent."""
-        return self._store.child_session_keys(parent_key)
-
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
         """Read persisted child headers without transcripts, checkpoints, or pending inputs."""
         return self._store.list_child_session_metadata(parent_key)
-
-    def read_child_session_metadata(
-        self, parent_key: str, child_keys: Sequence[str],
-    ) -> list[SessionMetadataPayload]:
-        """Read named persisted child headers without transcripts or pending inputs."""
-        return self._store.read_child_session_metadata(parent_key, child_keys)
 
     def is_private(self, key: str) -> bool:
         """Return whether *key* is a persisted/cached non-public (background) session."""
@@ -618,69 +600,6 @@ class SessionManager:
 
         return len(self._store.rename_model_preset(old_name, new_name))
 
-    def invalidate(self, key: str) -> None:
-        if self._state is not None:
-            self._state.forget_transient(key)
-
-    def delete_session(self, key: str) -> bool:
-        """Delete a session and its persisted descendants in one transaction."""
-        self._require_offline_mutation()
-        def delete() -> bool:
-            pending = [key]
-            collected: set[str] = set()
-            while pending:
-                current = pending.pop()
-                if current in collected:
-                    continue
-                collected.add(current)
-                for child_key in self.child_session_keys(current):
-                    child_meta = self._store.read_metadata(child_key)
-                    if child_meta is None or not self.types.public_history(child_meta["metadata"]):
-                        pending.append(child_key)
-            deleted = False
-            for current in collected:
-                deleted = self._store.delete(current) or deleted
-                self.invalidate(current)
-                self._notify_delete(current)
-            return deleted
-
-        return self._store.run_write(delete)
-
-    def fork_session_before_user_index(
-        self, source_key: str, target_key: str, before_user_index: int,
-    ) -> Session | None:
-        self._require_offline_mutation()
-
-        def fork() -> Session | None:
-            source = self._store.load(source_key)
-            if source is None:
-                return None
-            target = fork_session(
-                source, target_key, before_user_index, exclude_metadata=frozenset(self._generation_exclusions),
-            )
-            if target is not None:
-                self._store.save(target)
-                self._store.copy_history_prefix(source_key, target, before_user_index)
-            return target
-
-        return self._store.run_write(fork)
-
-    def project_history(self, key: str, project: Callable[[HistoryReader], _T]) -> _T:
-        """Read an administrative display snapshot; runtime uses state.project_history."""
-        return self._store.project_history(key, project)
-
-    def append_history(self, key: str, facts: list[HistoryFact]) -> None:
-        """Append offline fixture/import facts with the current admitted generation."""
-        self._require_offline_mutation()
-
-        def append() -> None:
-            session = self._store.load(key, history=False)
-            if session is None:
-                session = self.get_or_create(key)
-                self._store.save(session)
-            self._store.append_history(key, facts, expected_generation=session.generation)
-        self._store.run_write(append)
-
     def read_consistently(
         self, operation: Callable[[], _T], *, cancelled: threading.Event | None = None,
     ) -> _T:
@@ -706,9 +625,6 @@ class SessionManager:
         """
         return self._store.project_session_messages(key, project)
 
-    def list_handle_metadata(self) -> list[dict[str, Any]]:
-        return self._store.list_handle_metadata()
-
     def project_session_handle_names(
         self, project: Callable[[Iterator[tuple[str, object]]], _T],
     ) -> _T:
@@ -730,23 +646,6 @@ class SessionManager:
     def read_session_metadata(self, key: str) -> dict[str, Any] | None:
         """Read session metadata without loading the transcript."""
         return cast(dict[str, Any] | None, self._store.read_metadata(key))
-
-    def ensure_session_handles_offline(self) -> dict[str, str]:
-        """Allocate missing handles during offline administration."""
-        from nanobot.session.session_handles import (
-            SESSION_HANDLE_METADATA_KEY,
-            allocate_session_handles,
-        )
-
-        self._require_offline_mutation()
-
-        def ensure() -> dict[str, str]:
-            names, updates = allocate_session_handles(self.list_handle_metadata(), self.types)
-            for key, name in updates.items():
-                self._store.update_metadata(key, {SESSION_HANDLE_METADATA_KEY: name})
-            return names
-
-        return self._store.run_write(ensure)
 
     def update_session_metadata(
         self,

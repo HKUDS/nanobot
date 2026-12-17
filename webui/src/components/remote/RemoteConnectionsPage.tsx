@@ -28,10 +28,11 @@ import {
   SlideSwap,
   useMotionAllowed,
 } from "@/components/ui/motion-primitives";
-import { useToast } from "@/components/ui/toast";
+import { PersistentToast, ToastViewport, useToast } from "@/components/ui/toast";
 import { useClient } from "@/providers/ClientProvider";
 import { groupRemoteProfiles, isCompatibilityError, remoteAction, type RemoteInspection, type RemoteProfile } from "@/lib/remote-instances";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { hasOpenDialogSurface } from "@/lib/dom-overlays";
 import { parseSSHAddress } from "@/lib/ssh-address";
 import { clearPairReturn, readPairReturn, subscribePairReturn } from "@/lib/remote-pair-return";
@@ -50,7 +51,15 @@ const emptyProfile = (): Omit<RemoteProfile, "id" | "connected"> => ({
   config_path: "~/.nanobot/config.json", runtime_user: "",
 });
 
-export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeInset?: boolean }) {
+export function RemoteConnectionsPage({
+  hostChromeInset = false,
+  showBackButton = false,
+  onBackToChat,
+}: {
+  hostChromeInset?: boolean;
+  showBackButton?: boolean;
+  onBackToChat?: () => void;
+}) {
   const { t } = useTranslation();
   const allowed = useMotionAllowed();
   const { client } = useClient();
@@ -335,10 +344,56 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
   </>;
 
   return <div ref={page} tabIndex={-1} role="region" aria-label={t("remote.title")} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-settings-canvas outline-none">
-    <div className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+    <ToastViewport surface="catalog">
+      {openingProfile ? (
+        <PersistentToast
+          tone="info"
+          icon={<LoadingRing className="h-3.5 w-3.5 text-muted-foreground" />}
+          message={t("remote.preparing", { name: openingProfile.name })}
+          action={{ label: t("remote.cancelSwitch"), run: closeEditor }}
+        />
+      ) : null}
+      {pageError && !editorOpen && !fingerprint && !removing && !disconnecting ? (
+        <PersistentToast
+          tone="error"
+          message={pageError}
+          action={directoryError ? {
+            label: t("remote.retry"),
+            disabled: Boolean(busy),
+            run: () => {
+              setBusy("refresh");
+              setErrorCode("");
+              void refresh?.()
+                .catch((reason: unknown) => { if (mounted.current) showError(reason); })
+                .finally(() => { if (mounted.current) setBusy(""); });
+            },
+          } : undefined}
+          secondaryAction={!directoryError ? {
+            label: t("common.dismiss"),
+            run: () => setErrorCode(""),
+          } : undefined}
+        />
+      ) : null}
+    </ToastViewport>
+    <div className="min-w-0 flex-1 overflow-y-auto">
+      <Scrollbar />
       <div data-settings-section="remote"
         className={cn("settings-grid settings-feature-page mx-auto w-full animate-in fade-in-0 slide-in-from-bottom-1 py-6 duration-200 ease-out motion-reduce:animate-none sm:py-8 lg:py-12",
           hostChromeInset && "pt-[4.25rem] sm:pt-[4.25rem] lg:pt-[4.75rem]")}>
+        {showBackButton && onBackToChat ? (
+          <div className="mb-3 flex items-center">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onBackToChat}
+              className="h-9 gap-1.5 rounded-full ps-2.5 pe-3.5 text-[13px] font-medium text-muted-foreground hover:text-foreground"
+            >
+              <ChevronLeft aria-hidden="true" className="h-4 w-4 rtl:rotate-180" />
+              <span>{t("remote.back")}</span>
+            </Button>
+          </div>
+        ) : null}
         <h1 className="sr-only">{t("remote.title")}</h1>
         <div className="settings-stack">
           {directory?.available && <>
@@ -445,24 +500,12 @@ export function RemoteConnectionsPage({ hostChromeInset = false }: { hostChromeI
                 </div>)
               )}
             </SettingsGroup>}
-            <AnimatedPresencePanel open={Boolean(openingProfile)}>
-              {openingProfile ? <div className="settings-list-inset flex items-center justify-between gap-3">
-                <p role="status" className="min-w-0 truncate text-xs text-muted-foreground">{t("remote.preparing", { name: openingProfile.name })}</p>
-                <Button variant="ghost" size="sm" className="shrink-0" onClick={closeEditor}>{t("remote.cancelSwitch")}</Button>
-              </div> : null}
-            </AnimatedPresencePanel>
             <div className="settings-list-inset"><Button variant="ghost" className="remote-action gap-2" disabled={!!busy} onClick={(event) => {
               editorTrigger.current = event.currentTarget; setQuickReturn(null); setQuickOpen(true);
             }}><Plus className="h-4 w-4" />{t("remote.add")}</Button></div>
           </>}
           {!directory && !directoryError && <SkeletonStatus label={t("remote.loading")} className=""><RemoteDirectoryPlaceholder /></SkeletonStatus>}
           {directory && !directory.available && <p className="settings-list-inset text-sm text-muted-foreground">{t("remote.unavailable")}</p>}
-          {pageError && !editorOpen && !fingerprint && !removing && !disconnecting && <div className="settings-list-inset space-y-2">
-            <p role="alert" className="remote-alert items-start gap-2 text-[13px] leading-5 text-foreground"><AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />{pageError}</p>
-            {directoryError && <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => {
-              setBusy("refresh"); setErrorCode(""); void refresh?.().catch((reason: unknown) => { if (mounted.current) showError(reason); }).finally(() => { if (mounted.current) setBusy(""); });
-            }}>{t("remote.retry")}</Button>}
-          </div>}
         </div>
       </div>
     </div>

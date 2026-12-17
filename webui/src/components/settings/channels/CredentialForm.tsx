@@ -10,13 +10,26 @@ import {
   BlurMorph,
   SegmentedHighlight,
 } from "@/components/ui/motion-primitives";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { cn } from "@/lib/utils";
 
+function defaultFieldOptionValue(field: ChannelConfigField): string {
+  if (field.defaultValue !== undefined) return field.defaultValue;
+  if (
+    field.optional
+    && field.kind === "enum"
+    && !field.options?.some((option) => option.value === "")
+  ) {
+    return "";
+  }
+  return field.options?.[0]?.value ?? "";
+}
+
 function channelFieldValue(field: ChannelConfigField, values: Record<string, string>): string {
-  return values[field.key] ?? field.defaultValue ?? field.options?.[0]?.value ?? "";
+  return values[field.key] ?? defaultFieldOptionValue(field);
 }
 
 export function channelFieldInputId(key: string): string {
@@ -30,7 +43,7 @@ export function defaultChannelFieldValues(
   return Object.fromEntries(
     fields.map((field) => [
       field.key,
-      configValues?.[field.key] ?? field.defaultValue ?? field.options?.[0]?.value ?? "",
+      configValues?.[field.key] ?? defaultFieldOptionValue(field),
     ]),
   );
 }
@@ -107,7 +120,8 @@ export function CredentialForm({
         const inputId = channelFieldInputId(field.key);
         const error = errors[field.key];
         const errorId = error ? `${inputId}-error` : undefined;
-        const describedBy = errorId;
+        const descriptionId = field.description ? `${inputId}-description` : undefined;
+        const describedBy = [descriptionId, errorId].filter(Boolean).join(" ") || undefined;
         const visible = Boolean(visibleSecrets[field.key]);
         const value = values[field.key] ?? "";
         const clearSecret = clearedSecrets.has(field.key);
@@ -131,10 +145,15 @@ export function CredentialForm({
             ) : null}
           </span>
         );
+        const descriptionMessage = field.description ? (
+          <p id={descriptionId} className="mt-1.5 text-pretty text-[11px] leading-4 text-muted-foreground">
+            {field.description}
+          </p>
+        ) : null;
         const errorMessage = (
           <AnimatedPresencePanel open={Boolean(error)}>
             {error ? (
-              <span id={errorId} className="mt-1 block text-[11px] leading-4 text-destructive">
+              <span id={errorId} role="alert" className="mt-1 block text-[11px] leading-4 text-destructive">
                 {error}
               </span>
             ) : null}
@@ -142,19 +161,46 @@ export function CredentialForm({
         );
         if (field.control === "switch" && field.kind === "bool") {
           return (
-            <div key={field.key} className="flex items-center justify-between gap-4 py-2">
+            <div key={field.key} className="py-1.5">
+              <div className="flex items-center justify-between gap-4">
+                <label htmlFor={inputId} className="min-w-0">{header}</label>
+                <div className="flex shrink-0 items-center gap-2">
+                  <ToggleButton
+                    id={inputId}
+                    checked={selectedOption === "true"}
+                    disabled={disabled}
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={describedBy}
+                    label={field.label}
+                    onChange={(checked) => onChange(field.key, String(checked))}
+                  />
+                </div>
+              </div>
+              {descriptionMessage}
+              {errorMessage}
+            </div>
+          );
+        }
+        if (field.options?.length && (field.control === "select" || field.options.length >= 4)) {
+          // Radix reserves "" for clearing. Prefix every value so an empty option is selectable.
+          return (
+            <div key={field.key} className="grid grid-cols-1 gap-y-1.5 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] sm:items-center sm:gap-x-4 sm:gap-y-0">
               <label htmlFor={inputId} className="min-w-0">{header}</label>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="min-w-0">
+                <Select value={`:${selectedOption}`} disabled={disabled}
+                  onValueChange={(value) => onChange(field.key, value.slice(1))}>
+                  <SelectTrigger id={inputId} aria-label={field.label} aria-invalid={Boolean(error)}
+                    aria-describedby={describedBy} className="w-full rounded-full">
+                    <SelectValue>{field.options.find((item) => item.value === selectedOption)?.label ?? selectedOption}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {field.options.map(({ value, label }) => (
+                      <SelectItem key={value} value={`:${value}`}>{label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {descriptionMessage}
                 {errorMessage}
-                <ToggleButton
-                  id={inputId}
-                  checked={selectedOption === "true"}
-                  disabled={disabled}
-                  aria-invalid={Boolean(error)}
-                  aria-describedby={describedBy}
-                  label={field.label}
-                  onChange={(checked) => onChange(field.key, String(checked))}
-                />
               </div>
             </div>
           );
@@ -167,19 +213,25 @@ export function CredentialForm({
               aria-labelledby={`${inputId}-label`}
               aria-invalid={Boolean(error)}
               aria-describedby={describedBy}
-              className="block"
+              className="block min-w-0"
             >
-              <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-start gap-x-4">
-              <span id={`${inputId}-label`} className="flex min-h-12 items-center sm:min-h-10">{header}</span>
+              <div className="grid grid-cols-1 gap-y-1.5 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] sm:items-start sm:gap-x-4 sm:gap-y-0">
+              <span id={`${inputId}-label`} className="flex items-center sm:min-h-10">{header}</span>
               <div className="min-w-0">
               <span
-                className="grid rounded-control bg-muted p-0.5 text-[12px] font-medium text-muted-foreground"
-                style={{ gridTemplateColumns: `repeat(${field.options.length}, minmax(0, 1fr))` }}
+                className={cn(
+                  "grid gap-0.5 rounded-control bg-muted p-0.5 text-[12px] font-medium text-muted-foreground",
+                  field.options.length === 1
+                    ? "grid-cols-1"
+                    : field.options.length === 2
+                      ? "grid-cols-2"
+                      : "grid-cols-2 sm:grid-cols-3",
+                )}
               >
                 {field.options.map((option, index) => {
                   const active = selectedOption === option.value;
                   return (
-                    <label key={option.value} className="relative block">
+                    <label key={option.value} className="relative block min-w-0">
                       <input
                         id={index === 0 ? inputId : `${inputId}-${index}`}
                         type="radio"
@@ -200,13 +252,14 @@ export function CredentialForm({
                           transition={MOTION_SPRINGS.smooth}
                         />
                       ) : null}
-                      <span className="relative z-10 grid min-h-11 cursor-pointer place-items-center rounded-compact px-2 py-1.5 transition-colors hover:text-foreground peer-checked:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring sm:min-h-9">
+                      <span className="relative z-10 grid min-h-11 min-w-0 cursor-pointer place-items-center rounded-compact px-2 py-1.5 text-center leading-tight [overflow-wrap:anywhere] transition-colors hover:text-foreground peer-checked:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring sm:min-h-9">
                         {option.label}
                       </span>
                     </label>
                   );
                 })}
               </span>
+              {descriptionMessage}
               {errorMessage}
               </div>
               </div>
@@ -215,8 +268,8 @@ export function CredentialForm({
         }
         if (field.kind === "json") {
           return (
-            <div key={field.key} className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-start gap-x-4">
-              <label htmlFor={inputId} className="flex min-h-10 min-w-0 items-center self-start sm:min-h-9">
+            <div key={field.key} className="grid grid-cols-1 gap-y-1.5 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] sm:items-start sm:gap-x-4 sm:gap-y-0">
+              <label htmlFor={inputId} className="flex min-w-0 items-center self-start sm:min-h-9">
                 {header}
               </label>
               <div className="min-w-0">
@@ -237,14 +290,15 @@ export function CredentialForm({
                     error && "border-destructive focus-visible:ring-destructive/30",
                   )}
                 />
+                {descriptionMessage}
                 {errorMessage}
               </div>
             </div>
           );
         }
         return (
-          <div key={field.key} className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-start gap-x-4">
-            <label htmlFor={inputId} className="flex min-h-10 min-w-0 items-center self-start sm:min-h-9">{header}</label>
+          <div key={field.key} className="grid grid-cols-1 gap-y-1.5 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] sm:items-start sm:gap-x-4 sm:gap-y-0">
+            <label htmlFor={inputId} className="flex min-w-0 items-center self-start sm:min-h-9">{header}</label>
             <div className="min-w-0">
             <span className="relative block">
               <Input
@@ -253,8 +307,15 @@ export function CredentialForm({
                 aria-invalid={Boolean(error)}
                 aria-describedby={describedBy}
                 type={inputType}
+                step={field.kind === "float" ? "any" : undefined}
                 autoComplete={field.secret ? "new-password" : undefined}
-                inputMode={field.inputType === "number" ? "numeric" : undefined}
+                inputMode={
+                  field.kind === "float"
+                    ? "decimal"
+                    : field.inputType === "number"
+                      ? "numeric"
+                      : undefined
+                }
                 placeholder={
                   savedSecret
                     ? tx("settings.channels.savedSecretPlaceholder", "Saved secret")
@@ -292,6 +353,7 @@ export function CredentialForm({
                 </button>
               ) : null}
               </span>
+            {descriptionMessage}
             {errorMessage}
             </div>
           </div>

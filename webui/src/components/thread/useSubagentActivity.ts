@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 
-export const SUBAGENT_COMPLETION_FEEDBACK_MS = 4000;
+const SUBAGENT_COMPLETION_FEEDBACK_MS = 4000;
+
+function needsAttention(task: ObservedSubagentTask | undefined): boolean {
+  return task?.state === "error" || task?.state === "incomplete" || task?.state === "interrupted";
+}
 
 interface ActivityView {
   observed: readonly ObservedSubagentTask[];
@@ -27,18 +31,23 @@ export function useSubagentActivity(tasks: readonly ObservedSubagentTask[], inpu
   }
   const receiptKey = view.cycleIds.join("\0");
   const hasActive = activeIds.length > 0;
+  const byId = new Map(tasks.map(task => [task.task_id, task]));
+  const hasAttention = view.cycleIds.some(id => needsAttention(byId.get(id)));
   useEffect(() => {
-    if (hasActive || view.open || interacting || !receiptKey) return;
-    const timer = window.setTimeout(() => setView(current => current.open || current.observed.some(isActiveSubagentTask)
-      ? current : { ...current, cycleIds: [] }), SUBAGENT_COMPLETION_FEEDBACK_MS);
+    if (hasActive || hasAttention || view.open || interacting || !receiptKey) return;
+    const timer = window.setTimeout(() => setView(current => {
+      const currentById = new Map(current.observed.map(task => [task.task_id, task]));
+      const currentAttention = current.cycleIds.some(id => needsAttention(currentById.get(id)));
+      return current.open || current.observed.some(isActiveSubagentTask) || currentAttention
+        ? current : { ...current, cycleIds: [] };
+    }), SUBAGENT_COMPLETION_FEEDBACK_MS);
     return () => window.clearTimeout(timer);
-  }, [hasActive, view.open, interacting, receiptKey]);
+  }, [hasActive, hasAttention, view.open, interacting, receiptKey]);
 
   const visibleIds = view.open ? view.retainedIds : hasActive ? activeIds : view.cycleIds;
-  const byId = new Map(tasks.map(task => [task.task_id, task]));
   return {
     open: view.open,
-    tasks: visibleIds.map(id => byId.get(id)!),
+    tasks: visibleIds.map(id => byId.get(id)).filter((task): task is ObservedSubagentTask => task !== undefined),
     setOpen: (open: boolean, { preserveFeedback = false }: { preserveFeedback?: boolean } = {}) => setView(current => {
       const currentActive = current.observed.filter(isActiveSubagentTask).map(task => task.task_id);
       return {

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -17,7 +18,7 @@ from nanobot.session.manager import Session
 from nanobot.session.state import SessionState
 
 
-def _make_loop():
+def _make_loop(*, context_window_tokens: int | None = None):
     """Create a minimal AgentLoop with mocked dependencies."""
     from nanobot.bus.queue import MessageBus
 
@@ -35,10 +36,10 @@ def _make_loop():
     sessions.state.read = AsyncMock(return_value=None)
     sessions.state.read_replay = AsyncMock(return_value=None)
     sessions.state.read_header = AsyncMock(return_value=None)
-    sessions.state.peek.return_value = None
     sessions.state.project_history = AsyncMock(return_value=None)
     loop = make_agent_loop(
         bus=bus, provider=provider, workspace=workspace,
+        context_window_tokens=context_window_tokens,
         context_builder=MagicMock(workspace=workspace), session_manager=sessions,
     )
     return loop, bus
@@ -225,8 +226,9 @@ class TestRestartCommand:
 
         status_msg = InboundMessage(channel="telegram", sender_id="u1", chat_id="c1", content="/status")
         runtime = loop.llm_runtime()
-        loop.set_runtime_model("replacement-model")
-        loop.set_runtime_context_window(10)
+        loop.runtime_resolver._runtime = replace(
+            runtime, model="replacement-model", context_window_tokens=10, model_preset=None,
+        )
         loop.provider.generation = SimpleNamespace(
             temperature=1.0,
             max_tokens=1,
@@ -291,8 +293,7 @@ class TestRestartCommand:
         for idx, (has_request_history, expected) in enumerate(cases):
             case_dir = tmp_path / f"case_{idx}"
             case_dir.mkdir()
-            loop, _bus = _make_loop()
-            loop.set_runtime_context_window(128_000)
+            loop, _bus = _make_loop(context_window_tokens=128_000)
             channel = "websocket" if has_request_history else "telegram"
             session = Session(f"{channel}:c1")
             session.add_message("user", "Hello")

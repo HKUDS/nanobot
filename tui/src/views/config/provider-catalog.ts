@@ -36,13 +36,13 @@ const TUI_PROVIDER_SEARCH_ALIASES: Readonly<Record<string, string>> = {
   vllm: "local 本地",
 }
 
-export function providerGroup(provider: SettingsProvider): ProviderGroupKind {
+function providerGroup(provider: SettingsProvider): ProviderGroupKind {
   if (provider.authType === "oauth") return "account"
   if (provider.isLocal || provider.modelCatalog === "local") return "local"
   return "api"
 }
 
-export function sortProvidersForDisplay(providers: SettingsProvider[]): SettingsProvider[] {
+function sortProvidersForDisplay(providers: SettingsProvider[]): SettingsProvider[] {
   return [...providers].sort((left, right) => {
     if (left.configured !== right.configured) return left.configured ? -1 : 1
     const leftRank = providerDisplayRank(left.name, COMBINED_PROVIDER_DISPLAY_RANK)
@@ -74,7 +74,6 @@ export function filterProviders(
 export function providerStatusBadge(
   provider: SettingsProvider,
   access?: OAuthAccessStatus | null,
-  nowMs = Date.now(),
 ): { text: string; tone: "success" | "warning" | "error" | "muted" } {
   if (provider.authType === "oauth") {
     if (access === "checking") return { text: "Checking…", tone: "muted" }
@@ -82,7 +81,7 @@ export function providerStatusBadge(
     if (access === "signin_required") return { text: "Sign in again", tone: "error" }
     if (access === "unreachable") return { text: "Network error", tone: "warning" }
     if (access === "error") return { text: "Check failed", tone: "warning" }
-    if (provider.oauthExpiresAt !== null && provider.oauthExpiresAt <= nowMs && !provider.configured) {
+    if (provider.oauthExpiresAt !== null && provider.oauthExpiresAt <= Date.now() && !provider.configured) {
       return { text: "Token expired", tone: "warning" }
     }
     if (provider.configured) {
@@ -93,7 +92,6 @@ export function providerStatusBadge(
   if (provider.configured) {
     if (provider.isCustom) return { text: "Custom   Configured", tone: "success" }
     if (provider.apiKeyHint) return { text: `Configured (${provider.apiKeyHint})`, tone: "success" }
-    if (provider.apiBase) return { text: "Configured", tone: "success" }
     return { text: "Configured", tone: "success" }
   }
   if (provider.isLocal) return { text: "Local server", tone: "muted" }
@@ -140,7 +138,7 @@ export function codexSupportsUltrafast(provider: SettingsProvider | null, model:
   return provider.codexUltrafastModels.includes(stripped)
 }
 
-export interface ProviderRequestToggle {
+interface ProviderRequestToggle {
   id: ProviderRequestOptionId
   label: string
   description: string

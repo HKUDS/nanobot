@@ -28,6 +28,7 @@ from nanobot.providers.base import (
     LLMUsage,
     ProviderCallContext,
     ProviderConversationState,
+    resolve_stream_idle_timeout_s,
 )
 from nanobot.providers.compaction import (
     NativeCompaction,
@@ -65,6 +66,7 @@ DEFAULT_OPENAI_CODEX_MODELS_URL = "https://chatgpt.com/backend-api/codex/models"
 # Avoid restricting model discovery to a pinned Codex client release.
 OPENAI_CODEX_CATALOG_CLIENT_VERSION = "99.99.99"
 DEFAULT_ORIGINATOR = "nanobot"
+CODEX_STREAM_IDLE_TIMEOUT_S = 300.0
 
 
 _LANGFUSE_TRACE_WARNING = "Langfuse tracing failed for Codex request: {}"
@@ -371,6 +373,7 @@ class OpenAICodexProvider(LLMProvider):
                         result = await self._responses.websocket_request(
                             session_id, DEFAULT_CODEX_URL, headers, wire_body,
                             provider=self._responses_state_provider(),
+                            timeout_s=resolve_stream_idle_timeout_s(default=CODEX_STREAM_IDLE_TIMEOUT_S),
                             verify=self._ssl_context(), proxy=self.proxy,
                             on_content_delta=on_content_delta if emit_deltas else None,
                             on_thinking_delta=on_thinking_delta if emit_deltas else None,
@@ -426,6 +429,10 @@ class OpenAICodexProvider(LLMProvider):
                             provider_context.context_window_tokens if provider_context else None
                         ),
                         max_output_tokens=max_tokens, input_budget=input_budget,
+                        should_retry=lambda exc: (
+                            provider_context is not None and provider_context.retry_available
+                            and self.is_transient_response(_codex_error_response(exc))
+                        ),
                         send=send_compaction,
                     )
                     if compacted_states is not None:
@@ -647,6 +654,7 @@ async def _request_codex(
     return await ResponsesBackend.sse_request(
         url, headers, body, provider=f"openai_codex:{url.rstrip('/')}",
         verify=verify, proxy=proxy, error_factory=_build_codex_http_error,
+        timeout_s=resolve_stream_idle_timeout_s(default=CODEX_STREAM_IDLE_TIMEOUT_S),
         on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
         on_tool_call_delta=on_tool_call_delta,
     )

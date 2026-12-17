@@ -30,7 +30,7 @@ export interface CanonicalRunSnapshot {
   observedTurnIds: readonly string[];
   /** Whether the server still considers the transcript tail active. */
   hasPendingToolCalls: boolean;
-  /** Exact active turn when supplied by a current gateway. */
+  /** Active turn id reported by the gateway, or null when idle. */
   activeTurnId?: string | null;
 }
 

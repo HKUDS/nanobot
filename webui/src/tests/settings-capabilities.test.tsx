@@ -706,4 +706,106 @@ describe("Settings capabilities", () => {
       ),
     );
   });
+
+  it("clears a saved optional web search API key via Edit blank without clearing prematurely on Edit click", async () => {
+    const optionalSavedPayload = {
+      ...settingsPayload(),
+      web_search: {
+        ...settingsPayload().web_search,
+        provider: "keenable",
+        api_key_hint: "kn-1...99",
+        providers: [
+          { name: "duckduckgo", label: "DuckDuckGo", credential: "none" as const },
+          { name: "keenable", label: "Keenable", credential: "optional_api_key" as const },
+        ],
+      },
+    };
+    requestMutationMock.mockResolvedValueOnce({
+      ...optionalSavedPayload,
+      web_search: { ...optionalSavedPayload.web_search, api_key_hint: null },
+    });
+    renderSettingsView({ initialSection: "browser", initialSettings: optionalSavedPayload });
+
+    const credential = screen.getByText("kn-1...99").parentElement!;
+    fireEvent.click(within(credential).getByRole("button", { name: "Edit" }));
+    await act(async () => {});
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    const keyInput = credential.querySelector("input")!;
+    expect(keyInput).toHaveAttribute("placeholder", "Enter API key");
+    fireEvent.focus(keyInput);
+    fireEvent.blur(keyInput);
+
+    await waitFor(() =>
+      expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.web_search.update",
+        {
+          provider: "keenable",
+          api_key: "",
+          max_results: 5,
+          timeout: 30,
+          use_jina_reader: true,
+        },
+        20_000,
+      ),
+    );
+  });
+
+  it("validates capability numbers inline without stuck saving, unblocks navigation via Unsaved changes dialog, and clears stale errors on section switch", async () => {
+    const invalidPayload = settingsPayload();
+    invalidPayload.image_generation.enabled = true;
+    invalidPayload.image_generation.providers = [{ name: "openrouter", label: "OpenRouter", configured: true }];
+    const back = vi.fn();
+    renderSettingsView({
+      initialSection: "image",
+      initialSettings: invalidPayload,
+      showSidebar: true,
+      onBackToChat: back,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
+    const limit = screen.getByRole("spinbutton");
+    fireEvent.focus(limit);
+    fireEvent.change(limit, { target: { value: "" } });
+    fireEvent.blur(limit);
+
+    expect(limit).toHaveAttribute("aria-invalid", "true");
+    const rangeAlert = screen.getByRole("alert");
+    expect(rangeAlert).toHaveTextContent("Enter a number between 1 and 8.");
+    expect(limit.getAttribute("aria-describedby")).toContain(rangeAlert.id);
+    expect(screen.queryByText("Saving")).not.toBeInTheDocument();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    const blockedNav = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    expect(blockedNav).toHaveTextContent(/incomplete or invalid/i);
+    fireEvent.click(within(blockedNav).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Capabilities" })).toHaveAttribute("aria-current", "page");
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    const blockedExit = await screen.findByRole("dialog", { name: "Unsaved changes" });
+    fireEvent.click(within(blockedExit).getByRole("button", { name: "Discard changes" }));
+    expect(back).toHaveBeenCalledOnce();
+    expect(requestMutationMock).not.toHaveBeenCalled();
+
+    await resetScenario();
+    const restart = vi.fn().mockRejectedValue(new Error("Engine restart failed"));
+    renderSettingsView({
+      initialSection: "appearance",
+      showSidebar: true,
+      initialSettings: {
+        ...settingsPayload(),
+        surface: "native",
+        runtime_capabilities: { can_restart_engine: true, can_open_logs: false, can_export_diagnostics: false },
+      },
+      onNativeEngineRestart: restart,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+    expect(await screen.findByText("Engine restart failed")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    await waitFor(() => expect(screen.queryByText("Engine restart failed")).not.toBeInTheDocument());
+  });
 });

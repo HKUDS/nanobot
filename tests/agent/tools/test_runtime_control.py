@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -474,8 +475,7 @@ async def test_workspace_context_compaction_reuses_serialized_prefix(tmp_path: P
                 session, archive_end=len(session.messages), runtime=loop.llm_runtime(),
             )
         else:
-            loop.set_runtime_context_window(1_624)
-            loop.consolidator._SAFETY_BUFFER = 0
+            loop.runtime_resolver._runtime = replace(loop.llm_runtime(), context_window_tokens=1_624)
 
             def estimate(messages, _tools, _model):
                 if "SNIP" in str(messages[-1].get("content")):

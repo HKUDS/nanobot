@@ -31,7 +31,7 @@ export function SelectContent({ children, ...props }: Pick<
   // Item-aligned selects use viewport coordinates, not the glass dialog's containing block.
   return (
     <SelectPrimitive.Portal>
-      <SelectPrimitive.Content ref={surfaceRef} {...props} position="item-aligned" className={cn("z-50 max-h-[min(24rem,calc(100dvh-2rem))] min-w-[10rem] overflow-hidden rounded-control border border-transparent motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 transition-none", floatingSurfaceElevationClassName)}>
+      <SelectPrimitive.Content ref={surfaceRef} {...props} position="item-aligned" className={cn("z-[60] max-h-[min(24rem,calc(100dvh-2rem))] min-w-[10rem] overflow-hidden rounded-control border border-transparent motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 transition-none", floatingSurfaceElevationClassName)}>
         <SelectPrimitive.ScrollUpButton className="flex h-6 items-center justify-center"><ChevronUp className="h-3.5 w-3.5" /></SelectPrimitive.ScrollUpButton>
         <SelectPrimitive.Viewport className="p-1">
           {children}
@@ -44,9 +44,9 @@ export function SelectContent({ children, ...props }: Pick<
 
 export function SelectItem({ children, className, ...props }: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Item>) {
   return (
-    <SelectPrimitive.Item {...props} className={cn(floatingItemClassName, "h-9 py-0 pl-2 pr-8 data-[state=checked]:bg-muted data-[highlighted]:bg-muted data-[disabled]:opacity-50", className)}>
+    <SelectPrimitive.Item {...props} className={cn(floatingItemClassName, "h-9 py-0 ps-2 pe-8 data-[state=checked]:bg-muted data-[highlighted]:bg-muted data-[disabled]:opacity-50", className)}>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-      <SelectPrimitive.ItemIndicator className="absolute right-2 flex items-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-75 motion-safe:duration-150"><Check className="h-3.5 w-3.5" aria-hidden /></SelectPrimitive.ItemIndicator>
+      <SelectPrimitive.ItemIndicator className="absolute end-2 flex items-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-75 motion-safe:duration-150"><Check className="h-3.5 w-3.5" aria-hidden /></SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
   );
 }

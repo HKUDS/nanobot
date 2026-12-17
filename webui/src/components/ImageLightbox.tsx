@@ -7,17 +7,22 @@ import { useTranslation } from "react-i18next";
 import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { RollingNumber, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
+import { markKeyboardFocus } from "@/lib/focus-modality";
 import { cn } from "@/lib/utils";
 import type { UIImage } from "@/lib/types";
-import { ZoomableImage } from "@/components/ZoomableImage";
+import { ZoomableImage, type ZoomableImageHandle } from "@/components/ZoomableImage";
+
+const PAN_STEP = 40;
 
 function LightboxSlideStage({
   slideKey,
   direction,
+  onBackdropClick,
   children,
 }: {
   slideKey: string;
   direction: number;
+  onBackdropClick?: () => void;
   children: ReactNode;
 }) {
   const allowed = useMotionAllowed();
@@ -26,8 +31,11 @@ function LightboxSlideStage({
   useEffect(() => {
     mountedRef.current = true;
   }, []);
+  const handleStageClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) onBackdropClick?.();
+  };
   if (!shouldAnimate) {
-    return <div className="relative size-full">{children}</div>;
+    return <div className="relative size-full" onClick={handleStageClick}>{children}</div>;
   }
   const shift = direction >= 0 ? 24 : -24;
   return (
@@ -37,6 +45,7 @@ function LightboxSlideStage({
       animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
       transition={{ duration: 0.18, ease: MOTION_EASE }}
       className="relative size-full"
+      onClick={handleStageClick}
     >
       {children}
     </motion.div>
@@ -48,6 +57,7 @@ interface ImageLightboxProps {
   index: number | null;
   onIndexChange: (index: number) => void;
   onOpenChange: (open: boolean) => void;
+  returnFocusTo?: HTMLElement | null;
 }
 
 /**
@@ -68,6 +78,7 @@ export function ImageLightbox({
   index,
   onIndexChange,
   onOpenChange,
+  returnFocusTo,
 }: ImageLightboxProps) {
   const { t } = useTranslation();
   const total = images.length;
@@ -78,10 +89,18 @@ export function ImageLightbox({
   const open = selected !== null;
   // The controlled index closes immediately; Radix still paints the last view until exit.
   const lastView = useRef(selected);
+  const wasOpen = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const zoomHandleRef = useRef<ZoomableImageHandle | null>(null);
   useLayoutEffect(() => {
     if (selected) lastView.current = selected;
   }, [selected]);
-  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (open && !wasOpen.current) {
+      opener.current = returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    }
+    wasOpen.current = open;
+  }, [open, returnFocusTo]);
   const surfaceRef = useOverlaySurfaceRef<HTMLDivElement>("dialog");
   const [direction, setDirection] = useState(1);
 
@@ -95,21 +114,74 @@ export function ImageLightbox({
     [index, onIndexChange, total],
   );
 
+  const handleBackdropClose = useCallback(() => {
+    if (zoomHandleRef.current?.isZoomed()) return;
+    onOpenChange(false);
+  }, [onOpenChange]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft") {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const handle = zoomHandleRef.current;
+      const errored = handle?.isErrored() ?? false;
+      const zoomed = handle?.isZoomed() ?? false;
+
+      if (e.key === "+" || e.key === "=") {
+        if (errored) return;
         e.preventDefault();
-        go(-1);
+        markKeyboardFocus(document);
+        handle?.zoomIn();
+      } else if (e.key === "-") {
+        if (errored) return;
+        e.preventDefault();
+        markKeyboardFocus(document);
+        handle?.zoomOut();
+      } else if (e.key === "0") {
+        if (errored) return;
+        e.preventDefault();
+        markKeyboardFocus(document);
+        handle?.resetZoom();
+      } else if (e.key === "ArrowUp") {
+        if (errored) return;
+        e.preventDefault();
+        markKeyboardFocus(document);
+        handle?.panBy(0, PAN_STEP);
+      } else if (e.key === "ArrowDown") {
+        if (errored) return;
+        e.preventDefault();
+        markKeyboardFocus(document);
+        handle?.panBy(0, -PAN_STEP);
+      } else if (e.key === "ArrowLeft") {
+        if (!errored && (zoomed || total <= 1)) {
+          e.preventDefault();
+          markKeyboardFocus(document);
+          handle?.panBy(PAN_STEP, 0);
+        } else if (total > 1) {
+          e.preventDefault();
+          markKeyboardFocus(document);
+          go(-1);
+        }
       } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        go(1);
+        if (!errored && (zoomed || total <= 1)) {
+          e.preventDefault();
+          markKeyboardFocus(document);
+          handle?.panBy(-PAN_STEP, 0);
+        } else if (total > 1) {
+          e.preventDefault();
+          markKeyboardFocus(document);
+          go(1);
+        }
       } else if (e.key === "Home") {
+        if (total <= 1) return;
         e.preventDefault();
+        markKeyboardFocus(document);
         setDirection(-1);
         onIndexChange(0);
       } else if (e.key === "End") {
+        if (total <= 1) return;
         e.preventDefault();
+        markKeyboardFocus(document);
         setDirection(1);
         onIndexChange(total - 1);
       }
@@ -145,11 +217,22 @@ export function ImageLightbox({
           {...(!open ? { inert: "" } : {})}
           aria-label={current.name ?? t("lightbox.title")}
           aria-describedby={undefined}
-          onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+          onOpenAutoFocus={() => {
+            if (returnFocusTo) {
+              opener.current = returnFocusTo;
+            } else if (!opener.current && document.activeElement instanceof HTMLElement) {
+              opener.current = document.activeElement;
+            }
+          }}
           onCloseAutoFocus={(event) => {
+            const target = opener.current;
+            opener.current = null;
             lastView.current = null;
             event.preventDefault();
-            if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+            if (target?.isConnected) target.focus({ preventScroll: true });
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) handleBackdropClose();
           }}
           className={cn(
             "fixed inset-0 z-50 flex items-center justify-center overflow-hidden",
@@ -164,12 +247,24 @@ export function ImageLightbox({
             {current.name ?? t("lightbox.title")}
           </DialogPrimitive.Title>
 
-          <div className="size-full [&>*]:size-full">
+          <div
+            className="size-full [&>*]:size-full"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) handleBackdropClose();
+            }}
+          >
             <LightboxSlideStage
               slideKey={`${current.index}:${current.url}`}
               direction={direction}
+              onBackdropClick={handleBackdropClose}
             >
-              <ZoomableImage key={`${current.index}:${current.url}`} src={current.url} alt={current.name ?? ""} />
+              <ZoomableImage
+                key={`${current.index}:${current.url}`}
+                src={current.url}
+                alt={current.name ?? ""}
+                controllerRef={zoomHandleRef}
+                onBackdropClick={handleBackdropClose}
+              />
             </LightboxSlideStage>
           </div>
 
@@ -191,7 +286,7 @@ export function ImageLightbox({
                   go(1);
                 }}
               />
-              <div className="pointer-events-none absolute left-4 top-5 rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-[color:var(--media-paper)] tabular-nums">
+              <div className="pointer-events-none absolute left-4 top-[calc(1.25rem+env(safe-area-inset-top))] rounded-full bg-black/55 px-3 py-1 text-xs font-medium text-[color:var(--media-paper)] tabular-nums">
                 <RollingNumber value={`${current.index + 1} / ${current.total}`} numericValue={current.index + 1} />
               </div>
             </>
@@ -200,7 +295,7 @@ export function ImageLightbox({
           <DialogPrimitive.Close
             aria-label={t("lightbox.close")}
             className={cn(
-              "touch-target absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full",
+              "touch-target absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] grid h-9 w-9 place-items-center rounded-full",
               "bg-black/55 text-[color:var(--media-paper)] hover:bg-black/70",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
               "transition-colors motion-reduce:transition-none",

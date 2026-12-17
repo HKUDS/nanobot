@@ -1,47 +1,19 @@
-@layer utilities {
-  .composer-model-badge {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-  }
-
-  .composer-model-badge::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background-color: rgb(236 141 49);
-    opacity: 0;
-    transition: opacity 180ms ease-out;
-  }
-
-  .composer-model-badge[data-fallback="true"] {
-    border-color: rgb(236 141 49 / 0.38);
-  }
-
-  .composer-model-badge[data-fallback="true"]::before {
-    opacity: 0.1;
-  }
-
-  .dark .composer-model-badge[data-fallback="true"]::before {
-    opacity: 0.15;
-  }
-
-  .composer-model-badge > * {
-    position: relative;
-    z-index: 1;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .composer-model-badge::before {
-      transition-duration: 150ms;
-    }
-  }
-}
-
 .thread-composer-model-badge {
   flex-shrink: 1;
+}
+
+.thread-composer-model-label[data-optical-center="true"] {
+  transform: translateY(0.5px);
+}
+
+@supports (text-box-trim: trim-both) and (text-box-edge: cap alphabetic) {
+  .thread-composer-model-label[data-optical-center="true"] {
+    transform: none;
+    padding-block: 4px;
+    margin-block: -4px;
+    text-box-trim: trim-both;
+    text-box-edge: cap alphabetic;
+  }
 }
 
 .thread-composer-model-label[data-overflow] {
@@ -73,12 +45,14 @@
 @media (hover: hover) {
   :where(button:enabled:not([data-setup-feedback])).thread-composer-model-badge:hover > .glass-control {
     background-color: var(--control-hover-fill);
+    color: hsl(var(--foreground) / 0.9);
   }
 }
 
 .thread-composer-model-badge[aria-expanded="true"] > .composer-model-pill,
 .thread-composer-model-badge:not([data-switching="true"]):active > .composer-model-pill {
   background-color: var(--control-active-fill);
+  color: hsl(var(--foreground) / 0.92);
 }
 
 @keyframes composer-model-pill-viewport-enter {

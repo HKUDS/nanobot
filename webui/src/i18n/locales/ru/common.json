@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "Не удалось подключиться к nanobot",
-      "gatewayHint": "Убедитесь, что шлюз запущен (`nanobot gateway`) и браузер может получить доступ к адресу его WebUI."
+      "gatewayHint": "Убедитесь, что шлюз запущен (`nanobot gateway`) и браузер может получить доступ к адресу его WebUI.",
+      "signIn": "Войти",
+      "sessionsLoadFailed": "Не удалось загрузить темы.",
+      "sidebarStateLoadFailed": "Не удалось загрузить настройки рабочей области.",
+      "sidebarStateSaveFailed": "Не удалось сохранить настройки рабочей области."
     },
     "auth": {
       "title": "Подключиться к nanobot",
@@ -359,7 +363,8 @@
       "submit": "Подключиться",
       "required": "Введите пароль",
       "invalid": "Неверный пароль",
-      "helpLoginLink": "Выполните это в терминале, чтобы получить ссылку для входа, затем вставьте её в эту вкладку:"
+      "helpLoginLink": "Выполните это в терминале, чтобы получить ссылку для входа, затем вставьте её в эту вкладку:",
+      "sessionExpired": "Сеанс истёк. Войдите снова, чтобы продолжить."
     },
     "account": {
       "logout": "Выйти"
@@ -377,7 +382,8 @@
       "restartingEngine": "Перезапуск движка"
     },
     "restart": {
-      "completed": "Перезапуск завершён за {{seconds}} с."
+      "completed": "Перезапуск завершён за {{seconds}} с.",
+      "failed": "Не удалось перезапустить nanobot."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -399,7 +405,15 @@
       "noMatch": "Нет ожидающих запросов, соответствующих этому коду.",
       "deny": "Отклонить",
       "snooze": "Обработать позже",
-      "pendingBadge": "Привязки в ожидании ({{count}})"
+      "pendingBadge": "Привязки в ожидании ({{count}})",
+      "expiresSoon": "скоро",
+      "codeExpired": "Срок действия кода сопряжения истёк.",
+      "expiresSeconds": "через {{count}} с",
+      "expiresMinutes": "через {{count}} мин",
+      "previousRequest": "Предыдущий запрос сопряжения",
+      "nextRequest": "Следующий запрос сопряжения",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Подтвердить отклонение"
     }
   },
   "temporaryChat": {
@@ -410,7 +424,8 @@
     "sectionTitle": "Временные чаты",
     "closeAction": "Закрыть временный чат: {{title}}",
     "disconnectedToast": "Соединение прервано. Временный чат остаётся доступным только для чтения, чтобы вы могли скопировать содержимое.",
-    "disconnectedPlaceholder": "Соединение прервано. Скопируйте нужное содержимое или закройте временный чат."
+    "disconnectedPlaceholder": "Соединение прервано. Скопируйте нужное содержимое или закройте временный чат.",
+    "closingToast": "Временный чат будет закрыт"
   },
   "sidebar": {
     "newChat": "Новая тема",
@@ -423,14 +438,17 @@
       "ariaLabel": "Изменить язык"
     },
     "apps": "Приложения",
-    "automations": "Автоматизации"
+    "automations": "Автоматизации",
+    "searchFilterPlaceholder": "in:проект is:архив is:активный @ник",
+    "includeArchived": "Показать архивные"
   },
   "settings": {
     "timezoneNoMatches": "Подходящие часовые пояса не найдены",
     "configure": "Настроить",
     "exit": {
       "unsavedTitle": "Несохранённые изменения",
-      "unsavedDescription": "Сохраните или отмените несохранённые изменения в настройках, прежде чем выйти."
+      "unsavedDescription": "Сохраните или отмените несохранённые изменения в настройках, прежде чем выйти.",
+      "incompleteDescription": "Некоторые настройки заполнены не полностью или содержат ошибки и не были сохранены. Отмените изменения, чтобы продолжить, или останьтесь, чтобы исправить их."
     },
     "network": {
       "useProxy": "Использовать прокси",
@@ -522,14 +540,6 @@
         "agents_defaults_dream_enabled": {
           "label": "Консолидация памяти",
           "help": "Автоматически структурировать память; при отключении существующие записи сохраняются.\n\nАвтоматически структурировать полезную информацию из разговоров. После отключения существующие записи памяти останутся доступными."
-        },
-        "gateway_heartbeat_enabled": {
-          "label": "Heartbeat-проверка",
-          "help": "Регулярно проверяйте HEARTBEAT.md на наличие задач.\n\nПериодически проверяйте HEARTBEAT.md на наличие задач."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Интервал проверки",
-          "help": "Число секунд между heartbeat-проверками.\n\nНастройте запуск встроенной heartbeat-проверки при запуске шлюза."
         },
         "agents_defaults_max_tool_iterations": {
           "label": "Итерации инструментов",
@@ -673,10 +683,6 @@
           "title": "Память",
           "help": "Включите или отключите автоматическую организацию памяти."
         },
-        "heartbeat": {
-          "title": "Расписание heartbeat-проверок",
-          "help": "Настройте периодические проверки задач."
-        },
         "execution": {
           "title": "Ограничения выполнения",
           "help": "Настройте лимиты инструментов и число повторных попыток запросов."
@@ -753,7 +759,9 @@
       "standard": "Стандартный",
       "persistent": "Постоянный",
       "unavailable": "Обновите шлюз, чтобы изменить эти настройки.",
-      "advancedOptions": "Дополнительные параметры"
+      "advancedOptions": "Дополнительные параметры",
+      "numberMinError": "Введите целое число не меньше {{min}}.",
+      "numberRangeError": "Введите целое число от {{min}} до {{max}}."
     },
     "backToChat": "Вернуться в чат",
     "sidebar": {
@@ -837,7 +845,6 @@
       "convertHelp": "Преобразовать основную и резервную модели в пресеты.",
       "converting": "Преобразование",
       "convertAction": "Преобразовать в пресеты",
-      "dragToReorder": "Перетащите, чтобы изменить порядок",
       "removeFromOrder": "Отключить пресет",
       "disabled": "Отключён",
       "removeBeforeDelete": "Нельзя удалить основную модель",
@@ -855,7 +862,17 @@
       "autoProviderCustomOnly": "При автоматическом выборе провайдера введите ID модели вручную.",
       "availableCount": "Доступно моделей: {{count}}",
       "catalogAuthError": "Не удалось пройти аутентификацию. Проверьте API-ключ.",
-      "presetCreated": "Пресет сохранён"
+      "presetCreated": "Пресет сохранён",
+      "modelRequired": "Выберите или введите модель.",
+      "presetNameRequired": "Введите название пресета.",
+      "presetNameReserved": "«default» является зарезервированным именем пресета.",
+      "presetNameTooLong": "Название пресета не должно превышать 48 символов.",
+      "presetNameUnsupported": "Название пресета содержит неподдерживаемые символы.",
+      "reorderPreset": "Изменить порядок {{name}}. Используйте стрелки вверх и вниз.",
+      "reorderedAnnouncement": "Элемент {{name}} перемещён на позицию {{position}} из {{total}}.",
+      "savePresetBeforeParameters": "Сохраните незавершённые изменения пресета перед редактированием параметров запроса.",
+      "temperatureError": "Введите значение температуры от {{min}} до {{max}}.",
+      "temperatureHint": "Допустимый диапазон: от {{min}} до {{max}}."
     },
     "notifications": {
       "scope": "Этот браузер",
@@ -878,6 +895,15 @@
     "appearance": {
       "background": "Фон",
       "backgroundChoose": "Выбрать изображение",
+      "style": "Стиль",
+      "paper": "Бумага",
+      "sunset": "Закат",
+      "customStyle": "Свой стиль",
+      "texture": "Текстура",
+      "wallpaper": "Обои",
+      "wallpaperHelp": "Заполняют окно. Изображение, размытие и затемнение общие для всех устройств этого экземпляра.",
+      "customStyleHelp": "Выберите одно изображение для обоих режимов или отдельное для каждого. Изображения хранятся только в этом браузере.",
+      "invalidArtwork": "Выберите корректное изображение PNG, JPEG или WebP.",
       "backgroundTooLarge": "Размер изображения должен быть не более 6 MiB.",
       "backgroundFade": "Затемнение фона",
       "backgroundBlur": "Размытие",
@@ -906,7 +932,10 @@
       "streamPhraseHelp": "Показывает каждую фразу целиком после получения. Код по-прежнему выводится по символам.",
       "streamPreviewPrompt": "Напиши начало короткого рассказа о маяке.",
       "streamPlay": "Воспроизвести предпросмотр",
-      "streamPause": "Приостановить предпросмотр"
+      "streamPause": "Приостановить предпросмотр",
+      "backgroundSampleTitle": "Пример текста переписки",
+      "backgroundSampleBody": "Проверьте, что сообщения остаются легко читаемыми на выбранном фоне.",
+      "backgroundLowFadeWarning": "Слабое затемнение фона может ухудшить читаемость текста."
     },
     "readingTextSize": {
       "small": "Мелкий текст для чтения",
@@ -988,7 +1017,9 @@
       "readyCopied": "Скопировано",
       "readyPrompt": "Попросите nanobot использовать @{{name}} для этой задачи.",
       "openChat": "Открыть чат",
-      "unavailable": "Недоступно"
+      "unavailable": "Недоступно",
+      "uninstallConfirmTitle": "Удалить {{name}}?",
+      "uninstallConfirmDescription": "CLI-приложение {{name}} будет удалено из nanobot."
     },
     "about": {
       "updateNotice": "Доступно обновление",
@@ -1106,7 +1137,12 @@
         "linear": "Поиск и управление задачами, проектами и комментариями.",
         "github": "Управление репозиториями, задачами и пул-реквестами.",
         "supabase": "Просмотр и управление проектами."
-      }
+      },
+      "removeConfirmTitle": "Удалить {{name}}?",
+      "removeConfirmDescription": "Подключение {{name}} будет разорвано, а сохранённая конфигурация MCP удалена.",
+      "saveAndReconnect": "Сохранить и переподключить",
+      "unsavedToolsTitle": "Несохранённые изменения инструментов",
+      "unsavedToolsDescription": "Есть несохранённые изменения включённых инструментов. Сохранить их перед продолжением или отменить?"
     },
     "values": {
       "light": "Светлая",
@@ -1159,7 +1195,9 @@
       "open": "Открыть",
       "export": "Экспорт",
       "opening": "Открытие",
-      "exporting": "Экспорт"
+      "exporting": "Экспорт",
+      "copyPath": "Скопировать путь",
+      "discardChanges": "Отменить изменения"
     },
     "byok": {
       "apiKey": "Ключ API",
@@ -1183,7 +1221,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Перед сохранением добавьте необходимые учётные данные.",
         "saveHint": "Изменения применяются к новым запросам веб-поиска."
-      }
+      },
+      "editApiKey": "Изменить API-ключ",
+      "keepExistingKey": "Оставить текущий"
     },
     "overview": {
       "model": "Текущая модель",
@@ -1257,7 +1297,22 @@
       },
       "mostUsedBadge": "Наиболее используемые",
       "showMoreModels": "Показать больше моделей (+{{count}})",
-      "showFewerModels": "Показать меньше"
+      "showFewerModels": "Показать меньше",
+      "detailsUnavailable": "Не удалось загрузить подробную статистику расхода.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} токенов",
+      "total30dAria": "{{tokens}} токенов за последние 30 дней",
+      "tokensCount": "{{tokens}} токенов",
+      "cachedTokensCount": "{{tokens}} кэшированных токенов",
+      "peakDayTokensCount": "{{tokens}} токенов в пиковый день",
+      "throughputValue": "{{value}} ток/с",
+      "ttftValue": "TTFT {{seconds}} с",
+      "throughputUnit": "ток/с",
+      "secondsUnit": "с",
+      "ttftShort": "TTFT",
+      "tokensUnit": "токенов",
+      "ttftSpoken": "{{seconds}} с до первого токена",
+      "cacheHitSpoken": "{{percent}} попаданий в кэш",
+      "modelDayLabel": "{{date}}: {{tokens}} токенов"
     },
     "providers": {
       "manageProviders": "Управление провайдерами",
@@ -1400,7 +1455,8 @@
       "pluginSkillCount": "В комплекте: {{count}}",
       "searchPluginSkills": "Поиск навыков",
       "noMatchingPluginSkills": "Нет подходящих навыков",
-      "viewAllSkills": "Показать все"
+      "viewAllSkills": "Показать все",
+      "loadFailed": "Не удалось загрузить инструменты."
     },
     "channels": {
       "loading": "Загрузка каналов",
@@ -1452,7 +1508,8 @@
         "connection": "Подключение",
         "access": "Доступ",
         "behavior": "Поведение",
-        "security": "Безопасность"
+        "security": "Безопасность",
+        "advanced": "Дополнительно"
       },
       "validation": {
         "connected": "Подключено",
@@ -1469,7 +1526,77 @@
         "unsupported": "Для этого канала пока не поддерживается проверка подключения.",
         "present": "Заполнено",
         "required": "Обязательно",
-        "manual": "Для этого канала пока не поддерживается проверка подключения."
+        "manual": "Для этого канала пока не поддерживается проверка подключения.",
+        "checkMailboxConsent": "Согласие на доступ к почте",
+        "consentEnabled": "Доступ к этому почтовому ящику разрешён.",
+        "consentRequired": "Предоставьте согласие перед тем, как nanobot начнёт читать этот ящик.",
+        "checkTrustedAuthservIds": "Доверенная служба аутентификации почты",
+        "trustedAuthservIdsOk": "Authentication-Results ограничен заданными значениями authserv-id.",
+        "trustedAuthservIdsMissing": "Укажите trustedAuthservIds, если включена проверка SPF или DKIM.",
+        "trustedAuthservIdsInvalid": "Укажите точные значения authserv-id без подстановочных знаков, URL и пустых записей.",
+        "checkImapSettings": "Настройки IMAP",
+        "checkImapReachability": "Доступность IMAP",
+        "checkImapAccount": "Учётная запись IMAP",
+        "checkImapPort": "Порт IMAP",
+        "checkSmtpSettings": "Настройки SMTP",
+        "checkSmtpReachability": "Доступность SMTP",
+        "checkSmtpAccount": "Учётная запись SMTP",
+        "checkSmtpPort": "Порт SMTP",
+        "tcpAccepted": "Сервер принял TCP-подключение.",
+        "invalidPort": "Порт должен быть от 1 до 65535.",
+        "imapAccountOk": "IMAP принял учётные данные аккаунта.",
+        "smtpAccountOk": "SMTP принял учётные данные аккаунта.",
+        "imapMailboxFailed": "Подключение к IMAP выполнено, но выбранный ящик не удалось открыть.",
+        "imapAuthFailed": "IMAP отклонил имя пользователя или пароль.",
+        "smtpAuthFailed": "SMTP отклонил имя пользователя или пароль.",
+        "imapSecurityFailed": "Сервер не принимает настройки безопасности IMAP.",
+        "smtpSecurityFailed": "Сервер не принимает настройки безопасности SMTP.",
+        "imapRejected": "IMAP отклонил параметры подключения.",
+        "smtpRejected": "SMTP отклонил параметры подключения.",
+        "imapUnreachable": "Не удалось подключиться к IMAP сейчас. Повторите позже.",
+        "smtpUnreachable": "Не удалось подключиться к SMTP сейчас. Повторите позже.",
+        "imapVerifyFailed": "Не удалось проверить IMAP сейчас. Повторите позже.",
+        "smtpVerifyFailed": "Не удалось проверить SMTP сейчас. Повторите позже.",
+        "imapEnvMissing": "Задайте все переменные среды, указанные в настройках IMAP.",
+        "smtpEnvMissing": "Задайте все переменные среды, указанные в настройках SMTP.",
+        "checkNetworkProxy": "Сетевой прокси",
+        "checkBotToken": "Токен бота",
+        "checkTokenFormat": "Формат токена",
+        "checkBotIdentity": "Профиль бота",
+        "checkServerInvite": "Приглашение на сервер",
+        "checkSlackAppToken": "Токен приложения Socket Mode",
+        "checkWorkspaceIdentity": "Профиль рабочего пространства",
+        "checkLoginCredentials": "Учётные данные входа",
+        "checkApiToken": "API-токен",
+        "checkLocalLoginState": "Локальная сессия входа",
+        "checkTerminalLogin": "Вход через терминал",
+        "checkRequiredSetup": "Обязательная настройка",
+        "checkPublicCallbacks": "Публичные адреса обратного вызова",
+        "checkLinearOAuthApp": "OAuth-приложение Linear",
+        "checkTokenEnv": "Переменная среды токена",
+        "telegramTokenFormatOk": "Соответствует формату токена BotFather.",
+        "telegramTokenFormatInvalid": "Токен Telegram имеет вид 123456:ABC...",
+        "telegramAccepted": "Telegram принял токен бота.",
+        "telegramRejected": "Telegram отклонил токен.",
+        "telegramUnreachable": "Не удалось подключиться к Telegram сейчас. Повторите позже.",
+        "telegramProxyUnreachable": "Не удалось подключиться к Telegram через сетевой прокси.",
+        "telegramVerifyFailed": "Не удалось проверить Telegram сейчас. Повторите позже.",
+        "discordAccepted": "Discord принял токен бота.",
+        "discordUnreachable": "Не удалось подключиться к Discord сейчас. Повторите позже.",
+        "slackAccepted": "Slack принял токен бота.",
+        "slackRejected": "Slack отклонил токен бота.",
+        "slackUnreachable": "Не удалось подключиться к Slack сейчас. Повторите позже.",
+        "localStateDetected": "Обнаружена сохранённая локальная сессия входа.",
+        "terminalLoginFlow": "Этот канал использует вход по QR-коду.",
+        "whatsappFinishing": "Завершение подключения к WhatsApp.",
+        "whatsappConnected": "WhatsApp подключён.",
+        "whatsappExpired": "Срок действия входа в WhatsApp истёк. Начните снова.",
+        "feishuConnected": "Feishu подключён.",
+        "feishuExpired": "Срок действия подключения к Feishu истёк. Начните снова.",
+        "feishuAuthFailed": "Авторизация была отменена или её срок истёк.",
+        "feishuCancelled": "Подключение к Feishu отменено.",
+        "linearConnected": "Linear подключён.",
+        "linearCancelled": "Авторизация Linear отменена."
       },
       "search": "Поиск каналов",
       "filterEnabled": "Включено",
@@ -1482,7 +1609,20 @@
       "requiredPackages": "Пакеты для установки",
       "installDependenciesHint": "Установите необходимые зависимости, чтобы настроить и подключить {{name}}.",
       "restartAfterInstall": "Зависимости канала установлены. Перезапустите nanobot, чтобы продолжить настройку.",
-      "restartShort": "Перезапуск"
+      "restartShort": "Перезапуск",
+      "scanAgain": "Сканировать снова",
+      "officialSetup": "Открыть официальную настройку",
+      "qrLoadFailed": "Не удалось отобразить QR-код.",
+      "retry": "Повторить",
+      "manualInstallHint": "Автоматическая установка недоступна в этой среде. Установите необходимые пакеты вручную и перезапустите nanobot.",
+      "manualInstallShort": "Автоматическая установка недоступна. Откройте настройки канала, чтобы увидеть нужные пакеты.",
+      "saveAndEnable": "Сохранить и включить",
+      "applySecretRemoval": "Подтвердить удаление учётных данных",
+      "confirmRemoveSecretTitle": "Удалить сохранённые учётные данные?",
+      "confirmRemoveSecretDescription": "Сохранённые секретные значения для следующих полей будут удалены безвозвратно: {{fields}}.",
+      "confirmRemoveSecretAction": "Удалить учётные данные",
+      "disabledMatchesHidden": "Скрыто отключённых совпадений: {{count}}.",
+      "showAllMatching": "Показать все совпадения ({{count}})"
     },
     "nanobotFeatures": {
       "enabled": "Включено",
@@ -1505,14 +1645,14 @@
         "conflict": "Задача была изменена в другом месте. Ваш черновик сохранён. Откройте задачу заново, чтобы проверить последние настройки.",
         "unavailable": "Этот чат больше недоступен при выбранных рабочей области и режиме доступа. Выберите другой чат.",
         "schedulerBusy": "Задача выполняется или находится в очереди. Дождитесь её завершения и повторите попытку.",
-        "label": "Выполнять в чате",
+        "label": "Связанный чат",
         "new": "Сменить на",
         "current": "Текущий чат",
         "web": "Веб-чат",
         "change": "Сменить чат",
         "previous": "Сейчас",
-        "hint": "По умолчанию выполнять здесь и отправлять результаты сюда.",
-        "effect": "Со следующего запуска использовать сообщения нового чата и отвечать в нём.",
+        "hint": "Задача выполняется без истории чата и отправляет результаты сюда.",
+        "effect": "Со следующего запуска результаты будут приходить в новый чат. Включите все необходимые сведения в инструкции.",
         "message": "Инструкции к задаче",
         "review": "Проверьте получателей в инструкциях. Смена чата не меняет получателей. Участники нового чата видят задачу и её результаты.",
         "history": "Старые сообщения остаются на месте; расписание не меняется.",
@@ -1659,7 +1799,8 @@
         "intervalRequired": "Введите положительное целое число для интервала.",
         "cronRequired": "Введите выражение Cron.",
         "timeRequired": "Выберите время запуска.",
-        "futureRequired": "Выберите время в будущем."
+        "futureRequired": "Выберите время в будущем.",
+        "cronInvalid": "Введите корректное 5-польное выражение Cron (например, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1688,7 +1829,10 @@
       "openChatGPT": "Открыть ChatGPT",
       "pasteCallbackToContinue": "Вставьте URL-адрес обратного вызова, чтобы продолжить.",
       "waitingForCallback": "Ожидание завершения входа",
-      "finishSignIn": "Завершить вход"
+      "finishSignIn": "Завершить вход",
+      "signOutConfirmTitle": "Выйти из {{provider}}?",
+      "signOutConfirmDescription": "Сохранённые учётные данные OAuth для {{provider}} будут отозваны. Чтобы снова использовать модели этого провайдера, потребуется войти повторно.",
+      "signingOut": "Выход"
     },
     "skills": {
       "views": "Разделы навыков",
@@ -1771,6 +1915,9 @@
       "configureProvider": "Настроить провайдера",
       "languageAuto": "Автоматически",
       "invalidLanguage": "2–3 латинские буквы, например ru"
+    },
+    "validation": {
+      "numberRange": "Введите число от {{min}} до {{max}}."
     }
   },
   "chat": {
@@ -1807,7 +1954,9 @@
       "project": "Проект",
       "clearFilters": "Сбросить фильтры",
       "filteredEmpty": "Подходящих активных тем нет",
-      "backToGroups": "Вернуться к группам"
+      "backToGroups": "Вернуться к группам",
+      "expandGroup": "Развернуть {{title}}",
+      "collapseGroup": "Свернуть {{title}}"
     },
     "activity": {
       "waiting": "Ожидание",
@@ -1859,7 +2008,10 @@
     "removeFromGroup": "Удалить из группы",
     "removeFromGroupNamed": "Удалить из группы: {{title}}",
     "group": "Группа",
-    "groupNamed": "Группа: {{title}}"
+    "groupNamed": "Группа: {{title}}",
+    "select": "Выбрать",
+    "deselect": "Снять выбор",
+    "batchCheckFailed": "Не удалось проверить связанные автоматизации."
   },
   "connection": {
     "idle": "Ожидание",
@@ -2037,7 +2189,8 @@
         "contextTitle": "Контекст",
         "cacheHitRate": "Доля попаданий в кэш",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Время генерации"
+        "duration": "Время генерации",
+        "resetZoom": "Сбросить масштаб"
       },
       "queued": {
         "label": "Ожидает отправки",
@@ -2122,10 +2275,25 @@
       "pasteOutsideWorkspace": "Путь находится за пределами текущей рабочей области; оставлен как обычный текст."
     },
     "scrollToBottom": "Прокрутить вниз",
+    "returnToLive": "Вернуться к новым",
     "history": {
       "loading": "Загрузка предыдущих сообщений",
       "exhausted": "Более ранних сообщений нет",
-      "retryLabel": "Не удалось загрузить. Повторить"
+      "retryLabel": "Не удалось загрузить. Повторить",
+      "loadingNewer": "Загрузка более новых сообщений",
+      "jumping": "Переход к сообщению",
+      "loadFailed": "Не удалось загрузить историю переписки",
+      "errors": {
+        "changed": "История изменилась; выберите сообщение снова",
+        "unavailable": "История больше недоступна",
+        "cursorStalled": "Курсор истории не продвинулся",
+        "placeEvent": "Не удалось разместить более раннее событие переписки",
+        "missingCursor": "Предыдущая страница истории не содержала курсора",
+        "earlierCursorStalled": "Курсор более ранней истории не продвинулся",
+        "changedDuringLoad": "История изменилась во время загрузки",
+        "bridgeMissing": "Не удалось состыковать недостающие записи истории",
+        "placeHistory": "Не удалось разместить более раннюю историю"
+      }
     },
     "forkedFromHistory": "Ответвлено из истории",
     "promptNavigator": {
@@ -2134,7 +2302,8 @@
       "search": "Поиск сообщений",
       "noResults": "Подходящих сообщений нет",
       "jumpTo": "Перейти к сообщению: {{label}}",
-      "railAria": "Навигация по моим сообщениям"
+      "railAria": "Навигация по моим сообщениям",
+      "promptFallback": "Сообщение {{index}}"
     }
   },
   "message": {
@@ -2452,8 +2621,6 @@
     "collapseUserMessage": "Показать меньше",
     "fileEditDiffUnavailable": "Различия недоступны",
     "fileEditNoNetChanges": "Нет изменений",
-    "fileEditViewDiff": "Показать изменения",
-    "fileEditViewLargeDiff": "Развернуть изменения",
     "fileEditUnchangedLinesHidden": "Скрыто неизменённых строк: {{count}}",
     "fileEditShowMoreLines": "Показать больше строк (+{{count}})",
     "fileEditShowFewerLines": "Показать меньше строк",
@@ -2568,7 +2735,8 @@
       "rows": "Строки",
       "grid": "Сетка",
       "bsp": "BSP",
-      "main-stack": "Основная и стопка"
+      "main-stack": "Основная и стопка",
+      "columnsConstrained": "Нужно более широкое окно"
     }
   },
   "toast": {
@@ -2587,7 +2755,9 @@
     "automationCount": "Автоматизаций: {{count}}",
     "excludeSession": "Оставить",
     "excludeSessionAria": "Исключить {{title}} из удаления",
-    "triggerCreated": "Триггер создан: {{name}}"
+    "triggerCreated": "Триггер создан: {{name}}",
+    "deleteFailedMany": "Не удалось удалить тем: {{count}}",
+    "confirmDeleteAutomationsMany": "Удалить тем: {{count}} и связанные автоматизации?"
   },
   "common": {
     "copyCommand": "Копировать команду",

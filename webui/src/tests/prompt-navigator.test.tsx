@@ -22,7 +22,7 @@ it("opens Ctrl+F only in the active pane and selects a filtered message with Ent
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   view.rerender(<PromptNavigator {...props} shortcutEnabled />);
   fireEvent.keyDown(window, { key: "f", ctrlKey: true });
-  const input = await screen.findByRole("textbox", { name: "Search messages" });
+  const input = await screen.findByRole("combobox", { name: "Search messages" });
   await waitFor(() => expect(input).toHaveFocus());
   await user.keyboard("alpha{Enter}");
   expect(jump).toHaveBeenCalledWith("one");
@@ -35,10 +35,10 @@ it("keeps a long searchable index windowed and keyboard-reachable", async () => 
     id: String(index), role: "user", content: `Question ${index}`, createdAt: index + 1,
   }))} onJumpToPrompt={jump} />);
   await user.click(screen.getByRole("button", { name: "Message navigation" }));
-  expect(screen.getAllByRole("button", { name: /Jump to message:/ }).length).toBeLessThan(25);
+  expect(screen.getAllByRole("option", { name: /Jump to message:/ }).length).toBeLessThan(25);
   await user.tab();
   await user.keyboard("{End}");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Jump to message: Question 1999" })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("option", { name: "Jump to message: Question 1999" })).toHaveFocus());
   await user.keyboard("{Enter}");
   expect(jump).toHaveBeenCalledWith("1999");
 });
@@ -54,14 +54,14 @@ it("lets users type into prompt search immediately after opening it", async () =
   await user.tab();
   expect(screen.getByRole("button", { name: "Message navigation" })).toHaveFocus();
   await user.keyboard("{Enter}");
-  const search = await screen.findByRole("textbox", { name: "Search messages" });
+  const search = await screen.findByRole("combobox", { name: "Search messages" });
   await waitFor(() => expect(search).toHaveFocus());
   await user.keyboard("beta");
   expect(search).toHaveValue("beta");
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Jump to message: alpha" })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole("option", { name: "Jump to message: alpha" })).not.toBeInTheDocument());
 
   await user.tab();
-  expect(screen.getByRole("button", { name: "Jump to message: beta" })).toHaveFocus();
+  expect(screen.getByRole("option", { name: "Jump to message: beta" })).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(onJumpToPrompt).toHaveBeenCalledWith("two");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -75,7 +75,7 @@ it("keeps an unknown recovered time blank while the prompt remains navigable", a
     { id: "undated", role: "user", content: "Undated recovered input", createdAt: 0 },
   ]} onJumpToPrompt={onJumpToPrompt} />);
   await user.click(screen.getByRole("button", { name: "Message navigation" }));
-  const prompt = screen.getByRole("button", { name: "Jump to message: Undated recovered input" });
+  const prompt = screen.getByRole("option", { name: "Jump to message: Undated recovered input" });
   expect(prompt.textContent).toBe("Undated recovered input");
   await user.click(prompt);
   expect(onJumpToPrompt).toHaveBeenCalledWith("undated");
@@ -95,13 +95,13 @@ it("defers Ctrl+F to an open popover but not to its exit animation", async () =>
   const popover = screen.getByRole("dialog", { name: "Model options" });
   const option = screen.getByRole("button", { name: "Choose model" });
   fireEvent.keyDown(option, { key: "f", ctrlKey: true });
-  expect(screen.queryByRole("textbox", { name: "Search messages" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "Search messages" })).not.toBeInTheDocument();
 
   fireEvent.keyDown(option, { key: "Escape" });
   expect(popover).toHaveAttribute("data-state", "closed");
   expect(popover).toBeInTheDocument();
   fireEvent.keyDown(screen.getByRole("button", { name: "Model options" }), { key: "f", ctrlKey: true });
-  expect(screen.getByRole("textbox", { name: "Search messages" })).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Search messages" })).toBeInTheDocument();
 });
 
 it("returns shortcut-opened search to the interrupted editor", async () => {
@@ -112,7 +112,7 @@ it("returns shortcut-opened search to the interrupted editor", async () => {
   const editor = screen.getByRole("textbox", { name: "Draft" });
   await user.click(editor);
   await user.keyboard("{Control>}f{/Control}");
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Search messages" })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Search messages" })).toHaveFocus());
   await user.keyboard("{Escape}");
   await waitFor(() => expect(editor).toHaveFocus());
 });
@@ -121,12 +121,12 @@ it("waits for committed IME text, marks matches, and offers a focused recovery",
   const jump = vi.fn();
   render(<PromptNavigator messages={[{ id: "one", role: "user", content: `${"Early words ".repeat(9)}beta`, createdAt: 1 }]} onJumpToPrompt={jump} />);
   await user.click(screen.getByRole("button", { name: "Message navigation" }));
-  const input = screen.getByRole("textbox", { name: "Search messages" });
+  const input = screen.getByRole("combobox", { name: "Search messages" });
   fireEvent.compositionStart(input);
   fireEvent.change(input, { target: { value: "SearchMark" } });
   fireEvent.keyDown(input, { key: "Enter", isComposing: true });
   expect(jump).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: /Jump to message:/ })).toBeVisible();
+  expect(screen.getByRole("option", { name: /Jump to message:/ })).toBeVisible();
   fireEvent.compositionEnd(input);
   expect(await screen.findByText("No matching messages")).toBeVisible();
   await user.tab();
@@ -139,4 +139,43 @@ it("waits for committed IME text, marks matches, and offers a focused recovery",
   expect(screen.getByRole("status")).toHaveTextContent("Results: 1");
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("scrolls only when highlighted option leaves bounds, keeps a single synced highlight, and exposes combobox ARIA", async () => {
+  const user = userEvent.setup();
+  render(<PromptNavigator messages={Array.from({ length: 10 }, (_, index) => ({
+    id: `m-${index}`, role: "user", content: `Prompt item ${index}`, createdAt: index + 1,
+  }))} onJumpToPrompt={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Message navigation" }));
+  const input = screen.getByRole("combobox", { name: "Search messages" });
+  const listbox = screen.getByRole("listbox", { name: "My messages" });
+  expect(input).toHaveAttribute("aria-controls", listbox.id);
+  expect(input).toHaveAttribute("aria-expanded", "true");
+  listbox.style.paddingTop = "0px";
+  listbox.style.paddingBottom = "0px";
+  Object.defineProperty(listbox, "clientHeight", { configurable: true, value: 256 });
+  Object.defineProperty(listbox, "scrollTop", { configurable: true, writable: true, value: 0 });
+
+  await user.keyboard("{ArrowDown}");
+  expect(listbox.scrollTop).toBe(0);
+  const second = screen.getByRole("option", { name: "Jump to message: Prompt item 1" });
+  expect(input).toHaveAttribute("aria-activedescendant", second.id);
+  expect(second).toHaveAttribute("aria-selected", "true");
+
+  // Moving focus into the list via Tab syncs highlight so only one row is selected.
+  await user.tab();
+  const first = screen.getByRole("option", { name: "Jump to message: Prompt item 0" });
+  expect(first).toHaveFocus();
+  expect(first).toHaveAttribute("aria-selected", "true");
+  expect(second).toHaveAttribute("aria-selected", "false");
+  expect(first).toHaveClass("focus-visible:ring-2");
+
+  // Moving past the 4-row visible viewport scrolls minimally rather than snapping to top.
+  for (let step = 0; step < 4; step += 1) {
+    await user.keyboard("{ArrowDown}");
+    const targetOption = screen.getByRole("option", { name: `Jump to message: Prompt item ${step + 1}` });
+    await waitFor(() => expect(targetOption).toHaveFocus());
+    if (step < 3) expect(listbox.scrollTop).toBe(0);
+  }
+  expect(listbox.scrollTop).toBe(64);
 });

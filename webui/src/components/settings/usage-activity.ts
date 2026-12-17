@@ -2,10 +2,10 @@ import type { SettingsPayload } from "@/lib/types";
 import { normalizeUsageModel } from "@/lib/usage-model";
 import { usageSpeed } from "@/lib/usage-number";
 
-export type UsagePayload = NonNullable<SettingsPayload["usage"]>;
-export type UsageDay = UsagePayload["days"][number];
+type UsagePayload = NonNullable<SettingsPayload["usage"]>;
+type UsageDay = UsagePayload["days"][number];
 
-export const SOURCE_KEYS = ["user", "api", "cron", "dream", "system"] as const;
+const SOURCE_KEYS = ["user", "api", "cron", "dream", "system"] as const;
 export type KnownSourceKey = (typeof SOURCE_KEYS)[number] | "other";
 
 export const USAGE_MODEL_COLORS = [
@@ -40,7 +40,7 @@ export interface HeatmapCell {
   isToday: boolean;
 }
 
-export interface HeatmapGrid {
+interface HeatmapGrid {
   weeks: number;
   columns: HeatmapCell[][];
   months: Array<{ col: number; date: string }>;
@@ -59,13 +59,13 @@ export interface WeeklyBucket {
   deltaRatio: number | null;
 }
 
-export interface SourceShare {
+interface SourceShare {
   source: KnownSourceKey;
   tokens: number;
   share: number;
 }
 
-export interface ModelLeaderboardRow {
+interface ModelLeaderboardRow {
   key: string;
   provider: string;
   label: string;

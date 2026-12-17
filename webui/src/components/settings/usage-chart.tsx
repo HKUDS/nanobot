@@ -8,7 +8,7 @@ import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import type { KnownSourceKey } from "@/components/settings/usage-activity";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
-export interface UsageAxisTick {
+interface UsageAxisTick {
   value: number;
   top: number;
   /** Stable identity for `data-*-gridline`, independent of which ticks render. */

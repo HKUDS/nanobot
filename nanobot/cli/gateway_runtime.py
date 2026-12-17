@@ -1,6 +1,6 @@
 import asyncio
 import signal
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from dataclasses import asdict, replace
 from functools import partial
@@ -23,7 +23,6 @@ from nanobot.agent.tools.image_generation import (
 from nanobot.agent.tools.mcp import MCPProvider
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.bus.events import OutboundMessage
-from nanobot.bus.outbound_events import TurnFailureNotice
 from nanobot.bus.queue import MessageBus
 from nanobot.cli.dock import watch_gateway_icon
 from nanobot.cli.runtime_config import _migrate_cron_store
@@ -48,14 +47,11 @@ from nanobot.gateway.home_endpoints import HomeEndpoints, ListenerSpec, reserve_
 from nanobot.gateway.runtime import GatewayHealthIdentity, GatewayInstance, GatewayRuntime
 from nanobot.installation_lock import installation_access
 from nanobot.security.network import is_loopback_host
-from nanobot.session.keys import HEARTBEAT_SESSION_KEY
 from nanobot.session.manager import SessionManager
-from nanobot.utils.evaluator import evaluate_response, resolve_evaluator_prompt
 from nanobot.utils.helpers import sync_workspace_templates
 from nanobot.webui.build import BuildMode
 from nanobot.webui.context_source_hook import create_context_source_hook
 from nanobot.webui.dev import WebUIDevError, WebUIDevServer
-from nanobot.webui.sidebar_state import ensure_webui_session_archives
 
 if TYPE_CHECKING:
     from nanobot.update_profiles import ProfileReceipt
@@ -71,20 +67,13 @@ async def _deliver_to_channel(
     *,
     bus: MessageBus,
     session_manager: SessionManager,
-    record: bool = False,
-    session_key: str | None = None,
-    session_generation: str | None = None,
 ) -> None:
     metadata = dict(msg.metadata or {})
-    record = record or bool(metadata.pop("_record_channel_delivery", False))
+    record = metadata.pop("_record_channel_delivery", False)
     raw_key = metadata.pop("_session_key", None)
     raw_generation = metadata.pop("_session_generation", None)
-    expected_generation = (
-        session_generation
-        if session_generation is not None
-        else raw_generation if isinstance(raw_generation, str) else None
-    )
-    key = session_key or (raw_key if isinstance(raw_key, str) else None)
+    expected_generation = raw_generation if isinstance(raw_generation, str) else None
+    key = raw_key if isinstance(raw_key, str) else None
     if msg.channel == "websocket":
         from nanobot.channels.notification_routes import TurnRoute
         from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
@@ -218,61 +207,6 @@ def _advance_dream_cursor_if_behind(memory: Any) -> None:
     latest = memory.get_latest_cursor()
     if memory.get_last_dream_cursor() < latest:
         memory.set_last_dream_cursor(latest)
-
-
-_HEARTBEAT_PREAMBLE = (
-    "[Your response will be delivered directly to the user's messaging app. "
-    "Output ONLY the final user-facing message. Never reference internal "
-    "files (HEARTBEAT.md, AWARENESS.md, etc.), your instructions, or your "
-    "decision process. If nothing needs reporting, respond with just "
-    "'All clear.' and nothing else.]\n\n"
-)
-
-
-def _heartbeat_has_active_tasks(content: str) -> bool:
-    in_comment = False
-    in_active_section: bool = False
-    for line in content.splitlines():
-        stripped = line.strip()
-        if in_comment:
-            if "-->" in stripped:
-                in_comment = False
-            continue
-        if not stripped or stripped.startswith("#"):
-            if stripped.startswith("##") and not stripped.startswith("###"):
-                heading = stripped.lstrip("#").strip().lower()
-                in_active_section = heading.startswith("active tasks")
-            continue
-        if stripped.startswith("<!--"):
-            if "-->" not in stripped[4:]:
-                in_comment = True
-            continue
-        if in_active_section is False:
-            continue
-        return True
-    return False
-
-
-def _pick_heartbeat_target_from_sessions(
-    *,
-    enabled_channels: Iterable[str],
-    sessions: Iterable[dict[str, Any]],
-    archived_keys: Iterable[str],
-) -> tuple[str, str]:
-    enabled = set(enabled_channels)
-    archived = set(archived_keys)
-    for item in sessions:
-        key = item.get("key") or ""
-        if key in archived:
-            continue
-        if ":" not in key:
-            continue
-        channel, chat_id = key.split(":", 1)
-        if channel in {"cli", "system"}:
-            continue
-        if channel in enabled and chat_id:
-            return channel, chat_id
-    return "cli", "direct"
 
 
 _GATEWAY_HEALTH_MAX_CONNECTIONS = 64
@@ -477,15 +411,15 @@ def _run_claimed_gateway(
     from nanobot.agent.turn_delivery import TurnDeliveryFactory
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.manager import ChannelManager
+    from nanobot.cli.legacy_heartbeat import try_import_heartbeat_task
     from nanobot.config.watcher import watch_config_file
     from nanobot.cron.bound_runner import run_bound_cron_job
     from nanobot.cron.service import CronJobSkippedError, CronService
     from nanobot.cron.session_turns import is_bound_cron_job
-    from nanobot.cron.types import CronJob, CronRunResult
+    from nanobot.cron.types import CronJob, CronPayload, CronRunResult
     from nanobot.gateway.archive_maintenance import maintain_archives
     from nanobot.gateway.idle_vocabulary import watch_idle_vocabulary
     from nanobot.llm_usage import record_llm_call
-    from nanobot.llm_usage.context import llm_usage_source
     from nanobot.prompt_assembly import build_context_builder
     from nanobot.providers.factory import (
         ProviderSnapshot,
@@ -654,12 +588,6 @@ def _run_claimed_gateway(
         message_tool.set_send_callback(deliver_to_channel)
 
     async def on_cron_job(job: CronJob) -> str | CronRunResult | None:
-        async def _silent(*_args: Any, **_kwargs: Any) -> None:
-            pass
-
-        def _system_job_failure(error: str) -> CronRunResult:
-            return CronRunResult(run_id=f"{job.id}:{uuid4().hex}", response="", error=error)
-
         if job.payload.kind == "system_event" and job.id == "dream":
             from nanobot.agent.dream import run_dream
 
@@ -667,87 +595,12 @@ def _run_claimed_gateway(
             if result.commit_sha:
                 logger.info("Dream commit: {}", result.commit_sha)
             if result.error:
-                return _system_job_failure(result.error)
+                return CronRunResult(run_id=f"{job.id}:{uuid4().hex}", response="", error=result.error)
             if not result.had_input:
                 logger.info("Dream: nothing to process")
             else:
                 logger.info("Dream completed the pending history range")
             return None
-
-        if job.payload.kind == "system_event" and job.id == "heartbeat":
-            heartbeat_file = config.workspace_path / "HEARTBEAT.md"
-            try:
-                content = heartbeat_file.read_text(encoding="utf-8")
-            except OSError:
-                logger.debug("Heartbeat: HEARTBEAT.md missing")
-                return None
-            if not _heartbeat_has_active_tasks(content):
-                logger.debug("Heartbeat: HEARTBEAT.md has no active tasks")
-                return None
-
-            channel, chat_id = await _pick_heartbeat_target()
-            if channel == "cli":
-                return None
-            delivery_key = f"{channel}:{chat_id}"
-            delivery_session = await session_manager.state.read_header(delivery_key)
-            if delivery_session is None:
-                return None
-            delivery_generation = delivery_session.generation
-
-            prompt = (
-                _HEARTBEAT_PREAMBLE
-                + f"You are executing periodic heartbeat tasks. Read the active tasks below, perform each one, and report what you did:\n\n{content}"
-            )
-
-            # Internal check: funnel all output through the post-run gate so the
-            # turn can't deliver directly via the message tool and skip it.
-            suppress_token = None
-            if isinstance(message_tool, MessageTool):
-                suppress_token = message_tool.set_suppress_delivery(True)
-            try:
-                await mcp_provider.connect()
-                resp = await agent.process_direct(
-                    prompt,
-                    session_key=HEARTBEAT_SESSION_KEY,
-                    channel=channel,
-                    chat_id=chat_id,
-                    on_progress=_silent,
-                )
-            finally:
-                if isinstance(message_tool, MessageTool) and suppress_token is not None:
-                    message_tool.reset_suppress_delivery(suppress_token)
-
-            if resp is not None and isinstance(resp.event, TurnFailureNotice):
-                return _system_job_failure(resp.event.failure_error_kind or resp.event.failure_kind)
-            if not resp or not resp.content:
-                return
-
-            response = resp.content
-
-            evaluator_prompt = resolve_evaluator_prompt(config.workspace_path)
-
-            # Fail closed: stay silent on evaluator failure instead of notifying.
-            with llm_usage_source("cron"):
-                should_notify = await evaluate_response(
-                    response=response,
-                    task_context=prompt,
-                    provider=agent.provider,
-                    model=agent.model,
-                    evaluator_prompt=evaluator_prompt,
-                    default_notify=False,
-                )
-
-            if should_notify:
-                logger.info("Heartbeat: completed, delivering response")
-                await deliver_to_channel(
-                    OutboundMessage(channel=channel, chat_id=chat_id, content=response),
-                    record=True,
-                    session_key=delivery_key,
-                    session_generation=delivery_generation,
-                )
-            else:
-                logger.info("Heartbeat: silenced by post-run evaluation")
-            return response
 
         if is_bound_cron_job(job):
             return await run_bound_cron_job(job, agent=agent, cron=cron)
@@ -827,24 +680,10 @@ def _run_claimed_gateway(
             # configuration and the watcher so the next valid save can recover.
             logger.exception("Could not apply the changed gateway configuration")
 
-    async def _pick_heartbeat_target() -> tuple[str, str]:
-        archived_keys = await ensure_webui_session_archives(session_manager.state)
-        return _pick_heartbeat_target_from_sessions(
-            enabled_channels=channels.enabled_channels,
-            sessions=await session_manager.state.list_sessions(),
-            archived_keys=archived_keys,
-        )
-
     if channels.enabled_channels:
         console.print(f"[green]✓[/green] Channels enabled: {', '.join(channels.enabled_channels)}")
     else:
         console.print("[yellow]Warning: No channels enabled[/yellow]")
-
-    hb_cfg = config.gateway.heartbeat
-    if hb_cfg.enabled:
-        console.print(f"[green]✓[/green] Heartbeat: every {hb_cfg.interval_s}s")
-    else:
-        console.print("[yellow]✗[/yellow] Heartbeat: disabled")
 
     async def _health_server(host: str, health_port: int) -> None:
         import json as _json
@@ -917,7 +756,7 @@ def _run_claimed_gateway(
                 remember_home_selectors(binding_home, gateway_instance.config_path, gateway_instance.workspace)
                 binding_home = None
             await server.serve_forever()
-    from nanobot.cron.types import CronJob, CronPayload, CronSchedule
+
     dream_cfg = config.agents.defaults.dream
     if dream_cfg.enabled:
         cron.register_system_job(CronJob(
@@ -932,25 +771,6 @@ def _run_claimed_gateway(
         # Cursor repair must not depend on a healthy cron store.
         _advance_dream_cursor_if_behind(agent.context.memory)
         cron.remove_system_job("dream")
-
-    if hb_cfg.enabled:
-        cron.register_system_job(CronJob(
-            id="heartbeat",
-            name="heartbeat",
-            schedule=CronSchedule(
-                kind="every",
-                every_ms=hb_cfg.interval_s * 1000,
-                tz=config.agents.defaults.timezone,
-            ),
-            payload=CronPayload(kind="system_event"),
-        ))
-    else:
-        cron.remove_system_job("heartbeat")
-
-    cron_status = cron.status()
-    cron_job_count = cast(int, cron_status["jobs"])
-    if cron_job_count > 0:
-        console.print(f"[green]✓[/green] Cron: {cron_job_count} scheduled jobs")
 
     async def _open_browser_when_ready() -> None:
         if not open_browser_url:
@@ -1024,6 +844,10 @@ def _run_claimed_gateway(
                 # Recovery may reconstruct queued work, but no consumer or
                 # external listener has started. Keep that work parked too.
                 startup_gate.enter_context(bus.admission.pause_before_start())
+            await try_import_heartbeat_task(config, Path(config_path), cron, session_manager)
+            cron_job_count = cast(int, cron.status()["jobs"])
+            if cron_job_count > 0:
+                console.print(f"[green]✓[/green] Cron: {cron_job_count} scheduled jobs")
             await cron.start()
             async def _run_agent() -> None:
                 try:
@@ -1141,7 +965,7 @@ def _run_claimed_gateway(
                     shutdown_task.cancel()
                     with suppress(asyncio.CancelledError):
                         await shutdown_task
-                cron.stop()
+                await cron.aclose()
                 # A gateway exit interrupts ownership of active turns; it is
                 # not the same as the user stopping a turn.  Keep checkpoints
                 # so the next gateway can offer an explicit Continue action.

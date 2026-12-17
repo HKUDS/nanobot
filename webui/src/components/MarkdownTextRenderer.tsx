@@ -58,6 +58,7 @@ import {
   STREAM_REVEAL_DEFAULTS,
 } from "@/lib/streaming-reveal";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 import "streamdown/styles.css";
 
@@ -217,11 +218,57 @@ function normalizeSafeInlineHtml(children: MarkdownAstNode[]): MarkdownAstNode[]
   return next;
 }
 
-function detailsOpen(node: MarkdownAstNode): { summary: string } | null {
+function safeDetailsNode(summary: string, body: MarkdownAstNode[]): MarkdownAstNode {
+  return {
+    type: "nanobotSafeHtmlDetails",
+    data: { hName: "details" },
+    children: [
+      {
+        type: "nanobotSafeHtmlSummary",
+        data: { hName: "summary" },
+        children: [safeText(summary)],
+      },
+      ...body,
+    ],
+  };
+}
+
+function detailsParagraphNodes(rawBody: string): MarkdownAstNode[] {
+  const trimmed = rawBody.trim();
+  if (!trimmed) return [];
+  return trimmed.split(/\r?\n\s*\r?\n/).map((paragraph) => {
+    const lines = paragraph.split(/\r?\n/);
+    const inlineChildren: MarkdownAstNode[] = [];
+    for (let index = 0; index < lines.length; index += 1) {
+      if (index > 0) inlineChildren.push(safeHtmlNode("br", []));
+      inlineChildren.push(safeText(lines[index]));
+    }
+    return { type: "paragraph", children: inlineChildren };
+  });
+}
+
+function parseSingleNodeDetails(node: MarkdownAstNode): { summary: string; body: string } | null {
   if (node.type !== "html" || typeof node.value !== "string") return null;
   const value = node.value.trim();
-  const match = /^<\s*details\s*>\s*<\s*summary\s*>([\s\S]*?)<\s*\/\s*summary\s*>$/i.exec(value);
-  if (match) return { summary: match[1].trim() };
+  const withSummary = /^<\s*details\s*>\s*<\s*summary\s*>([\s\S]*?)<\s*\/\s*summary\s*>([\s\S]*?)<\s*\/\s*details\s*>$/i.exec(value);
+  if (withSummary) {
+    return { summary: withSummary[1].trim() || "Details", body: withSummary[2] };
+  }
+  const withoutSummary = /^<\s*details\s*>([\s\S]*?)<\s*\/\s*details\s*>$/i.exec(value);
+  if (withoutSummary) {
+    return { summary: "Details", body: withoutSummary[1] };
+  }
+  return null;
+}
+
+function detailsOpen(node: MarkdownAstNode): { summary: string; leadingBody?: string } | null {
+  if (node.type !== "html" || typeof node.value !== "string") return null;
+  const value = node.value.trim();
+  const match = /^<\s*details\s*>\s*<\s*summary\s*>([\s\S]*?)<\s*\/\s*summary\s*>([\s\S]*)$/i.exec(value);
+  if (match) {
+    const leadingBody = match[2].trim();
+    return { summary: match[1].trim() || "Details", ...(leadingBody ? { leadingBody } : {}) };
+  }
   if (/^<\s*details\s*>$/i.test(value)) return { summary: "Details" };
   return null;
 }
@@ -236,35 +283,45 @@ function normalizeSafeDetails(children: MarkdownAstNode[]): MarkdownAstNode[] {
   const next: MarkdownAstNode[] = [];
   for (let index = 0; index < children.length; index += 1) {
     const node = children[index];
+    const single = parseSingleNodeDetails(node);
+    if (single) {
+      next.push(safeDetailsNode(single.summary, detailsParagraphNodes(single.body)));
+      continue;
+    }
+
     const open = detailsOpen(node);
     if (!open) {
+      if (node.children) {
+        node.children = normalizeSafeDetails(node.children);
+      }
       next.push(node);
       continue;
     }
 
-    const closeIndex = children.findIndex(
-      (candidate, candidateIndex) => candidateIndex > index && isDetailsClose(candidate),
-    );
+    let depth = 1;
+    let closeIndex = -1;
+    for (let candidateIndex = index + 1; candidateIndex < children.length; candidateIndex += 1) {
+      const candidate = children[candidateIndex];
+      if (!parseSingleNodeDetails(candidate) && detailsOpen(candidate)) {
+        depth += 1;
+      } else if (isDetailsClose(candidate)) {
+        depth -= 1;
+        if (depth === 0) {
+          closeIndex = candidateIndex;
+          break;
+        }
+      }
+    }
     if (closeIndex === -1) {
       next.push(node);
       continue;
     }
 
+    const leading = open.leadingBody ? detailsParagraphNodes(open.leadingBody) : [];
     const body = normalizeSafeInlineHtml(
       normalizeSafeDetails(children.slice(index + 1, closeIndex)),
     );
-    next.push({
-      type: "nanobotSafeHtmlDetails",
-      data: { hName: "details" },
-      children: [
-        {
-          type: "nanobotSafeHtmlSummary",
-          data: { hName: "summary" },
-          children: [safeText(open.summary)],
-        },
-        ...body,
-      ],
-    });
+    next.push(safeDetailsNode(open.summary, [...leading, ...body]));
     index = closeIndex;
   }
   return next;
@@ -653,13 +710,12 @@ export default function MarkdownTextRenderer({
           );
         }
         const multiline = raw.includes("\n");
-        if (multiline || raw.length > 120) {
+        if (multiline) {
           return (
             <code
               className={cn(
                 "block min-w-0 max-w-full overflow-x-auto whitespace-pre bg-transparent p-0 font-mono text-code",
                 "text-inherit",
-                !multiline && "markdown-wide-inline-code",
                 cls,
               )}
               {...props}
@@ -672,6 +728,7 @@ export default function MarkdownTextRenderer({
           <code
             className={cn(
               "markdown-inline-code rounded bg-muted px-1 py-0.5 font-mono",
+              raw.length > 120 && "markdown-wide-inline-code inline whitespace-break-spaces [overflow-wrap:anywhere]",
               cls,
             )}
             {...props}
@@ -690,15 +747,18 @@ export default function MarkdownTextRenderer({
           );
         }
         return (
-          <pre
-            className={cn(
-              "my-3 overflow-x-auto rounded-lg border border-border/60 bg-muted/35",
-              "p-3 font-mono text-code text-foreground/90",
-              "whitespace-pre [overflow-wrap:normal]",
-            )}
-          >
-            {markdownChildren}
-          </pre>
+          <div className="my-3">
+            <pre
+              className={cn(
+                "m-0 overflow-x-auto rounded-lg border border-border/60 bg-muted/35",
+                "p-3 font-mono text-code text-foreground/90",
+                "whitespace-pre [overflow-wrap:normal]",
+              )}
+            >
+              {markdownChildren}
+            </pre>
+            <Scrollbar horizontal />
+          </div>
         );
       },
       a({ href, children: markdownChildren, node: _node, ...props }) {
@@ -747,8 +807,6 @@ export default function MarkdownTextRenderer({
         return (
           <WebLink
             href={href}
-            target="_blank"
-            rel="noreferrer noopener"
             className="text-content-link underline underline-offset-2 hover:text-content-link-hover"
             {...props}
           >
@@ -787,7 +845,7 @@ export default function MarkdownTextRenderer({
       del: animatedBlock("del"),
       table({ children: tableChildren, node: _node, ...props }) {
         void _node;
-        return (
+        const surface = (
           <div
             data-testid="markdown-data-table"
             data-table-kind="data"
@@ -795,7 +853,7 @@ export default function MarkdownTextRenderer({
             tabIndex={0}
             aria-label={t("message.dataTable", { defaultValue: "Data table" })}
             className={cn(
-              "not-prose mb-5 mt-3 w-full max-w-full overflow-x-auto rounded-lg",
+              "overflow-x-auto rounded-lg",
               "border border-border/65 bg-muted/20",
               "overscroll-x-contain outline-none focus-visible:ring-2 focus-visible:ring-ring",
             )}
@@ -817,6 +875,12 @@ export default function MarkdownTextRenderer({
             >
               {tableChildren}
             </table>
+          </div>
+        );
+        return (
+          <div className="not-prose mb-5 mt-3 w-full max-w-full">
+            {surface}
+            <Scrollbar horizontal />
           </div>
         );
       },
@@ -850,9 +914,13 @@ export default function MarkdownTextRenderer({
       },
       input({ type, checked }) {
         if (type !== "checkbox") return null;
+        const label = checked
+          ? t("thread.subagents.states.done", { defaultValue: "Completed" })
+          : t("thread.subagents.states.incomplete", { defaultValue: "Incomplete" });
         return (
           <span
-            aria-hidden
+            role="img"
+            aria-label={label}
             data-testid="markdown-task-checkbox"
             data-task-checked={checked ? "true" : "false"}
             className={cn(
@@ -861,7 +929,7 @@ export default function MarkdownTextRenderer({
               checked && "border-solid border-emerald-500 bg-emerald-500 text-white",
             )}
           >
-            {checked ? <Check className="h-[0.75em] w-[0.75em]" /> : null}
+            {checked ? <Check className="h-[0.75em] w-[0.75em]" aria-hidden /> : null}
           </span>
         );
       },

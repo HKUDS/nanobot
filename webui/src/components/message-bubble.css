@@ -52,8 +52,9 @@
 
 .user-message-toggle {
   --composer-shadow-color: 240 10% 16%;
-  --user-message-sheet-bg-1: color-mix(in srgb, hsl(var(--secondary)) 72%, hsl(var(--background)));
-  --user-message-sheet-bg-2: color-mix(in srgb, hsl(var(--secondary)) 52%, hsl(var(--background)));
+  --user-message-paper: var(--style-message, hsl(var(--secondary)));
+  --user-message-sheet-bg-1: color-mix(in srgb, var(--user-message-paper) 72%, hsl(var(--background)));
+  --user-message-sheet-bg-2: color-mix(in srgb, var(--user-message-paper) 52%, hsl(var(--background)));
   --user-message-sheet-border-1: hsl(var(--border) / 0.92);
   --user-message-sheet-border-2: hsl(var(--border) / 0.78);
   padding: 0;
@@ -63,10 +64,13 @@
 
 .dark .user-message-toggle {
   --composer-shadow-color: 240 12% 3%;
-  --user-message-sheet-bg-1: hsl(0 0% 23%);
-  --user-message-sheet-bg-2: hsl(0 0% 21%);
   --user-message-sheet-border-1: hsl(0 0% 100% / 0.14);
   --user-message-sheet-border-2: hsl(0 0% 100% / 0.1);
+}
+
+:where(.dark:not([data-theme-style])) .user-message-toggle {
+  --user-message-sheet-bg-1: hsl(0 0% 23%);
+  --user-message-sheet-bg-2: hsl(0 0% 21%);
 }
 
 /* Generous invisible fold-edge hit zone without stealing readable text selection. */
@@ -76,20 +80,22 @@
   inset: -0.5rem 0 -0.5rem;
 }
 
+/* Clip above the fold without isolating the upper sheet's shadow from the tab. */
+.user-message-toggle[aria-expanded="false"] {
+  clip-path: inset(0 -16px -40px);
+}
+
 .user-message-stack {
   position: relative;
   height: 12px;
   overflow: visible;
   opacity: 1;
-  /* Clip tucked upper tails so sheets never bleed through the translucent bubble above. */
-  clip-path: inset(0 -16px -40px -16px);
 }
 
 .user-message-stack[data-state="hidden"] {
   height: 0;
   overflow: hidden;
   opacity: 0;
-  clip-path: none;
 }
 
 .user-message-stack-sheet {
@@ -147,13 +153,13 @@
 }
 
 .user-message-toggle[aria-expanded="true"] .user-message-pull-tab {
-  background-color: color-mix(in srgb, hsl(var(--secondary)) 70%, hsl(var(--background)));
+  background-color: var(--style-message, color-mix(in srgb, hsl(var(--secondary)) 70%, hsl(var(--background))));
   border-color: hsl(var(--border) / 0.75);
 }
 
 .user-message-pull-tab {
   position: relative;
-  z-index: 2;
+  z-index: 1;
   height: 1.25rem;
   margin-top: -1px;
   padding-inline: 0.75rem;
@@ -207,23 +213,26 @@
 @media (hover: hover) {
   .user-message-toggle:hover .user-message-stack-sheet-first {
     border-color: hsl(var(--foreground) / 0.18);
-    background-color: color-mix(in srgb, hsl(var(--secondary)) 84%, hsl(var(--background)));
     box-shadow: 0 4px 10px -3px hsl(var(--composer-shadow-color) / 0.16);
   }
 
   .user-message-toggle:hover {
     --user-message-sheet-border-2: hsl(var(--foreground) / 0.16);
-    --user-message-sheet-bg-2: color-mix(in srgb, hsl(var(--secondary)) 68%, hsl(var(--background)));
+    --user-message-sheet-bg-1: color-mix(in srgb, var(--user-message-paper) 84%, hsl(var(--background)));
+    --user-message-sheet-bg-2: color-mix(in srgb, var(--user-message-paper) 68%, hsl(var(--background)));
   }
 
   .dark .user-message-toggle:hover .user-message-stack-sheet-first {
     border-color: hsl(0 0% 100% / 0.22);
-    background-color: hsl(0 0% 25.5%);
     box-shadow: 0 4px 12px -3px rgb(0 0 0 / 0.45);
   }
 
   .dark .user-message-toggle:hover {
     --user-message-sheet-border-2: hsl(0 0% 100% / 0.18);
+  }
+
+  :where(.dark:not([data-theme-style])) .user-message-toggle:hover {
+    --user-message-sheet-bg-1: hsl(0 0% 25.5%);
     --user-message-sheet-bg-2: hsl(0 0% 23.5%);
   }
 

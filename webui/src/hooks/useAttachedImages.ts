@@ -5,7 +5,7 @@ import { encodeImage, type EncodeFailure } from "@/lib/imageEncode";
 import type { WebUIIngressLimits } from "@/lib/types";
 
 type AttachmentStatus = "encoding" | "ready" | "error";
-export type AttachmentKind = "image" | "video" | "file";
+type AttachmentKind = "image" | "video" | "file";
 
 interface AttachedAttachment {
   id: string;
@@ -27,7 +27,7 @@ interface AttachedAttachment {
 
 export type AttachedImage = AttachedAttachment;
 
-export interface RestoredReadyAttachment {
+interface RestoredReadyAttachment {
   dataUrl?: string;
   local?: LocalAttachment;
   name?: string;
@@ -61,13 +61,16 @@ const VIDEO_MIME_BY_EXTENSION = new Map([
   [".mp4", "video/mp4"], [".webm", "video/webm"], [".mov", "video/quicktime"],
 ]);
 
-/** MIME whitelist — mirrors the server's and the ``<input accept>`` attr. */
-const ACCEPTED_IMAGE_MIMES: ReadonlySet<string> = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
+const IMAGE_MIME_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".webp", "image/webp"],
+  [".gif", "image/gif"],
 ]);
+
+/** MIME whitelist — mirrors the server's and the ``<input accept>`` attr. */
+const ACCEPTED_IMAGE_MIMES: ReadonlySet<string> = new Set(IMAGE_MIME_BY_EXTENSION.values());
 
 const DOCUMENT_MIME_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
   [".pdf", "application/pdf"],
@@ -93,6 +96,7 @@ const ACCEPTED_DOCUMENT_MIMES: ReadonlySet<string> = new Set(DOCUMENT_MIME_BY_EX
 
 export const ACCEPT_ATTR = [
   ...ACCEPTED_IMAGE_MIMES,
+  ...IMAGE_MIME_BY_EXTENSION.keys(),
   ...ACCEPTED_DOCUMENT_MIMES,
   ...DOCUMENT_MIME_BY_EXTENSION.keys(),
   ...VIDEO_MIME_BY_EXTENSION.values(),
@@ -121,10 +125,14 @@ function positiveLimit(value: number | null | undefined, fallback: number): numb
 }
 
 export function acceptedAttachmentKind(file: File): AttachmentKind | null {
-  if (VIDEO_MIME_BY_EXTENSION.has(extensionOf(file.name))
+  const ext = extensionOf(file.name);
+  if (VIDEO_MIME_BY_EXTENSION.has(ext)
     || [...VIDEO_MIME_BY_EXTENSION.values()].includes(file.type)) return "video";
-  if (DOCUMENT_MIME_BY_EXTENSION.has(extensionOf(file.name))) return "file";
+  if (DOCUMENT_MIME_BY_EXTENSION.has(ext)) return "file";
   if (ACCEPTED_IMAGE_MIMES.has(file.type)) return "image";
+  if ((!file.type || file.type === "application/octet-stream") && IMAGE_MIME_BY_EXTENSION.has(ext)) {
+    return "image";
+  }
   const mime = mimeForFile(file);
   if (ACCEPTED_DOCUMENT_MIMES.has(mime)) return "file";
   return null;
@@ -225,7 +233,7 @@ function mapEncodeFailure(reason: EncodeFailure["reason"]): AttachmentError {
   }
 }
 
-export interface UseAttachedImagesApi {
+interface UseAttachedImagesApi {
   images: AttachedAttachment[];
   /** Enqueue new files. Returns the list of rejected files so the caller can
    * surface inline errors. Files rejected client-side (wrong MIME, limit) are
@@ -340,7 +348,7 @@ export function useAttachedImages({
         for (const entry of toAdd) {
           queueMicrotask(() => {
             const work = entry.kind === "image"
-              ? encodeImage(entry.file)
+              ? encodeImage(entry.file, { maxBytes: maxFileBytes })
               : encodeFile(entry.file, entry.kind === "video" ? MAX_VIDEO_BYTES : maxFileBytes);
             work.then(
               (result) => {

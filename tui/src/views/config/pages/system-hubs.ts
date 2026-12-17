@@ -525,7 +525,7 @@ export function buildCapabilitiesRows(ctx: ConfigPageController): ConfigRow[] {
   return rows
 }
 
-export function runtimeFieldRow(
+function runtimeFieldRow(
   ctx: ConfigPageController,
   field: RuntimeFieldSpec,
   runtimeConfig: Record<string, unknown>,
@@ -587,7 +587,7 @@ export function buildRuntimeRows(ctx: ConfigPageController): ConfigRow[] {
       id: "rt-sandbox-check",
       label: "Check sandbox readiness",
       value: ctx.sandboxCheckNotice ? ctx.sandboxCheckNotice.text : `Verify ${currentSandbox} on this host`,
-      tone: ctx.sandboxCheckNotice ? (ctx.sandboxCheckNotice.ok ? "success" : "error") : "default",
+      tone: ctx.sandboxCheckNotice ? ctx.sandboxCheckNotice.tone : "default",
       description: "Run a live sandbox readiness check through the gateway.",
       run: () => void ctx.runSandboxCheck(),
     })
@@ -630,7 +630,7 @@ export function buildRuntimeGroupRows(ctx: ConfigPageController): ConfigRow[] {
         id: "rt-group-sandbox-check",
         label: "Check sandbox readiness",
         value: ctx.sandboxCheckNotice ? ctx.sandboxCheckNotice.text : `Verify ${String(rc[field.path])} on this host`,
-        tone: ctx.sandboxCheckNotice ? (ctx.sandboxCheckNotice.ok ? "success" : "error") : "default",
+        tone: ctx.sandboxCheckNotice ? ctx.sandboxCheckNotice.tone : "default",
         description: "Run a live sandbox readiness check through the gateway.",
         run: () => void ctx.runSandboxCheck(),
       })

@@ -17,10 +17,9 @@ from websockets.http11 import Request
 import nanobot.webui.session_list_index as session_list_index
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketConfig
-from nanobot.cron.session_turns import CRON_HISTORY_META
 from nanobot.providers.base import ProviderConversationState
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
-from nanobot.session.automation_turns import AUTOMATION_HISTORY_META
+from nanobot.session.automation_turns import AUTOMATION_HISTORY_META, CRON_HISTORY_META
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import SessionManager
 from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY
@@ -238,9 +237,9 @@ def test_webui_session_list_metadata_fields_mutations_and_validation(tmp_path: P
     mutation_manager.save(second)
     assert {row["preview"] for row in list_webui_sessions(mutation_manager)} == {"first", "second after"}
 
-    assert mutation_manager.delete_session("websocket:first") is True
+    assert mutation_manager._store.delete("websocket:first") is True
     assert [row["key"] for row in list_webui_sessions(mutation_manager)] == ["websocket:second"]
-    assert mutation_manager.delete_session("websocket:second") is True
+    assert mutation_manager._store.delete("websocket:second") is True
     assert list_webui_sessions(mutation_manager) == []
 
 
@@ -382,7 +381,7 @@ def test_sidebar_uses_durable_display_summary_and_filters_private_sessions(histo
     assert datetime.fromisoformat(rows[0]["updated_at"]).timestamp() == 1760000002
     history.append("websocket:visible", {"event": "turn_end", "created_at_ms": 1760000003000})
     assert datetime.fromisoformat(list_webui_sessions(sessions)[0]["updated_at"]).timestamp() == 1760000003
-    sessions.delete_session("websocket:visible")
+    sessions._store.delete("websocket:visible")
     assert list_webui_sessions(sessions) == []
 
 
@@ -410,7 +409,13 @@ async def test_api_session_list_activity_and_concurrent_handle_allocation(tmp_pa
         response = await get()
         assert scan_threads and loop_thread not in scan_threads
         assert response.status_code == 200
-        activity = {row["key"]: row["conversation_activity_ms"] for row in json.loads(response.body)["sessions"]}
+        rows_by_key = {row["key"]: row for row in json.loads(response.body)["sessions"]}
+        assert set(rows_by_key) == {"websocket:talked", "websocket:empty"}
+        assert all("conversation_activity_ms" not in row for row in rows_by_key.values())
+        activity = {
+            row["key"]: session_list_index.conversation_activity_ms(row) or None
+            for row in manager.list_session_metadata()
+        }
         assert activity == {
             "websocket:talked": int(datetime.fromisoformat(timestamp).timestamp() * 1000),
             "websocket:empty": None,

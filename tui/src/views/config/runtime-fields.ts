@@ -1,4 +1,6 @@
-export type RuntimeFieldKind =
+import type { SandboxCheckNotice } from "./types"
+
+type RuntimeFieldKind =
   | "boolean"
   | "toggle"
   | "select"
@@ -9,7 +11,7 @@ export type RuntimeFieldKind =
   | "nullable"
   | "list"
 
-export interface RuntimeGroupSpec {
+interface RuntimeGroupSpec {
   id: string
   label: string
   description: string
@@ -472,4 +474,116 @@ export function parseRuntimeFieldInput(
 export function runtimeFieldSearchText(field: RuntimeFieldSpec): string {
   const group = RUNTIME_GROUPS.find((g) => g.id === field.group)
   return `${group?.label ?? ""} ${field.label} ${field.path} ${field.description} ${field.keywords ?? ""}`.toLowerCase()
+}
+
+type SandboxCheckState =
+  | "disabled"
+  | "off"
+  | "unsupported"
+  | "unchecked"
+  | "unavailable"
+  | "passed"
+
+type SandboxBackend = "bwrap" | "seatbelt"
+
+interface SandboxCheckResult {
+  state: SandboxCheckState
+  reason: string
+  launcher: string | null
+  revision: string
+  supportedBackend: SandboxBackend | null
+}
+
+const SANDBOX_CHECK_STATES = new Set<string>([
+  "disabled",
+  "off",
+  "unsupported",
+  "unchecked",
+  "unavailable",
+  "passed",
+])
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+export function decodeSandboxCheck(payload: unknown): SandboxCheckResult | null {
+  if (!isRecord(payload) || !isRecord(payload.sandbox)) return null
+  const sandbox = payload.sandbox
+  if (typeof sandbox.state !== "string" || !SANDBOX_CHECK_STATES.has(sandbox.state)) return null
+  const supportedBackend: SandboxBackend | null =
+    sandbox.supported_backend === "bwrap" || sandbox.supported_backend === "seatbelt"
+      ? sandbox.supported_backend
+      : null
+  return {
+    state: sandbox.state as SandboxCheckState,
+    reason: typeof sandbox.reason === "string" ? sandbox.reason.trim() : "",
+    launcher: typeof sandbox.launcher === "string" && sandbox.launcher.trim()
+      ? sandbox.launcher.trim()
+      : null,
+    revision: typeof sandbox.revision === "string" ? sandbox.revision : "",
+    supportedBackend,
+  }
+}
+
+function sandboxLauncherName(backend: SandboxBackend | null): string {
+  if (backend === "bwrap") return "Bubblewrap (bwrap)"
+  if (backend === "seatbelt") return "macOS Seatbelt (sandbox-exec)"
+  return "Sandbox launcher"
+}
+
+function sandboxReasonText(reason: string, backend: SandboxBackend | null): string {
+  const launcher = sandboxLauncherName(backend)
+  switch (reason) {
+    case "launcher_missing":
+      return `${launcher} was not found on the gateway.`
+    case "path_not_absolute":
+      return "Sandbox launcher path must be an absolute path."
+    case "not_executable":
+      return "Sandbox launcher path must point to an executable file."
+    case "agent_writable":
+      return "Sandbox launcher is in an agent-writable path."
+    case "unprotected_installation":
+      return "Sandbox launcher or a parent directory is writable by a non-root user."
+    case "path_unavailable":
+      return "Sandbox path cannot be read on the gateway."
+    case "platform_unsupported":
+      return backend
+        ? `Choose ${launcher}, which is supported on this gateway.`
+        : "Shell sandboxing is not supported on this gateway's OS."
+    case "probe_failed":
+      return "Sandbox isolation test failed. Check launcher installation and host limits."
+    case "probe_timeout":
+      return "Sandbox check timed out. Check launcher installation and try again."
+    default:
+      return `Sandbox unavailable (${reason}).`
+  }
+}
+
+export function sandboxCheckNotice(result: SandboxCheckResult | null): SandboxCheckNotice {
+  if (!result) return { tone: "error", text: "Unexpected sandbox check response." }
+  if (result.state === "passed") {
+    return {
+      tone: "success",
+      text: result.launcher
+        ? `Sandbox check passed (${result.launcher})`
+        : "Sandbox check passed",
+    }
+  }
+  if (result.state === "disabled") {
+    return { tone: "warning", text: "Enable shell execution (tools.exec.enable) to use a sandbox." }
+  }
+  if (result.state === "off") {
+    return { tone: "warning", text: "Shell sandbox is off." }
+  }
+  if (result.state === "unchecked") {
+    return { tone: "warning", text: "Sandbox has not been checked yet." }
+  }
+  if (result.reason) {
+    return { tone: "error", text: sandboxReasonText(result.reason, result.supportedBackend) }
+  }
+  if (result.state === "unsupported") {
+    return { tone: "error", text: "This sandbox method is not supported on this gateway's OS." }
+  }
+  return { tone: "error", text: "Sandbox launcher is unavailable." }
 }

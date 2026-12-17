@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { QRCodeToDataURLOptions } from "qrcode";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -179,19 +179,29 @@ describe("channel QR encoder loading", () => {
     expect(screen.getByRole("img")).toHaveAttribute("src", currentImage);
   });
 
-  it.each(["loading", "encoding"] as const)("keeps the existing placeholder on %s failure", async (stage) => {
+  it.each(["loading", "encoding"] as const)("surfaces an error and Retry action on %s failure without an infinite spinner", async (stage) => {
     const { toDataURL } = mockQrModule();
     if (stage === "loading") {
       vi.doMock("qrcode", () => { throw new Error("QR chunk unavailable"); });
     } else {
-      toDataURL.mockRejectedValue(new Error("QR encoding failed"));
+      toDataURL
+        .mockRejectedValueOnce(new Error("QR encoding failed"))
+        .mockResolvedValueOnce(currentImage);
     }
     const View = await loadView();
     render(<View {...props} connect={pending(firstUrl)} />);
     await act(async () => { await vi.dynamicImportSettled(); });
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Connecting");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not render QR code.");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(retry).toBeEnabled();
+
+    if (stage === "encoding") {
+      fireEvent.click(retry);
+      expect(await screen.findByRole("img", { name: "Connection QR code" })).toHaveAttribute("src", currentImage);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    }
   });
 });

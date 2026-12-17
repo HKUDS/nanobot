@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/floating-surface";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "./scrollbar";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
@@ -45,7 +46,10 @@ const DropdownMenuContent = React.forwardRef<
         className,
       )}
       {...props}
-    />
+    >
+      <Scrollbar compact />
+      {props.children}
+    </DropdownMenuPrimitive.Content>
   </DropdownMenuPrimitive.Portal>
   );
 });
@@ -62,7 +66,7 @@ const DropdownMenuItem = React.forwardRef<
     ref={ref}
     className={cn(
       menuItemClassName,
-      inset && "pl-8",
+      inset && "ps-8",
       tone === "destructive" && "text-destructive focus:text-destructive",
       className,
     )}
@@ -81,13 +85,13 @@ const DropdownMenuRadioItem = React.forwardRef<
     ref={ref}
     className={cn(
       menuItemClassName,
-      indicatorPosition === "end" ? "ps-2.5 pe-8" : "pl-8 pr-2.5",
+      indicatorPosition === "end" ? "ps-2.5 pe-8" : "ps-8 pe-2.5",
       className,
     )}
     {...props}
   >
     {indicatorPosition === "start" && (
-      <span className="absolute left-2.5 flex h-3.5 w-3.5 items-center justify-center">
+      <span className="absolute start-2.5 flex h-3.5 w-3.5 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-50 motion-safe:duration-150">
           <Circle className="h-2 w-2 fill-current" />
         </DropdownMenuPrimitive.ItemIndicator>
@@ -115,7 +119,7 @@ const DropdownMenuLabel = React.forwardRef<
     ref={ref}
     className={cn(
       "px-2.5 pb-1.5 pt-1 text-[12px] font-semibold text-muted-foreground",
-      inset && "pl-8",
+      inset && "ps-8",
       className,
     )}
     {...props}
@@ -146,14 +150,14 @@ const DropdownMenuSubTrigger = React.forwardRef<
     className={cn(
       menuItemClassName,
       "group/subtrigger data-[state=open]:bg-foreground/[0.055] data-[state=open]:text-foreground dark:data-[state=open]:bg-white/[0.08]",
-      inset && "pl-8",
+      inset && "ps-8",
       className,
     )}
     {...props}
   >
     {children}
     <ChevronRight
-      className="ml-auto h-3.5 w-3.5 text-muted-foreground/50 transition-[color,transform] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-focus/subtrigger:text-muted-foreground motion-safe:group-focus/subtrigger:translate-x-0.5 group-data-[state=open]/subtrigger:text-foreground/75 motion-safe:group-data-[state=open]/subtrigger:translate-x-0.5"
+      className="ms-auto h-3.5 w-3.5 text-muted-foreground transition-[color,transform] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none rtl:rotate-180 group-focus/subtrigger:text-foreground motion-safe:group-focus/subtrigger:translate-x-0.5 motion-safe:rtl:group-focus/subtrigger:-translate-x-0.5 group-data-[state=open]/subtrigger:text-foreground/75 motion-safe:group-data-[state=open]/subtrigger:translate-x-0.5 motion-safe:rtl:group-data-[state=open]/subtrigger:-translate-x-0.5"
       aria-hidden
     />
   </DropdownMenuPrimitive.SubTrigger>
@@ -179,7 +183,10 @@ const DropdownMenuSubContent = React.forwardRef<
           className,
         )}
         {...props}
-      />
+      >
+        <Scrollbar compact />
+        {props.children}
+      </DropdownMenuPrimitive.SubContent>
     </DropdownMenuPrimitive.Portal>
   );
 });

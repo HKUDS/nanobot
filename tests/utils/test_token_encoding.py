@@ -5,7 +5,7 @@ import pytest
 import tiktoken.load
 
 from nanobot.utils import token_encoding
-from nanobot.utils.helpers import estimate_message_tokens, truncate_text_to_tokens
+from nanobot.utils.helpers import estimate_message_tokens
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +27,7 @@ def test_cold_count_and_reload_without_network_or_cache(monkeypatch, tmp_path):
 
     token_encoding.release_token_encoding()
     assert not token_encoding.token_encoding_loaded()
-    assert truncate_text_to_tokens("hello world", 1) == "hello"
+    assert estimate_message_tokens({"content": "hello world"}) == 6
     assert token_encoding.get_token_encoding() is not enc
     assert not cache.exists()
 

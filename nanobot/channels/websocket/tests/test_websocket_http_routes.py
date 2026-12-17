@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
+from agent.session_helpers import append_transcript_object, run_cron_job
 from pydantic_core import ValidationError
 
 from nanobot.agent.skills import SkillsLoader
@@ -31,7 +32,6 @@ from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.webui.gateway_services import GatewayServices, build_gateway_services
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.settings_contracts import MutationParams
-from nanobot.webui.transcript import append_transcript_object
 
 from .ws_test_client import InProcessHttpChannel
 from .ws_test_client import http_get as _http_get
@@ -1033,7 +1033,7 @@ async def test_session_delete_waiting_on_sqlite_does_not_block_event_loop(
 
 @pytest.mark.asyncio
 async def test_session_automations_filtering_unified_and_local_triggers(
-    bus: MagicMock, tmp_path: Path,
+    bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 1. Filters cron jobs by WebUI session and pending state
     d1 = tmp_path / "filter"
@@ -1046,12 +1046,10 @@ async def test_session_automations_filtering_unified_and_local_triggers(
         if name == "Morning check":
             pending_job_id = job.id
     cron.add_job(name="Legacy same target", schedule=hourly, message="Legacy job should be migrated", deliver=True, channel="websocket", to="abc", session_key="websocket:abc")
-    cron.register_system_job(CronJob(id="heartbeat", name="heartbeat", schedule=CronSchedule(kind="every", every_ms=60_000), payload=CronPayload(kind="system_event")))
+    cron.register_system_job(CronJob(id="dream", name="dream", schedule=CronSchedule(kind="every", every_ms=60_000), payload=CronPayload(kind="system_event")))
     port1 = _free_port()
-    ch1 = _ch(
-        bus, session_manager=_seed_session(d1, key="websocket:abc"), cron_service=cron, port=port1,
-        pending_automations_for_session=lambda key: {("cron", pending_job_id)} if key == "websocket:abc" else set(),
-    )
+    monkeypatch.setattr(cron, "is_running", lambda job_id: job_id == pending_job_id)
+    ch1 = _ch(bus, session_manager=_seed_session(d1, key="websocket:abc"), cron_service=cron, port=port1)
     t1 = asyncio.create_task(ch1.start())
     try:
         assert (await _http_get(f"http://127.0.0.1:{port1}/api/sessions/websocket:abc/automations")).status_code == 401
@@ -1216,7 +1214,7 @@ async def test_webui_automations_list_actions_edit_and_result(
     cron_r = CronService(d_res / "cron" / "jobs.json", on_job=execute)
     job_r = cron_r.add_job(name="Reminder", schedule=CronSchedule(kind="every", every_ms=86400000),
                            message="hi", session_key="websocket:abc", origin_channel="websocket", origin_chat_id="abc")
-    assert await cron_r.run_job(job_r.id, force=True)
+    assert await run_cron_job(cron_r, job_r.id, force=True)
     completed = cron_r.get_job(job_r.id)
     assert completed is not None
     run_at = completed.state.run_history[-1].run_at_ms
@@ -1257,15 +1255,13 @@ async def test_webui_automations_list_actions_edit_and_result(
     past_one_shot_job = cron_a.add_job(name="Past one-shot", schedule=CronSchedule(kind="at", at_ms=1),
                                        message="Old one-shot message", session_key="websocket:abc",
                                        origin_channel="websocket", origin_chat_id="abc", delete_after_run=True)
-    cron_a.register_system_job(CronJob(id="heartbeat", name="heartbeat", schedule=CronSchedule(kind="every", every_ms=60_000), payload=CronPayload(kind="system_event")))
+    cron_a.register_system_job(CronJob(id="dream", name="dream", schedule=CronSchedule(kind="every", every_ms=60_000), payload=CronPayload(kind="system_event")))
     sm_a = _seed_session(d_all, key="websocket:abc")
     ext_s = Session(key="weixin:wx-chat")
     ext_s.add_message("user", "Scheduled cron job triggered")
     sm_a.save(ext_s)
-    ch_a = _ch(
-        bus, session_manager=sm_a, cron_service=cron_a, port=port_a,
-        pending_automations_for_session=lambda key: {("cron", user_job.id)} if key == "websocket:abc" else set(),
-    )
+    monkeypatch.setattr(cron_a, "is_running", lambda job_id: job_id == user_job.id)
+    ch_a = _ch(bus, session_manager=sm_a, cron_service=cron_a, port=port_a)
     t_a = asyncio.create_task(ch_a.start())
     try:
         assert (await _http_get(f"{base_a}/api/webui/automations")).status_code == 401
@@ -1285,7 +1281,7 @@ async def test_webui_automations_list_actions_edit_and_result(
         assert by_id[incomplete_job.id]["origin"] is None
         assert by_id[external_job.id]["origin"]["channel"] == "weixin" and by_id[external_job.id]["origin"]["preview"] == ""
         assert "session_key" not in by_id[external_job.id]["origin"] and "chat_id" not in by_id[external_job.id]["origin"]
-        assert by_id["heartbeat"]["protected"] is True
+        assert by_id["dream"]["protected"] is True
 
         upd = await _webui_mutate(ch_a, "automation.update", {
             "id": user_job.id,
@@ -1304,7 +1300,7 @@ async def test_webui_automations_list_actions_edit_and_result(
         assert cron_a.get_job(user_job.id).schedule.expr == "0 9 * * *"
         assert (await _webui_mutate(ch_a, "automation.update", {"id": past_one_shot_job.id, "values": {"message": "Updated one-shot message", "schedule": {"kind": "at", "at_ms": 1}}})).status_code == 200
         assert cron_a.get_job(past_one_shot_job.id).payload.message == "Updated one-shot message" and cron_a.get_job(past_one_shot_job.id).schedule.at_ms == 1
-        assert (await _webui_mutate(ch_a, "automation.update", {"id": "heartbeat", "values": {"name": "bad"}})).status_code == 403
+        assert (await _webui_mutate(ch_a, "automation.update", {"id": "dream", "values": {"name": "bad"}})).status_code == 403
 
         dis = await _webui_mutate(ch_a, "automation.disable", {"id": user_job.id})
         assert dis.status_code == 200 and {j["id"]: j for j in dis.result["jobs"]}[user_job.id]["enabled"] is False
@@ -1313,14 +1309,14 @@ async def test_webui_automations_list_actions_edit_and_result(
             r_unb = await _webui_mutate(ch_a, act, {"id": incomplete_job.id})
             assert r_unb.status_code == 409 and "no linked chat" in r_unb.message
         for act in ("automation.delete", "automation.disable", "automation.run"):
-            assert (await _webui_mutate(ch_a, act, {"id": "heartbeat"})).status_code == 403
+            assert (await _webui_mutate(ch_a, act, {"id": "dream"})).status_code == 403
 
         en = await _webui_mutate(ch_a, "automation.enable", {"id": user_job.id})
         assert en.status_code == 200 and {j["id"]: j for j in en.result["jobs"]}[user_job.id]["enabled"] is True
         deleted = await _webui_mutate(ch_a, "automation.delete", {"id": user_job.id})
         assert deleted.status_code == 200
         rem_ids = {j["id"] for j in deleted.result["jobs"]}
-        assert user_job.id not in rem_ids and "heartbeat" in rem_ids
+        assert user_job.id not in rem_ids and "dream" in rem_ids
     finally:
         await ch_a.stop()
         await t_a

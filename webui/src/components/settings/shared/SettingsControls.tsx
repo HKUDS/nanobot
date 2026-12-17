@@ -1,9 +1,10 @@
 import { createContext, useContext, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { CircleAlert, RotateCcw } from "@/icons";
+import { CircleAlert, RestartIcon, RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import {
   Dialog,
   DialogContent,
@@ -140,26 +141,20 @@ export function RestartRequiredNotice({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
-      <span role="status">{message}</span>
-      {onRestart ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={onRestart}
-          disabled={isRestarting}
-          className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground"
-        >
-          {isRestarting ? (
-            <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
-          ) : (
-            <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-          )}
-          {isRestarting ? t("app.system.restarting") : t("app.system.restart")}
-        </Button>
-      ) : null}
-    </div>
+    <ToastViewport surface="settings-restart">
+      <PersistentToast
+        statusId="settings-restart-status"
+        tone="success"
+        icon={isRestarting ? <LoadingRing className="h-3.5 w-3.5" /> : RestartIcon}
+        iconClassName={isRestarting ? undefined : "text-orange-600 dark:text-orange-400"}
+        message={message}
+        action={onRestart ? {
+          label: isRestarting ? t("app.system.restarting") : t("app.system.restart"),
+          disabled: isRestarting,
+          run: onRestart,
+        } : undefined}
+      />
+    </ToastViewport>
   );
 }
 
@@ -182,11 +177,20 @@ export function SettingsGroup({ children }: { children: ReactNode }) {
 const RowFieldContext = createContext<{ titleId?: string; description?: string }>({});
 
 /** Single-field rows use their visible title, even when it also opens a help tip. */
-export function SettingsInput(props: ComponentProps<typeof Input>) {
+export function SettingsInput({ className, "aria-describedby": describedBy, ...props }: ComponentProps<typeof Input>) {
   const { titleId, description } = useContext(RowFieldContext);
   const helpId = useId();
+  const ariaDescribedBy = [describedBy, description ? helpId : undefined].filter(Boolean).join(" ") || undefined;
   return <>
-    <Input aria-labelledby={titleId} aria-describedby={description ? helpId : undefined} {...props} />
+    <Input
+      aria-labelledby={titleId}
+      {...props}
+      aria-describedby={ariaDescribedBy}
+      className={cn(
+        "aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:ring-destructive/35",
+        className,
+      )}
+    />
     {description && <span id={helpId} hidden>{description}</span>}
   </>;
 }
@@ -277,12 +281,10 @@ export function RestartSettingsFooter({
     (saving ? t("settings.actions.saving") : undefined) ?? message ??
     (pendingRestart && !dirty
       ? tx("settings.status.savedRestartApply", "Changes take effect after restart")
-      : dirty
-        ? autoSave
-          ? error ? undefined : t("settings.actions.saving")
-          : t("settings.status.unsaved")
+      : dirty && !autoSave
+        ? t("settings.status.unsaved")
         : undefined);
-  const statusTone = error || disabled ? "danger" : dirty || pendingRestart ? "accent" : undefined;
+  const statusTone = error || disabled ? "danger" : saving || (!autoSave && dirty) || pendingRestart ? "accent" : undefined;
 
   if (autoSave && !statusMessage && !pendingRestart) return null;
 
@@ -409,24 +411,39 @@ export function NumberInput({
   onChange: (value: number) => void;
   suffix?: string;
 }) {
+  const { t } = useTranslation();
+  const errorId = useId();
   const [draft, setDraft] = useState<{ text: string; value: number } | null>(null);
+  const invalid = !Number.isFinite(value) || value < min || value > max;
   return (
-    <div className="relative w-full">
-      <SettingsInput
-        type="number"
-        min={min}
-        max={max}
-        aria-invalid={!Number.isFinite(value) || value < min || value > max}
-        value={draft && Object.is(draft.value, value) ? draft.text : Number.isFinite(value) ? value : ""}
-        onChange={(event) => {
-          const text = event.target.value;
-          const parsed = text.trim() ? Number(text) : Number.NaN;
-          setDraft({ text, value: parsed });
-          onChange(parsed);
-        }}
-        className={cn("h-9 w-full rounded-full text-[13px]", suffix && "pr-12")}
-      />
-      {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 flex select-none items-center text-[12px] text-muted-foreground">{suffix}</span> : null}
+    <div className="w-full">
+      <div className="relative w-full">
+        <SettingsInput
+          type="number"
+          min={min}
+          max={max}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? errorId : undefined}
+          value={draft && Object.is(draft.value, value) ? draft.text : Number.isFinite(value) ? value : ""}
+          onChange={(event) => {
+            const text = event.target.value;
+            const parsed = text.trim() ? Number(text) : Number.NaN;
+            setDraft({ text, value: parsed });
+            onChange(parsed);
+          }}
+          className={cn("h-9 w-full rounded-full text-[13px]", suffix && "pr-12")}
+        />
+        {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 flex select-none items-center text-[12px] text-muted-foreground">{suffix}</span> : null}
+      </div>
+      {invalid ? (
+        <p id={errorId} role="alert" className="mt-1 text-[12px] leading-4 text-destructive">
+          {t("settings.validation.numberRange", {
+            min,
+            max,
+            defaultValue: "Enter a number between {{min}} and {{max}}.",
+          })}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -17,13 +17,13 @@ import { ComposerDraftStore } from "@/lib/composer-draft";
 import type { EncodeResponse } from "@/lib/imageEncode";
 import type { WebUIIngressLimits } from "@/lib/types";
 
-const encodeImage = vi.fn<(file: File) => Promise<EncodeResponse>>();
+const encodeImage = vi.fn<(file: File, options?: { maxBytes?: number }) => Promise<EncodeResponse>>();
 
 vi.mock("@/lib/imageEncode", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/imageEncode")>();
   return {
     ...actual,
-    encodeImage: (file: File) => encodeImage(file),
+    encodeImage: (file: File, options?: { maxBytes?: number }) => encodeImage(file, options),
   };
 });
 
@@ -687,5 +687,85 @@ describe("local attachment paths and video ingress", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /send message/i })).toBeEnabled());
     fireEvent.keyDown(movInput, { key: "Enter" });
     expect(onMovSend.mock.calls[0][1][0].media).toEqual({ data_url: `data:video/quicktime;base64,${btoa("movie")}`, name: "clip.mov" });
+  });
+
+  it("prevents navigation on unsupported drops, reports batch filenames, honors disabled drag, falls back on image extensions, and forwards maxBytes", async () => {
+    render(<ThreadComposer onSend={vi.fn()} />, { wrapper: ToastProvider });
+    const form = screen.getByLabelText(/message input/i).closest("form")!;
+
+    const exe = new File(["mz"], "setup.exe", { type: "application/x-msdownload" });
+    const zip = new File(["pk"], "archive.zip", { type: "application/zip" });
+    const unsupportedDrop = createEvent.drop(form, {
+      dataTransfer: { files: [exe, zip], items: [], types: ["Files"] },
+    });
+    await act(async () => { fireEvent(form, unsupportedDrop); });
+    expect(unsupportedDrop.defaultPrevented).toBe(true);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Unsupported file type");
+    expect(alert).toHaveTextContent("setup.exe");
+    expect(alert).toHaveTextContent("+1");
+
+    resetAttachTest();
+    render(<ThreadComposer onSend={vi.fn()} />, { wrapper: ToastProvider });
+    const mixedForm = screen.getByLabelText(/message input/i).closest("form")!;
+    const goodPdf = pdfFile("notes.pdf");
+    const badFile = new File(["bin"], "payload.bin", { type: "application/octet-stream" });
+    await act(async () => {
+      fireEvent.drop(mixedForm, {
+        dataTransfer: { files: [goodPdf, badFile], items: [], types: ["Files"] },
+      });
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "notes.pdf" })).toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent("payload.bin");
+
+    resetAttachTest();
+    render(<ThreadComposer onSend={vi.fn()} disabled />, { wrapper: ToastProvider });
+    const disabledForm = screen.getByLabelText(/message input/i).closest("form")!;
+    const disabledDragOver = createEvent.dragOver(disabledForm, {
+      dataTransfer: { types: ["Files"], dropEffect: "copy" },
+    });
+    fireEvent(disabledForm, disabledDragOver);
+    expect(disabledDragOver.defaultPrevented).toBe(true);
+    expect(disabledForm.querySelector(".thread-composer-surface")).not.toHaveClass("ring-2");
+    const disabledDrop = createEvent.drop(disabledForm, {
+      dataTransfer: { files: [pdfFile("ignored.pdf")], items: [], types: ["Files"] },
+    });
+    await act(async () => { fireEvent(disabledForm, disabledDrop); });
+    expect(disabledDrop.defaultPrevented).toBe(true);
+    expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
+
+    resetAttachTest();
+    const customMaxBytes = 2 * 1024 * 1024;
+    const extImage = new File([new Uint8Array(12)], "photo.webp", { type: "application/octet-stream" });
+    encodeImage.mockResolvedValueOnce(resolveReady(extImage));
+    render(
+      <ThreadComposer onSend={vi.fn()} ingressLimits={ingressLimits({ maxFileBytes: customMaxBytes })} />,
+    );
+    const input = screen.getByLabelText(/message input/i).closest("form")!.querySelector('input[type="file"]')!;
+    await act(async () => { fireEvent.change(input, { target: { files: [extImage] } }); });
+    await waitFor(() => expect(encodeImage).toHaveBeenCalledWith(extImage, { maxBytes: customMaxBytes }));
+  });
+
+  it("keeps Send enabled and cancels in-flight path inspection when sending dot-containing pasted tokens like Node.js", async () => {
+    let resolveInspect!: (value: typeof local) => void;
+    const inspect = vi.fn(() => new Promise<typeof local>((resolve) => { resolveInspect = resolve; }));
+    const onSend = vi.fn();
+    render(<ThreadComposer onSend={onSend} onInspectAttachment={inspect} />);
+    const input = screen.getByLabelText(/message input/i);
+    fireEvent.paste(input, { clipboardData: { items: [], getData: () => "Node.js" } });
+    expect(inspect).toHaveBeenCalledWith("Node.js");
+    expect(input).toHaveValue("Node.js");
+    expect(screen.getByTestId("composer-path-inspecting")).toBeInTheDocument();
+    const sendButton = screen.getByRole("button", { name: /send message/i });
+    expect(sendButton).toBeEnabled();
+
+    fireEvent.click(sendButton);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith("Node.js", undefined, undefined);
+    expect(screen.queryByTestId("composer-path-inspecting")).not.toBeInTheDocument();
+
+    // Late resolution from the canceled inspection must not re-attach a chip.
+    await act(async () => { resolveInspect(local); });
+    expect(screen.queryByTestId("composer-chip")).not.toBeInTheDocument();
   });
 });

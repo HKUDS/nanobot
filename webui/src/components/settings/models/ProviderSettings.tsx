@@ -1,5 +1,6 @@
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import {
@@ -7,27 +8,41 @@ import {
   ChevronLeft,
   Clipboard,
   ExternalLink,
+  Eye,
+  EyeOff,
   Globe2,
+  Pencil,
   Plus,
   Zap,
 } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import type { ProviderOperation } from "@/components/settings/models/useModelSettingsState";
+import { registerProviderModalToast } from "@/components/settings/models/providerToast";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { ProviderEndpointPicker } from "@/components/settings/models/ProviderEndpointPicker";
 import { ProviderSearchList } from "@/components/settings/models/ProviderSearchList";
-import { ApiKeyField } from "@/components/settings/shared/ApiKeyField";
 import { CapabilityInstallNotice } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ModelAPIControl } from "@/components/settings/models/ModelAPIControl";
 import { ProviderAPIControl } from "@/components/settings/models/ProviderAPIControl";
-import { Button } from "@/components/ui/button";
-import { PersistentToast, type ToastNotice } from "@/components/ui/toast";
-import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon, SlideSwap } from "@/components/ui/motion-primitives";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { LocalToastViewport, PersistentToast, ToastProvider, useToast, type ToastNotice } from "@/components/ui/toast";
+import { BLUR_MORPH_TRANSITION } from "@/components/ui/motion-presets";
+import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon, SlideSwap, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -60,6 +75,7 @@ import {
   type ProviderForm,
 } from "@/components/settings/models/providerForm";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import type {
@@ -126,17 +142,131 @@ function updateProviderRequestOption(
   };
 }
 
-function ProviderApiKeyLabel({ optional }: { optional: boolean }) {
+function ProviderApiKeyLabel({
+  htmlFor,
+  optional,
+  onCancelEdit,
+}: {
+  htmlFor?: string;
+  optional: boolean;
+  onCancelEdit?: () => void;
+}) {
   const { t } = useTranslation();
   return (
-    <span className="flex items-center justify-between gap-2 px-3 text-[12px] font-medium text-muted-foreground">
-      <span>{t("settings.byok.apiKey")}</span>
-      {optional ? (
-        <span className="font-normal text-muted-foreground/80">
-          {t("settings.providers.optional", { defaultValue: "Optional" })}
-        </span>
-      ) : null}
-    </span>
+    <div className="flex items-center justify-between gap-2 px-3 text-[12px] font-medium text-muted-foreground">
+      <label htmlFor={htmlFor}>{t("settings.byok.apiKey")}</label>
+      <div className="flex items-center gap-2">
+        {onCancelEdit ? (
+          <button
+            type="button"
+            onClick={onCancelEdit}
+            className="font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+          >
+            {t("settings.byok.keepExistingKey", { defaultValue: "Keep existing" })}
+          </button>
+        ) : null}
+        {optional ? (
+          <span className="font-normal text-muted-foreground/80">
+            {t("settings.providers.optional", { defaultValue: "Optional" })}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function ProviderApiKeyInput({
+  id,
+  value,
+  hint,
+  visible,
+  onChange,
+  onToggle,
+  onEdit,
+  className,
+  ...inputProps
+}: {
+  id?: string;
+  value: string;
+  hint?: string | null;
+  visible: boolean;
+  onChange: (value: string) => void;
+  onToggle: () => void;
+  onEdit?: () => void;
+  className?: string;
+} & Pick<InputHTMLAttributes<HTMLInputElement>, "aria-label" | "autoComplete" | "autoCapitalize" | "autoCorrect" | "spellCheck">) {
+  const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const wasMaskedRef = useRef(Boolean(onEdit));
+  useEffect(() => {
+    const masked = Boolean(onEdit);
+    if (wasMaskedRef.current && !masked) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+    wasMaskedRef.current = masked;
+  }, [onEdit]);
+  const Icon = onEdit ? Pencil : visible ? EyeOff : Eye;
+  const iconKey = onEdit ? "edit" : visible ? "visible" : "hidden";
+  const maskedClass = "flex h-9 items-center rounded-full glass-control border ps-4 pe-11 text-[13px] text-muted-foreground";
+  const maskedText = hint ?? t("settings.byok.configuredKeyHint");
+  const inputField = (
+    <Input
+      ref={inputRef}
+      id={id}
+      type={visible ? "text" : "password"}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={t(hint ? "settings.byok.apiKeyConfiguredPlaceholder" : "settings.byok.apiKeyPlaceholder")}
+      {...inputProps}
+      className="h-9 rounded-full ps-4 pe-11 text-[13px]"
+    />
+  );
+  return (
+    <div className={cn("relative", className)}>
+      {motionAllowed ? (
+        <AnimatePresence mode="popLayout" initial={false}>
+          {onEdit ? (
+            <motion.div
+              key="masked"
+              initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+              transition={BLUR_MORPH_TRANSITION}
+              className={maskedClass}
+            >
+              {maskedText}
+            </motion.div>
+          ) : (
+            <motion.div
+              key="editing"
+              initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+              animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
+              transition={BLUR_MORPH_TRANSITION}
+            >
+              {inputField}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      ) : onEdit ? (
+        <div className={maskedClass}>{maskedText}</div>
+      ) : inputField}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={onEdit ?? onToggle}
+        aria-label={onEdit
+          ? t("settings.byok.editApiKey", { defaultValue: "Edit API key" })
+          : t(visible ? "settings.byok.hideApiKey" : "settings.byok.showApiKey")}
+        className="absolute end-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
+      >
+        <BlurMorph contentKey={iconKey} variant="icon">
+          <Icon className="h-3.5 w-3.5" aria-hidden />
+        </BlurMorph>
+      </Button>
+    </div>
   );
 }
 
@@ -538,33 +668,7 @@ type ProviderSettingsView =
   | { kind: "list" | "picker" | "custom" }
   | { kind: "provider"; name: string; adding: boolean };
 
-export function ProvidersSettings({
-  onConfigureProxy,
-  entry,
-  onClose,
-  onCloseAutoFocus,
-  onProviderAdded,
-  settings,
-  nanobotFeatures,
-  featureAction,
-  capabilityError,
-  providerForms,
-  visibleProviderKeys,
-  editingProviderKeys,
-  providerSaving,
-  showBrandLogos,
-  remoteBrowserAccess,
-  onResetProviderDraft,
-  onToggleProviderKey,
-  onToggleProviderKeyEditing,
-  onChangeProviderForm,
-  onSaveProvider,
-  onCreateCustomProvider,
-  onTestProvider,
-  providerOperation,
-  onProviderOAuthLogin,
-  onProviderOAuthLogout,
-}: {
+interface ProvidersSettingsProps {
   entry: ProviderSettingsEntry;
   onConfigureProxy?: () => void;
   onClose: () => void;
@@ -590,9 +694,54 @@ export function ProvidersSettings({
   providerOperation?: ProviderOperation | null;
   onProviderOAuthLogin: (provider: string) => void;
   onProviderOAuthLogout: (provider: string) => void;
-}) {
+}
+
+export function ProvidersSettings(props: ProvidersSettingsProps) {
+  return (
+    <ToastProvider scopeKey="providers">
+      <ProvidersSettingsContent {...props} />
+    </ToastProvider>
+  );
+}
+
+function ProvidersSettingsContent({
+  onConfigureProxy,
+  entry,
+  onClose,
+  onCloseAutoFocus,
+  onProviderAdded,
+  settings,
+  nanobotFeatures,
+  featureAction,
+  capabilityError,
+  providerForms,
+  visibleProviderKeys,
+  editingProviderKeys,
+  providerSaving,
+  showBrandLogos,
+  remoteBrowserAccess,
+  onResetProviderDraft,
+  onToggleProviderKey,
+  onToggleProviderKeyEditing,
+  onChangeProviderForm,
+  onSaveProvider,
+  onCreateCustomProvider,
+  onTestProvider,
+  providerOperation,
+  onProviderOAuthLogin,
+  onProviderOAuthLogout,
+}: ProvidersSettingsProps) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
+  const showModalToast = useToast();
+  useLayoutEffect(() => {
+    if (!showModalToast) return;
+    return registerProviderModalToast(showModalToast);
+  }, [showModalToast]);
+  const apiKeyInputId = useId();
+  const customApiKeyInputId = useId();
+  const [signOutConfirmProvider, setSignOutConfirmProvider] =
+    useState<SettingsPayload["providers"][number] | null>(null);
   const [view, setView] = useState<ProviderSettingsView>(() => entry.kind === "edit"
     ? { kind: "provider", name: entry.provider, adding: false }
     : { kind: entry.kind === "manage" ? "list" : "picker" });
@@ -787,7 +936,8 @@ export function ProvidersSettings({
       || form.extraBody.trim() !== providerJsonValue(provider.extra_body).trim()
     );
     const oauthSettingsSaving = saving && providerOperation?.action === "save";
-    const oauthActionBusy = saving && (providerOperation?.action === "login" || providerOperation?.action === "logout");
+    const oauthSigningIn = saving && providerOperation?.action === "login";
+    const oauthSigningOut = saving && providerOperation?.action === "logout";
     const missingRequiredApiKey = !isOauthProvider && apiKeyRequired && !provider.configured && !apiKey;
     const hasOptionalProviderSetting = Boolean(
       apiKey
@@ -826,7 +976,7 @@ export function ProvidersSettings({
               />
             ) : null}
             {supportName && capabilityError ? (
-              <p className="text-[12px] text-destructive">{capabilityError}</p>
+              <p role="alert" className="text-[12px] text-destructive">{capabilityError}</p>
             ) : null}
             {isOauthProvider ? (
               <>
@@ -858,11 +1008,16 @@ export function ProvidersSettings({
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => onProviderOAuthLogout(provider.name)}
+                        onClick={() => setSignOutConfirmProvider(provider)}
                         disabled={saving}
                         className="rounded-full"
                       >
-                        {tx("settings.oauth.signOut", "Sign out")}
+                        {oauthSigningOut ? (
+                          <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
+                        ) : null}
+                        {oauthSigningOut
+                          ? tx("settings.oauth.signingOut", "Signing out...")
+                          : tx("settings.oauth.signOut", "Sign out")}
                       </Button>
                     ) : null}
                     <Button
@@ -880,10 +1035,10 @@ export function ProvidersSettings({
                       }
                       className="rounded-full"
                     >
-                      {oauthActionBusy ? (
+                      {oauthSigningIn ? (
                         <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
                       ) : null}
-                      {oauthActionBusy
+                      {oauthSigningIn
                         ? tx("settings.oauth.signingIn", "Signing in...")
                         : oauthAuthenticated
                           ? tx("settings.oauth.signInAgain", "Sign in again")
@@ -957,21 +1112,37 @@ export function ProvidersSettings({
                     />
                   </label>
                 ) : null}
-                <label className="block space-y-1.5">
-                  <ProviderApiKeyLabel optional={!apiKeyRequired} />
-                  <ApiKeyField value={form.apiKey} hint={destinationChanged ? null : provider.api_key_hint} visible={keyVisible}
+                <div className="space-y-1.5">
+                  <ProviderApiKeyLabel
+                    htmlFor={apiKeyInputId}
+                    optional={!apiKeyRequired}
+                    onCancelEdit={provider.api_key_hint && !destinationChanged && editingKey ? () => {
+                      clearTestResult();
+                      if (editingProviderKeys[provider.name]) {
+                        onToggleProviderKeyEditing(provider.name);
+                      } else {
+                        onChangeProviderForm(provider.name, { apiKey: "" });
+                      }
+                    } : undefined}
+                  />
+                  <ProviderApiKeyInput
+                    id={apiKeyInputId}
+                    value={form.apiKey}
+                    hint={destinationChanged ? null : provider.api_key_hint}
+                    visible={keyVisible}
                     onChange={(apiKey) => {
                       clearTestResult();
                       onChangeProviderForm(provider.name, { apiKey });
                     }}
                     onToggle={() => onToggleProviderKey(provider.name)}
-                    onEdit={editingKey ? undefined : () => onToggleProviderKeyEditing(provider.name)} />
+                    onEdit={editingKey ? undefined : () => onToggleProviderKeyEditing(provider.name)}
+                  />
                   {needsNewKey ? (
                     <span className="block px-3 text-[12px] text-muted-foreground">
                       {t("settings.providers.connectionTest.reenter")}
                     </span>
                   ) : null}
-                </label>
+                </div>
                 <label className="block space-y-1.5">
                   <span className="block px-3 text-[12px] font-medium text-muted-foreground">
                     {t("settings.byok.apiBase")}
@@ -1099,16 +1270,16 @@ export function ProvidersSettings({
             className="h-9 rounded-full text-[13px]"
           />
         </label>
-        <label className="block space-y-1.5">
-          <ProviderApiKeyLabel optional />
-          <ApiKeyField value={customProviderDraft.apiKey} visible={customProviderKeyVisible}
+        <div className="space-y-1.5">
+          <ProviderApiKeyLabel htmlFor={customApiKeyInputId} optional />
+          <ProviderApiKeyInput id={customApiKeyInputId} value={customProviderDraft.apiKey} visible={customProviderKeyVisible}
             autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false}
             onChange={(apiKey) => {
               clearTestResult();
               setCustomProviderDraft((current) => ({ ...current, apiKey }));
             }}
             onToggle={() => setCustomProviderKeyVisible((visible) => !visible)} />
-        </label>
+        </div>
         <ProviderAdvancedOptions
           onConfigureProxy={onConfigureProxy}
           fields={CUSTOM_PROVIDER_ADVANCED_FIELDS}
@@ -1166,6 +1337,7 @@ export function ProvidersSettings({
     || (view.kind === "picker" && entry.kind === "manage");
   const viewKey = view.kind === "provider" ? `provider:${setupChoice?.name ?? view.name}` : view.kind;
   return (
+    <>
     <ProviderSetupPanel
       view={view.kind}
       viewKey={viewKey}
@@ -1179,6 +1351,7 @@ export function ProvidersSettings({
       {view.kind === "list" ? (
         <div key="list" ref={listRef} onScroll={(event) => { scrollTop.current.list = event.currentTarget.scrollTop; }}
           className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
+          <Scrollbar compact />
           <div className="space-y-1">
             {configuredProviders.map((provider) => (
               <button key={provider.name} type="button" aria-label={provider.label}
@@ -1217,11 +1390,51 @@ export function ProvidersSettings({
           onSelect={(name) => { lastChoice.current = name; editProvider(name, true); }}
           onCustom={beginCustomProviderCreation} onClose={entry.kind === "manage" ? goBack : closePanel} />
       ) : (
-        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-5 pb-5">
-          {view.kind === "custom" ? customProviderForm : selectedProvider ? renderProviderForm(selectedProvider) : null}
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
+          <Scrollbar />
+          <div className="space-y-4">
+            {view.kind === "custom" ? customProviderForm : selectedProvider ? renderProviderForm(selectedProvider) : null}
+          </div>
         </div>
       )}
     </ProviderSetupPanel>
+    <AlertDialog
+      open={signOutConfirmProvider !== null}
+      onOpenChange={(open) => {
+        if (!open) setSignOutConfirmProvider(null);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {t("settings.oauth.signOutConfirmTitle", {
+              provider: signOutConfirmProvider?.label ?? "",
+              defaultValue: "Sign out of {{provider}}?",
+            })}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("settings.oauth.signOutConfirmDescription", {
+              provider: signOutConfirmProvider?.label ?? "",
+              defaultValue: "Stored OAuth credentials for {{provider}} will be revoked. You will need to sign in again to use models from this provider.",
+            })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t("settings.actions.cancel")}</AlertDialogCancel>
+          <AlertDialogAction
+            className={buttonVariants({ variant: "destructive" })}
+            onClick={() => {
+              const target = signOutConfirmProvider;
+              setSignOutConfirmProvider(null);
+              if (target) onProviderOAuthLogout(target.name);
+            }}
+          >
+            {tx("settings.oauth.signOut", "Sign out")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   );
 }
 
@@ -1251,6 +1464,7 @@ function ProviderSetupPanel({ view, viewKey, direction, onClose, onCloseAutoFocu
     (target ?? container)?.focus({ preventScroll: true });
   }, [view, viewKey, title, container, mobile]);
   const content = <>
+    <LocalToastViewport surface="catalog" />
     <div className="flex h-16 shrink-0 items-center gap-2 px-5 pr-12">
       {onBack ? <Button type="button" variant="ghost" size="icon" onClick={onBack} disabled={busy}
         aria-label={t("settings.providers.backToProviders")}

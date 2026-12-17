@@ -31,7 +31,7 @@ from nanobot.session.history_visibility import is_hidden_history_message
 
 
 @asynccontextmanager
-async def _make_loop(workspace: Path):
+async def _make_loop(workspace: Path, *, context_window_tokens: int = 128_000):
     workspace.mkdir(parents=True, exist_ok=True)
     bus = MessageBus()
     provider = MagicMock(aclose=AsyncMock())
@@ -47,7 +47,7 @@ async def _make_loop(workspace: Path):
         provider=provider,
         workspace=workspace,
         model="test-model",
-        context_window_tokens=128_000,
+        context_window_tokens=context_window_tokens,
     )
     loop.tools.get_definitions = MagicMock(return_value=[])
     loop.commands.exact("/summarize", cmd_compact, session_queue=True)
@@ -148,7 +148,7 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
             assert started.reason == completed.reason == "manual"
             assert started.notify is True and completed.notify is True
 
-            loop.sessions.invalidate("cli:test")
+            loop.sessions.state.forget_transient("cli:test")
             reloaded = loop.sessions.get_or_create("cli:test")
             assert reloaded.provider_state is None
             assert reloaded.messages[:-1] == session.messages
@@ -190,7 +190,7 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
             assert receipt.event.command == "/compact" and message_text(receipt) == "Nothing to compact."
             assert len(completions) == 1
             assert completions[0].context.metadata["webui_turn_id"] == "compact-turn"
-            loop.sessions.invalidate(key)
+            loop.sessions.state.forget_transient(key)
             reloaded = loop.sessions.get_or_create(key)
             assert reloaded.messages == session.messages
             assert reloaded.last_archived == 2
@@ -226,7 +226,7 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
         )
         loop.provider.chat_stream_with_retry.assert_awaited_once()
         assert loop.bus.outbound_size == 0
-        loop.sessions.invalidate(key)
+        loop.sessions.state.forget_transient(key)
         reloaded = loop.sessions.get_or_create(key)
         assert len(reloaded.messages) == 43
         assert is_hidden_history_message(reloaded.messages[-1])
@@ -238,7 +238,7 @@ async def test_compact_lifecycle_aliases_noop_and_shared_checkpoint(tmp_path) ->
         reloaded.add_message("assistant", "next answer")
         await loop.sessions.state.finish_turn(reloaded)
         await loop.consolidator.compact_idle_session(key, runtime=runtime)
-        loop.sessions.invalidate(key)
+        loop.sessions.state.forget_transient(key)
         assert loop.sessions.get_or_create(key).get_history() == []
 
 
@@ -299,8 +299,7 @@ async def test_same_archive_cut_and_replay_after_restart(tmp_path, trigger, adja
 @pytest.mark.parametrize("command", ["/compact", "continue"])
 async def test_compact_across_multiple_windows(tmp_path, command):
     key = "cli:rolling"
-    async with _make_loop(tmp_path) as loop:
-        loop.set_runtime_context_window(32_768)
+    async with _make_loop(tmp_path, context_window_tokens=32_768) as loop:
         loop.provider.generation = GenerationSettings(max_tokens=8192)
         session = loop.sessions.get_or_create(key)
         session.add_message("user", "older context")
@@ -431,7 +430,7 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
             else:
                 await loop.auto_compact._archive(key, runtime=loop.llm_runtime())
 
-            loop.sessions.invalidate(key)
+            loop.sessions.state.forget_transient(key)
             reloaded = loop.sessions.get_or_create(key)
             assert reloaded.metadata["_last_summary"]["text"] == summary
             assert reloaded.last_archived == 2
@@ -456,7 +455,7 @@ async def test_compact_failure_recovery_and_checkpoint_resume(tmp_path) -> None:
                 in sent[1]["content"]
             )
 
-            loop.sessions.invalidate(key)
+            loop.sessions.state.forget_transient(key)
             resumed = loop.sessions.get_or_create(key)
             assert resumed.get_history(include_runtime_context=False) == [
                 {"role": "user", "content": "hi"},
@@ -629,7 +628,7 @@ async def test_stop_cancels_waiting_queued_and_inflight_compaction(tmp_path) -> 
             assert [ev.phase for ev in events] == ["started", "cancelled"]
             assert [ev.reason for ev in events] == ["manual", "manual"]
             assert events[0].compaction_id == events[1].compaction_id
-            loop.sessions.invalidate(key)
+            loop.sessions.state.forget_transient(key)
             reloaded = loop.sessions.get_or_create(key)
             assert reloaded.messages == session.messages
             assert reloaded.last_archived == 0

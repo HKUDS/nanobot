@@ -7,7 +7,7 @@ from functools import partial
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import make_agent_loop, run_cron_job
 
 from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.cron import CronTool
@@ -132,10 +132,7 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
         case_dir = tmp_path / f"case_{idx}_{reply_kind}_{one_shot}_{origin}"
         case_dir.mkdir()
         legacy_message = reply_kind == "message_tool"
-        expected = {
-            "empty_final": "The model reached its output limit before returning a final answer.",
-            "billing": "The model provider has no quota available. Check the provider account's billing and try again.",
-        }.get(reply_kind, "Diagnostic result")
+        expected = "Diagnostic result"
         with monkeypatch.context() as mp:
             mp.setattr(outbox_module, "RETRY_SECONDS", 0)
             workspace = case_dir / "workspace"
@@ -157,7 +154,7 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
                     return LLMResponse(content="", finish_reason="length")
                 if reply_kind == "billing":
                     return LLMResponse(content="Private provider account details", finish_reason="error", error_status_code=402)
-                if legacy_message and len(calls) == 1:
+                if legacy_message and len(calls) == 2:
                     arguments = {"content": "Diagnostic result"}
                     if origin == "websocket":
                         arguments.update(channel="whatsapp", chat_id="synthetic")
@@ -200,8 +197,18 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
             def whatsapp_rows():
                 return [row for row in rows(manager._outbox) if row["channel"] == "whatsapp"]
 
+            parent_key = job.payload.session_key
+            await sessions.state.get_header(parent_key)
+            await sessions.state.update_metadata(parent_key, {"title": "Diagnostic reports"})
             try:
-                assert await asyncio.wait_for(cron.run_job(job.id), 15)
+                assert await asyncio.wait_for(run_cron_job(cron, job.id), 15)
+                if reply_kind not in {"empty_final", "billing"}:
+                    notice = await asyncio.wait_for(bus.consume_inbound(), 5)
+                    assert notice.session_key == parent_key
+                    await agent._dispatch_inbound(notice)
+                    async with asyncio.timeout(5):
+                        while parent_key in agent._pending_queues:
+                            await asyncio.sleep(0.01)
                 await drain(manager)
                 if one_shot:
                     assert cron.list_jobs() == []
@@ -215,6 +222,9 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
                         assert (audit["status"], audit["error"], audit["run_id"]) == (
                             "error", state.last_error, state.run_history[-1].run_id,
                         )
+                        assert bus.inbound_size == 0
+                        assert not manager._outbox.path.exists() or not whatsapp_rows()
+                        continue
                     else:
                         assert state.last_status == "ok"
                 assert len(whatsapp_rows()) == 1
@@ -228,8 +238,7 @@ async def test_cron_offline_restart_and_reconnect_do_not_rerun_model(tmp_path, m
                     assert saved["metadata"] == {}
                 channel._client.send_message.assert_not_called()
                 count = len(calls)
-                if reply_kind != "empty_final":
-                    assert count == (2 if legacy_message else 1)
+                assert count == (3 if legacy_message else 2)
                 assert DELIVERY_RUN_META not in json.dumps(calls[0]["messages"])
                 assert "Diagnostic result" not in calls[0]["messages"][0]["content"]
                 await manager.stop_all()

@@ -242,31 +242,43 @@ class DisplayHistoryFixture:
         await getattr(channel, method)(chat_id, *args, **kwargs)
 
     def append(self, key, record):
-        from nanobot.webui.transcript import append_transcript_object
+        from agent.session_helpers import append_transcript_object
 
         append_transcript_object(key, record, sessions=self.sessions)
 
     def _project(self, name, key, *args, **kwargs):
         from nanobot.webui import transcript
 
-        return self.sessions.project_history(key, lambda snapshot: getattr(transcript, name)(
+        return self.sessions._store.project_history(key, lambda snapshot: getattr(transcript, name)(
             key, *args, history=snapshot, **kwargs,
         ))
 
     def read(self, key):
-        return self._project("read_transcript_lines", key)
+        from nanobot.webui.history import record_from_fact
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: [record_from_fact(fact, key) for fact in snapshot.all_facts()],
+        )
 
     def build(self, key, **kwargs):
         return self._project("build_webui_thread_response", key, **kwargs)
 
     def trace(self, key, detail_ref):
-        return self._project("build_webui_trace_detail_response", key, detail_ref)
+        from nanobot.webui.transcript import build_webui_trace_detail_response
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: build_webui_trace_detail_response(detail_ref, history=snapshot),
+        )
 
     def revision(self, key, **kwargs):
-        return self._project("webui_transcript_revision", key, **kwargs)
+        from nanobot.webui.transcript import webui_transcript_revision
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: webui_transcript_revision(history=snapshot, **kwargs),
+        )
 
     def prompts(self, key, **kwargs):
-        return self._project("build_prompt_index", key, **kwargs)
+        return list(self.prompt_response(key, None, **kwargs)["prompts"])
 
     def prompt_response(self, key, previous_revision, **kwargs):
         return self._project("prompt_index_response", key, previous_revision, **kwargs)

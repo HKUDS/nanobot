@@ -6,6 +6,7 @@ import { WhatsAppConnectFlowView, useWhatsAppConnectLabels } from "./WhatsAppCon
 export function WhatsAppConnectFlow({
   idleLabel,
   connectRequestId,
+  manualOpen = false,
   onFeaturesUpdate,
 }: ChannelPluginConnectFlowProps) {
   const labels = useWhatsAppConnectLabels();
@@ -16,8 +17,8 @@ export function WhatsAppConnectFlow({
       idleLabel={idleLabel}
       connectRequestId={connectRequestId}
       autoStart
-      minimalPending
       forceOnRepeat
+      cancelWhenHidden={manualOpen}
       labels={labels}
       renderView={(props) => <WhatsAppConnectFlowView {...props} />}
       onFeaturesUpdate={onFeaturesUpdate}

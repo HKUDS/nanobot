@@ -420,6 +420,10 @@ function orderMessagesByTurnSeq(messages: UIMessage[]): UIMessage[] {
     .map(({ message }) => message);
 }
 
+export function isAnswerClosed(message: UIMessage): boolean {
+  return !message.isStreaming || message.answerClosed === true;
+}
+
 function mergeAssistantAnswers(answers: UIMessage[]): UIMessage {
   if (answers.length === 1) {
     const only = answers[0];
@@ -459,7 +463,7 @@ function mergeAssistantAnswers(answers: UIMessage[]): UIMessage {
     content: answers.map((message) => message.content.trim()).filter(Boolean).join("\n\n"),
     createdAt: first.createdAt,
     isStreaming: answers.some((message) => message.isStreaming),
-    answerClosed: answers.every((message) => !message.isStreaming || message.answerClosed),
+    answerClosed: answers.every(isAnswerClosed),
   };
   if (media.length) merged.media = media;
   else delete merged.media;

@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from agent.session_helpers import run_cron_job
 from nanobot.agent.tools.context import current_request_context
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import TurnFailureNotice
@@ -40,9 +41,7 @@ async def _make_agent(loop_factory):
 
 def message(content="hello", *, kind=None):
     metadata = {}
-    if kind == "cron":
-        metadata = {"_cron_trigger": {"job_id": "job", "run_id": "run"}}
-    elif kind == "trigger":
+    if kind == "trigger":
         metadata = {"_local_trigger": {"trigger_id": "trigger", "delivery_id": "delivery"}}
     return InboundMessage("cli", "user", "direct", content, metadata=metadata)
 
@@ -65,15 +64,15 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
                     await agent.process_direct("not accepted")
                 with pytest.raises(RuntimeMaintenanceError):
                     await agent.discard_session("cli:direct")
-                for kind in ("cron", "trigger"):
-                    with pytest.raises(RuntimeMaintenanceError):
-                        await agent.submit_automation_turn(message(kind=kind))
+                with pytest.raises(RuntimeMaintenanceError):
+                    await agent.submit_automation_turn(message(kind="trigger"))
                 with pytest.raises(RuntimeMaintenanceError):
                     agent.schedule_background(background)
                 assert inspect.getcoroutinestate(background) == inspect.CORO_CLOSED
                 assert agent.bus.inbound_size == 0
                 assert not agent._pending_queues
-                assert agent.sessions.get_existing("cli:direct") is None
+                assert agent.sessions.state.peek_header("cli:direct") is None
+                assert agent.sessions.read_session_snapshot("cli:direct") is None
                 with pytest.raises(RuntimeMaintenanceError):
                     with agent.maintenance():
                         pytest.fail("duplicate maintenance was admitted")
@@ -655,7 +654,7 @@ async def test_cron_and_local_trigger_maintenance_pause(loop_factory, tmp_path):
                     await asyncio.sleep(0)
                     assert not ran.is_set() and not timer.done()
                     with pytest.raises(RuntimeMaintenanceError):
-                        await cron.run_job(job.id, force=True)
+                        await run_cron_job(cron, job.id, force=True)
                     assert cron.store_path.read_bytes() == before
                     if stop:
                         cron.stop()
@@ -734,7 +733,8 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
         started, release = asyncio.Event(), asyncio.Event()
 
         async def chat_cron(*args, **kwargs):
-            if current_request_context().session_key == dead_key:
+            if "work on deleted session" in str(kwargs["messages"][-1]):
+                assert current_request_context().session_key != dead_key
                 started.set()
                 await release.wait()
                 return LLMResponse(content="stale cron reply")
@@ -787,6 +787,9 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
                 ):
                     await asyncio.sleep(0.01)
 
+            notice = await asyncio.wait_for(agent.bus.consume_inbound(), 3)
+            assert notice.session_key == healthy_key
+            await agent._dispatch_inbound(notice)
             await settle(agent)
             with agent.maintenance():
                 assert agent.bus.admission.paused

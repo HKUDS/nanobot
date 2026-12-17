@@ -3,13 +3,13 @@ import type { ActiveDialogueGroupBy } from "./active-panel-position";
 
 export type ActiveDialogueStatus = ActiveDialogue["reason"];
 export type SubmenuSide = "left" | "right";
-export type PointerPoint = { x: number; y: number };
+type PointerPoint = { x: number; y: number };
 export type SubmenuGraceIntent = { groupId: string; side: SubmenuSide; area: readonly PointerPoint[] };
 
-export const ACTIVE_DIALOGUE_STATUSES: readonly ActiveDialogueStatus[] = [
+const ACTIVE_DIALOGUE_STATUSES: readonly ActiveDialogueStatus[] = [
   "recovery", "running", "queued", "updated", "pinned", "recent", "viewed",
 ];
-export const NO_PROJECT_KEY = "";
+const NO_PROJECT_KEY = "";
 
 export interface ActiveDialogueFilter {
   statuses: readonly ActiveDialogueStatus[];
@@ -22,11 +22,11 @@ export type ActiveDialogueGroup =
   | { id: string; kind: "status"; status: ActiveDialogueStatus; label: string; items: ActiveDialogue[] }
   | { id: string; kind: "project"; projectKey: string; isGeneral: boolean; label: string; items: ActiveDialogue[]; needsAttention: boolean; activity: ProjectActivity };
 
-export function dialogueNeedsAttention(reason: ActiveDialogueStatus): boolean {
+function dialogueNeedsAttention(reason: ActiveDialogueStatus): boolean {
   return reason === "recovery" || reason === "updated";
 }
 
-export function dialogueProjectKey(item: Pick<ActiveDialogue, "projectKey" | "projectName">): string {
+function dialogueProjectKey(item: Pick<ActiveDialogue, "projectKey" | "projectName">): string {
   return item.projectKey || (item.projectName ? `name:${item.projectName}` : NO_PROJECT_KEY);
 }
 

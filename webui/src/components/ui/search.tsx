@@ -110,10 +110,10 @@ export function DialogSearchRow({ inputRef, label, onClear, hasResults, placehol
 }) {
   const motionAllowed = useMotionAllowed();
   const hasValue = Boolean(props.value);
-  return <div className="session-search-input flex h-[52px] shrink-0 items-center gap-3 border-b border-border/45 px-4 dark:border-white/[0.07]">
-    <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground/70" />
+  return <div className="session-search-input flex h-[52px] shrink-0 items-center gap-3 border-b border-border/45 px-4 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/75 dark:border-white/[0.07]">
+    <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
     <input {...props} ref={inputRef} aria-label={label} placeholder={placeholder}
-      className="touch-text-input h-full min-w-0 flex-1 bg-transparent text-reading text-foreground placeholder:text-foreground focus:[outline:0] forced-colors:focus-visible:[outline:auto]" />
+      className="touch-text-input h-full min-w-0 flex-1 bg-transparent text-reading text-foreground placeholder:text-foreground/70 placeholder:opacity-100 dark:placeholder:text-foreground/85 focus:[outline:0] forced-colors:focus-visible:[outline:auto]" />
     {motionAllowed ? (
       <AnimatePresence initial={false}>
         {hasValue ? (

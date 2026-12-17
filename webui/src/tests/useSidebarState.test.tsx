@@ -448,4 +448,109 @@ describe("useSidebarState", () => {
       unmount();
     }
   });
+
+  it("surfaces bounded load errors with manual retry and retries failed preference writes while open", async () => {
+    // 1. Exposes loadError, exits loading after bounded auto-retries, and recovers on retryLoad
+    vi.useFakeTimers();
+    let unmount: (() => void) | undefined;
+    try {
+      const setSidebarState = vi.fn(async (state: SidebarStatePayload) => state);
+      const client = {
+        status: "open",
+        onStatus: () => () => {},
+        onSidebarStateUpdate: () => () => {},
+        setSidebarState,
+      } as unknown as NanobotClient;
+      const saved = { pinned_keys: ["websocket:restored"] };
+      let shouldFail = true;
+      const fetch = vi.fn(async () => (
+        shouldFail
+          ? Response.json({}, { status: 500 })
+          : Response.json(saved)
+      ));
+      vi.stubGlobal("fetch", fetch);
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <ClientProvider client={client} token="token">{children}</ClientProvider>
+      );
+      const hook = renderHook(() => useSidebarState([], false), { wrapper });
+      unmount = hook.unmount;
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(hook.result.current.loading).toBe(true);
+      expect(hook.result.current.loadError).toBeTruthy();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(hook.result.current.loading).toBe(true);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(hook.result.current.loading).toBe(false);
+      expect(hook.result.current.loadError).toBeTruthy();
+
+      // Stops infinite polling once bounded auto-retries are exhausted, while keeping writes blocked.
+      await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+      expect(fetch).toHaveBeenCalledTimes(3);
+      await expect(hook.result.current.updateConfirmed((current) => ({ ...current, pinned_keys: ["websocket:x"] })))
+        .rejects.toThrow("Sidebar state is not loaded");
+      expect(setSidebarState).not.toHaveBeenCalled();
+
+      shouldFail = false;
+      await act(async () => {
+        hook.result.current.retryLoad();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(hook.result.current.loading).toBe(false);
+      expect(hook.result.current.loadError).toBeNull();
+      expect(hook.result.current.state.pinned_keys).toEqual(["websocket:restored"]);
+    } finally {
+      unmount?.();
+      cleanup();
+      vi.useRealTimers();
+    }
+
+    // 2. Retries failed preference writes with bounded backoff while socket stays open, then surfaces saveError
+    let unmountSave: (() => void) | undefined;
+    try {
+      const { result, writes, setSidebarState, unmount: unmountLoaded } = await renderLoadedSidebarState();
+      unmountSave = unmountLoaded;
+      vi.useFakeTimers();
+
+      act(() => {
+        result.current.update((current) => ({ ...current, pinned_keys: ["websocket:a"] }));
+      });
+      expect(setSidebarState).toHaveBeenCalledTimes(1);
+
+      await act(async () => { writes[0].reject(new Error("Save busy")); });
+      expect(result.current.saveError).toBeNull();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(setSidebarState).toHaveBeenCalledTimes(2);
+      await act(async () => { writes[1].reject(new Error("Save busy")); });
+      expect(result.current.saveError).toBeNull();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+      expect(setSidebarState).toHaveBeenCalledTimes(3);
+      await act(async () => { writes[2].reject(new Error("Save busy")); });
+      expect(result.current.saveError).toBeNull();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+      expect(setSidebarState).toHaveBeenCalledTimes(4);
+      await act(async () => { writes[3].reject(new Error("Save busy")); });
+      expect(result.current.saveError).toBe("Save busy");
+
+      // Manual retry persists the queued preference update and clears saveError.
+      act(() => { result.current.retrySave(); });
+      expect(setSidebarState).toHaveBeenCalledTimes(5);
+      await act(async () => { writes[4].resolve(); });
+      expect(result.current.saveError).toBeNull();
+      expect(writes[4].state.pinned_keys).toEqual(["websocket:a"]);
+    } finally {
+      unmountSave?.();
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
 });

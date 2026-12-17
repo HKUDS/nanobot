@@ -21,6 +21,32 @@ async function select(page: Page, topic: string) {
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
 }
 
+test("rounds the selection during a drag but waits for release to offer quoting", async ({ page }) => {
+  await installPreview(page);
+  await page.goto("/browser/fixture.html?case=session-transition");
+  const paragraphs = page.locator("[data-assistant-selectable] p");
+  const start = paragraphs.nth(20);
+  const end = paragraphs.nth(22);
+  const add = page.getByRole("button", { name: "Add quote and keep reading" });
+  await expect(start).toBeInViewport();
+  await start.hover({ position: { x: 24, y: 10 } });
+  await page.mouse.down();
+  await start.hover({ position: { x: 120, y: 10 } });
+  await expect(start.locator('[data-ink="selection"] rect')).toHaveAttribute("rx", "4");
+  await expect(add).toBeHidden();
+  await end.hover({ position: { x: 120, y: 10 } });
+  const ink = page.locator('[data-ink="selection"] rect');
+  await expect(ink).toHaveCount(3);
+  await expect(add).toBeHidden();
+  await page.mouse.up();
+  await expect(add).toBeVisible();
+  await expect(ink).toHaveCount(3);
+  const middle = paragraphs.nth(21);
+  expect((await ink.nth(1).boundingBox())!.width).toBeLessThan((await middle.boundingBox())!.width);
+  await add.click();
+  await expect(page.locator('[data-ink="quote"] rect')).toHaveCount(3);
+});
+
 test("collects passages in reading order without losing the draft or the source position", async ({ page }) => {
   await installPreview(page);
   await page.goto("/browser/fixture.html?case=session-transition");
@@ -57,15 +83,60 @@ test("collects passages in reading order without losing the draft or the source 
   await expect(lines.nth(24)).toBeInViewport();
 });
 
-test.describe("touch message search", () => {
+test.describe("touch message actions", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("keeps quote actions in the toolbar while adjusting a selection or scrolling", async ({ page }) => {
+    await installPreview(page);
+    await page.goto("/browser/fixture.html?case=session-transition");
+    const line = page.locator("[data-assistant-selectable] p").nth(20);
+    const input = page.getByLabel("Message input");
+    const toolbar = page.locator(".thread-composer-meta");
+    const ask = toolbar.getByRole("button", { name: "Ask about selection" });
+    const model = toolbar.getByText("Set up model");
+    await expect(line).toBeInViewport();
+    await expect(model).toBeVisible();
+    const before = await input.boundingBox();
+    const selectText = (end: number) => line.evaluate((p, n) => {
+      const text = p.firstChild!;
+      window.getSelection()!.setBaseAndExtent(text, 0, text, n);
+    }, end);
+    await selectText(6);
+    await expect(ask).toBeVisible();
+    await expect(model).toBeHidden();
+    const capsule = toolbar.locator("[data-selection-follow-up]");
+    await expect(capsule).toHaveCSS("backdrop-filter", /blur\(/);
+    await expect(capsule).toHaveAttribute("data-lg-refract", "");
+    expect(await input.boundingBox()).toEqual(before);
+    await selectText(19);
+    const top = (await line.boundingBox())!.y;
+    await page.mouse.move(170, 350);
+    await page.mouse.wheel(0, -50);
+    await expect.poll(async () => (await line.boundingBox())!.y).toBeGreaterThan(top);
+    await page.setViewportSize({ width: 390, height: 839 });
+    await toolbar.getByRole("button", { name: "Add quote and keep reading" }).tap();
+    await expect(input).not.toBeFocused();
+    await expect(page.getByLabel("Quoted context")).toContainText("A long conversation");
+    await expect(ask).toBeHidden();
+    await expect(model).toBeVisible();
+    await selectText(6);
+    await expect(ask).toBeVisible();
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    await expect(ask).toBeHidden();
+    await expect(model).toBeVisible();
+    await selectText(6);
+    await ask.tap();
+    await expect(input).toBeFocused();
+    await expect(ask).toBeHidden();
+  });
+
   test("opens message navigation without a hardware keyboard", async ({ page }) => {
     await installPreview(page);
     await page.goto("/browser/fixture.html?case=session-transition");
     await page.getByRole("button", { name: "Message navigation" }).tap();
     const dialog = page.getByRole("dialog", { name: "My messages" });
-    await dialog.getByRole("textbox", { name: "Search messages" }).fill("Question for plain");
-    await dialog.getByRole("button", { name: /Jump to message: Question for plain/ }).tap();
+    await dialog.getByRole("combobox", { name: "Search messages" }).fill("Question for plain");
+    await dialog.getByRole("option", { name: /Jump to message: Question for plain/ }).tap();
     await expect(dialog).not.toBeVisible();
     await expect(page.getByText("Question for plain", { exact: true })).toBeInViewport();
   });

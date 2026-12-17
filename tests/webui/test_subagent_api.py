@@ -15,9 +15,11 @@ from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
+from nanobot.session.manager import Session
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.session.webui_turns import WebuiTurnCoordinator, WebuiTurnRoutePolicy
 from nanobot.webui.gateway_services import build_gateway_services
+from nanobot.webui.history import fact_from_record
 from nanobot.webui.mcp import register_nanobot_op_tools
 
 
@@ -270,6 +272,65 @@ async def test_webui_subagent_privacy_promote_and_session_list_provenance(
 
 
 @pytest.mark.asyncio
+async def test_webui_subagents_bounds_only_terminal_scheduled_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path / "data")
+    bus = MessageBus()
+    loop = make_agent_loop(workspace=tmp_path, bus=bus, provider=_StaticProvider(None))
+    gateway = build_gateway_services(
+        config=WebSocketConfig(), bus=bus, session_manager=loop.sessions, static_dist_path=None,
+        workspace_path=tmp_path, default_restrict_to_workspace=True, runtime_model_name=None,
+        runtime_surface="gateway", runtime_capabilities_overrides=None, subagent_service=loop.subagents,
+    )
+    headers = Headers({"Authorization": f"Bearer {gateway.tokens.issue_api_token(60)}"})
+    connection = SimpleNamespace(remote_address=("127.0.0.1", 12345))
+    parent = "websocket:checks"
+    other = "websocket:other"
+
+    def child(
+        task_id: str, created: int, state: str, *, owner: str = parent,
+        scheduled: bool = True, promoted: bool = False,
+    ) -> None:
+        task = {"task_id": task_id, "state": state, "created_at": created}
+        if scheduled:
+            task["scheduled"] = True
+        if state == "done":
+            task["result"] = "NO_NOTIFY"
+        metadata = {"parent_session_key": owner, "webui": True, "subagent_task": task}
+        if not promoted:
+            metadata["session_type"] = "subagent"
+        loop.sessions.save(Session(key=f"websocket:{task_id}", metadata=metadata))
+
+    try:
+        for key in (parent, other):
+            loop.sessions.save(Session(key=key, metadata={"webui": True}))
+        child("normal", 1, "done", scheduled=False)
+        child("promoted", 2, "done", promoted=True)
+        child("queued", 3, "queued")
+        child("running", 4, "running")
+        # Write oldest last so session update order cannot substitute for task creation order.
+        terminal = ("done", "incomplete", "error", "cancelled", "interrupted")
+        for i in range(29, 4, -1):
+            child(f"check-{i}", i, terminal[i % len(terminal)])
+        child("unrelated", 30, "done", owner=other)
+
+        resp = await gateway.http.dispatch(connection, Request(f"/api/sessions/{parent}/subagents", headers))
+        assert resp is not None and resp.status_code == 200
+        assert [task["task_id"] for task in json.loads(resp.body)["tasks"]] == [
+            *(f"check-{i}" for i in range(29, 9, -1)), "running", "queued", "promoted", "normal",
+        ]
+        assert "websocket:check-5" in loop.sessions._store.child_session_keys(parent)
+        for owner, status in ((parent, 200), (other, 404)):
+            thread = await gateway.http.dispatch(
+                connection, Request(f"/api/sessions/{owner}/subagents/check-5/webui-thread", headers),
+            )
+            assert thread is not None and thread.status_code == status
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
 async def test_webui_subagent_cancel_mutation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -386,3 +447,137 @@ async def test_webui_delete_parent_session_with_72_subagents_succeeds(
     finally:
         release.set()
         await stop_loop(loop, worker, timeout=10.0)
+
+
+@pytest.mark.asyncio
+async def test_webui_subagent_trace_detail_route_respects_parent_ownership(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path / "data")
+    bus = MessageBus()
+    child_done = asyncio.Event()
+
+    def handle(messages: list[dict[str, Any]]) -> LLMResponse:
+        last_user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
+        if "Inspect large trace" in str(last_user):
+            child_done.set()
+            return LLMResponse(content="Audit complete.")
+        return LLMResponse(content="Parent ok.")
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    loop = make_agent_loop(
+        workspace=workspace,
+        bus=bus,
+        provider=_StaticProvider(handle),
+    )
+    loop.turn_delivery_factory = TurnDeliveryFactory(
+        bus, route_policy=WebuiTurnRoutePolicy(loop.sessions),
+    )
+    gateway = build_gateway_services(
+        config=WebSocketConfig(),
+        bus=bus,
+        session_manager=loop.sessions,
+        static_dist_path=None,
+        workspace_path=workspace,
+        default_restrict_to_workspace=True,
+        runtime_model_name=lambda: "test-model",
+        runtime_surface="gateway",
+        runtime_capabilities_overrides=None,
+        subagent_service=loop.subagents,
+    )
+    token = gateway.tokens.issue_api_token(60)
+    headers = Headers({"Authorization": f"Bearer {token}"})
+    connection = SimpleNamespace(remote_address=("127.0.0.1", 12345))
+
+    parent_key = "websocket:parent-trace-detail"
+    await loop.sessions.state.get_header(parent_key)
+    await loop.sessions.state.update_metadata(parent_key, {"webui": True, "title": "Parent Chat"})
+
+    worker = asyncio.create_task(loop.run())
+    try:
+        await loop.subagents.create("Inspect large trace", parent_key=parent_key)
+        await asyncio.wait_for(child_done.wait(), timeout=5.0)
+        tasks: list[dict[str, Any]] = []
+        for _ in range(50):
+            tasks = await loop.subagents.alist_for_parent(parent_key)
+            if tasks and tasks[0]["state"] == "done":
+                break
+            await asyncio.sleep(0.05)
+        assert len(tasks) == 1 and tasks[0]["state"] == "done"
+        task_id = tasks[0]["task_id"]
+        child_key = tasks[0]["session_key"]
+        child_chat_id = child_key.split(":", 1)[1]
+        big_trace = f'exec({json.dumps({"command": "x" * 40_000})})'
+        await loop.sessions.state.append_history(
+            child_key,
+            [
+                fact_from_record({
+                    "event": "user",
+                    "chat_id": child_chat_id,
+                    "text": "Inspect large trace",
+                    "created_at_ms": 1_000,
+                }),
+                fact_from_record({
+                    "event": "message",
+                    "chat_id": child_chat_id,
+                    "kind": "progress",
+                    "text": big_trace,
+                    "created_at_ms": 1_100,
+                }),
+                fact_from_record({
+                    "event": "message",
+                    "chat_id": child_chat_id,
+                    "text": "Audit complete.",
+                    "created_at_ms": 1_200,
+                }),
+                fact_from_record({
+                    "event": "turn_end",
+                    "chat_id": child_chat_id,
+                    "created_at_ms": 1_300,
+                }),
+            ],
+            expected_generation=None,
+        )
+
+        sub_thread_resp = await gateway.http.dispatch(
+            connection,
+            Request(f"/api/sessions/{parent_key}/subagents/{task_id}/webui-thread", headers),
+        )
+        assert sub_thread_resp is not None and sub_thread_resp.status_code == 200
+        sub_events = json.loads(sub_thread_resp.body)["events"]
+        trace_event = next(e for e in sub_events if e.get("kind") == "progress" and e.get("trace_detail"))
+        ref = trace_event["trace_detail"]["ref"]
+
+        # Parent-scoped subagent trace-detail route succeeds for unpromoted private child session.
+        detail_resp = await gateway.http.dispatch(
+            connection,
+            Request(
+                f"/api/sessions/{parent_key}/subagents/{task_id}/webui-thread/trace-detail?ref={ref}",
+                headers,
+            ),
+        )
+        assert detail_resp is not None and detail_resp.status_code == 200
+        detail_payload = json.loads(detail_resp.body)
+        assert detail_payload["message_id"] == trace_event["projection_id"]
+        assert detail_payload["events"][0]["text"] == big_trace
+
+        # Direct child session trace-detail route stays private (404) before promotion.
+        direct_resp = await gateway.http.dispatch(
+            connection,
+            Request(f"/api/sessions/{child_key}/webui-thread/trace-detail?ref={ref}", headers),
+        )
+        assert direct_resp is not None and direct_resp.status_code == 404
+
+        # Non-owner parent cannot read another parent's subagent trace detail.
+        other_resp = await gateway.http.dispatch(
+            connection,
+            Request(
+                f"/api/sessions/websocket:other-parent/subagents/{task_id}/webui-thread/trace-detail?ref={ref}",
+                headers,
+            ),
+        )
+        assert other_resp is not None and other_resp.status_code == 404
+    finally:
+        await stop_loop(loop, worker, timeout=5.0)

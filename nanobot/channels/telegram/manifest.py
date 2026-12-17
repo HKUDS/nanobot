@@ -3,12 +3,16 @@ from nanobot.channels.contracts import ChannelSetupSpec
 from nanobot.channels.plugin import ChannelPlugin
 from nanobot.channels.reply_formats import MESSAGING
 from nanobot.channels.telegram.validation import validate
+from nanobot.command_copy import catalog
+
+BOT_LANGUAGES = tuple(catalog()["native.startDescription"])
 
 SETUP_SPEC = ChannelSetupSpec(
     fields={
         "token": field("secret"),
         "useProxy": field("bool", default=False),
         "allowFrom": field("list"),
+        "language": field("enum", choices=BOT_LANGUAGES, default="", inheritable=True),
         "groupPolicy": field("enum", choices=DIRECT_GROUP_POLICIES, default="mention"),
         "mode": field("enum", choices={"polling", "webhook"}, default="polling"),
         "replyToMessage": field("bool", default=False),

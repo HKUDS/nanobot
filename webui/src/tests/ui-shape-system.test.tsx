@@ -1,3 +1,4 @@
+import { createRef } from "react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -8,6 +9,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ControlChevron } from "@/components/ui/control-chevron";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +23,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { DialogSearchRow } from "@/components/ui/search";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 describe("UI shape system", () => {
   it.each(["center", "bottom"] as const)("declares a scroll owner inside the %s modal boundary", (placement) => {
@@ -31,10 +40,34 @@ describe("UI shape system", () => {
     </DialogContent></Dialog>);
     const dialog = screen.getByRole("dialog");
     expect(dialog.parentElement).toHaveClass("items-start", placement === "bottom" ? "overflow-clip" : "overflow-y-auto");
-    if (placement === "bottom") expect(dialog).toHaveClass("overflow-y-auto");
+    if (placement === "bottom") {
+      expect(dialog).toHaveClass("overflow-y-auto", "max-h-[min(85dvh,100%,var(--app-viewport-height,100dvh))]");
+    }
     // The scroll owner stays inside Radix's overlay/scroll-lock boundary.
     expect(dialog.parentElement?.parentElement).toHaveAttribute("data-state", "open");
     expect(dialog).toHaveClass(placement === "bottom" ? "mt-auto" : "my-auto");
+  });
+
+  it("gives AlertDialogContent scroll ownership and visual-viewport height adaptation", () => {
+    render(
+      <AlertDialog open>
+        <AlertDialogContent>
+          <AlertDialogTitle>Confirm action</AlertDialogTitle>
+          <AlertDialogDescription>Long confirmation body.</AlertDialogDescription>
+        </AlertDialogContent>
+      </AlertDialog>,
+    );
+    const alertDialog = screen.getByRole("alertdialog", { name: "Confirm action" });
+    expect(alertDialog.parentElement).toHaveClass(
+      "items-start",
+      "overflow-y-auto",
+      "overscroll-contain",
+      "top-[var(--app-viewport-top,0px)]",
+      "h-[var(--app-viewport-height,100%)]",
+      "bottom-auto",
+    );
+    expect(alertDialog.parentElement?.parentElement).toHaveAttribute("data-state", "open");
+    expect(alertDialog).toHaveClass("my-auto");
   });
 
   it("uses pill-shaped inputs and the shared radius for other controls", () => {
@@ -90,9 +123,42 @@ describe("UI shape system", () => {
       </DropdownMenu>,
     );
 
-    expect(screen.getByRole("menu")).toHaveClass("rounded-floating");
+    expect(screen.getByRole("menu")).toHaveClass("rounded-floating", "z-[60]");
     expect(screen.getByRole("menuitem", { name: "Rename" })).toHaveClass(
       "rounded-control",
     );
+  });
+
+  it("keeps ControlChevron unclipped, outline buttons bordered, search placeholders muted, and tooltips topmost", () => {
+    const inputRef = createRef<HTMLInputElement>();
+    const { container } = render(
+      <TooltipProvider>
+        <Button variant="outline">Cancel</Button>
+        <ControlChevron />
+        <DialogSearchRow
+          inputRef={inputRef}
+          label="Search topics"
+          value=""
+          onChange={() => {}}
+          onClear={() => {}}
+          hasResults={false}
+        />
+        <Tooltip open>
+          <TooltipTrigger asChild>
+            <button type="button">Info</button>
+          </TooltipTrigger>
+          <TooltipContent>Topmost hint</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("border", "border-border");
+    const chevron = container.querySelector('svg[data-icon="chevron-down"]');
+    expect(chevron).toHaveAttribute("viewBox", "0 0 16 16");
+    const searchInput = screen.getByRole("textbox", { name: "Search topics" });
+    expect(searchInput).toHaveClass("placeholder:text-foreground/70", "dark:placeholder:text-foreground/85");
+    expect(searchInput).not.toHaveClass("placeholder:text-foreground");
+    expect(searchInput.parentElement).toHaveClass("focus-within:ring-2");
+    expect(screen.getByRole("tooltip").parentElement).toHaveClass("z-[100]");
   });
 });

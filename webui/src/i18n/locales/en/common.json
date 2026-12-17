@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "Couldn't reach nanobot",
-      "gatewayHint": "Make sure the gateway is running (`nanobot gateway`) and this browser can reach its WebUI address."
+      "gatewayHint": "Make sure the gateway is running (`nanobot gateway`) and this browser can reach its WebUI address.",
+      "signIn": "Sign in",
+      "sessionsLoadFailed": "Could not load topics.",
+      "sidebarStateLoadFailed": "Could not load workspace preferences.",
+      "sidebarStateSaveFailed": "Could not save workspace preferences."
     },
     "auth": {
       "title": "Connect to nanobot",
@@ -359,7 +363,8 @@
       "submit": "Connect",
       "required": "Enter password",
       "invalid": "Incorrect password",
-      "helpLoginLink": "Run this in your terminal for a sign-in link, then paste it into this tab:"
+      "helpLoginLink": "Run this in your terminal for a sign-in link, then paste it into this tab:",
+      "sessionExpired": "Your session expired. Sign in again to continue."
     },
     "account": {
       "logout": "Sign out"
@@ -377,7 +382,8 @@
       "restartingEngine": "Restarting engine"
     },
     "restart": {
-      "completed": "Restart completed in {{seconds}}s."
+      "completed": "Restart completed in {{seconds}}s.",
+      "failed": "Could not restart nanobot."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -399,7 +405,15 @@
       "noMatch": "No pending request matches this code.",
       "deny": "Deny",
       "snooze": "Handle later",
-      "pendingBadge": "Pending pairing ({{count}})"
+      "pendingBadge": "Pending pairing ({{count}})",
+      "expiresSoon": "soon",
+      "codeExpired": "Pairing code expired.",
+      "expiresSeconds": "{{count}}s",
+      "expiresMinutes": "{{count}} min",
+      "previousRequest": "Previous pairing request",
+      "nextRequest": "Next pairing request",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Confirm deny"
     }
   },
   "temporaryChat": {
@@ -410,7 +424,8 @@
     "sectionTitle": "Temporary chats",
     "closeAction": "Close temporary chat: {{title}}",
     "disconnectedToast": "Connection interrupted. Temporary chat kept read-only so you can copy content.",
-    "disconnectedPlaceholder": "Connection interrupted. Copy any content you need or close this temporary chat."
+    "disconnectedPlaceholder": "Connection interrupted. Copy any content you need or close this temporary chat.",
+    "closingToast": "Temporary chat will be closed"
   },
   "sidebar": {
     "newChat": "New topic",
@@ -423,14 +438,17 @@
       "ariaLabel": "Change language"
     },
     "apps": "Apps",
-    "automations": "Automations"
+    "automations": "Automations",
+    "searchFilterPlaceholder": "in:project is:archived is:live @handle",
+    "includeArchived": "Include archived"
   },
   "settings": {
     "timezoneNoMatches": "No matching timezones",
     "configure": "Configure",
     "exit": {
       "unsavedTitle": "Unsaved changes",
-      "unsavedDescription": "Save or discard your unsaved settings before leaving."
+      "unsavedDescription": "Save or discard your unsaved settings before leaving.",
+      "incompleteDescription": "Some settings are incomplete or invalid and could not be saved. Discard those changes to continue, or stay to fix them."
     },
     "network": {
       "useProxy": "Use proxy",
@@ -522,14 +540,6 @@
         "agents_defaults_dream_enabled": {
           "label": "Memory consolidation",
           "help": "Organize memory automatically; turning off keeps existing memories.\n\nAutomatically organize useful information from conversations. Turning this off keeps existing memories available."
-        },
-        "gateway_heartbeat_enabled": {
-          "label": "Heartbeat",
-          "help": "Check HEARTBEAT.md for tasks regularly.\n\nPeriodically check HEARTBEAT.md for tasks."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Check interval",
-          "help": "Seconds between heartbeat checks.\n\nSchedule the built-in heartbeat when the gateway starts."
         },
         "agents_defaults_max_tool_iterations": {
           "label": "Tool rounds",
@@ -673,10 +683,6 @@
           "title": "Memory",
           "help": "Turn automatic memory organization on or off."
         },
-        "heartbeat": {
-          "title": "Heartbeat schedule",
-          "help": "Set up periodic task checks."
-        },
         "execution": {
           "title": "Run limits",
           "help": "Set tool limits and request retries."
@@ -753,7 +759,9 @@
       "standard": "Standard",
       "persistent": "Persistent",
       "unavailable": "Update the gateway to edit these settings.",
-      "advancedOptions": "Advanced options"
+      "advancedOptions": "Advanced options",
+      "numberMinError": "Enter a whole number of at least {{min}}.",
+      "numberRangeError": "Enter a whole number from {{min}} to {{max}}."
     },
     "backToChat": "Back to chat",
     "sidebar": {
@@ -837,7 +845,6 @@
       "convertHelp": "Convert primary and fallback models to presets.",
       "converting": "Converting",
       "convertAction": "Convert to presets",
-      "dragToReorder": "Drag to reorder",
       "removeFromOrder": "Disable preset",
       "disabled": "Disabled",
       "removeBeforeDelete": "Cannot delete the primary model",
@@ -855,7 +862,17 @@
       "autoProviderCustomOnly": "Enter a model ID manually when using automatic provider selection.",
       "availableCount": "Models available: {{count}}",
       "catalogAuthError": "Authentication failed. Check your API key.",
-      "presetCreated": "Preset saved"
+      "presetCreated": "Preset saved",
+      "modelRequired": "Select or enter a model.",
+      "presetNameRequired": "Enter a preset name.",
+      "presetNameReserved": "“default” is a reserved preset name.",
+      "presetNameTooLong": "Preset name must be 48 characters or fewer.",
+      "presetNameUnsupported": "Preset name contains unsupported characters.",
+      "reorderPreset": "Reorder {{name}}. Use Up or Down arrow keys.",
+      "reorderedAnnouncement": "Moved {{name}} to position {{position}} of {{total}}.",
+      "savePresetBeforeParameters": "Save pending preset changes before editing request parameters.",
+      "temperatureError": "Enter a temperature between {{min}} and {{max}}.",
+      "temperatureHint": "Allowed range: {{min}} to {{max}}."
     },
     "notifications": {
       "scope": "This browser",
@@ -878,6 +895,15 @@
     "appearance": {
       "background": "Background",
       "backgroundChoose": "Choose image",
+      "style": "Style",
+      "paper": "Paper",
+      "sunset": "Sunset",
+      "customStyle": "Custom style",
+      "texture": "Texture",
+      "wallpaper": "Wallpaper",
+      "wallpaperHelp": "Fills the window. The image, blur and fade are shared across this instance.",
+      "customStyleHelp": "Fades into the margins during chats. Use one image for both modes or one per mode. Saved in this browser only.",
+      "invalidArtwork": "Choose a valid PNG, JPEG or WebP image.",
       "backgroundTooLarge": "Image must be 6 MiB or smaller.",
       "backgroundFade": "Background fade",
       "backgroundBlur": "Blur",
@@ -906,7 +932,10 @@
       "streamPhraseHelp": "Reveal each phrase together once complete. Code still streams smoothly by character.",
       "streamPreviewPrompt": "Write the opening of a short story about a lighthouse.",
       "streamPlay": "Play preview",
-      "streamPause": "Pause preview"
+      "streamPause": "Pause preview",
+      "backgroundSampleTitle": "Sample conversation text",
+      "backgroundSampleBody": "Check that messages stay easy to read over your background.",
+      "backgroundLowFadeWarning": "Low background fade may make text harder to read."
     },
     "readingTextSize": {
       "small": "Small reading text",
@@ -988,7 +1017,9 @@
       "readyCopied": "Copied",
       "readyPrompt": "Ask nanobot to use @{{name}} for this task.",
       "openChat": "Open chat",
-      "unavailable": "Unavailable"
+      "unavailable": "Unavailable",
+      "uninstallConfirmTitle": "Uninstall {{name}}?",
+      "uninstallConfirmDescription": "This will uninstall the {{name}} CLI app from nanobot."
     },
     "about": {
       "updateNotice": "Update available",
@@ -1106,7 +1137,12 @@
         "linear": "Find and manage issues, projects, and comments.",
         "github": "Manage repositories, issues, and PRs.",
         "supabase": "View and manage projects."
-      }
+      },
+      "removeConfirmTitle": "Remove {{name}}?",
+      "removeConfirmDescription": "This will disconnect {{name}} and remove its saved MCP configuration.",
+      "saveAndReconnect": "Save & reconnect",
+      "unsavedToolsTitle": "Unsaved tool changes",
+      "unsavedToolsDescription": "You have unsaved changes to enabled tools. Save them before continuing or discard them?"
     },
     "values": {
       "light": "Light",
@@ -1159,7 +1195,9 @@
       "open": "Open",
       "export": "Export",
       "opening": "Opening",
-      "exporting": "Exporting"
+      "exporting": "Exporting",
+      "copyPath": "Copy path",
+      "discardChanges": "Discard changes"
     },
     "byok": {
       "apiKey": "API key",
@@ -1183,7 +1221,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Add the required credential before saving.",
         "saveHint": "Changes apply to new web search requests."
-      }
+      },
+      "editApiKey": "Edit API key",
+      "keepExistingKey": "Keep existing"
     },
     "overview": {
       "model": "Current model",
@@ -1257,7 +1297,22 @@
       },
       "mostUsedBadge": "Most used",
       "showMoreModels": "Show {{count}} more models",
-      "showFewerModels": "Show fewer"
+      "showFewerModels": "Show fewer",
+      "detailsUnavailable": "Could not load detailed usage breakdown.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} tokens",
+      "total30dAria": "{{tokens}} tokens in the last 30 days",
+      "tokensCount": "{{tokens}} tokens",
+      "cachedTokensCount": "{{tokens}} cached tokens",
+      "peakDayTokensCount": "{{tokens}} peak day tokens",
+      "throughputValue": "{{value}} tok/s",
+      "ttftValue": "TTFT {{seconds}}s",
+      "throughputUnit": "tok/s",
+      "secondsUnit": "s",
+      "ttftShort": "TTFT",
+      "tokensUnit": "tokens",
+      "ttftSpoken": "{{seconds}}s to first token",
+      "cacheHitSpoken": "{{percent}} cache hit",
+      "modelDayLabel": "{{date}}: {{tokens}} tokens"
     },
     "providers": {
       "manageProviders": "Manage providers",
@@ -1400,7 +1455,8 @@
       "pluginSkillCount": "{{count}} included",
       "searchPluginSkills": "Search skills",
       "noMatchingPluginSkills": "No skills match this search",
-      "viewAllSkills": "View all"
+      "viewAllSkills": "View all",
+      "loadFailed": "Could not load tools."
     },
     "channels": {
       "loading": "Loading channels",
@@ -1452,7 +1508,8 @@
         "connection": "Connection",
         "access": "Access",
         "behavior": "Behavior",
-        "security": "Security"
+        "security": "Security",
+        "advanced": "Advanced"
       },
       "validation": {
         "connected": "Connected",
@@ -1469,7 +1526,77 @@
         "unsupported": "Connection testing is not supported for this channel yet.",
         "present": "Filled in",
         "required": "Required",
-        "manual": "Connection testing is not supported for this channel yet."
+        "manual": "Connection testing is not supported for this channel yet.",
+        "checkMailboxConsent": "Mailbox consent",
+        "consentEnabled": "Consent is enabled for this mailbox.",
+        "consentRequired": "Grant consent before nanobot reads this mailbox.",
+        "checkTrustedAuthservIds": "Trusted mail authentication service",
+        "trustedAuthservIdsOk": "Authentication-Results is restricted to configured authserv-id values.",
+        "trustedAuthservIdsMissing": "Set trustedAuthservIds when SPF or DKIM verification is enabled.",
+        "trustedAuthservIdsInvalid": "Use exact authserv-id values, not wildcards, URLs, or empty entries.",
+        "checkImapSettings": "IMAP settings",
+        "checkImapReachability": "IMAP reachability",
+        "checkImapAccount": "IMAP account",
+        "checkImapPort": "IMAP port",
+        "checkSmtpSettings": "SMTP settings",
+        "checkSmtpReachability": "SMTP reachability",
+        "checkSmtpAccount": "SMTP account",
+        "checkSmtpPort": "SMTP port",
+        "tcpAccepted": "The server accepted a TCP connection.",
+        "invalidPort": "Port must be between 1 and 65535.",
+        "imapAccountOk": "IMAP accepted the account credentials.",
+        "smtpAccountOk": "SMTP accepted the account credentials.",
+        "imapMailboxFailed": "IMAP connected, but the selected mailbox could not be opened.",
+        "imapAuthFailed": "IMAP rejected the username or password.",
+        "smtpAuthFailed": "SMTP rejected the username or password.",
+        "imapSecurityFailed": "IMAP security settings are not accepted by the server.",
+        "smtpSecurityFailed": "SMTP security settings are not accepted by the server.",
+        "imapRejected": "IMAP rejected the connection settings.",
+        "smtpRejected": "SMTP rejected the connection settings.",
+        "imapUnreachable": "Could not reach IMAP now. Try again later.",
+        "smtpUnreachable": "Could not reach SMTP now. Try again later.",
+        "imapVerifyFailed": "Could not verify IMAP now. Try again later.",
+        "smtpVerifyFailed": "Could not verify SMTP now. Try again later.",
+        "imapEnvMissing": "Set every environment variable referenced by the IMAP settings.",
+        "smtpEnvMissing": "Set every environment variable referenced by the SMTP settings.",
+        "checkNetworkProxy": "Network proxy",
+        "checkBotToken": "Bot token",
+        "checkTokenFormat": "Token format",
+        "checkBotIdentity": "Bot identity",
+        "checkServerInvite": "Server invite",
+        "checkSlackAppToken": "Socket Mode app token",
+        "checkWorkspaceIdentity": "Workspace identity",
+        "checkLoginCredentials": "Login credentials",
+        "checkApiToken": "API token",
+        "checkLocalLoginState": "Local login state",
+        "checkTerminalLogin": "Terminal login",
+        "checkRequiredSetup": "Required setup",
+        "checkPublicCallbacks": "Public callbacks",
+        "checkLinearOAuthApp": "Linear OAuth app",
+        "checkTokenEnv": "Token environment variable",
+        "telegramTokenFormatOk": "Looks like a BotFather token.",
+        "telegramTokenFormatInvalid": "Telegram tokens look like 123456:ABC...",
+        "telegramAccepted": "Telegram accepted the bot token.",
+        "telegramRejected": "Telegram rejected the token.",
+        "telegramUnreachable": "Could not reach Telegram now. Try again later.",
+        "telegramProxyUnreachable": "Could not reach Telegram through the network proxy.",
+        "telegramVerifyFailed": "Could not verify Telegram now. Try again later.",
+        "discordAccepted": "Discord accepted the bot token.",
+        "discordUnreachable": "Could not reach Discord now. Try again later.",
+        "slackAccepted": "Slack accepted the bot token.",
+        "slackRejected": "Slack rejected the bot token.",
+        "slackUnreachable": "Could not reach Slack now. Try again later.",
+        "localStateDetected": "Saved local login state was detected.",
+        "terminalLoginFlow": "This channel uses a terminal QR login flow.",
+        "whatsappFinishing": "Finishing the WhatsApp connection.",
+        "whatsappConnected": "WhatsApp is connected.",
+        "whatsappExpired": "This WhatsApp login has expired. Start again.",
+        "feishuConnected": "Feishu is connected.",
+        "feishuExpired": "This Feishu connection has expired. Start again.",
+        "feishuAuthFailed": "Authorization was cancelled or expired.",
+        "feishuCancelled": "Feishu connection cancelled.",
+        "linearConnected": "Linear is connected.",
+        "linearCancelled": "Linear authorization cancelled."
       },
       "search": "Search channels",
       "filterEnabled": "Enabled",
@@ -1482,7 +1609,20 @@
       "requiredPackages": "Packages to install",
       "installDependenciesHint": "Install required dependencies to configure and connect {{name}}.",
       "restartAfterInstall": "Channel dependencies installed. Restart nanobot to continue setup.",
-      "restartShort": "Restart"
+      "restartShort": "Restart",
+      "scanAgain": "Scan again",
+      "officialSetup": "Open official setup",
+      "qrLoadFailed": "Could not render QR code.",
+      "retry": "Retry",
+      "manualInstallHint": "Automatic installation is not available in this environment. Install the required packages manually, then restart nanobot.",
+      "manualInstallShort": "Automatic installation is not available in this environment. Open channel settings for required packages.",
+      "saveAndEnable": "Save & Enable",
+      "applySecretRemoval": "Confirm credential removal",
+      "confirmRemoveSecretTitle": "Remove saved credentials?",
+      "confirmRemoveSecretDescription": "This will permanently delete the saved secret values for: {{fields}}.",
+      "confirmRemoveSecretAction": "Remove credentials",
+      "disabledMatchesHidden": "{{count}} matching channel(s) are currently disabled.",
+      "showAllMatching": "Show all matching ({{count}})"
     },
     "nanobotFeatures": {
       "enabled": "Enabled",
@@ -1505,14 +1645,14 @@
         "conflict": "The task changed elsewhere. Your draft is kept. Reopen the task to review the latest settings.",
         "unavailable": "This chat is no longer available with the same workspace and access mode. Select another chat.",
         "schedulerBusy": "A task is running or queued. Wait for it to finish, then try again.",
-        "label": "Run in chat",
+        "label": "Linked chat",
         "new": "Change to",
         "current": "Current chat",
         "web": "Web chat",
         "change": "Change chat",
         "previous": "Now",
-        "hint": "Run here and send results here by default.",
-        "effect": "From the next run, use the new chat's messages and reply there.",
+        "hint": "The task runs without chat history and reports here.",
+        "effect": "Starting with the next run, reports go to the new chat. Include everything the task needs in its instructions.",
         "message": "Task instructions",
         "review": "Check any recipients in the instructions. Changing the chat does not change them. People in the new chat can see the task and its results.",
         "history": "Old messages stay put; the schedule stays unchanged.",
@@ -1659,7 +1799,8 @@
         "intervalRequired": "Enter a positive whole number for the interval.",
         "cronRequired": "Enter a Cron expression.",
         "timeRequired": "Choose a run time.",
-        "futureRequired": "Choose a time in the future."
+        "futureRequired": "Choose a time in the future.",
+        "cronInvalid": "Enter a valid 5-field Cron expression (for example, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1688,7 +1829,10 @@
       "openChatGPT": "Open ChatGPT",
       "pasteCallbackToContinue": "Paste the callback URL to continue.",
       "waitingForCallback": "Waiting for sign-in to finish",
-      "finishSignIn": "Finish sign-in"
+      "finishSignIn": "Finish sign-in",
+      "signOutConfirmTitle": "Sign out of {{provider}}?",
+      "signOutConfirmDescription": "Stored OAuth credentials for {{provider}} will be revoked. You will need to sign in again to use models from this provider.",
+      "signingOut": "Signing out"
     },
     "skills": {
       "views": "Skills views",
@@ -1771,6 +1915,9 @@
       "configureProvider": "Configure provider",
       "languageAuto": "Auto",
       "invalidLanguage": "Use 2 or 3 letters, e.g. en"
+    },
+    "validation": {
+      "numberRange": "Enter a number between {{min}} and {{max}}."
     }
   },
   "chat": {
@@ -1807,7 +1954,9 @@
       "project": "Project",
       "clearFilters": "Clear filters",
       "filteredEmpty": "No matching active topics",
-      "backToGroups": "Back to groups"
+      "backToGroups": "Back to groups",
+      "expandGroup": "Expand {{title}}",
+      "collapseGroup": "Collapse {{title}}"
     },
     "activity": {
       "waiting": "Waiting",
@@ -1857,7 +2006,10 @@
     "removeFromGroup": "Remove from group",
     "removeFromGroupNamed": "Remove from group: {{title}}",
     "group": "Group",
-    "groupNamed": "Group: {{title}}"
+    "groupNamed": "Group: {{title}}",
+    "select": "Select",
+    "deselect": "Deselect",
+    "batchCheckFailed": "Could not check linked automations."
   },
   "connection": {
     "idle": "Idle",
@@ -2035,7 +2187,8 @@
         "contextTitle": "Context",
         "cacheHitRate": "Cache hit rate",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Generation time"
+        "duration": "Generation time",
+        "resetZoom": "Reset zoom"
       },
       "queued": {
         "label": "Waiting to send",
@@ -2120,10 +2273,25 @@
       "pasteOutsideWorkspace": "Path is outside the current workspace; kept as plain text."
     },
     "scrollToBottom": "Scroll to bottom",
+    "returnToLive": "Return to live",
     "history": {
       "loading": "Loading earlier messages",
       "exhausted": "No earlier messages",
-      "retryLabel": "Loading failed. Retry"
+      "retryLabel": "Loading failed. Retry",
+      "loadingNewer": "Loading newer messages",
+      "jumping": "Jumping to message",
+      "loadFailed": "Could not load conversation history",
+      "errors": {
+        "changed": "History changed; select the message again",
+        "unavailable": "History is no longer available",
+        "cursorStalled": "History cursor did not advance",
+        "placeEvent": "Could not place earlier transcript event",
+        "missingCursor": "Earlier history did not include a page cursor",
+        "earlierCursorStalled": "Earlier history cursor did not advance",
+        "changedDuringLoad": "History changed during loading",
+        "bridgeMissing": "Could not bridge the missing history records",
+        "placeHistory": "Could not place earlier history"
+      }
     },
     "forkedFromHistory": "Forked from history",
     "promptNavigator": {
@@ -2132,7 +2300,8 @@
       "search": "Search messages",
       "noResults": "No matching messages",
       "jumpTo": "Jump to message: {{label}}",
-      "railAria": "My message navigation"
+      "railAria": "My message navigation",
+      "promptFallback": "Prompt {{index}}"
     }
   },
   "message": {
@@ -2434,8 +2603,6 @@
     "collapseUserMessage": "Show less",
     "fileEditDiffUnavailable": "Diff unavailable",
     "fileEditNoNetChanges": "No net changes",
-    "fileEditViewDiff": "View changes",
-    "fileEditViewLargeDiff": "Expand changes",
     "fileEditUnchangedLinesHidden": "{{count}} unchanged lines hidden",
     "fileEditShowMoreLines": "Show {{count}} more lines",
     "fileEditShowFewerLines": "Show fewer lines",
@@ -2548,7 +2715,8 @@
       "rows": "Rows",
       "grid": "Grid",
       "bsp": "BSP",
-      "main-stack": "Main and stack"
+      "main-stack": "Main and stack",
+      "columnsConstrained": "Needs wider window"
     }
   },
   "toast": {
@@ -2567,7 +2735,9 @@
     "automationCount": "{{count}} automations",
     "excludeSession": "Keep",
     "excludeSessionAria": "Exclude {{title}} from deletion",
-    "triggerCreated": "Trigger created: {{name}}"
+    "triggerCreated": "Trigger created: {{name}}",
+    "deleteFailedMany": "Could not delete {{count}} topics",
+    "confirmDeleteAutomationsMany": "Delete {{count}} topics and linked automations?"
   },
   "common": {
     "copyCommand": "Copy command",

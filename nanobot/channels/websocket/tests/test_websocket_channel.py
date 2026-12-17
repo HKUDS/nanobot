@@ -590,7 +590,7 @@ async def test_temporary_chat_lifecycle_and_disconnect_discard(history, bus, tmp
         "project_path": str(tmp_path.resolve()),
         "access_mode": "restricted",
     }
-    session = sessions.get_cached(inbound.session_key)
+    session = sessions.state.peek_header(inbound.session_key)
     assert session is not None
     assert session.policy.persist is False
     assert upload.exists()
@@ -611,7 +611,7 @@ async def test_temporary_chat_lifecycle_and_disconnect_discard(history, bus, tmp
     assert control.metadata[INBOUND_META_RUNTIME_CONTROL] == (
         RUNTIME_CONTROL_SESSION_DISCARD
     )
-    assert sessions.get_cached(inbound.session_key) is None
+    assert sessions.state.peek_header(inbound.session_key) is None
     assert chat_id not in channel._subs
     assert chat_id not in channel._conn_chats.get(connection, set())
     assert not upload.exists()
@@ -641,7 +641,7 @@ async def test_temporary_chat_lifecycle_and_disconnect_discard(history, bus, tmp
     disc_control = disc_bus.publish_inbound.await_args_list[-1].args[0]
     assert disc_control.session_key == disc_key
     assert disc_control.metadata[INBOUND_META_RUNTIME_CONTROL] == RUNTIME_CONTROL_SESSION_DISCARD
-    assert disc_sessions.get_cached(disc_key) is None
+    assert disc_sessions.state.peek_header(disc_key) is None
     assert disc_chat_id not in disc_channel._subs
 
 
@@ -671,7 +671,7 @@ async def test_temporary_chat_command_policy(history, tmp_path) -> None:
         })
 
         assert case_bus.publish_inbound.await_count == 0, content
-        assert sessions.get_cached(f"websocket:{chat_id}") is not None, content
+        assert sessions.state.peek_header(f"websocket:{chat_id}") is not None, content
         assert json.loads(connection.send.await_args.args[0])["detail"] == (
             "temporary_chat_command_rejected"
         ), content
@@ -699,7 +699,7 @@ async def test_temporary_chat_command_policy(history, tmp_path) -> None:
         assert inbound.content == content
         assert inbound.require_existing_session is True
         assert history.read(inbound.session_key) == []
-        session = sessions.get_cached(inbound.session_key)
+        session = sessions.state.peek_header(inbound.session_key)
         assert session is not None and not session.policy.persist
 
 
@@ -737,7 +737,7 @@ async def test_temporary_chat_isolation_and_access_guards(tmp_path) -> None:
     )
     assert json.loads(other.send.await_args.args[0])["detail"] == "temporary_chat_unavailable"
     assert case_bus.publish_inbound.await_count == 0
-    assert sessions.get_cached(f"websocket:{chat_id}") is not None
+    assert sessions.state.peek_header(f"websocket:{chat_id}") is not None
 
     # Cannot persist workspace scope.
     case_dir, _, sessions, channel = _make("scope")
@@ -753,7 +753,7 @@ async def test_temporary_chat_isolation_and_access_guards(tmp_path) -> None:
         },
     )
     assert json.loads(conn.send.await_args.args[0])["detail"] == "temporary_chat_workspace_rejected"
-    session = sessions.get_cached(f"websocket:{chat_id}")
+    session = sessions.state.peek_header(f"websocket:{chat_id}")
     assert session is not None
     assert WORKSPACE_SCOPE_METADATA_KEY not in session.metadata
     assert sessions.list_sessions() == []
@@ -775,7 +775,7 @@ async def test_temporary_chat_isolation_and_access_guards(tmp_path) -> None:
     inbound = case_bus.publish_inbound.await_args.args[0]
     assert inbound.require_existing_session is False
     assert inbound.session_key_override is None
-    session = sessions.get_cached("websocket:temporary-looking-but-persistent")
+    session = sessions.state.peek_header("websocket:temporary-looking-but-persistent")
     assert session is not None
     assert session.policy.persist is True
 
@@ -848,7 +848,7 @@ def test_http_path_query_and_inbound_payload_parsing() -> None:
 
 
 def test_websocket_config_validation_and_auth_helpers(bus: MagicMock, tmp_path) -> None:
-    from nanobot.channels.registry import load_channel_class
+    from nanobot.channels.registry import load_channel_plugin
 
     socket_path = tmp_path / "engine.sock"
     assert WebSocketConfig(unix_socket_path=str(socket_path)).unix_socket_path == str(socket_path)
@@ -892,7 +892,7 @@ def test_websocket_config_validation_and_auth_helpers(bus: MagicMock, tmp_path) 
     assert webui_connection in auth_channel._webui_connections
     assert client_connection not in auth_channel._webui_connections
 
-    assert load_channel_class("websocket").name == "websocket"
+    assert load_channel_plugin("websocket").load_channel_class().name == "websocket"
 
 
 @pytest.mark.asyncio
@@ -1062,26 +1062,6 @@ async def test_webui_message_transcript_persistence_stop_control_and_failure_iso
             ), command
             assert not any(frame["event"] == "user_message" for frame in _sent_ws_payloads(observer)), command
             assert history.read(f"websocket:{chat_id}") == [], command
-
-    # Transcript append failure does not block inbound publishing.
-    with monkeypatch.context() as mp:
-        def fail_append(_session_key: str, _obj: dict[str, Any]) -> None:
-            raise OSError("disk full")
-
-        mp.setattr("nanobot.webui.transcript.append_transcript_object", fail_append)
-        case_bus = MagicMock()
-        case_bus.publish_inbound = AsyncMock()
-        channel = _ch(case_bus)
-        conn = AsyncMock()
-        conn.remote_address = ("127.0.0.1", 50123)
-        await channel._dispatch_envelope(
-            conn,
-            "webui-client",
-            {"type": "message", "chat_id": "chat-fail", "content": "hello", "webui": True},
-        )
-        msg = case_bus.publish_inbound.await_args.args[0]
-        assert msg.chat_id == "chat-fail"
-        assert msg.content == "hello"
 
 
 @pytest.mark.parametrize(("webui", "wired", "payload", "status"), [
@@ -3298,30 +3278,6 @@ async def test_turn_end_and_idle_registry_cleanup_under_delivery_and_persistence
     assert wth.websocket_turn_id(cid_cancelled) is None
     assert cid_cancelled not in wth._WEBSOCKET_ACTIVE_TURNS
 
-    # Non-WebUI transcript failure does not block idle cleanup.
-    with monkeypatch.context() as mp:
-        bus_direct = MagicMock()
-        bus_direct.publish_outbound = AsyncMock()
-        ch_direct = WebSocketChannel({"enabled": True, "allowFrom": ["*"]}, bus_direct, gateway=_basic_handler(bus_direct))
-        cid_direct = "direct-non-webui-failure"
-        owner_direct = "owner-direct"
-        inbound_direct = InboundMessage(
-            channel="websocket", sender_id="runtime", chat_id=cid_direct, content="direct",
-            metadata={WEBSOCKET_TURN_OWNER_METADATA_KEY: owner_direct},
-        )
-        await wth.publish_turn_run_status(bus_direct, inbound_direct, "running", started_at=1234.5)
-        mp.setattr("nanobot.webui.transcript.append_transcript_object", MagicMock(side_effect=OSError("disk full")))
-        await ch_direct.send(OutboundMessage(
-            channel="websocket", chat_id=cid_direct, content="direct answer", metadata=dict(inbound_direct.metadata),
-        ))
-        assert wth.websocket_turn_transcript_persistence_failed(cid_direct, owner_direct) is False
-        await ch_direct.send(OutboundMessage(
-            channel="websocket", chat_id=cid_direct, content="",
-            metadata=dict(inbound_direct.metadata), event=GoalStatusEvent(status="idle"),
-        ))
-        assert wth.websocket_turn_wall_started_at(cid_direct) is None
-        assert cid_direct not in wth._WEBSOCKET_ACTIVE_TURNS
-
     # Idle clears matching owner when delivery fails.
     bus_fail = MagicMock()
     ch_fail = WebSocketChannel({"enabled": True, "allowFrom": ["*"]}, bus_fail, gateway=_basic_handler(bus_fail))
@@ -4037,28 +3993,27 @@ async def test_settings_api_returns_safe_subset_and_updates_whitelist(
             webui_client,
             "settings.model_configuration.create",
             {
-                "label": "Fast writing",
+                "name": "Fast writing",
                 "provider": "openai",
                 "model": "openai/gpt-4.1-mini",
             },
         )
         assert created_preset.status_code == 200
         created_body = created_preset.json()
-        assert created_body["created_model_preset"] == "fast-writing"
+        assert created_body["created_model_preset"] == "Fast writing"
         assert created_body["agent"]["model_preset"] == "deep"
         assert created_body["agent"]["model"] == "anthropic/claude-opus-4-5"
         assert created_body["model_call_order"] == ["deep"]
         created_presets = {
             preset["name"]: preset for preset in created_body["model_presets"]
         }
-        assert created_presets["fast-writing"]["label"] == "fast-writing"
-        assert created_presets["fast-writing"]["provider"] == "openai"
+        assert created_presets["Fast writing"]["provider"] == "openai"
 
         updated_preset = await _webui_mutate(
             webui_client,
             "settings.model_configuration.update",
             {
-                "name": "fast-writing",
+                "name": "Fast writing",
                 "new_name": "Codex",
                 "provider": "openai",
                 "model": "openai/gpt-5.5",
@@ -4071,7 +4026,7 @@ async def test_settings_api_returns_safe_subset_and_updates_whitelist(
         updated_presets = {
             preset["name"]: preset for preset in updated_preset_body["model_presets"]
         }
-        assert updated_presets["Codex"]["label"] == "Codex"
+        assert updated_presets["Codex"]["model"] == "openai/gpt-5.5"
 
         call_order_updated = await _webui_mutate(
             webui_client,
@@ -4465,7 +4420,6 @@ def test_settings_payload_normalization_defaults_sandbox_surface_and_provider_up
         assert body["runtime_surface"] == "native"
         assert body["runtime_capabilities"]["can_open_logs"] is True
         assert body["runtime_capabilities"]["can_restart_engine"] is True
-        assert body["restart_behavior_by_section"]["runtime"] == "engineRestart"
         assert body["requires_restart"] is True
         assert body["apply_state"] == {"status": "pending", "sections": ["runtime"]}
 
@@ -5402,8 +5356,7 @@ async def test_webui_thread_legacy_backfill_visibility_rules(
 
     from websockets.http11 import Request
 
-    from nanobot.cron.session_turns import CRON_HISTORY_META
-    from nanobot.session.automation_turns import AUTOMATION_HISTORY_META
+    from nanobot.session.automation_turns import AUTOMATION_HISTORY_META, CRON_HISTORY_META
     from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
@@ -5548,8 +5501,6 @@ async def test_model_requests_and_compaction_boundary_replay(
     _, old_page = await fetch(f"limit=2&before={cursor}")
     _, modern_page = await fetch(f"limit=2&before={cursor}&include_model_requests=1")
     assert old_page["events"] == [event for event in modern_page["events"] if event["event"] != "model_request"]
-    assert old_page["page"]["loaded_event_count"] == len(old_page["events"])
-    assert modern_page["page"]["loaded_event_count"] == len(modern_page["events"])
 
     # Durable compaction boundaries replay snapshot only when present and support ETag 304.
     for state in ("missing", "present", "new_request"):

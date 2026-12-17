@@ -43,10 +43,12 @@ export function QuoteHighlights({ root, quotes }: { root: HTMLElement; quotes: D
         const ink = selectionInk(range, "quote", next.length);
         if (ink) {
           removeNativeHighlight(range);
-          resize.observe(ink.block);
-          next.push(ink.overlay);
+          for (const { block, overlay } of ink) {
+            resize.observe(block);
+            next.push(overlay);
+          }
         } else if (CSS.highlights) {
-          // Cross-block selections and complex Markdown still need native highlighting.
+          // Complex Markdown still needs native highlighting.
           const highlight = CSS.highlights.get(HIGHLIGHT) ?? new Highlight();
           CSS.highlights.set(HIGHLIGHT, highlight.add(range));
         }

@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiPresentation } from "@/channel-plugins/registry";
+import { useEditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { DisclosureContent } from "@/components/ui/disclosure";
-import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
+import { BlurMorph } from "@/components/ui/motion-primitives";
+import { LocalToastViewport, PersistentToast, useToast } from "@/components/ui/toast";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { ChannelConfigField } from "@/channel-plugins/catalog";
 import {
@@ -41,12 +43,21 @@ export type ChannelInstancesPanelCustomization = {
   footer?: ReactNode;
 };
 
+type ChannelInstanceActionResult = { applyIssue?: string | null } | void;
+
 export type ChannelInstancesPanelViewProps = {
   feature: NanobotFeatureInfo;
   showBrandLogos: boolean;
   instances?: NanobotChannelInstanceInfo[];
-  onToggleInstance: (instance: NanobotChannelInstanceInfo, checked: boolean) => void | Promise<void>;
-  onSaveInstance: (instance: NanobotChannelInstanceInfo, values: Record<string, string>) => void | Promise<void>;
+  onToggleInstance: (
+    instance: NanobotChannelInstanceInfo,
+    checked: boolean,
+  ) => ChannelInstanceActionResult | Promise<ChannelInstanceActionResult>;
+  onSaveInstance: (
+    instance: NanobotChannelInstanceInfo,
+    values: Record<string, string>,
+  ) => ChannelInstanceActionResult | Promise<ChannelInstanceActionResult>;
+  onBeforeCloseChange?: (handler: (() => Promise<boolean>) | null) => void;
   customization?: ChannelInstancesPanelCustomization;
 };
 
@@ -56,12 +67,15 @@ export function ChannelInstancesPanelView({
   instances: providedInstances,
   onToggleInstance,
   onSaveInstance,
+  onBeforeCloseChange,
   customization = {},
 }: ChannelInstancesPanelViewProps) {
   const { t, i18n } = useTranslation();
+  const toast = useToast();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const displayName = localizedChannelDisplayName(feature, t);
   const instances = providedInstances ?? feature.instances ?? [];
+  const panelIdPrefix = useId();
   const [editor, setEditor] = useState<{ id: string; expanded: boolean } | null>(null);
   const [visiblePanelId, setVisiblePanelId] = useState<string | null>(null);
   const selectedId = editor?.id;
@@ -69,7 +83,7 @@ export function ChannelInstancesPanelView({
     if (editor?.expanded) setVisiblePanelId(editor.id);
   }, [editor]);
   const [pendingToggle, setPendingToggle] = useState<{ id: string; checked: boolean } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [fallbackToast, setFallbackToast] = useState<{ tone: "success" | "error"; message: string } | null>(null);
   const selected = selectedId ? instances.find((instance) => instance.id === selectedId) : undefined;
   const setup = useMemo(
     () => channelSetup(feature, i18n.resolvedLanguage ?? i18n.language),
@@ -82,8 +96,10 @@ export function ChannelInstancesPanelView({
   const [fieldValues, setFieldValues] = useState<Record<string, string>>(() =>
     defaultChannelFieldValues(instanceFields, selected?.config_values),
   );
+  const [touchedFields, setTouchedFields] = useState<Set<string>>(() => new Set());
   const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
   const [savingFields, setSavingFields] = useState(false);
+  const previousSelectedIdRef = useRef<string | undefined>(selected?.id);
   const selectedValuesKey = JSON.stringify(
     defaultChannelFieldValues(instanceFields, selected?.config_values),
   );
@@ -92,56 +108,136 @@ export function ChannelInstancesPanelView({
     [selected?.configured_fields],
   );
 
+  const reportToast = useCallback((tone: "success" | "error", message: string) => {
+    if (toast) {
+      toast({ tone, message, dedupeKey: `channel-instance:${feature.name}:${tone}` });
+    } else {
+      setFallbackToast({ tone, message });
+    }
+  }, [feature.name, toast]);
+
   useEffect(() => {
     if (selectedId && !instances.some((instance) => instance.id === selectedId)) {
       setEditor(null);
+      setTouchedFields(new Set());
     }
   }, [instances, selectedId]);
 
   useEffect(() => {
-    setFieldValues(defaultChannelFieldValues(instanceFields, selected?.config_values));
-    setVisibleSecrets({});
+    const saved = defaultChannelFieldValues(instanceFields, selected?.config_values);
+    if (previousSelectedIdRef.current !== selected?.id) {
+      previousSelectedIdRef.current = selected?.id;
+      setFieldValues(saved);
+      setTouchedFields(new Set());
+      setVisibleSecrets({});
+      return;
+    }
+    setFieldValues((current) => ({
+      ...saved,
+      ...Object.fromEntries(Object.entries(current).filter(([key]) => touchedFields.has(key))),
+    }));
   }, [selected?.id, selectedValuesKey]);
+
+  const dirty = Boolean(selected && touchedFields.size > 0);
 
   const toggleInstance = async (instance: NanobotChannelInstanceInfo, checked: boolean) => {
     if (pendingToggle || savingFields) return;
     setPendingToggle({ id: instance.id, checked });
-    setNotice(null);
+    setFallbackToast(null);
     try {
-      await onToggleInstance(instance, checked);
+      const result = await onToggleInstance(instance, checked);
+      if (result && result.applyIssue) {
+        reportToast("error", result.applyIssue);
+      }
     } catch (err) {
-      setNotice((err as Error).message);
+      reportToast("error", (err as Error).message);
     } finally {
       setPendingToggle(null);
     }
   };
 
-  const saveSelectedInstanceSettings = async () => {
-    if (!selected || pendingToggle || savingFields) return;
+  const saveSelectedInstanceSettings = useCallback(async (): Promise<boolean> => {
+    if (!selected || pendingToggle || savingFields) return false;
     setSavingFields(true);
-    setNotice(null);
+    setFallbackToast(null);
+    const submittedTouched = touchedFields;
     try {
-      await onSaveInstance(selected, channelValuesForSave(instanceFields, fieldValues));
-      setNotice(tx("settings.channels.savedSettings", "Settings saved."));
+      const result = await onSaveInstance(selected, channelValuesForSave(instanceFields, fieldValues));
+      setTouchedFields((current) => (current === submittedTouched ? new Set() : current));
+      if (result && result.applyIssue) {
+        reportToast("error", result.applyIssue);
+      } else {
+        reportToast("success", t("settings.channels.savedSettings", { defaultValue: "Settings saved." }));
+      }
+      return true;
     } catch (err) {
-      setNotice((err as Error).message);
+      reportToast("error", (err as Error).message);
+      return false;
     } finally {
       setSavingFields(false);
     }
+  }, [fieldValues, instanceFields, onSaveInstance, pendingToggle, reportToast, savingFields, selected, t, touchedFields]);
+
+  const edits = useEditCompletion(
+    { fieldValues, touchedFields: [...touchedFields] },
+    dirty,
+    saveSelectedInstanceSettings,
+    Boolean(selected && !pendingToggle),
+    `${feature.name}:${selected?.id ?? ""}`,
+  );
+  const editsCommitRef = useRef(edits.commit);
+  editsCommitRef.current = edits.commit;
+
+  useEffect(() => {
+    if (!onBeforeCloseChange) return;
+    onBeforeCloseChange(dirty ? () => editsCommitRef.current() : null);
+    return () => onBeforeCloseChange(null);
+  }, [dirty, onBeforeCloseChange]);
+
+  const handleToggleAdvanced = (instance: NanobotChannelInstanceInfo) => {
+    if (editor?.id === instance.id) {
+      setEditor({ id: instance.id, expanded: !editor.expanded });
+      return;
+    }
+    if (dirty) {
+      void edits.commit().then((saved) => {
+        if (saved) setEditor({ id: instance.id, expanded: true });
+      });
+      return;
+    }
+    setEditor({ id: instance.id, expanded: true });
   };
+
+  const showTopLevelRuntimeError = Boolean(
+    feature.runtime_error
+    && !instances.some((instance) => instance.runtime_error === feature.runtime_error),
+  );
 
   return (
     <aside className={CHANNEL_SETUP_PANEL_CLASS_NAME}>
+      {fallbackToast ? (
+        <LocalToastViewport surface="catalog">
+          <PersistentToast
+            tone={fallbackToast.tone}
+            message={fallbackToast.message}
+            secondaryAction={{
+              label: t("common.dismiss", { defaultValue: "Dismiss" }),
+              run: () => setFallbackToast(null),
+            }}
+          />
+        </LocalToastViewport>
+      ) : null}
       <div className="pe-20">
         <ChannelLogo feature={feature} showBrandLogos={showBrandLogos} />
         <h3 className="sr-only">{displayName}</h3>
       </div>
 
-      <ChannelRuntimeError message={feature.runtime_error} />
+      {showTopLevelRuntimeError ? <ChannelRuntimeError message={feature.runtime_error} /> : null}
 
       <div className="mt-5 space-y-3">
         {instances.map((instance) => {
           const expanded = selected?.id === instance.id && editor?.expanded === true;
+          const instancePanelId = `${panelIdPrefix}-${instance.id}`;
           const toggling = pendingToggle?.id === instance.id;
           const checked = toggling ? pendingToggle.checked : instance.enabled;
           const instanceSummary = customization.renderInstanceSummary
@@ -149,6 +245,7 @@ export function ChannelInstancesPanelView({
             : instance.id;
           const instanceAction = customization.renderInstanceAction?.(instance);
           const hasInstanceOverview = Boolean(instanceSummary || instanceAction);
+          const hasInstanceError = Boolean(instance.runtime_error);
           return (
             <article
               key={instance.id}
@@ -180,13 +277,9 @@ export function ChannelInstancesPanelView({
                     <button
                       type="button"
                       className="inline-flex min-h-8 items-center gap-1.5 rounded px-1 text-[12px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-offset-2"
-                      onClick={() =>
-                        setEditor((current) => ({
-                          id: instance.id,
-                          expanded: current?.id !== instance.id || !current.expanded,
-                        }))
-                      }
+                      onClick={() => handleToggleAdvanced(instance)}
                       aria-expanded={expanded}
+                      aria-controls={instancePanelId}
                     >
                       {tx("settings.channels.advanced", "Advanced")}
                       <ChevronDown
@@ -219,21 +312,34 @@ export function ChannelInstancesPanelView({
                 </div>
               </div>
 
-              {hasInstanceOverview || instanceFields.length > 0 ? (
+              {hasInstanceError || hasInstanceOverview || instanceFields.length > 0 ? (
                 <div className={cn(
                   "px-4",
-                  hasInstanceOverview ? "pb-4 pt-1" : (expanded || visiblePanelId === instance.id) ? "pb-4 pt-1" : "py-0",
+                  hasInstanceError || hasInstanceOverview
+                    ? "pb-4 pt-1"
+                    : (expanded || visiblePanelId === instance.id) ? "pb-4 pt-1" : "py-0",
                 )}>
-                  {hasInstanceOverview ? <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    {instanceSummary ? (
-                      <p className="min-w-0 flex-1 truncate font-mono text-[11.5px] leading-6 text-muted-foreground">
-                        {instanceSummary}
-                      </p>
-                    ) : <span className="flex-1" />}
-                    {instanceAction}
-                  </section> : null}
+                  {hasInstanceError ? (
+                    <ChannelRuntimeError
+                      message={instance.runtime_error}
+                      className={hasInstanceOverview || expanded ? "mb-3 mt-0" : "mt-0"}
+                    />
+                  ) : null}
+                  {hasInstanceOverview ? (
+                    instanceSummary ? (
+                      <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="min-w-0 flex-1 truncate font-mono text-[11.5px] leading-6 text-muted-foreground">
+                          {instanceSummary}
+                        </p>
+                        {instanceAction}
+                      </section>
+                    ) : (
+                      <section className="min-w-0">{instanceAction}</section>
+                    )
+                  ) : null}
                   {instanceFields.length > 0 ? (
                     <DisclosureContent
+                      id={instancePanelId}
                       open={expanded}
                       onExitComplete={() => {
                         setVisiblePanelId((current) => (current === instance.id ? null : current));
@@ -244,11 +350,16 @@ export function ChannelInstancesPanelView({
                         <div
                           hidden={!expanded && visiblePanelId !== instance.id}
                           className={cn(hasInstanceOverview && "mt-3 border-t border-border/50 pt-3")}
+                          onChangeCapture={edits.onChangeCapture}
+                          onFocusCapture={edits.onFocusCapture}
+                          onBlurCapture={edits.onBlurCapture}
                         >
                           <form
+                            noValidate
                             onSubmit={(event) => {
                               event.preventDefault();
-                              void saveSelectedInstanceSettings();
+                              if (dirty) void edits.commit();
+                              else void saveSelectedInstanceSettings();
                             }}
                           >
                             <CredentialForm
@@ -256,9 +367,10 @@ export function ChannelInstancesPanelView({
                               values={fieldValues}
                               configuredFields={selectedConfiguredFields}
                               visibleSecrets={visibleSecrets}
-                              onChange={(key, value) =>
-                                setFieldValues((current) => ({ ...current, [key]: value }))
-                              }
+                              onChange={(key, value) => {
+                                setFieldValues((current) => ({ ...current, [key]: value }));
+                                setTouchedFields((current) => new Set(current).add(key));
+                              }}
                               onToggleSecret={(key) =>
                                 setVisibleSecrets((current) => ({ ...current, [key]: !current[key] }))
                               }
@@ -291,14 +403,6 @@ export function ChannelInstancesPanelView({
       </div>
 
       {customization.footer}
-
-      <AnimatedPresencePanel open={Boolean(notice)}>
-        {notice ? (
-          <div className="mt-3 rounded-control border border-destructive/20 px-3 py-2 text-[12px] leading-5 text-destructive">
-            {notice}
-          </div>
-        ) : null}
-      </AnimatedPresencePanel>
     </aside>
   );
 }

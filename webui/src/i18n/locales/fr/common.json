@@ -119,18 +119,18 @@
       "hint": "Seul le nom affiché ici change."
     },
     "sameInstance": {
-      "forgetAction": "Forget",
-      "switchHint": "To use another authorization, disconnect the open connection first.",
-      "title": "This nanobot is already saved",
-      "saveAndOpen": "Save and open",
-      "pairHint": "Keep one server entry. This authorization will be saved too; existing connections are kept.",
-      "details": "Connection details",
-      "detailsHint": "These connections open the same nanobot. Choose one to use, or manage its authorization.",
-      "connection": "Connection {{count}}",
-      "manageConnection": "Manage connection {{count}}",
-      "forgetConnection": "Forget connection",
-      "forgetTitle": "Forget this connection?",
-      "forgetHint": "Only this saved connection will be removed. Other connections and data on the server will stay."
+      "forgetAction": "Oublier",
+      "switchHint": "Pour utiliser une autre autorisation, déconnectez d’abord la connexion ouverte.",
+      "title": "Ce nanobot est déjà enregistré",
+      "saveAndOpen": "Enregistrer et ouvrir",
+      "pairHint": "Une seule entrée de serveur est conservée. Cette autorisation sera également enregistrée ; les connexions existantes sont préservées.",
+      "details": "Détails de la connexion",
+      "detailsHint": "Ces connexions ouvrent le même nanobot. Choisissez celle à utiliser ou gérez son autorisation.",
+      "connection": "Connexion {{count}}",
+      "manageConnection": "Gérer la connexion {{count}}",
+      "forgetConnection": "Oublier la connexion",
+      "forgetTitle": "Oublier cette connexion ?",
+      "forgetHint": "Seule cette connexion enregistrée sera supprimée. Les autres connexions et les données du serveur restent intactes."
     },
     "activeForgetWarning": "Tous les onglets utilisant cette connexion seront déconnectés. Le travail non enregistré peut être perdu.",
     "saved": "Enregistré",
@@ -201,60 +201,60 @@
     "noMatchingHosts": "Aucun hôte correspondant",
     "commandHint": "Saisissez utilisateur@serveur ou choisissez un hôte SSH. Nous utiliserons vos réglages existants, puis chercherons nanobot.",
     "commandImported": "Options SSH renseignées. Vous pouvez les vérifier dans les options de connexion.",
-    "hostPlaceholder": "Host alias or user@server",
-    "addressHint": "Your existing SSH username, key and port are used automatically.",
-    "connectionOptions": "Connection options",
+    "hostPlaceholder": "Alias d’hôte ou utilisateur@serveur",
+    "addressHint": "Votre nom d’utilisateur, clé et port SSH existants sont utilisés automatiquement.",
+    "connectionOptions": "Options de connexion",
     "editDescription": "Enregistrez la connexion, puis connectez-vous quand vous le souhaitez.",
-    "save": "Save changes",
-    "saving": "Saving",
-    "connect": "Connect",
-    "localShort": "Local",
-    "disconnectTitle": "Disconnect from {{name}}?",
+    "save": "Enregistrer les modifications",
+    "saving": "Enregistrement",
+    "connect": "Connecter",
+    "localShort": "Appareil local",
+    "disconnectTitle": "Déconnecter de {{name}} ?",
     "disconnectDescription": "Fermez la connexion partagée ; nanobot continue de fonctionner.\n\nThis closes the server view and shared SSH connection. Unsaved work may be lost, and other tabs using this connection will disconnect. nanobot keeps running on the server.",
-    "switchHost": "Switch host",
+    "switchHost": "Changer d’hôte",
     "manageConnections": "Gérer les connexions",
-    "preparing": "Connecting to {{name}}",
-    "cancelSwitch": "Cancel switch",
-    "sshHosts": "From your SSH config",
-    "refreshHosts": "Refresh SSH hosts",
-    "useHost": "Use {{host}}",
-    "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
-    "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
-    "portPlaceholder": "From SSH config",
-    "loading": "Loading connections",
-    "retry": "Retry",
-    "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
-    "back": "Back",
-    "disconnect": "Disconnect",
+    "preparing": "Connexion à {{name}}",
+    "cancelSwitch": "Annuler le changement",
+    "sshHosts": "Depuis votre configuration SSH",
+    "refreshHosts": "Actualiser les hôtes SSH",
+    "useHost": "Utiliser {{host}}",
+    "partialHosts": "Certaines entrées n’ont pas pu être listées. Vous pouvez toujours saisir un alias ou une adresse manuellement.",
+    "discoveryError": "Impossible de lire les hôtes SSH. Réessayez ou saisissez une adresse manuellement.",
+    "portPlaceholder": "Depuis la config SSH",
+    "loading": "Chargement des connexions",
+    "retry": "Réessayer",
+    "unavailable": "Ouvrez cette page depuis un nanobot local pour vous connecter à des serveurs via SSH.",
+    "back": "Retour",
+    "disconnect": "Déconnecter",
     "verifyTitle": "Vérifier le serveur",
     "verifyDescription": "Vérifiez l’empreinte SSH avant la première connexion.\n\nBefore connecting for the first time, compare this SSH fingerprint with your server console or administrator.",
-    "verifyHint": "Continue only if it matches. Only this server's public key is saved; your system SSH config is unchanged.",
-    "verifyConnect": "Connect to verified host",
-    "title": "Remote connections",
-    "local": "Local nanobot",
-    "current": "Currently using",
+    "verifyHint": "Continuez uniquement si l’empreinte correspond. Seule la clé publique de ce serveur est enregistrée ; votre configuration SSH système reste inchangée.",
+    "verifyConnect": "Connecter à l’hôte vérifié",
+    "title": "Connexions distantes",
+    "local": "nanobot local",
+    "current": "Actuellement utilisé",
     "returnLocal": "Retour au local",
     "add": "Se connecter à nanobot distant",
     "addTitle": "Ajouter une connexion",
     "addDescription": "Connectez-vous à un nanobot existant ; discussions et réglages restent sur le serveur.",
-    "host": "SSH address",
-    "name": "Name (optional)",
-    "namePlaceholder": "Team server",
-    "sshPort": "SSH port",
+    "host": "Adresse SSH",
+    "name": "Nom (facultatif)",
+    "namePlaceholder": "Serveur d’équipe",
+    "sshPort": "Port SSH",
     "ssh_config": "Configuration SSH",
     "identity_file": "Chemin de la clé privée",
     "config_path": "Chemin de configuration",
     "runtime_user": "Compte de service",
-    "connecting": "Connecting",
-    "opening": "Opening your server",
-    "frameTitle": "nanobot on {{name}}",
-    "offline": "Server connection lost",
-    "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
-    "reconnect": "Reconnect",
-    "manage": "Manage {{name}}",
-    "edit": "Edit connection",
+    "connecting": "Connexion",
+    "opening": "Ouverture du serveur",
+    "frameTitle": "nanobot sur {{name}}",
+    "offline": "Connexion au serveur perdue",
+    "noFallback": "Vous utilisez toujours le nanobot distant. Rien n’est envoyé au nanobot local.",
+    "reconnect": "Reconnecter",
+    "manage": "Gérer {{name}}",
+    "edit": "Modifier la connexion",
     "forget": "Supprimer la connexion",
-    "forgetTitle": "Forget {{name}}?",
+    "forgetTitle": "Supprimer {{name}} ?",
     "forgetDescription": "Supprimez la connexion enregistrée ; données et clés du serveur sont conservées.\n\nOnly this saved connection will be removed. nanobot, its keys and conversations on the server will stay untouched.",
     "errors": {
       "webui_compatibility_unknown": "Ce serveur n’a pas fourni de contrat WebUI pris en charge. Mettez à jour nanobot sur ce serveur, puis reconnectez-vous.",
@@ -266,14 +266,14 @@
       "disconnected": "Cette connexion partagée a été fermée. Reconnectez-vous quand vous le souhaitez.",
       "instance_changed": "La connexion à ce serveur a changé. La reconnexion rechargera la vue ; les brouillons non envoyés risquent d’être perdus.",
       "pair_authorization_rejected": "Le serveur n’accepte plus la clé de cet appareil. L’autorisation a peut-être été révoquée ou a expiré. Relancez l’association depuis la console du serveur.",
-      "pair_route_mismatch": "Choose an SSH connection that resolves to this same server.",
-      "pair_route_unsupported": "This saved route uses a jump host. Use the existing SSH connection instead.",
-      "pair_invalid": "This code is invalid or belongs to another request. Copy it again from your server terminal.",
-      "pair_expired": "This pairing request expired. Generate a new command.",
-      "pair_authorization_expired": "This device authorization expired. Pair the server again.",
-      "pair_used": "This request was already used. Generate a new one.",
-      "pair_limit": "Close unused pairing windows and try again.",
-      "pair_managed": "Pair again to change the server or credentials.",
+      "pair_route_mismatch": "Choisissez une connexion SSH qui pointe vers ce même serveur.",
+      "pair_route_unsupported": "Cette route enregistrée utilise un hôte rebond. Utilisez la connexion SSH existante à la place.",
+      "pair_invalid": "Ce code n’est pas valide ou appartient à une autre demande. Copiez-le à nouveau depuis le terminal du serveur.",
+      "pair_expired": "Cette demande d’association a expiré. Générez une nouvelle commande.",
+      "pair_authorization_expired": "L’autorisation de cet appareil a expiré. Associez à nouveau le serveur.",
+      "pair_used": "Cette demande a déjà été utilisée. Générez-en une nouvelle.",
+      "pair_limit": "Fermez les fenêtres d’association inutilisées et réessayez.",
+      "pair_managed": "Associez à nouveau le serveur pour modifier l’hôte ou les identifiants.",
       "ssh_connection_closed": "La connexion SSH a été interrompue. Cela ne confirme pas un problème de clé. Vérifiez le VPN ou le proxy, ou utilisez les paramètres SSH fonctionnant dans votre terminal.",
       "ssh_refused": "Le serveur a refusé SSH. Vérifiez le port et le service SSH.",
       "ssh_host_not_found": "Impossible de résoudre ce nom. Vérifiez l’adresse ou choisissez un hôte dans votre configuration SSH.",
@@ -286,39 +286,39 @@
       "probe_failed": "SSH est connecté, mais la vérification de nanobot a échoué. Vérifiez que ce compte peut exécuter des commandes Python non interactives.",
       "location_required": "Sélectionnez un emplacement pour nanobot ou saisissez le chemin de sa configuration.",
       "invalid_ssh_command": "Utilisez un alias, utilisateur@serveur ou ssh avec -p, -i, -F et -l. Mettez entre guillemets les chemins contenant des espaces. Placez les autres options dans la configuration SSH ; les commandes distantes ne sont pas prises en charge.",
-      "view_limit": "Three server views are already kept open. Disconnect one in Manage connections before opening another.",
-      "view_load_failed": "The server view is taking too long to load. Retry; your current view is unchanged.",
-      "same_instance": "This is the nanobot you are already using. No remote connection is needed.",
-      "ssh_config_unreadable": "This SSH config could not be read. Check its path, permissions and format.",
-      "local_port_in_use": "This connection's local port is in use. Close the conflicting application, or forget and add this server again.",
-      "host_key_scan_failed": "Couldn't retrieve this server's fingerprint. For jump hosts, verify it through your existing SSH configuration.",
-      "unknown": "Couldn't connect. Check the server and try again.",
-      "directory_unavailable": "Couldn't read your saved servers. Please try again.",
-      "ssh_unavailable": "Install the OpenSSH client on this machine to connect.",
-      "ssh_auth_failed": "SSH couldn't sign in. Check the username and key, and unlock your key in the system SSH agent if needed.",
-      "ssh_unreachable": "Can't reach SSH on this server. Check the address, port and network.",
-      "host_key_unknown": "This server hasn't been verified by SSH on this machine yet. Verify its host fingerprint with your administrator before connecting.",
-      "host_key_changed": "The server's SSH identity has changed. Connection blocked. Confirm this change with your administrator; don't bypass the warning.",
-      "local_file_not_found": "The SSH config or private key file couldn't be found on this machine.",
+      "view_limit": "Trois vues serveur sont déjà ouvertes. Déconnectez-en une dans Gérer les connexions avant d’en ouvrir une autre.",
+      "view_load_failed": "La vue serveur met trop de temps à charger. Réessayez ; votre vue actuelle reste inchangée.",
+      "same_instance": "C’est déjà le nanobot que vous utilisez. Aucune connexion distante n’est nécessaire.",
+      "ssh_config_unreadable": "Impossible de lire cette configuration SSH. Vérifiez le chemin, les permissions et le format.",
+      "local_port_in_use": "Le port local de cette connexion est déjà utilisé. Fermez l’application en conflit, ou oubliez puis ajoutez à nouveau ce serveur.",
+      "host_key_scan_failed": "Impossible de récupérer l’empreinte de ce serveur. Pour un hôte rebond, vérifiez-la via votre configuration SSH existante.",
+      "unknown": "Connexion impossible. Vérifiez le serveur et réessayez.",
+      "directory_unavailable": "Impossible de lire vos serveurs enregistrés. Veuillez réessayer.",
+      "ssh_unavailable": "Installez le client OpenSSH sur cette machine pour vous connecter.",
+      "ssh_auth_failed": "Échec de connexion SSH. Vérifiez le nom d’utilisateur et la clé, puis déverrouillez votre clé dans l’agent SSH du système si besoin.",
+      "ssh_unreachable": "Impossible de joindre SSH sur ce serveur. Vérifiez l’adresse, le port et le réseau.",
+      "host_key_unknown": "Ce serveur n’a pas encore été vérifié par SSH sur cette machine. Vérifiez son empreinte auprès de votre administrateur avant de vous connecter.",
+      "host_key_changed": "L’identité SSH du serveur a changé. Connexion bloquée. Confirmez ce changement avec votre administrateur et ne contournez pas cet avertissement.",
+      "local_file_not_found": "Le fichier de configuration SSH ou de clé privée est introuvable sur cette machine.",
       "file_picker_unavailable": "Impossible d’ouvrir le sélecteur. Vous pouvez saisir le chemin d’un fichier local.",
-      "runtime_user_denied": "SSH signed in, but cannot read as that service account without a password. Check the account with your server administrator.",
-      "python_unavailable": "SSH signed in, but couldn't start Python 3. Make python3 or python available to the SSH login on the server.",
-      "config_not_found": "nanobot's config wasn't found. Set its server-side path in Connection options.",
-      "config_permission": "This SSH user can't read nanobot's config. Set the nanobot service account in Connection options.",
-      "config_invalid": "Couldn't read the server's nanobot configuration. Check that the selected file is valid UTF-8 JSON.",
-      "webui_disabled": "The server's WebUI is disabled. Enable it on the server first.",
-      "webui_auth_required": "The server needs a WebUI login secret in its config. No model key is needed here.",
-      "remote_auth_failed": "The server rejected its saved WebUI credential. Check its running configuration.",
-      "incompatible_gateway": "This endpoint isn't a compatible nanobot gateway. Update the server or check its configuration.",
-      "remote_unreachable": "SSH connected, but the nanobot WebUI isn't responding. Check that it's running.",
-      "profile_store_invalid": "Saved connections couldn't be read. They haven't been overwritten.",
-      "invalid_profile": "Check the address, port and Connection options fields.",
-      "profile_not_found": "This saved server no longer exists. Refresh the list.",
-      "profile_limit": "You can save up to 20 connections. Remove an unused authorization in Connection details, or forget an unused server.",
-      "connection_limit": "Disconnect an existing server before opening another connection.",
-      "disconnect_before_edit": "Disconnect this server before editing it.",
-      "local_io_error": "Couldn't save or open the connection. Check local file permissions.",
-      "invalid_remote_url": "The connection returned an unexpected address. It was blocked."
+      "runtime_user_denied": "SSH s’est connecté, mais ne peut pas lire en tant que ce compte de service sans mot de passe. Vérifiez le compte auprès de l’administrateur.",
+      "python_unavailable": "SSH s’est connecté, mais n’a pas pu démarrer Python 3. Assurez-vous que python3 ou python est accessible pour la session SSH sur le serveur.",
+      "config_not_found": "Configuration nanobot introuvable. Indiquez son chemin sur le serveur dans Options de connexion.",
+      "config_permission": "Cet utilisateur SSH ne peut pas lire la configuration nanobot. Indiquez le compte de service nanobot dans Options de connexion.",
+      "config_invalid": "Impossible de lire la configuration nanobot du serveur. Vérifiez que le fichier sélectionné est un JSON UTF-8 valide.",
+      "webui_disabled": "La WebUI du serveur est désactivée. Activez-la d’abord sur le serveur.",
+      "webui_auth_required": "Le serveur nécessite un secret de connexion WebUI dans sa configuration. Aucune clé de modèle n’est requise ici.",
+      "remote_auth_failed": "Le serveur a refusé son identifiant WebUI enregistré. Vérifiez sa configuration active.",
+      "incompatible_gateway": "Ce point de terminaison n’est pas une passerelle nanobot compatible. Mettez à jour le serveur ou vérifiez sa configuration.",
+      "remote_unreachable": "SSH est connecté, mais l’interface WebUI de nanobot ne répond pas. Vérifiez qu’elle est lancée.",
+      "profile_store_invalid": "Impossible de lire les connexions enregistrées. Elles n’ont pas été écrasées.",
+      "invalid_profile": "Vérifiez l’adresse, le port et les champs d’Options de connexion.",
+      "profile_not_found": "Ce serveur enregistré n’existe plus. Actualisez la liste.",
+      "profile_limit": "Vous pouvez enregistrer jusqu’à 20 connexions. Supprimez une autorisation inutilisée dans Détails de la connexion, ou oubliez un serveur inutilisé.",
+      "connection_limit": "Déconnectez un serveur existant avant d’ouvrir une autre connexion.",
+      "disconnect_before_edit": "Déconnectez ce serveur avant de le modifier.",
+      "local_io_error": "Impossible d’enregistrer ou d’ouvrir la connexion. Vérifiez les permissions locales.",
+      "invalid_remote_url": "La connexion a renvoyé une adresse inattendue. Elle a été bloquée."
     }
   },
   "previewTabs": {
@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "Impossible de joindre nanobot",
-      "gatewayHint": "Assurez-vous que la gateway est en cours d’exécution (`nanobot gateway`) et que ce navigateur peut atteindre son adresse WebUI."
+      "gatewayHint": "Assurez-vous que la gateway est en cours d’exécution (`nanobot gateway`) et que ce navigateur peut atteindre son adresse WebUI.",
+      "signIn": "Se connecter",
+      "sessionsLoadFailed": "Impossible de charger les sujets.",
+      "sidebarStateLoadFailed": "Impossible de charger les préférences de l’espace de travail.",
+      "sidebarStateSaveFailed": "Impossible d’enregistrer les préférences de l’espace de travail."
     },
     "auth": {
       "title": "Se connecter à nanobot",
@@ -359,7 +363,8 @@
       "submit": "Se connecter",
       "required": "Saisissez le mot de passe",
       "invalid": "Mot de passe incorrect",
-      "helpLoginLink": "Exécutez ceci dans votre terminal pour obtenir un lien de connexion, puis collez-le dans cet onglet :"
+      "helpLoginLink": "Exécutez ceci dans votre terminal pour obtenir un lien de connexion, puis collez-le dans cet onglet :",
+      "sessionExpired": "Votre session a expiré. Connectez-vous à nouveau pour continuer."
     },
     "account": {
       "logout": "Se déconnecter"
@@ -377,7 +382,8 @@
       "restartingEngine": "Redémarrage du moteur"
     },
     "restart": {
-      "completed": "Redémarrage terminé en {{seconds}} s."
+      "completed": "Redémarrage terminé en {{seconds}} s.",
+      "failed": "Impossible de redémarrer nanobot."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -399,7 +405,15 @@
       "noMatch": "Aucune demande en attente ne correspond à ce code.",
       "deny": "Refuser",
       "snooze": "Traiter plus tard",
-      "pendingBadge": "Appairage en attente ({{count}})"
+      "pendingBadge": "Appairage en attente ({{count}})",
+      "expiresSoon": "bientôt",
+      "codeExpired": "Le code d’appairage a expiré.",
+      "expiresSeconds": "dans {{count}} s",
+      "expiresMinutes": "dans {{count}} min",
+      "previousRequest": "Demande d’appairage précédente",
+      "nextRequest": "Demande d’appairage suivante",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Confirmer le refus"
     }
   },
   "temporaryChat": {
@@ -410,7 +424,8 @@
     "sectionTitle": "Discussions temporaires",
     "closeAction": "Fermer la discussion temporaire : {{title}}",
     "disconnectedToast": "Connexion interrompue. La discussion temporaire reste en lecture seule afin que vous puissiez copier son contenu.",
-    "disconnectedPlaceholder": "Connexion interrompue. Copiez le contenu souhaité ou fermez cette discussion temporaire."
+    "disconnectedPlaceholder": "Connexion interrompue. Copiez le contenu souhaité ou fermez cette discussion temporaire.",
+    "closingToast": "La discussion temporaire va être fermée"
   },
   "sidebar": {
     "newChat": "Nouveau sujet",
@@ -423,14 +438,17 @@
       "ariaLabel": "Changer de langue"
     },
     "apps": "Applications",
-    "automations": "Automatisations"
+    "automations": "Automatisations",
+    "searchFilterPlaceholder": "in:projet is:archivé is:actif @identifiant",
+    "includeArchived": "Inclure les archives"
   },
   "settings": {
     "timezoneNoMatches": "Aucun fuseau horaire correspondant",
     "configure": "Configurer",
     "exit": {
       "unsavedTitle": "Modifications non enregistrées",
-      "unsavedDescription": "Enregistrez ou ignorez vos modifications avant de quitter les réglages."
+      "unsavedDescription": "Enregistrez ou ignorez vos modifications avant de quitter les réglages.",
+      "incompleteDescription": "Certains réglages sont incomplets ou invalides et n’ont pas pu être enregistrés. Ignorez ces modifications pour continuer ou restez pour les corriger."
     },
     "network": {
       "useProxy": "Utiliser le proxy",
@@ -522,14 +540,6 @@
         "agents_defaults_dream_enabled": {
           "label": "Consolidation de la mémoire",
           "help": "Organisez la mémoire automatiquement ; la désactivation conserve les souvenirs existants.\n\nOrganise les informations utiles des conversations. La mémoire existante reste disponible après désactivation."
-        },
-        "gateway_heartbeat_enabled": {
-          "label": "Vérification périodique",
-          "help": "Vérifiez régulièrement les tâches dans HEARTBEAT.md.\n\nRecherche régulièrement des tâches dans HEARTBEAT.md."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Intervalle de vérification",
-          "help": "Secondes entre les vérifications du heartbeat.\n\nLa passerelle programme les vérifications à son démarrage."
         },
         "agents_defaults_max_tool_iterations": {
           "label": "Cycles d’outils",
@@ -673,10 +683,6 @@
           "title": "Mémoire",
           "help": "Activez ou désactivez l’organisation automatique de la mémoire."
         },
-        "heartbeat": {
-          "title": "Vérifications périodiques",
-          "help": "Configurez la vérification régulière des tâches."
-        },
         "execution": {
           "title": "Limites d’exécution",
           "help": "Réglez les limites d’outils et les nouvelles tentatives."
@@ -753,7 +759,9 @@
       "standard": "Standard",
       "persistent": "Continu",
       "unavailable": "Mettez à jour la passerelle pour modifier ces paramètres.",
-      "advancedOptions": "Options avancées"
+      "advancedOptions": "Options avancées",
+      "numberMinError": "Saisissez un nombre entier supérieur ou égal à {{min}}.",
+      "numberRangeError": "Saisissez un nombre entier compris entre {{min}} et {{max}}."
     },
     "backToChat": "Retour au chat",
     "sidebar": {
@@ -818,6 +826,15 @@
     "appearance": {
       "background": "Image de fond",
       "backgroundChoose": "Choisir une image",
+      "style": "Style",
+      "paper": "Papier",
+      "sunset": "Crépuscule",
+      "customStyle": "Style personnalisé",
+      "texture": "Motif",
+      "wallpaper": "Fond d’écran",
+      "wallpaperHelp": "Couvre la fenêtre. L’image, le flou et l’atténuation sont partagés sur cette instance.",
+      "customStyleHelp": "Utilisez la même image pour les deux modes ou une par mode. Les images restent dans ce navigateur.",
+      "invalidArtwork": "Choisissez une image PNG, JPEG ou WebP valide.",
       "backgroundTooLarge": "L’image ne doit pas dépasser 6 Mio.",
       "backgroundFade": "Atténuer le fond",
       "backgroundBlur": "Flou",
@@ -846,7 +863,10 @@
       "streamPhraseHelp": "Affiche chaque segment complet en une fois. Le code continue d'apparaître caractère par caractère.",
       "streamPreviewPrompt": "Écris le début d'une courte histoire sur un phare.",
       "streamPlay": "Lire l'aperçu",
-      "streamPause": "Mettre en pause l'aperçu"
+      "streamPause": "Mettre en pause l'aperçu",
+      "backgroundSampleTitle": "Exemple de texte de conversation",
+      "backgroundSampleBody": "Vérifiez que les messages restent faciles à lire sur votre arrière-plan.",
+      "backgroundLowFadeWarning": "Une faible atténuation du fond peut rendre le texte plus difficile à lire."
     },
     "readingTextSize": {
       "small": "Texte de lecture : petit",
@@ -965,7 +985,9 @@
       "open": "Ouvrir",
       "export": "Exporter",
       "opening": "Ouverture",
-      "exporting": "Exportation"
+      "exporting": "Exportation",
+      "copyPath": "Copier le chemin",
+      "discardChanges": "Ignorer les modifications"
     },
     "byok": {
       "apiKey": "Clé API",
@@ -989,7 +1011,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Ajoutez l'identifiant requis avant d'enregistrer.",
         "saveHint": "Les changements s’appliquent aux nouvelles requêtes de recherche web."
-      }
+      },
+      "editApiKey": "Modifier la clé API",
+      "keepExistingKey": "Conserver l'existant"
     },
     "overview": {
       "model": "Modèle actuel",
@@ -1063,7 +1087,22 @@
       },
       "mostUsedBadge": "Le plus utilisé",
       "showMoreModels": "Afficher {{count}} autres modèles",
-      "showFewerModels": "Afficher moins"
+      "showFewerModels": "Afficher moins",
+      "detailsUnavailable": "Impossible de charger le détail de l’utilisation.",
+      "weeklyBarLabel": "{{start}} – {{end}} : {{tokens}} tokens",
+      "total30dAria": "{{tokens}} tokens au cours des 30 derniers jours",
+      "tokensCount": "{{tokens}} tokens",
+      "cachedTokensCount": "{{tokens}} tokens en cache",
+      "peakDayTokensCount": "{{tokens}} tokens lors du pic journalier",
+      "throughputValue": "{{value}} tok/s",
+      "ttftValue": "TTFT {{seconds}} s",
+      "throughputUnit": "tok/s",
+      "secondsUnit": "s",
+      "ttftShort": "TTFT",
+      "tokensUnit": "tokens",
+      "ttftSpoken": "{{seconds}} s avant premier token",
+      "cacheHitSpoken": "{{percent}} de réussite du cache",
+      "modelDayLabel": "{{date}} : {{tokens}} tokens"
     },
     "providers": {
       "manageProviders": "Gérer les fournisseurs",
@@ -1205,7 +1244,6 @@
       "convertHelp": "Convertissez les modèles principal et de secours en préréglages.",
       "converting": "Conversion",
       "convertAction": "Convertir en préréglages",
-      "dragToReorder": "Faire glisser pour réorganiser",
       "removeFromOrder": "Désactiver le préréglage",
       "disabled": "Désactivé",
       "removeBeforeDelete": "Impossible de supprimer le modèle principal",
@@ -1223,7 +1261,17 @@
       "providerNotConfigured": "Configurez ce fournisseur avant de charger les modèles.",
       "autoProviderCustomOnly": "Saisissez un ID de modèle pour utiliser la sélection automatique du fournisseur.",
       "catalogAuthError": "Échec de l’authentification. Vérifiez votre clé API.",
-      "presetCreated": "Préréglage enregistré"
+      "presetCreated": "Préréglage enregistré",
+      "modelRequired": "Sélectionnez ou saisissez un modèle.",
+      "presetNameRequired": "Saisissez un nom de préréglage.",
+      "presetNameReserved": "« default » est un nom de préréglage réservé.",
+      "presetNameTooLong": "Le nom du préréglage doit comporter 48 caractères ou moins.",
+      "presetNameUnsupported": "Le nom du préréglage contient des caractères non pris en charge.",
+      "reorderPreset": "Réorganiser {{name}}. Utilisez les flèches Haut ou Bas.",
+      "reorderedAnnouncement": "{{name}} déplacé à la position {{position}} sur {{total}}.",
+      "savePresetBeforeParameters": "Enregistrez les modifications en attente du préréglage avant de modifier les paramètres de requête.",
+      "temperatureError": "Saisissez une température comprise entre {{min}} et {{max}}.",
+      "temperatureHint": "Plage autorisée : {{min}} à {{max}}."
     },
     "timezone": {
       "select": "Choisir un fuseau horaire"
@@ -1239,7 +1287,9 @@
       "update": "Mettre à jour l’outil CLI",
       "uninstall": "Désinstaller l’outil CLI",
       "install": "Installer l’outil CLI",
-      "unavailable": "Indisponible"
+      "unavailable": "Indisponible",
+      "uninstallConfirmTitle": "Désinstaller {{name}} ?",
+      "uninstallConfirmDescription": "L'application CLI {{name}} sera désinstallée de nanobot."
     },
     "about": {
       "updateNotice": "Mise à jour disponible",
@@ -1269,7 +1319,7 @@
       "authNone": "Aucune",
       "authHeaders": "En-têtes",
       "command": "Commande",
-      "args": "Arguments (JSON)",
+      "args": "Paramètres (JSON)",
       "headers": "En-têtes (JSON)",
       "oauthAfterSave": "Enregistrez le serveur, puis sélectionnez Se connecter pour vous identifier.",
       "headersHelp": "Saisissez les en-têtes requis par le service.",
@@ -1357,7 +1407,12 @@
         "linear": "Recherchez et gérez les tickets, projets et commentaires.",
         "github": "Gérez les dépôts, issues et PR.",
         "supabase": "Consultez et gérez les projets."
-      }
+      },
+      "removeConfirmTitle": "Supprimer {{name}} ?",
+      "removeConfirmDescription": "Cela déconnectera {{name}} et supprimera sa configuration MCP enregistrée.",
+      "saveAndReconnect": "Enregistrer et reconnecter",
+      "unsavedToolsTitle": "Modifications d'outils non enregistrées",
+      "unsavedToolsDescription": "Vous avez des modifications non enregistrées pour les outils activés. Voulez-vous les enregistrer ou les ignorer avant de continuer ?"
     },
     "observability": {
       "title": "Traces d’exécution",
@@ -1376,7 +1431,7 @@
       "cliLabel": "CLI App",
       "mcpLabel": "MCP",
       "readyOnly": "Prêts uniquement",
-      "filterPlugins": "Agent Plugins",
+      "filterPlugins": "Extensions d’agent",
       "filterCli": "CLI Apps",
       "filterMcp": "MCP",
       "searchPlaceholder": "Rechercher des applications",
@@ -1393,14 +1448,15 @@
       "emptyPluginsHint": "Ajoutez un plugin au dossier plugins de l’espace de travail pour l’activer ici",
       "pluginPermissions": "Autorisations déclarées",
       "pluginServers": "Serveurs MCP",
-      "pluginDetails": "Agent Plugin",
+      "pluginDetails": "Extension d’agent",
       "pluginDisabled": "Agent Plugin désactivé",
       "pluginTabs": "Sections d’Agent Plugin",
       "pluginSkills": "Compétences",
       "pluginSkillCount": "{{count}} incluses",
       "searchPluginSkills": "Rechercher des compétences",
       "noMatchingPluginSkills": "Aucune compétence correspondante",
-      "viewAllSkills": "Tout afficher"
+      "viewAllSkills": "Tout afficher",
+      "loadFailed": "Impossible de charger les outils."
     },
     "channels": {
       "help": "Aide",
@@ -1452,7 +1508,8 @@
         "connection": "Connexion",
         "access": "Accès",
         "behavior": "Comportement",
-        "security": "Sécurité"
+        "security": "Sécurité",
+        "advanced": "Avancé"
       },
       "validation": {
         "connected": "Connecté",
@@ -1469,7 +1526,77 @@
         "unsupported": "La vérification de la connexion n’est pas encore disponible pour ce canal.",
         "present": "Renseigné",
         "required": "Obligatoire",
-        "manual": "La vérification de la connexion n’est pas encore disponible pour ce canal."
+        "manual": "La vérification de la connexion n’est pas encore disponible pour ce canal.",
+        "checkMailboxConsent": "Consentement de la boîte mail",
+        "consentEnabled": "Le consentement est activé pour cette boîte mail.",
+        "consentRequired": "Accordez l'autorisation avant que nanobot ne lise cette boîte mail.",
+        "checkTrustedAuthservIds": "Service d'authentification mail de confiance",
+        "trustedAuthservIdsOk": "Authentication-Results est limité aux valeurs authserv-id configurées.",
+        "trustedAuthservIdsMissing": "Définissez trustedAuthservIds lorsque la vérification SPF ou DKIM est activée.",
+        "trustedAuthservIdsInvalid": "Utilisez des valeurs authserv-id exactes, sans jokers, URL ni entrées vides.",
+        "checkImapSettings": "Paramètres IMAP",
+        "checkImapReachability": "Accessibilité IMAP",
+        "checkImapAccount": "Compte IMAP",
+        "checkImapPort": "Port IMAP",
+        "checkSmtpSettings": "Paramètres SMTP",
+        "checkSmtpReachability": "Accessibilité SMTP",
+        "checkSmtpAccount": "Compte SMTP",
+        "checkSmtpPort": "Port SMTP",
+        "tcpAccepted": "Le serveur a accepté une connexion TCP.",
+        "invalidPort": "Le port doit être compris entre 1 et 65535.",
+        "imapAccountOk": "IMAP a accepté les identifiants du compte.",
+        "smtpAccountOk": "SMTP a accepté les identifiants du compte.",
+        "imapMailboxFailed": "IMAP connecté, mais la boîte sélectionnée n'a pas pu être ouverte.",
+        "imapAuthFailed": "IMAP a refusé le nom d'utilisateur ou le mot de passe.",
+        "smtpAuthFailed": "SMTP a refusé le nom d'utilisateur ou le mot de passe.",
+        "imapSecurityFailed": "Le serveur n'accepte pas les paramètres de sécurité IMAP.",
+        "smtpSecurityFailed": "Le serveur n'accepte pas les paramètres de sécurité SMTP.",
+        "imapRejected": "IMAP a refusé les paramètres de connexion.",
+        "smtpRejected": "SMTP a refusé les paramètres de connexion.",
+        "imapUnreachable": "Impossible de joindre IMAP pour le moment. Réessayez plus tard.",
+        "smtpUnreachable": "Impossible de joindre SMTP pour le moment. Réessayez plus tard.",
+        "imapVerifyFailed": "Impossible de vérifier IMAP pour le moment. Réessayez plus tard.",
+        "smtpVerifyFailed": "Impossible de vérifier SMTP pour le moment. Réessayez plus tard.",
+        "imapEnvMissing": "Définissez toutes les variables d'environnement référencées dans IMAP.",
+        "smtpEnvMissing": "Définissez toutes les variables d'environnement référencées dans SMTP.",
+        "checkNetworkProxy": "Proxy réseau",
+        "checkBotToken": "Jeton du bot",
+        "checkTokenFormat": "Format du jeton",
+        "checkBotIdentity": "Identité du bot",
+        "checkServerInvite": "Invitation au serveur",
+        "checkSlackAppToken": "Jeton d'application Socket Mode",
+        "checkWorkspaceIdentity": "Identité de l'espace de travail",
+        "checkLoginCredentials": "Identifiants de connexion",
+        "checkApiToken": "Jeton API",
+        "checkLocalLoginState": "État de connexion local",
+        "checkTerminalLogin": "Connexion par terminal",
+        "checkRequiredSetup": "Configuration requise",
+        "checkPublicCallbacks": "Rappels publics",
+        "checkLinearOAuthApp": "Application OAuth Linear",
+        "checkTokenEnv": "Variable d'environnement du jeton",
+        "telegramTokenFormatOk": "Semble correspondre à un jeton BotFather.",
+        "telegramTokenFormatInvalid": "Les jetons Telegram ressemblent à 123456:ABC...",
+        "telegramAccepted": "Telegram a accepté le jeton du bot.",
+        "telegramRejected": "Telegram a refusé le jeton.",
+        "telegramUnreachable": "Impossible de joindre Telegram pour le moment. Réessayez plus tard.",
+        "telegramProxyUnreachable": "Impossible de joindre Telegram via le proxy réseau.",
+        "telegramVerifyFailed": "Impossible de vérifier Telegram pour le moment. Réessayez plus tard.",
+        "discordAccepted": "Discord a accepté le jeton du bot.",
+        "discordUnreachable": "Impossible de joindre Discord pour le moment. Réessayez plus tard.",
+        "slackAccepted": "Slack a accepté le jeton du bot.",
+        "slackRejected": "Slack a refusé le jeton du bot.",
+        "slackUnreachable": "Impossible de joindre Slack pour le moment. Réessayez plus tard.",
+        "localStateDetected": "Une session locale enregistrée a été détectée.",
+        "terminalLoginFlow": "Ce canal utilise une connexion par code QR.",
+        "whatsappFinishing": "Finalisation de la connexion WhatsApp.",
+        "whatsappConnected": "WhatsApp est connecté.",
+        "whatsappExpired": "Cette connexion WhatsApp a expiré. Recommencez.",
+        "feishuConnected": "Feishu est connecté.",
+        "feishuExpired": "Cette connexion Feishu a expiré. Recommencez.",
+        "feishuAuthFailed": "L'autorisation a été annulée ou a expiré.",
+        "feishuCancelled": "Connexion Feishu annulée.",
+        "linearConnected": "Linear est connecté.",
+        "linearCancelled": "Autorisation Linear annulée."
       },
       "search": "Rechercher des canaux",
       "filterEnabled": "Activés",
@@ -1482,7 +1609,20 @@
       "requiredPackages": "Paquets à installer",
       "installDependenciesHint": "Installez les dépendances requises pour configurer et connecter {{name}}.",
       "restartAfterInstall": "Dépendances du canal installées. Redémarrez nanobot pour poursuivre la configuration.",
-      "restartShort": "Redémarrer"
+      "restartShort": "Redémarrer",
+      "scanAgain": "Scanner à nouveau",
+      "officialSetup": "Ouvrir la configuration officielle",
+      "qrLoadFailed": "Impossible d'afficher le code QR.",
+      "retry": "Réessayer",
+      "manualInstallHint": "L'installation automatique n'est pas disponible dans cet environnement. Installez les paquets requis manuellement puis redémarrez nanobot.",
+      "manualInstallShort": "L'installation automatique n'est pas disponible. Ouvrez les paramètres du canal pour voir les paquets requis.",
+      "saveAndEnable": "Enregistrer et activer",
+      "applySecretRemoval": "Confirmer la suppression des identifiants",
+      "confirmRemoveSecretTitle": "Supprimer les identifiants enregistrés ?",
+      "confirmRemoveSecretDescription": "Les secrets enregistrés suivants seront supprimés définitivement : {{fields}}.",
+      "confirmRemoveSecretAction": "Supprimer les identifiants",
+      "disabledMatchesHidden": "{{count}} canal(aux) correspondant(s) sont désactivés.",
+      "showAllMatching": "Afficher tous les résultats ({{count}})"
     },
     "nanobotFeatures": {
       "enabled": "Activé",
@@ -1505,14 +1645,14 @@
         "conflict": "La tâche a été modifiée ailleurs. Le brouillon est conservé. Rouvrez la tâche pour vérifier ses paramètres.",
         "unavailable": "Cette discussion n’est plus disponible avec le même espace de travail et mode d’accès. Choisissez-en une autre.",
         "schedulerBusy": "Une tâche est en cours ou en attente. Attendez la fin, puis réessayez.",
-        "label": "Exécuter dans la discussion",
+        "label": "Discussion liée",
         "new": "Remplacer par",
         "current": "Discussion actuelle",
         "web": "Discussion web",
         "change": "Changer de discussion",
         "previous": "Actuel",
-        "hint": "Exécutez ici et envoyez les résultats ici par défaut.",
-        "effect": "Dès la prochaine exécution, utilisez les messages de la nouvelle discussion et répondez-y.",
+        "hint": "La tâche s’exécute sans l’historique de la discussion et envoie ses résultats ici.",
+        "effect": "Dès la prochaine exécution, les résultats iront dans la nouvelle discussion. Incluez toutes les informations nécessaires dans les instructions.",
         "message": "Instructions de la tâche",
         "review": "Vérifiez les destinataires dans les instructions. Changer de discussion ne les modifie pas. Les membres de la nouvelle discussion peuvent voir la tâche et ses résultats.",
         "history": "Les anciens messages restent en place ; le planning ne change pas.",
@@ -1659,7 +1799,8 @@
         "intervalRequired": "L’intervalle doit être un nombre positif.",
         "cronRequired": "L’expression cron est obligatoire.",
         "timeRequired": "L’heure d’exécution est obligatoire.",
-        "futureRequired": "L’heure d’exécution doit être dans le futur."
+        "futureRequired": "L’heure d’exécution doit être dans le futur.",
+        "cronInvalid": "Saisissez une expression Cron valide à 5 champs (par exemple, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1688,7 +1829,10 @@
       "openChatGPT": "Ouvrir ChatGPT",
       "pasteCallbackToContinue": "Collez l’URL de rappel pour continuer.",
       "waitingForCallback": "En attente de la fin de la connexion",
-      "finishSignIn": "Terminer la connexion"
+      "finishSignIn": "Terminer la connexion",
+      "signOutConfirmTitle": "Se déconnecter de {{provider}} ?",
+      "signOutConfirmDescription": "Les identifiants OAuth enregistrés pour {{provider}} seront révoqués. Vous devrez vous reconnecter pour utiliser les modèles de ce fournisseur.",
+      "signingOut": "Déconnexion"
     },
     "skills": {
       "views": "Vues des compétences",
@@ -1771,6 +1915,9 @@
       "configureProvider": "Configurer le fournisseur",
       "languageAuto": "Automatique",
       "invalidLanguage": "2 ou 3 lettres, p. ex. fr"
+    },
+    "validation": {
+      "numberRange": "Saisissez un nombre entre {{min}} et {{max}}."
     }
   },
   "chat": {
@@ -1807,7 +1954,9 @@
       "project": "Projet",
       "clearFilters": "Effacer les filtres",
       "filteredEmpty": "Aucun sujet actif correspondant",
-      "backToGroups": "Retour aux groupes"
+      "backToGroups": "Retour aux groupes",
+      "expandGroup": "Déplier {{title}}",
+      "collapseGroup": "Replier {{title}}"
     },
     "activity": {
       "waiting": "En attente",
@@ -1857,7 +2006,10 @@
     "removeFromGroup": "Retirer du groupe",
     "removeFromGroupNamed": "Retirer du groupe : {{title}}",
     "group": "Grouper",
-    "groupNamed": "Grouper : {{title}}"
+    "groupNamed": "Grouper : {{title}}",
+    "select": "Sélectionner",
+    "deselect": "Désélectionner",
+    "batchCheckFailed": "Impossible de vérifier les automatisations liées."
   },
   "connection": {
     "idle": "Inactif",
@@ -2035,7 +2187,8 @@
         "contextTitle": "Contexte",
         "cacheHitRate": "Taux de réussite du cache",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Temps de génération"
+        "duration": "Temps de génération",
+        "resetZoom": "Réinitialiser le zoom"
       },
       "queued": {
         "label": "En attente d’envoi",
@@ -2120,10 +2273,25 @@
       "pasteOutsideWorkspace": "Le chemin se trouve hors du répertoire de travail actuel ; conservé en texte brut."
     },
     "scrollToBottom": "Faire défiler vers le bas",
+    "returnToLive": "Revenir au direct",
     "history": {
       "loading": "Chargement des messages précédents",
       "exhausted": "Aucun message plus ancien",
-      "retryLabel": "Échec du chargement. Réessayer"
+      "retryLabel": "Échec du chargement. Réessayer",
+      "loadingNewer": "Chargement des messages plus récents",
+      "jumping": "Accès au message",
+      "loadFailed": "Impossible de charger l'historique de la conversation",
+      "errors": {
+        "changed": "L'historique a changé ; sélectionnez à nouveau le message",
+        "unavailable": "L'historique n'est plus disponible",
+        "cursorStalled": "Le curseur d'historique n'a pas avancé",
+        "placeEvent": "Impossible de placer un événement antérieur de la transcription",
+        "missingCursor": "L'historique antérieur n'incluait pas de curseur de page",
+        "earlierCursorStalled": "Le curseur de l'historique antérieur n'a pas avancé",
+        "changedDuringLoad": "L'historique a changé pendant le chargement",
+        "bridgeMissing": "Impossible de raccorder les enregistrements d'historique manquants",
+        "placeHistory": "Impossible de placer l'historique antérieur"
+      }
     },
     "forkedFromHistory": "Bifurqué depuis l'historique",
     "promptNavigator": {
@@ -2132,7 +2300,8 @@
       "search": "Rechercher des messages",
       "noResults": "Aucun message correspondant",
       "jumpTo": "Aller au message : {{label}}",
-      "railAria": "Navigation de mes messages"
+      "railAria": "Navigation de mes messages",
+      "promptFallback": "Message {{index}}"
     }
   },
   "message": {
@@ -2186,8 +2355,6 @@
     "collapseUserMessage": "Afficher moins",
     "fileEditDiffUnavailable": "Diff indisponible",
     "fileEditNoNetChanges": "Aucun changement net",
-    "fileEditViewDiff": "Voir les modifications",
-    "fileEditViewLargeDiff": "Déplier les modifications",
     "fileEditUnchangedLinesHidden": "{{count}} lignes inchangées masquées",
     "fileEditShowMoreLines": "Afficher {{count}} lignes de plus",
     "fileEditShowFewerLines": "Afficher moins de lignes",
@@ -2548,7 +2715,8 @@
       "rows": "Lignes",
       "grid": "Grille",
       "bsp": "BSP",
-      "main-stack": "Principal et pile"
+      "main-stack": "Principal et pile",
+      "columnsConstrained": "Fenêtre plus large requise"
     }
   },
   "toast": {
@@ -2567,7 +2735,9 @@
     "automationCount": "{{count}} automatisations",
     "excludeSession": "Conserver",
     "excludeSessionAria": "Retirer {{title}} de cette suppression",
-    "triggerCreated": "Déclencheur créé : {{name}}"
+    "triggerCreated": "Déclencheur créé : {{name}}",
+    "deleteFailedMany": "Impossible de supprimer {{count}} sujets",
+    "confirmDeleteAutomationsMany": "Supprimer {{count}} sujets et leurs automatisations liées ?"
   },
   "common": {
     "copyCommand": "Copier la commande",

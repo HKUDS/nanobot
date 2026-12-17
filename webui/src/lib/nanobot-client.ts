@@ -22,6 +22,7 @@ import { WebuiThreadCache } from "./webui-thread-cache";
 import { gatewayScope, type ReloadCache } from "./reload-cache";
 import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
 import { GatewayConnection } from "../../../packages/client-core/gateway-connection";
+import { ClientStops } from "../../../packages/client-core/client-stops";
 import { GatewayRequests } from "../../../packages/client-core/gateway-requests";
 import { openGatewaySocket } from "./runtime";
 import { GatewayOutbox } from "../../../packages/client-core/gateway-outbox";
@@ -32,7 +33,7 @@ import {
   ClientRunLedger, type CanonicalRunSnapshot, type RunEffect, type RunObservation, type RunState,
 } from "../../../packages/client-core/client-run-ledger";
 
-export type { CanonicalRunSnapshot, RunState };
+export type { CanonicalRunSnapshot };
 
 const WS_DEBUG_CACHE_TTL_MS = 1_000;
 let wsDebugCache: { checkedAt: number; enabled: boolean } | null = null;
@@ -280,6 +281,7 @@ export class NanobotClient {
   private readonly runs = new ClientRunLedger();
   readonly subagentTasks = createSubagentTaskStore(this);
   readonly runStore: Pick<ClientRunLedger, "subscribe" | "getSnapshot" | "subscribeActive" | "getActiveSnapshot"> = this.runs;
+  readonly stops: ClientStops;
   private readonly outbox: GatewayOutbox;
   private readonly requests: GatewayRequests;
   private pendingSystemCommands = new Map<string, PendingRequest<SystemCommandReply>>();
@@ -328,6 +330,7 @@ export class NanobotClient {
         }
       },
     });
+    this.stops = new ClientStops(this.runs, this.connection, schedule);
     this.requests = new GatewayRequests(this.connection, {
       requestId: () => crypto.randomUUID(),
       schedule, fits,

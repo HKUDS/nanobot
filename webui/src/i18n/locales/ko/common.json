@@ -119,18 +119,18 @@
       "hint": "여기에 표시되는 이름만 변경됩니다."
     },
     "sameInstance": {
-      "forgetAction": "Forget",
-      "switchHint": "To use another authorization, disconnect the open connection first.",
-      "title": "This nanobot is already saved",
-      "saveAndOpen": "Save and open",
-      "pairHint": "Keep one server entry. This authorization will be saved too; existing connections are kept.",
-      "details": "Connection details",
-      "detailsHint": "These connections open the same nanobot. Choose one to use, or manage its authorization.",
-      "connection": "Connection {{count}}",
-      "manageConnection": "Manage connection {{count}}",
-      "forgetConnection": "Forget connection",
-      "forgetTitle": "Forget this connection?",
-      "forgetHint": "Only this saved connection will be removed. Other connections and data on the server will stay."
+      "forgetAction": "삭제",
+      "switchHint": "다른 인증을 사용하려면 먼저 열린 연결을 끊으세요.",
+      "title": "이미 저장된 nanobot입니다",
+      "saveAndOpen": "저장하고 열기",
+      "pairHint": "서버 항목은 하나로 유지됩니다. 이 인증도 함께 저장되며 기존 연결은 유지됩니다.",
+      "details": "연결 세부 정보",
+      "detailsHint": "이 연결들은 같은 nanobot을 엽니다. 사용할 연결을 선택하거나 인증을 관리하세요.",
+      "connection": "연결 {{count}}",
+      "manageConnection": "연결 {{count}} 관리",
+      "forgetConnection": "연결 삭제",
+      "forgetTitle": "이 연결을 삭제할까요?",
+      "forgetHint": "저장된 이 연결만 제거됩니다. 다른 연결과 서버의 데이터는 그대로 유지됩니다."
     },
     "activeForgetWarning": "이 연결을 사용하는 모든 탭의 연결이 끊어집니다. 저장하지 않은 내용이 손실될 수 있습니다.",
     "saved": "저장됨",
@@ -201,60 +201,60 @@
     "noMatchingHosts": "일치하는 호스트가 없습니다",
     "commandHint": "사용자@서버를 입력하거나 SSH 호스트를 선택하세요. 기존 설정으로 로그인한 뒤 nanobot을 찾습니다.",
     "commandImported": "SSH 설정을 입력했습니다. 연결 옵션에서 확인할 수 있습니다.",
-    "hostPlaceholder": "Host alias or user@server",
-    "addressHint": "Your existing SSH username, key and port are used automatically.",
-    "connectionOptions": "Connection options",
+    "hostPlaceholder": "호스트 별칭 또는 user@server",
+    "addressHint": "기존 SSH 사용자 이름, 키 및 포트가 자동으로 사용됩니다.",
+    "connectionOptions": "연결 옵션",
     "editDescription": "연결 설정을 저장하고 준비되면 연결하세요.",
-    "save": "Save changes",
-    "saving": "Saving",
-    "connect": "Connect",
-    "localShort": "Local",
-    "disconnectTitle": "Disconnect from {{name}}?",
+    "save": "변경 사항 저장",
+    "saving": "저장 중",
+    "connect": "연결",
+    "localShort": "로컬",
+    "disconnectTitle": "{{name}} 연결을 끊을까요?",
     "disconnectDescription": "공유 연결을 끊어도 nanobot은 계속 실행됩니다.\n\nThis closes the server view and shared SSH connection. Unsaved work may be lost, and other tabs using this connection will disconnect. nanobot keeps running on the server.",
-    "switchHost": "Switch host",
+    "switchHost": "호스트 전환",
     "manageConnections": "연결 관리",
-    "preparing": "Connecting to {{name}}",
-    "cancelSwitch": "Cancel switch",
-    "sshHosts": "From your SSH config",
-    "refreshHosts": "Refresh SSH hosts",
-    "useHost": "Use {{host}}",
-    "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
-    "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
-    "portPlaceholder": "From SSH config",
-    "loading": "Loading connections",
-    "retry": "Retry",
-    "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
-    "back": "Back",
-    "disconnect": "Disconnect",
+    "preparing": "{{name}}에 연결 중",
+    "cancelSwitch": "전환 취소",
+    "sshHosts": "SSH 설정에서 선택",
+    "refreshHosts": "SSH 호스트 새로 고침",
+    "useHost": "{{host}} 사용",
+    "partialHosts": "일부 항목을 표시할 수 없습니다. 별칭이나 주소를 직접 입력할 수 있습니다.",
+    "discoveryError": "SSH 호스트를 읽을 수 없습니다. 다시 시도하거나 주소를 직접 입력하세요.",
+    "portPlaceholder": "SSH 설정에서 가져옴",
+    "loading": "연결 불러오는 중",
+    "retry": "다시 시도",
+    "unavailable": "SSH로 서버에 연결하려면 로컬에서 실행 중인 nanobot에서 이 페이지를 여세요.",
+    "back": "뒤로",
+    "disconnect": "연결 끊기",
     "verifyTitle": "서버 확인",
     "verifyDescription": "처음 연결하기 전에 SSH 지문을 확인하세요.\n\nBefore connecting for the first time, compare this SSH fingerprint with your server console or administrator.",
-    "verifyHint": "Continue only if it matches. Only this server's public key is saved; your system SSH config is unchanged.",
-    "verifyConnect": "Connect to verified host",
-    "title": "Remote connections",
-    "local": "Local nanobot",
-    "current": "Currently using",
+    "verifyHint": "일치할 때만 계속하세요. 이 서버의 공개 키만 저장되며 시스템 SSH 설정은 변경되지 않습니다.",
+    "verifyConnect": "확인된 호스트에 연결",
+    "title": "원격 연결",
+    "local": "로컬 nanobot",
+    "current": "현재 사용 중",
     "returnLocal": "로컬로 돌아가기",
     "add": "원격 nanobot에 연결",
     "addTitle": "연결 추가",
     "addDescription": "기존 nanobot에 연결합니다. 채팅과 설정은 서버에 보관됩니다.",
-    "host": "SSH address",
-    "name": "Name (optional)",
-    "namePlaceholder": "Team server",
-    "sshPort": "SSH port",
+    "host": "SSH 주소",
+    "name": "이름 (선택)",
+    "namePlaceholder": "팀 서버",
+    "sshPort": "SSH 포트",
     "ssh_config": "SSH 설정",
     "identity_file": "개인 키 경로",
     "config_path": "설정 경로",
     "runtime_user": "실행 계정",
-    "connecting": "Connecting",
-    "opening": "Opening your server",
-    "frameTitle": "nanobot on {{name}}",
-    "offline": "Server connection lost",
-    "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
-    "reconnect": "Reconnect",
-    "manage": "Manage {{name}}",
-    "edit": "Edit connection",
+    "connecting": "연결 중",
+    "opening": "서버 여는 중",
+    "frameTitle": "{{name}}의 nanobot",
+    "offline": "서버 연결이 끊어졌습니다",
+    "noFallback": "계속 원격 nanobot을 사용 중입니다. 로컬 nanobot으로는 아무것도 전송되지 않습니다.",
+    "reconnect": "다시 연결",
+    "manage": "{{name}} 관리",
+    "edit": "연결 편집",
     "forget": "연결 삭제",
-    "forgetTitle": "Forget {{name}}?",
+    "forgetTitle": "{{name}} 연결을 삭제할까요?",
     "forgetDescription": "저장된 연결을 삭제합니다. 서버 데이터와 키는 유지됩니다.\n\nOnly this saved connection will be removed. nanobot, its keys and conversations on the server will stay untouched.",
     "errors": {
       "webui_compatibility_unknown": "이 서버가 지원되는 WebUI 프로토콜 정보를 제공하지 않았습니다. 서버의 nanobot을 업데이트한 후 다시 연결하세요.",
@@ -266,14 +266,14 @@
       "disconnected": "공유 연결이 종료되었습니다. 준비되면 다시 연결하세요.",
       "instance_changed": "이 서버 연결이 변경되었습니다. 다시 연결하면 화면이 새로고침되어 보내지 않은 초안이 사라질 수 있습니다.",
       "pair_authorization_rejected": "서버가 이 기기의 키를 더 이상 허용하지 않습니다. 권한이 취소되었거나 만료되었을 수 있습니다. 서버 콘솔에서 다시 페어링하세요.",
-      "pair_route_mismatch": "Choose an SSH connection that resolves to this same server.",
-      "pair_route_unsupported": "This saved route uses a jump host. Use the existing SSH connection instead.",
-      "pair_invalid": "This code is invalid or belongs to another request. Copy it again from your server terminal.",
-      "pair_expired": "This pairing request expired. Generate a new command.",
-      "pair_authorization_expired": "This device authorization expired. Pair the server again.",
-      "pair_used": "This request was already used. Generate a new one.",
-      "pair_limit": "Close unused pairing windows and try again.",
-      "pair_managed": "Pair again to change the server or credentials.",
+      "pair_route_mismatch": "이 동일한 서버로 연결되는 SSH 연결을 선택하세요.",
+      "pair_route_unsupported": "저장된 경로가 점프 호스트를 사용합니다. 대신 기존 SSH 연결을 사용하세요.",
+      "pair_invalid": "코드가 올바르지 않거나 다른 요청의 코드입니다. 서버 터미널에서 다시 복사하세요.",
+      "pair_expired": "이 페어링 요청이 만료되었습니다. 새 명령을 생성하세요.",
+      "pair_authorization_expired": "이 기기 인증이 만료되었습니다. 서버를 다시 페어링하세요.",
+      "pair_used": "이미 사용된 요청입니다. 새 요청을 생성하세요.",
+      "pair_limit": "사용하지 않는 페어링 창을 닫고 다시 시도하세요.",
+      "pair_managed": "서버나 자격 증명을 변경하려면 다시 페어링하세요.",
       "ssh_connection_closed": "설정 중 SSH 연결이 종료되었습니다. 키 문제로 단정할 수 없습니다. VPN·프록시를 확인하거나 터미널에서 작동하는 SSH 설정을 사용하세요.",
       "ssh_refused": "서버가 SSH를 거부했습니다. 포트와 SSH 서비스가 실행 중인지 확인하세요.",
       "ssh_host_not_found": "서버 이름을 확인할 수 없습니다. 주소를 확인하거나 SSH 설정의 호스트를 선택하세요.",
@@ -286,39 +286,39 @@
       "probe_failed": "SSH 로그인은 성공했지만 nanobot 확인을 실행하지 못했습니다. 이 계정에서 비대화형 Python 명령을 실행할 수 있는지 확인하세요.",
       "location_required": "nanobot 위치를 선택하거나 설정 파일 경로를 입력하세요.",
       "invalid_ssh_command": "호스트 별칭, 사용자@서버 또는 -p, -i, -F, -l 옵션이 있는 ssh 명령을 입력하세요. 공백이 있는 경로는 따옴표로 감싸세요. 다른 옵션은 SSH 설정에 넣으세요. 원격 명령은 지원하지 않습니다.",
-      "view_limit": "Three server views are already kept open. Disconnect one in Manage connections before opening another.",
-      "view_load_failed": "The server view is taking too long to load. Retry; your current view is unchanged.",
-      "same_instance": "This is the nanobot you are already using. No remote connection is needed.",
-      "ssh_config_unreadable": "This SSH config could not be read. Check its path, permissions and format.",
-      "local_port_in_use": "This connection's local port is in use. Close the conflicting application, or forget and add this server again.",
-      "host_key_scan_failed": "Couldn't retrieve this server's fingerprint. For jump hosts, verify it through your existing SSH configuration.",
-      "unknown": "Couldn't connect. Check the server and try again.",
-      "directory_unavailable": "Couldn't read your saved servers. Please try again.",
-      "ssh_unavailable": "Install the OpenSSH client on this machine to connect.",
-      "ssh_auth_failed": "SSH couldn't sign in. Check the username and key, and unlock your key in the system SSH agent if needed.",
-      "ssh_unreachable": "Can't reach SSH on this server. Check the address, port and network.",
-      "host_key_unknown": "This server hasn't been verified by SSH on this machine yet. Verify its host fingerprint with your administrator before connecting.",
-      "host_key_changed": "The server's SSH identity has changed. Connection blocked. Confirm this change with your administrator; don't bypass the warning.",
-      "local_file_not_found": "The SSH config or private key file couldn't be found on this machine.",
+      "view_limit": "서버 화면이 이미 3개 열려 있습니다. 다른 서버를 열기 전에 연결 관리에서 하나를 끊으세요.",
+      "view_load_failed": "서버 화면을 불러오는 데 시간이 너무 오래 걸립니다. 다시 시도하세요. 현재 화면은 그대로 유지됩니다.",
+      "same_instance": "이미 사용 중인 nanobot입니다. 원격 연결이 필요하지 않습니다.",
+      "ssh_config_unreadable": "이 SSH 설정을 읽을 수 없습니다. 경로, 권한 및 형식을 확인하세요.",
+      "local_port_in_use": "이 연결의 로컬 포트가 사용 중입니다. 충돌하는 앱을 닫거나 이 서버를 삭제한 뒤 다시 추가하세요.",
+      "host_key_scan_failed": "이 서버의 지문을 가져올 수 없습니다. 점프 호스트를 사용하는 경우 기존 SSH 설정으로 확인하세요.",
+      "unknown": "연결할 수 없습니다. 서버를 확인한 후 다시 시도하세요.",
+      "directory_unavailable": "저장된 서버를 읽을 수 없습니다. 다시 시도하세요.",
+      "ssh_unavailable": "연결하려면 이 컴퓨터에 OpenSSH 클라이언트를 설치하세요.",
+      "ssh_auth_failed": "SSH 로그인에 실패했습니다. 사용자 이름과 키를 확인하고 필요하면 시스템 SSH 에이전트에서 키를 잠금 해제하세요.",
+      "ssh_unreachable": "이 서버의 SSH에 연결할 수 없습니다. 주소, 포트 및 네트워크를 확인하세요.",
+      "host_key_unknown": "이 컴퓨터에서 아직 SSH로 확인되지 않은 서버입니다. 연결하기 전에 관리자와 호스트 지문을 확인하세요.",
+      "host_key_changed": "서버의 SSH 호스트 키가 변경되어 연결이 차단되었습니다. 관리자에게 확인하고 이 경고를 무시하지 마세요.",
+      "local_file_not_found": "이 컴퓨터에서 SSH 설정 파일 또는 개인 키 파일을 찾을 수 없습니다.",
       "file_picker_unavailable": "파일 선택 창을 열 수 없습니다. 로컬 파일 경로를 직접 입력할 수 있습니다.",
-      "runtime_user_denied": "SSH signed in, but cannot read as that service account without a password. Check the account with your server administrator.",
-      "python_unavailable": "SSH signed in, but couldn't start Python 3. Make python3 or python available to the SSH login on the server.",
-      "config_not_found": "nanobot's config wasn't found. Set its server-side path in Connection options.",
-      "config_permission": "This SSH user can't read nanobot's config. Set the nanobot service account in Connection options.",
-      "config_invalid": "Couldn't read the server's nanobot configuration. Check that the selected file is valid UTF-8 JSON.",
-      "webui_disabled": "The server's WebUI is disabled. Enable it on the server first.",
-      "webui_auth_required": "The server needs a WebUI login secret in its config. No model key is needed here.",
-      "remote_auth_failed": "The server rejected its saved WebUI credential. Check its running configuration.",
-      "incompatible_gateway": "This endpoint isn't a compatible nanobot gateway. Update the server or check its configuration.",
-      "remote_unreachable": "SSH connected, but the nanobot WebUI isn't responding. Check that it's running.",
-      "profile_store_invalid": "Saved connections couldn't be read. They haven't been overwritten.",
-      "invalid_profile": "Check the address, port and Connection options fields.",
-      "profile_not_found": "This saved server no longer exists. Refresh the list.",
-      "profile_limit": "You can save up to 20 connections. Remove an unused authorization in Connection details, or forget an unused server.",
-      "connection_limit": "Disconnect an existing server before opening another connection.",
-      "disconnect_before_edit": "Disconnect this server before editing it.",
-      "local_io_error": "Couldn't save or open the connection. Check local file permissions.",
-      "invalid_remote_url": "The connection returned an unexpected address. It was blocked."
+      "runtime_user_denied": "SSH 로그인은 성공했지만 비밀번호 없이 해당 서비스 계정으로 읽을 수 없습니다. 서버 관리자에게 계정을 확인하세요.",
+      "python_unavailable": "SSH 로그인은 성공했지만 Python 3를 시작할 수 없습니다. 서버의 SSH 로그인 환경에서 python3 또는 python을 사용할 수 있게 해주세요.",
+      "config_not_found": "nanobot 설정을 찾을 수 없습니다. 연결 옵션에서 서버 경로를 지정하세요.",
+      "config_permission": "이 SSH 사용자는 nanobot 설정을 읽을 수 없습니다. 연결 옵션에서 nanobot 서비스 계정을 설정하세요.",
+      "config_invalid": "서버의 nanobot 설정을 읽을 수 없습니다. 선택한 파일이 올바른 UTF-8 JSON인지 확인하세요.",
+      "webui_disabled": "서버의 WebUI가 비활성화되어 있습니다. 먼저 서버에서 활성화하세요.",
+      "webui_auth_required": "서버 설정에 WebUI 로그인 시크릿이 필요합니다. 여기에는 모델 키가 필요하지 않습니다.",
+      "remote_auth_failed": "서버가 저장된 WebUI 자격 증명을 거부했습니다. 실행 중인 설정을 확인하세요.",
+      "incompatible_gateway": "호환되는 nanobot 게이트웨이가 아닙니다. 서버를 업데이트하거나 설정을 확인하세요.",
+      "remote_unreachable": "SSH에 연결되었지만 nanobot WebUI가 응답하지 않습니다. 실행 중인지 확인하세요.",
+      "profile_store_invalid": "저장된 연결을 읽을 수 없습니다. 기존 파일은 덮어쓰지 않았습니다.",
+      "invalid_profile": "주소, 포트 및 연결 옵션 필드를 확인하세요.",
+      "profile_not_found": "저장된 서버가 더 이상 존재하지 않습니다. 목록을 새로 고치세요.",
+      "profile_limit": "최대 20개의 연결을 저장할 수 있습니다. 연결 세부 정보에서 사용하지 않는 인증을 제거하거나 불필요한 서버를 삭제하세요.",
+      "connection_limit": "다른 연결을 열기 전에 기존 서버 연결을 끊으세요.",
+      "disconnect_before_edit": "편집하기 전에 이 서버 연결을 끊으세요.",
+      "local_io_error": "연결을 저장하거나 열 수 없습니다. 로컬 파일 권한을 확인하세요.",
+      "invalid_remote_url": "연결이 예상치 못한 주소를 반환하여 차단되었습니다."
     }
   },
   "previewTabs": {
@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "nanobot에 연결할 수 없습니다",
-      "gatewayHint": "gateway(`nanobot gateway`)가 실행 중이고 이 브라우저에서 WebUI 주소에 접근할 수 있는지 확인하세요."
+      "gatewayHint": "gateway(`nanobot gateway`)가 실행 중이고 이 브라우저에서 WebUI 주소에 접근할 수 있는지 확인하세요.",
+      "signIn": "로그인",
+      "sessionsLoadFailed": "주제 목록을 불러오지 못했습니다.",
+      "sidebarStateLoadFailed": "작업공간 환경설정을 불러오지 못했습니다.",
+      "sidebarStateSaveFailed": "작업공간 환경설정을 저장하지 못했습니다."
     },
     "auth": {
       "title": "nanobot에 연결",
@@ -359,7 +363,8 @@
       "submit": "연결",
       "required": "비밀번호를 입력하세요",
       "invalid": "비밀번호를 확인하세요",
-      "helpLoginLink": "터미널에서 아래 명령으로 로그인 링크를 받아 이 탭에 붙여 넣으세요:"
+      "helpLoginLink": "터미널에서 아래 명령으로 로그인 링크를 받아 이 탭에 붙여 넣으세요:",
+      "sessionExpired": "세션이 만료되었습니다. 계속하려면 다시 로그인하세요."
     },
     "account": {
       "logout": "로그아웃"
@@ -377,7 +382,8 @@
       "restartingEngine": "엔진 다시 시작 중"
     },
     "restart": {
-      "completed": "{{seconds}}초 만에 다시 시작되었습니다."
+      "completed": "{{seconds}}초 만에 다시 시작되었습니다.",
+      "failed": "nanobot을 다시 시작하지 못했습니다."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -399,7 +405,15 @@
       "noMatch": "이 코드와 일치하는 대기 중인 요청이 없습니다.",
       "deny": "거부",
       "snooze": "나중에 처리",
-      "pendingBadge": "페어링 대기 ({{count}})"
+      "pendingBadge": "페어링 대기 ({{count}})",
+      "expiresSoon": "곧",
+      "codeExpired": "페어링 코드가 만료되었습니다.",
+      "expiresSeconds": "{{count}}초 후",
+      "expiresMinutes": "{{count}}분 후",
+      "previousRequest": "이전 페어링 요청",
+      "nextRequest": "다음 페어링 요청",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "거절 확인"
     }
   },
   "temporaryChat": {
@@ -410,7 +424,8 @@
     "sectionTitle": "임시 채팅",
     "closeAction": "임시 채팅 닫기: {{title}}",
     "disconnectedToast": "연결이 끊어졌습니다. 내용을 복사할 수 있도록 임시 채팅을 읽기 전용으로 유지했습니다.",
-    "disconnectedPlaceholder": "연결이 끊어졌습니다. 필요한 내용을 복사하거나 이 임시 채팅을 닫으세요."
+    "disconnectedPlaceholder": "연결이 끊어졌습니다. 필요한 내용을 복사하거나 이 임시 채팅을 닫으세요.",
+    "closingToast": "임시 채팅이 닫힙니다"
   },
   "sidebar": {
     "newChat": "새 주제",
@@ -423,14 +438,17 @@
       "ariaLabel": "언어 변경"
     },
     "apps": "앱",
-    "automations": "자동화"
+    "automations": "자동화",
+    "searchFilterPlaceholder": "in:프로젝트 is:보관됨 is:진행중 @핸들",
+    "includeArchived": "보관된 대화 포함"
   },
   "settings": {
     "timezoneNoMatches": "일치하는 시간대가 없습니다",
     "configure": "설정",
     "exit": {
       "unsavedTitle": "저장되지 않은 변경 사항",
-      "unsavedDescription": "설정을 닫기 전에 저장되지 않은 변경 사항을 저장하거나 취소하세요."
+      "unsavedDescription": "설정을 닫기 전에 저장되지 않은 변경 사항을 저장하거나 취소하세요.",
+      "incompleteDescription": "일부 설정이 비어 있거나 올바르지 않아 저장할 수 없습니다. 변경 사항을 취소하고 계속하거나, 남아 수정하세요."
     },
     "network": {
       "useProxy": "프록시 사용",
@@ -522,14 +540,6 @@
         "agents_defaults_dream_enabled": {
           "label": "기억 정리",
           "help": "메모리를 자동 정리합니다. 꺼도 기존 메모리는 유지됩니다.\n\n대화의 유용한 정보를 자동으로 정리합니다. 꺼도 기존 기억은 계속 사용합니다."
-        },
-        "gateway_heartbeat_enabled": {
-          "label": "주기적 확인",
-          "help": "HEARTBEAT.md의 작업을 정기적으로 확인합니다.\n\nHEARTBEAT.md의 작업을 주기적으로 확인합니다."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "확인 간격",
-          "help": "하트비트 확인 간격입니다. 단위는 초입니다.\n\n게이트웨이가 시작될 때 기본 주기적 확인을 예약합니다."
         },
         "agents_defaults_max_tool_iterations": {
           "label": "도구 실행 횟수",
@@ -673,10 +683,6 @@
           "title": "기억",
           "help": "메모리 자동 정리를 켜거나 끄세요."
         },
-        "heartbeat": {
-          "title": "주기적 확인 일정",
-          "help": "정기 작업 확인을 설정하세요."
-        },
         "execution": {
           "title": "실행 제한",
           "help": "도구 제한과 요청 재시도를 설정하세요."
@@ -753,7 +759,9 @@
       "standard": "표준",
       "persistent": "계속",
       "unavailable": "이 설정을 편집하려면 게이트웨이를 업데이트하세요.",
-      "advancedOptions": "고급 옵션"
+      "advancedOptions": "고급 옵션",
+      "numberMinError": "{{min}} 이상의 정수를 입력하세요.",
+      "numberRangeError": "{{min}}에서 {{max}} 사이의 정수를 입력하세요."
     },
     "backToChat": "채팅으로 돌아가기",
     "sidebar": {
@@ -818,6 +826,15 @@
     "appearance": {
       "background": "배경 이미지",
       "backgroundChoose": "이미지 선택",
+      "style": "스타일",
+      "paper": "종이",
+      "sunset": "노을",
+      "customStyle": "사용자 지정 스타일",
+      "texture": "질감",
+      "wallpaper": "배경화면",
+      "wallpaperHelp": "창 전체에 표시됩니다. 이 인스턴스에서 이미지와 흐림 및 투명도 설정을 공유합니다.",
+      "customStyleHelp": "두 모드에 같은 이미지를 사용하거나 모드별로 다른 이미지를 선택하세요. 이미지는 이 브라우저에만 저장됩니다.",
+      "invalidArtwork": "올바른 PNG, JPEG 또는 WebP 이미지를 선택하세요.",
       "backgroundTooLarge": "이미지는 6 MiB 이하여야 합니다",
       "backgroundFade": "배경 흐리기",
       "backgroundBlur": "흐림 정도",
@@ -846,7 +863,10 @@
       "streamPhraseHelp": "각 구절이 완성될 때마다 함께 표시합니다. 코드는 계속 글자 단위로 표시합니다.",
       "streamPreviewPrompt": "등대에 관한 짧은 이야기의 첫 문단을 써 줘.",
       "streamPlay": "미리보기 재생",
-      "streamPause": "미리보기 일시정지"
+      "streamPause": "미리보기 일시정지",
+      "backgroundSampleTitle": "대화 텍스트 예시",
+      "backgroundSampleBody": "배경 위에서 메시지가 잘 읽히는지 확인하세요.",
+      "backgroundLowFadeWarning": "배경 흐리기가 낮으면 텍스트가 읽기 어려워질 수 있습니다."
     },
     "readingTextSize": {
       "small": "읽기 글자 크기: 작게",
@@ -965,7 +985,9 @@
       "open": "열기",
       "export": "내보내기",
       "opening": "여는 중",
-      "exporting": "내보내는 중"
+      "exporting": "내보내는 중",
+      "copyPath": "경로 복사",
+      "discardChanges": "변경 사항 취소"
     },
     "byok": {
       "apiKey": "API 키",
@@ -989,7 +1011,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "저장하기 전에 필요한 인증 정보을 입력하세요.",
         "saveHint": "변경 사항은 새 웹 검색 요청에 적용됩니다."
-      }
+      },
+      "editApiKey": "API 키 편집",
+      "keepExistingKey": "기존 키 유지"
     },
     "overview": {
       "model": "현재 모델",
@@ -1063,7 +1087,22 @@
       },
       "mostUsedBadge": "최다 사용",
       "showMoreModels": "모델 {{count}}개 더 보기",
-      "showFewerModels": "접기"
+      "showFewerModels": "접기",
+      "detailsUnavailable": "상세 사용량 내역을 불러오지 못했습니다.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} 토큰",
+      "total30dAria": "최근 30일간 {{tokens}} 토큰",
+      "tokensCount": "{{tokens}} 토큰",
+      "cachedTokensCount": "캐시된 {{tokens}} 토큰",
+      "peakDayTokensCount": "일일 최고 {{tokens}} 토큰",
+      "throughputValue": "{{value}} 토큰/초",
+      "ttftValue": "첫 토큰 {{seconds}}초",
+      "throughputUnit": "토큰/초",
+      "secondsUnit": "초",
+      "ttftShort": "첫 토큰",
+      "tokensUnit": "토큰",
+      "ttftSpoken": "첫 토큰까지 {{seconds}}초",
+      "cacheHitSpoken": "캐시 적중 {{percent}}",
+      "modelDayLabel": "{{date}}: {{tokens}} 토큰"
     },
     "providers": {
       "manageProviders": "제공업체 관리",
@@ -1205,7 +1244,6 @@
       "convertHelp": "주 모델과 대체 모델을 프리셋으로 변환하세요.",
       "converting": "변환 중",
       "convertAction": "프리셋으로 변환",
-      "dragToReorder": "드래그하여 순서 변경",
       "removeFromOrder": "프리셋 비활성화",
       "disabled": "비활성화됨",
       "removeBeforeDelete": "기본 모델은 삭제할 수 없습니다",
@@ -1223,7 +1261,17 @@
       "providerNotConfigured": "모델을 불러오기 전에 이 제공업체를 설정하세요.",
       "autoProviderCustomOnly": "제공업체를 자동으로 선택하려면 모델 ID를 직접 입력하세요.",
       "catalogAuthError": "인증에 실패했습니다. API 키를 확인하세요.",
-      "presetCreated": "프리셋을 저장했습니다"
+      "presetCreated": "프리셋을 저장했습니다",
+      "modelRequired": "모델을 선택하거나 입력하세요.",
+      "presetNameRequired": "프리셋 이름을 입력하세요.",
+      "presetNameReserved": "“default”는 예약된 프리셋 이름입니다.",
+      "presetNameTooLong": "프리셋 이름은 48자 이하여야 합니다.",
+      "presetNameUnsupported": "프리셋 이름에 지원되지 않는 문자가 포함되어 있습니다.",
+      "reorderPreset": "{{name}} 순서 변경. 위 또는 아래 화살표 키를 사용하세요.",
+      "reorderedAnnouncement": "{{name}}을(를) 전체 {{total}}개 중 {{position}}번째 위치로 이동했습니다.",
+      "savePresetBeforeParameters": "요청 매개변수를 편집하기 전에 보류 중인 프리셋 변경 사항을 저장하세요.",
+      "temperatureError": "{{min}}에서 {{max}} 사이의 온도 값을 입력하세요.",
+      "temperatureHint": "허용 범위: {{min}}~{{max}}."
     },
     "timezone": {
       "select": "시간대 선택"
@@ -1239,7 +1287,9 @@
       "update": "CLI 업데이트",
       "uninstall": "CLI 제거",
       "install": "CLI 설치",
-      "unavailable": "사용 불가"
+      "unavailable": "사용 불가",
+      "uninstallConfirmTitle": "{{name}}을(를) 제거하시겠습니까?",
+      "uninstallConfirmDescription": "nanobot에서 {{name}} CLI 앱을 제거합니다."
     },
     "about": {
       "updateNotice": "업데이트가 있습니다",
@@ -1357,7 +1407,12 @@
         "linear": "이슈, 프로젝트 및 댓글을 찾고 관리합니다.",
         "github": "저장소, 이슈 및 PR을 관리합니다.",
         "supabase": "프로젝트를 확인하고 관리합니다."
-      }
+      },
+      "removeConfirmTitle": "{{name}}을(를) 제거하시겠습니까?",
+      "removeConfirmDescription": "{{name}} 연결을 해제하고 저장된 MCP 구성을 제거합니다.",
+      "saveAndReconnect": "저장 및 다시 연결",
+      "unsavedToolsTitle": "저장되지 않은 도구 변경 사항",
+      "unsavedToolsDescription": "활성화된 도구에 저장되지 않은 변경 사항이 있습니다. 계속하기 전에 저장하거나 취소하시겠습니까?"
     },
     "observability": {
       "title": "실행 추적",
@@ -1400,7 +1455,8 @@
       "pluginSkillCount": "{{count}}개 포함",
       "searchPluginSkills": "스킬 검색",
       "noMatchingPluginSkills": "일치하는 스킬이 없습니다",
-      "viewAllSkills": "모두 보기"
+      "viewAllSkills": "모두 보기",
+      "loadFailed": "도구 목록을 불러올 수 없습니다."
     },
     "channels": {
       "help": "도움말",
@@ -1452,7 +1508,8 @@
         "connection": "연결",
         "access": "접근",
         "behavior": "동작",
-        "security": "보안"
+        "security": "보안",
+        "advanced": "고급"
       },
       "validation": {
         "connected": "연결됨",
@@ -1469,7 +1526,77 @@
         "unsupported": "이 채널은 아직 연결 확인을 지원하지 않습니다.",
         "present": "입력됨",
         "required": "필수",
-        "manual": "이 채널은 아직 연결 확인을 지원하지 않습니다."
+        "manual": "이 채널은 아직 연결 확인을 지원하지 않습니다.",
+        "checkMailboxConsent": "메일함 동의",
+        "consentEnabled": "이 메일함에 대한 동의가 활성화되어 있습니다.",
+        "consentRequired": "nanobot이 이 메일함을 읽기 전에 동의를 부여하세요.",
+        "checkTrustedAuthservIds": "신뢰할 수 있는 메일 인증 서비스",
+        "trustedAuthservIdsOk": "Authentication-Results가 구성된 authserv-id 값으로 제한됩니다.",
+        "trustedAuthservIdsMissing": "SPF 또는 DKIM 검증을 사용할 때는 trustedAuthservIds를 설정하세요.",
+        "trustedAuthservIdsInvalid": "와일드카드, URL 또는 빈 항목 대신 정확한 authserv-id 값을 입력하세요.",
+        "checkImapSettings": "IMAP 설정",
+        "checkImapReachability": "IMAP 연결 가능성",
+        "checkImapAccount": "IMAP 계정",
+        "checkImapPort": "IMAP 포트",
+        "checkSmtpSettings": "SMTP 설정",
+        "checkSmtpReachability": "SMTP 연결 가능성",
+        "checkSmtpAccount": "SMTP 계정",
+        "checkSmtpPort": "SMTP 포트",
+        "tcpAccepted": "서버가 TCP 연결을 수락했습니다.",
+        "invalidPort": "포트는 1에서 65535 사이여야 합니다.",
+        "imapAccountOk": "IMAP이 계정 자격 증명을 수락했습니다.",
+        "smtpAccountOk": "SMTP가 계정 자격 증명을 수락했습니다.",
+        "imapMailboxFailed": "IMAP에 연결되었지만 선택한 메일함을 열 수 없습니다.",
+        "imapAuthFailed": "IMAP이 사용자 이름 또는 비밀번호를 거부했습니다.",
+        "smtpAuthFailed": "SMTP가 사용자 이름 또는 비밀번호를 거부했습니다.",
+        "imapSecurityFailed": "서버가 IMAP 보안 설정을 허용하지 않습니다.",
+        "smtpSecurityFailed": "서버가 SMTP 보안 설정을 허용하지 않습니다.",
+        "imapRejected": "IMAP이 연결 설정을 거부했습니다.",
+        "smtpRejected": "SMTP가 연결 설정을 거부했습니다.",
+        "imapUnreachable": "지금 IMAP에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+        "smtpUnreachable": "지금 SMTP에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+        "imapVerifyFailed": "지금 IMAP을 확인할 수 없습니다. 나중에 다시 시도하세요.",
+        "smtpVerifyFailed": "지금 SMTP를 확인할 수 없습니다. 나중에 다시 시도하세요.",
+        "imapEnvMissing": "IMAP 설정에서 참조하는 모든 환경 변수를 설정하세요.",
+        "smtpEnvMissing": "SMTP 설정에서 참조하는 모든 환경 변수를 설정하세요.",
+        "checkNetworkProxy": "네트워크 프록시",
+        "checkBotToken": "봇 토큰",
+        "checkTokenFormat": "토큰 형식",
+        "checkBotIdentity": "봇 신원",
+        "checkServerInvite": "서버 초대",
+        "checkSlackAppToken": "Socket Mode 앱 토큰",
+        "checkWorkspaceIdentity": "워크스페이스 신원",
+        "checkLoginCredentials": "로그인 자격 증명",
+        "checkApiToken": "API 토큰",
+        "checkLocalLoginState": "로컬 로그인 상태",
+        "checkTerminalLogin": "터미널 로그인",
+        "checkRequiredSetup": "필수 설정",
+        "checkPublicCallbacks": "공개 콜백",
+        "checkLinearOAuthApp": "Linear OAuth 앱",
+        "checkTokenEnv": "토큰 환경 변수",
+        "telegramTokenFormatOk": "BotFather 토큰 형식과 일치합니다.",
+        "telegramTokenFormatInvalid": "Telegram 토큰은 123456:ABC... 형식입니다.",
+        "telegramAccepted": "Telegram이 봇 토큰을 수락했습니다.",
+        "telegramRejected": "Telegram이 토큰을 거부했습니다.",
+        "telegramUnreachable": "지금 Telegram에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+        "telegramProxyUnreachable": "네트워크 프록시를 통해 Telegram에 연결할 수 없습니다.",
+        "telegramVerifyFailed": "지금 Telegram을 확인할 수 없습니다. 나중에 다시 시도하세요.",
+        "discordAccepted": "Discord가 봇 토큰을 수락했습니다.",
+        "discordUnreachable": "지금 Discord에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+        "slackAccepted": "Slack이 봇 토큰을 수락했습니다.",
+        "slackRejected": "Slack이 봇 토큰을 거부했습니다.",
+        "slackUnreachable": "지금 Slack에 연결할 수 없습니다. 나중에 다시 시도하세요.",
+        "localStateDetected": "저장된 로컬 로그인 상태가 감지되었습니다.",
+        "terminalLoginFlow": "이 채널은 QR 코드 로그인 절차를 사용합니다.",
+        "whatsappFinishing": "WhatsApp 연결을 마무리하는 중입니다.",
+        "whatsappConnected": "WhatsApp이 연결되었습니다.",
+        "whatsappExpired": "이 WhatsApp 로그인이 만료되었습니다. 다시 시작하세요.",
+        "feishuConnected": "Feishu가 연결되었습니다.",
+        "feishuExpired": "이 Feishu 연결이 만료되었습니다. 다시 시작하세요.",
+        "feishuAuthFailed": "인증이 취소되었거나 만료되었습니다.",
+        "feishuCancelled": "Feishu 연결이 취소되었습니다.",
+        "linearConnected": "Linear가 연결되었습니다.",
+        "linearCancelled": "Linear 인증이 취소되었습니다."
       },
       "search": "채널 검색",
       "filterEnabled": "활성화됨",
@@ -1482,7 +1609,20 @@
       "requiredPackages": "설치할 패키지",
       "installDependenciesHint": "{{name}}을(를) 구성하고 연결하려면 필요한 종속 항목을 설치하세요.",
       "restartAfterInstall": "채널 종속 항목이 설치되었습니다. 설정을 계속하려면 nanobot을 다시 시작하세요.",
-      "restartShort": "다시 시작"
+      "restartShort": "다시 시작",
+      "scanAgain": "다시 스캔",
+      "officialSetup": "공식 설정 열기",
+      "qrLoadFailed": "QR 코드를 생성할 수 없습니다.",
+      "retry": "다시 시도",
+      "manualInstallHint": "이 환경에서는 자동 설치를 사용할 수 없습니다. 필요한 패키지를 수동으로 설치한 뒤 nanobot을 다시 시작하세요.",
+      "manualInstallShort": "자동 설치를 사용할 수 없습니다. 필요한 패키지를 보려면 채널 설정을 여세요.",
+      "saveAndEnable": "저장 후 활성화",
+      "applySecretRemoval": "자격 증명 제거 확인",
+      "confirmRemoveSecretTitle": "저장된 자격 증명을 제거할까요?",
+      "confirmRemoveSecretDescription": "다음 항목의 저장된 비밀 값이 영구적으로 삭제됩니다: {{fields}}.",
+      "confirmRemoveSecretAction": "자격 증명 제거",
+      "disabledMatchesHidden": "일치하는 채널 {{count}}개가 현재 비활성화되어 있습니다.",
+      "showAllMatching": "일치하는 항목 모두 보기 ({{count}})"
     },
     "nanobotFeatures": {
       "enabled": "활성화됨",
@@ -1505,14 +1645,14 @@
         "conflict": "다른 곳에서 작업이 변경되었습니다. 초안은 유지됩니다. 작업을 다시 열어 최신 설정을 확인하세요.",
         "unavailable": "이 채팅을 사용할 수 없거나 작업 공간 또는 권한이 변경되었습니다. 다른 채팅을 선택하세요.",
         "schedulerBusy": "실행 중이거나 대기 중인 작업이 있습니다. 완료 후 다시 시도하세요.",
-        "label": "실행할 채팅",
+        "label": "연결된 채팅",
         "new": "변경할 채팅",
         "current": "현재 채팅",
         "web": "웹 채팅",
         "change": "채팅 변경",
         "previous": "현재",
-        "hint": "여기서 실행하고 기본적으로 결과도 여기에 보냅니다.",
-        "effect": "다음 실행부터 새 채팅의 메시지를 참고하고 그곳에 답변합니다.",
+        "hint": "작업은 채팅 기록 없이 실행되며 결과는 여기로 전송됩니다.",
+        "effect": "다음 실행부터 결과는 새 채팅으로 전송됩니다. 필요한 정보를 모두 작업 지침에 포함하세요.",
         "message": "작업 지침",
         "review": "지침에 지정된 수신자를 확인하세요. 채팅을 변경해도 해당 수신자는 바뀌지 않습니다. 새 채팅의 구성원은 작업 내용과 결과를 볼 수 있습니다.",
         "history": "기존 메시지는 이동하지 않으며 일정도 유지됩니다.",
@@ -1659,7 +1799,8 @@
         "intervalRequired": "간격은 양수여야 합니다.",
         "cronRequired": "Cron 식은 필수입니다.",
         "timeRequired": "실행 시간은 필수입니다.",
-        "futureRequired": "실행 시간은 현재보다 이후여야 합니다."
+        "futureRequired": "실행 시간은 현재보다 이후여야 합니다.",
+        "cronInvalid": "유효한 5필드 Cron 표현식을 입력하세요(예: 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1688,7 +1829,10 @@
       "openChatGPT": "ChatGPT 열기",
       "pasteCallbackToContinue": "계속하려면 콜백 URL을 붙여 넣으세요.",
       "waitingForCallback": "로그인 완료 대기 중",
-      "finishSignIn": "로그인 완료"
+      "finishSignIn": "로그인 완료",
+      "signOutConfirmTitle": "{{provider}}에서 로그아웃하시겠습니까?",
+      "signOutConfirmDescription": "{{provider}}에 저장된 OAuth 자격 증명이 취소됩니다. 이 공급자의 모델을 사용하려면 다시 로그인해야 합니다.",
+      "signingOut": "로그아웃 중"
     },
     "skills": {
       "views": "스킬 보기",
@@ -1771,6 +1915,9 @@
       "configureProvider": "제공업체 설정",
       "languageAuto": "자동",
       "invalidLanguage": "영문자 2~3자 (예: ko)"
+    },
+    "validation": {
+      "numberRange": "{{min}}에서 {{max}} 사이의 숫자를 입력하세요."
     }
   },
   "chat": {
@@ -1807,7 +1954,9 @@
       "project": "프로젝트",
       "clearFilters": "필터 지우기",
       "filteredEmpty": "조건에 맞는 활성 주제가 없습니다",
-      "backToGroups": "그룹으로 돌아가기"
+      "backToGroups": "그룹으로 돌아가기",
+      "expandGroup": "{{title}} 펼치기",
+      "collapseGroup": "{{title}} 접기"
     },
     "activity": {
       "waiting": "확인 대기 중",
@@ -1857,7 +2006,10 @@
     "removeFromGroup": "그룹에서 제거",
     "removeFromGroupNamed": "그룹에서 제거: {{title}}",
     "group": "그룹화",
-    "groupNamed": "그룹화: {{title}}"
+    "groupNamed": "그룹화: {{title}}",
+    "select": "선택",
+    "deselect": "선택 해제",
+    "batchCheckFailed": "연결된 자동화를 확인하지 못했습니다."
   },
   "connection": {
     "idle": "대기 중",
@@ -2035,7 +2187,8 @@
         "contextTitle": "컨텍스트",
         "cacheHitRate": "캐시 적중률",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "생성 시간"
+        "duration": "생성 시간",
+        "resetZoom": "확대/축소 재설정"
       },
       "queued": {
         "label": "전송 대기 중",
@@ -2120,10 +2273,25 @@
       "pasteOutsideWorkspace": "경로가 현재 작업 디렉터리 밖에 있어 일반 텍스트로 유지했습니다."
     },
     "scrollToBottom": "맨 아래로 스크롤",
+    "returnToLive": "실시간 대화로 돌아가기",
     "history": {
       "loading": "이전 메시지를 불러오는 중",
       "exhausted": "이전 메시지가 없습니다",
-      "retryLabel": "불러오지 못했습니다. 다시 시도"
+      "retryLabel": "불러오지 못했습니다. 다시 시도",
+      "loadingNewer": "최신 메시지를 불러오는 중",
+      "jumping": "메시지로 이동하는 중",
+      "loadFailed": "대화 기록을 불러오지 못했습니다",
+      "errors": {
+        "changed": "기록이 변경되었습니다. 메시지를 다시 선택하세요",
+        "unavailable": "기록을 더 이상 사용할 수 없습니다",
+        "cursorStalled": "기록 커서가 진행되지 않았습니다",
+        "placeEvent": "이전 대화 기록 이벤트를 배치하지 못했습니다",
+        "missingCursor": "이전 기록에 페이지 커서가 포함되어 있지 않습니다",
+        "earlierCursorStalled": "이전 기록 커서가 진행되지 않았습니다",
+        "changedDuringLoad": "불러오는 중 기록이 변경되었습니다",
+        "bridgeMissing": "누락된 기록을 연결하지 못했습니다",
+        "placeHistory": "이전 기록을 배치하지 못했습니다"
+      }
     },
     "forkedFromHistory": "기록에서 분기됨",
     "promptNavigator": {
@@ -2132,7 +2300,8 @@
       "search": "메시지 검색",
       "noResults": "일치하는 메시지가 없습니다",
       "jumpTo": "메시지로 이동: {{label}}",
-      "railAria": "내 메시지 탐색"
+      "railAria": "내 메시지 탐색",
+      "promptFallback": "메시지 {{index}}"
     }
   },
   "message": {
@@ -2186,8 +2355,6 @@
     "collapseUserMessage": "접기",
     "fileEditDiffUnavailable": "차이 없음",
     "fileEditNoNetChanges": "최종 변경 사항 없음",
-    "fileEditViewDiff": "변경 보기",
-    "fileEditViewLargeDiff": "변경 펼치기",
     "fileEditUnchangedLinesHidden": "변경되지 않은 {{count}}줄 숨김",
     "fileEditShowMoreLines": "{{count}}줄 더 보기",
     "fileEditShowFewerLines": "간략히 보기",
@@ -2548,7 +2715,8 @@
       "rows": "상하 배치",
       "grid": "그리드",
       "bsp": "BSP",
-      "main-stack": "주 창과 보조 창"
+      "main-stack": "주 창과 보조 창",
+      "columnsConstrained": "더 넓은 창 필요"
     }
   },
   "toast": {
@@ -2567,7 +2735,9 @@
     "automationCount": "작업 {{count}}개",
     "excludeSession": "유지",
     "excludeSessionAria": "{{title}}을(를) 삭제 대상에서 제외",
-    "triggerCreated": "트리거를 만들었습니다: {{name}}"
+    "triggerCreated": "트리거를 만들었습니다: {{name}}",
+    "deleteFailedMany": "{{count}}개의 토픽을 삭제하지 못했습니다",
+    "confirmDeleteAutomationsMany": "{{count}}개의 토픽과 연결된 자동화를 삭제할까요?"
   },
   "common": {
     "copyCommand": "명령 복사",

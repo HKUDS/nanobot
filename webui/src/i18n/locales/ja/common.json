@@ -119,18 +119,18 @@
       "hint": "ここに表示する名前だけを変更します。"
     },
     "sameInstance": {
-      "forgetAction": "Forget",
-      "switchHint": "To use another authorization, disconnect the open connection first.",
-      "title": "This nanobot is already saved",
-      "saveAndOpen": "Save and open",
-      "pairHint": "Keep one server entry. This authorization will be saved too; existing connections are kept.",
-      "details": "Connection details",
-      "detailsHint": "These connections open the same nanobot. Choose one to use, or manage its authorization.",
-      "connection": "Connection {{count}}",
-      "manageConnection": "Manage connection {{count}}",
-      "forgetConnection": "Forget connection",
-      "forgetTitle": "Forget this connection?",
-      "forgetHint": "Only this saved connection will be removed. Other connections and data on the server will stay."
+      "forgetAction": "削除",
+      "switchHint": "別の認証を使うには、開いている接続を先に切断してください。",
+      "title": "この nanobot は既に保存されています",
+      "saveAndOpen": "保存して開く",
+      "pairHint": "サーバー項目は 1 つにまとめられます。この認証も保存され、既存の接続は保持されます。",
+      "details": "接続の詳細",
+      "detailsHint": "これらの接続は同じ nanobot を開きます。使用する接続を選ぶか、認証を管理してください。",
+      "connection": "接続 {{count}}",
+      "manageConnection": "接続 {{count}} を管理",
+      "forgetConnection": "この接続を削除",
+      "forgetTitle": "この接続を削除しますか？",
+      "forgetHint": "この保存済み接続のみが削除されます。他の接続やサーバー上のデータは保持されます。"
     },
     "activeForgetWarning": "この接続を使用しているすべてのタブが切断されます。未保存の内容が失われる可能性があります。",
     "saved": "保存済み",
@@ -201,60 +201,60 @@
     "noMatchingHosts": "一致するホストがありません",
     "commandHint": "ユーザー名@サーバーを入力するか SSH ホストを選択してください。既存の設定でログインし、nanobot を探します。",
     "commandImported": "SSH 設定を入力しました。「接続オプション」で確認できます。",
-    "hostPlaceholder": "Host alias or user@server",
-    "addressHint": "Your existing SSH username, key and port are used automatically.",
-    "connectionOptions": "Connection options",
+    "hostPlaceholder": "ホストエイリアスまたは user@server",
+    "addressHint": "既存の SSH ユーザー名、鍵、ポートが自動的に使用されます。",
+    "connectionOptions": "接続オプション",
     "editDescription": "接続設定を保存し、準備ができたら接続します。",
-    "save": "Save changes",
-    "saving": "Saving",
-    "connect": "Connect",
-    "localShort": "Local",
-    "disconnectTitle": "Disconnect from {{name}}?",
+    "save": "変更を保存",
+    "saving": "保存中",
+    "connect": "接続",
+    "localShort": "ローカル",
+    "disconnectTitle": "{{name}} から切断しますか？",
     "disconnectDescription": "共有接続を切断します。nanobot は動作を続けます。\n\nThis closes the server view and shared SSH connection. Unsaved work may be lost, and other tabs using this connection will disconnect. nanobot keeps running on the server.",
-    "switchHost": "Switch host",
+    "switchHost": "ホストを切り替え",
     "manageConnections": "接続を管理",
-    "preparing": "Connecting to {{name}}",
-    "cancelSwitch": "Cancel switch",
-    "sshHosts": "From your SSH config",
-    "refreshHosts": "Refresh SSH hosts",
-    "useHost": "Use {{host}}",
-    "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
-    "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
-    "portPlaceholder": "From SSH config",
-    "loading": "Loading connections",
-    "retry": "Retry",
-    "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
-    "back": "Back",
-    "disconnect": "Disconnect",
+    "preparing": "{{name}} に接続中",
+    "cancelSwitch": "切り替えをキャンセル",
+    "sshHosts": "SSH 設定から選択",
+    "refreshHosts": "SSH ホストを更新",
+    "useHost": "{{host}} を使用",
+    "partialHosts": "一部の項目を一覧表示できませんでした。エイリアスまたはアドレスを手動で入力できます。",
+    "discoveryError": "SSH ホストを読み取れませんでした。再試行するか、アドレスを手動で入力してください。",
+    "portPlaceholder": "SSH 設定を使用",
+    "loading": "接続を読み込み中",
+    "retry": "再試行",
+    "unavailable": "SSH でサーバーに接続するには、ローカルで実行中の nanobot からこのページを開いてください。",
+    "back": "戻る",
+    "disconnect": "切断",
     "verifyTitle": "サーバー確認",
     "verifyDescription": "初回接続前に SSH フィンガープリントを確認します。\n\nBefore connecting for the first time, compare this SSH fingerprint with your server console or administrator.",
-    "verifyHint": "Continue only if it matches. Only this server's public key is saved; your system SSH config is unchanged.",
-    "verifyConnect": "Connect to verified host",
-    "title": "Remote connections",
-    "local": "Local nanobot",
-    "current": "Currently using",
+    "verifyHint": "一致する場合のみ続行してください。このサーバーの公開鍵のみが保存され、システムの SSH 設定は変更されません。",
+    "verifyConnect": "検証済みホストに接続",
+    "title": "リモート接続",
+    "local": "ローカル nanobot",
+    "current": "使用中",
     "returnLocal": "ローカルに戻る",
     "add": "リモートの nanobot に接続",
     "addTitle": "接続を追加",
     "addDescription": "既存の nanobot に接続します。チャットと設定はサーバーに残ります。",
-    "host": "SSH address",
-    "name": "Name (optional)",
-    "namePlaceholder": "Team server",
-    "sshPort": "SSH port",
+    "host": "SSH アドレス",
+    "name": "名前（任意）",
+    "namePlaceholder": "チームサーバー",
+    "sshPort": "SSH ポート",
     "ssh_config": "SSH 設定",
     "identity_file": "秘密鍵のパス",
     "config_path": "設定のパス",
     "runtime_user": "実行アカウント",
-    "connecting": "Connecting",
-    "opening": "Opening your server",
-    "frameTitle": "nanobot on {{name}}",
-    "offline": "Server connection lost",
-    "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
-    "reconnect": "Reconnect",
-    "manage": "Manage {{name}}",
-    "edit": "Edit connection",
+    "connecting": "接続中",
+    "opening": "サーバーを開いています",
+    "frameTitle": "{{name}} の nanobot",
+    "offline": "サーバー接続が切断されました",
+    "noFallback": "現在もリモート nanobot を使用中です。ローカル nanobot には何も送信されません。",
+    "reconnect": "再接続",
+    "manage": "{{name}} を管理",
+    "edit": "接続を編集",
     "forget": "接続を削除",
-    "forgetTitle": "Forget {{name}}?",
+    "forgetTitle": "{{name}} を削除しますか？",
     "forgetDescription": "保存済み接続を削除します。サーバーのデータと鍵は残ります。\n\nOnly this saved connection will be removed. nanobot, its keys and conversations on the server will stay untouched.",
     "errors": {
       "webui_compatibility_unknown": "このサーバーから対応する WebUI プロトコル情報が提供されていません。サーバー上の nanobot を更新して再接続してください。",
@@ -266,14 +266,14 @@
       "disconnected": "この共有接続は閉じられました。必要なときに再接続できます。",
       "instance_changed": "このサーバーへの接続が変わりました。再接続すると画面が再読み込みされ、未送信の下書きが失われる場合があります。",
       "pair_authorization_rejected": "サーバーがこのデバイスの鍵を受け付けなくなりました。認可が取り消されたか期限切れの可能性があります。サーバーのコンソールから再度ペアリングしてください。",
-      "pair_route_mismatch": "Choose an SSH connection that resolves to this same server.",
-      "pair_route_unsupported": "This saved route uses a jump host. Use the existing SSH connection instead.",
-      "pair_invalid": "This code is invalid or belongs to another request. Copy it again from your server terminal.",
-      "pair_expired": "This pairing request expired. Generate a new command.",
-      "pair_authorization_expired": "This device authorization expired. Pair the server again.",
-      "pair_used": "This request was already used. Generate a new one.",
-      "pair_limit": "Close unused pairing windows and try again.",
-      "pair_managed": "Pair again to change the server or credentials.",
+      "pair_route_mismatch": "この同じサーバーに接続する SSH 接続を選択してください。",
+      "pair_route_unsupported": "この保存済み経路は踏み台サーバーを使用しています。既存の SSH 接続を使用してください。",
+      "pair_invalid": "このコードは無効か、別の要求のものです。サーバーのターミナルから再度コピーしてください。",
+      "pair_expired": "このペアリング要求は期限切れです。新しいコマンドを生成してください。",
+      "pair_authorization_expired": "このデバイスの認証は期限切れです。サーバーを再度ペアリングしてください。",
+      "pair_used": "この要求は既に使用されています。新しく生成してください。",
+      "pair_limit": "未使用のペアリングウィンドウを閉じてから再試行してください。",
+      "pair_managed": "サーバーや認証情報を変更するには再度ペアリングしてください。",
       "ssh_connection_closed": "接続の確立中に SSH が切断されました。鍵の問題とは限りません。VPN・プロキシを確認するか、端末で接続できる SSH 設定を使用してください。",
       "ssh_refused": "サーバーが SSH 接続を拒否しました。ポートと SSH サービスを確認してください。",
       "ssh_host_not_found": "サーバー名を解決できません。アドレスを確認するか、SSH 設定からホストを選んでください。",
@@ -286,39 +286,39 @@
       "probe_failed": "SSH ログインは成功しましたが、nanobot の確認を実行できませんでした。このアカウントで非対話型の Python コマンドを実行できるか確認してください。",
       "location_required": "nanobot の場所を選択するか、設定ファイルのパスを入力してください。",
       "invalid_ssh_command": "ホスト別名、ユーザー@サーバー、または -p、-i、-F、-l を含む ssh コマンドを入力してください。空白を含むパスは引用符で囲んでください。他のオプションは SSH 設定に記述し、リモートコマンドは含めないでください。",
-      "view_limit": "Three server views are already kept open. Disconnect one in Manage connections before opening another.",
-      "view_load_failed": "The server view is taking too long to load. Retry; your current view is unchanged.",
-      "same_instance": "This is the nanobot you are already using. No remote connection is needed.",
-      "ssh_config_unreadable": "This SSH config could not be read. Check its path, permissions and format.",
-      "local_port_in_use": "This connection's local port is in use. Close the conflicting application, or forget and add this server again.",
-      "host_key_scan_failed": "Couldn't retrieve this server's fingerprint. For jump hosts, verify it through your existing SSH configuration.",
-      "unknown": "Couldn't connect. Check the server and try again.",
-      "directory_unavailable": "Couldn't read your saved servers. Please try again.",
-      "ssh_unavailable": "Install the OpenSSH client on this machine to connect.",
-      "ssh_auth_failed": "SSH couldn't sign in. Check the username and key, and unlock your key in the system SSH agent if needed.",
-      "ssh_unreachable": "Can't reach SSH on this server. Check the address, port and network.",
-      "host_key_unknown": "This server hasn't been verified by SSH on this machine yet. Verify its host fingerprint with your administrator before connecting.",
-      "host_key_changed": "The server's SSH identity has changed. Connection blocked. Confirm this change with your administrator; don't bypass the warning.",
-      "local_file_not_found": "The SSH config or private key file couldn't be found on this machine.",
+      "view_limit": "サーバー画面は既に 3 つ開かれています。別のサーバーを開く前に「接続を管理」で 1 つ切断してください。",
+      "view_load_failed": "サーバー画面の読み込みに時間がかかっています。再試行してください。現在の画面は変更されません。",
+      "same_instance": "現在使用中の nanobot です。リモート接続は不要です。",
+      "ssh_config_unreadable": "この SSH 設定を読み取れませんでした。パス、権限、形式を確認してください。",
+      "local_port_in_use": "この接続のローカルポートが使用中です。競合するアプリを閉じるか、このサーバーを削除して再度追加してください。",
+      "host_key_scan_failed": "このサーバーのフィンガープリントを取得できませんでした。踏み台サーバーを使う場合は既存の SSH 設定で確認してください。",
+      "unknown": "接続できませんでした。サーバーを確認して再試行してください。",
+      "directory_unavailable": "保存済みのサーバーを読み取れませんでした。もう一度お試しください。",
+      "ssh_unavailable": "接続するにはこのマシンに OpenSSH クライアントをインストールしてください。",
+      "ssh_auth_failed": "SSH にログインできませんでした。ユーザー名と鍵を確認し、必要に応じてシステムの SSH エージェントで鍵を解除してください。",
+      "ssh_unreachable": "このサーバーの SSH に到達できません。アドレス、ポート、ネットワークを確認してください。",
+      "host_key_unknown": "このサーバーはこのマシンで SSH 検証されていません。接続前に管理者とホストフィンガープリントを確認してください。",
+      "host_key_changed": "サーバーの SSH 鍵が変更されたため接続をブロックしました。管理者に確認し、この警告を無視しないでください。",
+      "local_file_not_found": "このマシン上に SSH 設定ファイルまたは秘密鍵ファイルが見つかりませんでした。",
       "file_picker_unavailable": "ファイル選択画面を開けませんでした。ローカルファイルのパスを入力してください。",
-      "runtime_user_denied": "SSH signed in, but cannot read as that service account without a password. Check the account with your server administrator.",
-      "python_unavailable": "SSH signed in, but couldn't start Python 3. Make python3 or python available to the SSH login on the server.",
-      "config_not_found": "nanobot's config wasn't found. Set its server-side path in Connection options.",
-      "config_permission": "This SSH user can't read nanobot's config. Set the nanobot service account in Connection options.",
-      "config_invalid": "Couldn't read the server's nanobot configuration. Check that the selected file is valid UTF-8 JSON.",
-      "webui_disabled": "The server's WebUI is disabled. Enable it on the server first.",
-      "webui_auth_required": "The server needs a WebUI login secret in its config. No model key is needed here.",
-      "remote_auth_failed": "The server rejected its saved WebUI credential. Check its running configuration.",
-      "incompatible_gateway": "This endpoint isn't a compatible nanobot gateway. Update the server or check its configuration.",
-      "remote_unreachable": "SSH connected, but the nanobot WebUI isn't responding. Check that it's running.",
-      "profile_store_invalid": "Saved connections couldn't be read. They haven't been overwritten.",
-      "invalid_profile": "Check the address, port and Connection options fields.",
-      "profile_not_found": "This saved server no longer exists. Refresh the list.",
-      "profile_limit": "You can save up to 20 connections. Remove an unused authorization in Connection details, or forget an unused server.",
-      "connection_limit": "Disconnect an existing server before opening another connection.",
-      "disconnect_before_edit": "Disconnect this server before editing it.",
-      "local_io_error": "Couldn't save or open the connection. Check local file permissions.",
-      "invalid_remote_url": "The connection returned an unexpected address. It was blocked."
+      "runtime_user_denied": "SSH ログインは成功しましたが、パスワードなしでそのサービスアカウントとして読み取れません。サーバー管理者に確認してください。",
+      "python_unavailable": "SSH ログインは成功しましたが、Python 3 を起動できませんでした。サーバーの SSH ログインで python3 または python が使えるようにしてください。",
+      "config_not_found": "nanobot の設定が見つかりませんでした。「接続オプション」でサーバー側のパスを設定してください。",
+      "config_permission": "この SSH ユーザーは nanobot の設定を読み取れません。「接続オプション」で nanobot サービスアカウントを設定してください。",
+      "config_invalid": "サーバーの nanobot 設定を読み取れませんでした。選択したファイルが有効な UTF-8 JSON か確認してください。",
+      "webui_disabled": "サーバーの WebUI が無効です。先にサーバー側で有効にしてください。",
+      "webui_auth_required": "サーバーの設定に WebUI ログインシークレットが必要です。モデルキーはここでは不要です。",
+      "remote_auth_failed": "保存された WebUI 認証情報がサーバーに拒否されました。実行中の設定を確認してください。",
+      "incompatible_gateway": "この接続先は互換性のある nanobot ゲートウェイではありません。サーバーを更新するか設定を確認してください。",
+      "remote_unreachable": "SSH には接続できましたが、nanobot WebUI が応答しません。起動しているか確認してください。",
+      "profile_store_invalid": "保存済みの接続を読み取れませんでした。元のファイルは上書きされていません。",
+      "invalid_profile": "アドレス、ポート、「接続オプション」の各項目を確認してください。",
+      "profile_not_found": "保存されたこのサーバーは存在しません。一覧を更新してください。",
+      "profile_limit": "接続は最大 20 件まで保存できます。「接続の詳細」で未使用の認証を削除するか、不要なサーバーを削除してください。",
+      "connection_limit": "新しい接続を開く前に、既存のサーバーを切断してください。",
+      "disconnect_before_edit": "編集する前にこのサーバーを切断してください。",
+      "local_io_error": "接続を保存または開けませんでした。ローカルファイルの権限を確認してください。",
+      "invalid_remote_url": "接続から予期しないアドレスが返されたためブロックしました。"
     }
   },
   "previewTabs": {
@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "nanobot に接続できませんでした",
-      "gatewayHint": "gateway（`nanobot gateway`）が起動しており、このブラウザーから WebUI のアドレスに到達できることを確認してください。"
+      "gatewayHint": "gateway（`nanobot gateway`）が起動しており、このブラウザーから WebUI のアドレスに到達できることを確認してください。",
+      "signIn": "サインイン",
+      "sessionsLoadFailed": "トピックを読み込めませんでした。",
+      "sidebarStateLoadFailed": "ワークスペースの設定を読み込めませんでした。",
+      "sidebarStateSaveFailed": "ワークスペースの設定を保存できませんでした。"
     },
     "auth": {
       "title": "nanobot に接続",
@@ -359,7 +363,8 @@
       "submit": "接続",
       "required": "パスワードを入力",
       "invalid": "パスワードが違います",
-      "helpLoginLink": "ターミナルで次を実行してログイン用リンクを取得し、このタブに貼り付けてください："
+      "helpLoginLink": "ターミナルで次を実行してログイン用リンクを取得し、このタブに貼り付けてください：",
+      "sessionExpired": "セッションの有効期限が切れました。続けるには再度サインインしてください。"
     },
     "account": {
       "logout": "ログアウト"
@@ -377,7 +382,8 @@
       "restartingEngine": "エンジンを再起動中"
     },
     "restart": {
-      "completed": "{{seconds}} 秒で再起動が完了しました。"
+      "completed": "{{seconds}} 秒で再起動が完了しました。",
+      "failed": "nanobot を再起動できませんでした。"
     },
     "documentTitle": {
       "base": "nanobot",
@@ -399,7 +405,15 @@
       "noMatch": "このコードに一致する保留中のリクエストはありません。",
       "deny": "拒否",
       "snooze": "後で対応",
-      "pendingBadge": "ペアリング待ち ({{count}})"
+      "pendingBadge": "ペアリング待ち ({{count}})",
+      "expiresSoon": "まもなく",
+      "codeExpired": "ペアリングコードの有効期限が切れました。",
+      "expiresSeconds": "{{count}}秒後",
+      "expiresMinutes": "{{count}}分後",
+      "previousRequest": "前のペアリングリクエスト",
+      "nextRequest": "次のペアリングリクエスト",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "拒否を確定"
     }
   },
   "temporaryChat": {
@@ -410,7 +424,8 @@
     "sectionTitle": "一時チャット",
     "closeAction": "一時チャット「{{title}}」を閉じる",
     "disconnectedToast": "接続が中断されました。内容をコピーできるよう、一時チャットを読み取り専用で保持しています。",
-    "disconnectedPlaceholder": "接続が中断されました。必要な内容をコピーするか、この一時チャットを閉じてください。"
+    "disconnectedPlaceholder": "接続が中断されました。必要な内容をコピーするか、この一時チャットを閉じてください。",
+    "closingToast": "一時チャットを閉じます"
   },
   "sidebar": {
     "newChat": "新しいトピック",
@@ -423,14 +438,17 @@
       "ariaLabel": "言語を変更"
     },
     "apps": "アプリ",
-    "automations": "自動タスク"
+    "automations": "自動タスク",
+    "searchFilterPlaceholder": "in:プロジェクト is:アーカイブ is:進行中 @ハンドル",
+    "includeArchived": "アーカイブ済みを含める"
   },
   "settings": {
     "timezoneNoMatches": "一致するタイムゾーンがありません",
     "configure": "設定",
     "exit": {
       "unsavedTitle": "未保存の変更があります",
-      "unsavedDescription": "設定を閉じる前に、未保存の変更を保存するか破棄してください。"
+      "unsavedDescription": "設定を閉じる前に、未保存の変更を保存するか破棄してください。",
+      "incompleteDescription": "未入力または無効な設定があるため保存できませんでした。変更を破棄して続行するか、このまま残って修正してください。"
     },
     "network": {
       "useProxy": "プロキシを使う",
@@ -522,14 +540,6 @@
         "agents_defaults_dream_enabled": {
           "label": "記憶の整理",
           "help": "メモリーを自動整理します。オフにしても既存のメモリーは使えます。\n\n会話の有用な情報を自動で整理します。オフにしても既存の記憶は使用できます。"
-        },
-        "gateway_heartbeat_enabled": {
-          "label": "定期チェック",
-          "help": "HEARTBEAT.md のタスクを定期的に確認します。"
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "確認間隔",
-          "help": "ハートビートの確認間隔（秒）です。\n\nゲートウェイの起動時に定期チェックを予約します。"
         },
         "agents_defaults_max_tool_iterations": {
           "label": "ツールの回数",
@@ -673,10 +683,6 @@
           "title": "記憶",
           "help": "メモリーの自動整理をオン・オフします。"
         },
-        "heartbeat": {
-          "title": "定期チェックのスケジュール",
-          "help": "タスクの定期確認を設定します。"
-        },
         "execution": {
           "title": "実行の制限",
           "help": "ツールの上限と要求の再試行を設定します。"
@@ -753,7 +759,9 @@
       "standard": "標準",
       "persistent": "継続",
       "unavailable": "これらの設定を編集するにはゲートウェイを更新してください。",
-      "advancedOptions": "詳細オプション"
+      "advancedOptions": "詳細オプション",
+      "numberMinError": "{{min}} 以上の整数を入力してください。",
+      "numberRangeError": "{{min}} から {{max}} までの整数を入力してください。"
     },
     "backToChat": "チャットに戻る",
     "sidebar": {
@@ -818,6 +826,15 @@
     "appearance": {
       "background": "背景画像",
       "backgroundChoose": "画像を選択",
+      "style": "スタイル",
+      "paper": "紙",
+      "sunset": "夕焼け",
+      "customStyle": "カスタムスタイル",
+      "texture": "テクスチャ",
+      "wallpaper": "壁紙",
+      "wallpaperHelp": "ウィンドウ全体に表示します。画像、ぼかし、濃さの設定はこのインスタンスで共有されます。",
+      "customStyleHelp": "両方のモードで同じ画像を使うか、別々の画像を選べます。画像はこのブラウザにのみ保存されます。",
+      "invalidArtwork": "有効な PNG、JPEG、WebP 画像を選んでください。",
       "backgroundTooLarge": "画像は 6 MiB 以下にしてください",
       "backgroundFade": "背景を薄くする",
       "backgroundBlur": "ぼかし",
@@ -846,7 +863,10 @@
       "streamPhraseHelp": "句読点までのまとまりが揃ってから表示します。コードは文字単位のまま表示します。",
       "streamPreviewPrompt": "灯台についての短い物語の書き出しを書いてください。",
       "streamPlay": "プレビューを再生",
-      "streamPause": "プレビューを一時停止"
+      "streamPause": "プレビューを一時停止",
+      "backgroundSampleTitle": "会話テキストのサンプル",
+      "backgroundSampleBody": "背景の上でもメッセージが読みやすいか確認してください。",
+      "backgroundLowFadeWarning": "背景の薄め方が弱いと、文字が読みにくくなることがあります。"
     },
     "readingTextSize": {
       "small": "本文の文字サイズ：小",
@@ -965,7 +985,9 @@
       "open": "開く",
       "export": "書き出す",
       "opening": "開いています",
-      "exporting": "書き出しています"
+      "exporting": "書き出しています",
+      "copyPath": "パスをコピー",
+      "discardChanges": "変更を破棄"
     },
     "byok": {
       "apiKey": "API キー",
@@ -989,7 +1011,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "保存する前に必要な認証情報を入力してください。",
         "saveHint": "変更は新しい Web 検索リクエストに適用されます。"
-      }
+      },
+      "editApiKey": "API キーを編集",
+      "keepExistingKey": "既存のキーを維持"
     },
     "overview": {
       "model": "現在のモデル",
@@ -1063,7 +1087,22 @@
       },
       "mostUsedBadge": "最多利用",
       "showMoreModels": "他 {{count}} 件のモデルを表示",
-      "showFewerModels": "折りたたむ"
+      "showFewerModels": "折りたたむ",
+      "detailsUnavailable": "使用量の詳細を読み込めませんでした。",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} トークン",
+      "total30dAria": "過去30日間で {{tokens}} トークン",
+      "tokensCount": "{{tokens}} トークン",
+      "cachedTokensCount": "キャッシュ済み {{tokens}} トークン",
+      "peakDayTokensCount": "日別ピーク {{tokens}} トークン",
+      "throughputValue": "{{value}} トークン/秒",
+      "ttftValue": "初回応答 {{seconds}}秒",
+      "throughputUnit": "トークン/秒",
+      "secondsUnit": "秒",
+      "ttftShort": "初回応答",
+      "tokensUnit": "トークン",
+      "ttftSpoken": "初回トークンまで {{seconds}}秒",
+      "cacheHitSpoken": "キャッシュヒット {{percent}}",
+      "modelDayLabel": "{{date}}: {{tokens}} トークン"
     },
     "providers": {
       "manageProviders": "プロバイダーを管理",
@@ -1205,7 +1244,6 @@
       "convertHelp": "主モデルと予備モデルをプリセットに変換します。",
       "converting": "変換中",
       "convertAction": "プリセットに変換",
-      "dragToReorder": "ドラッグして並べ替え",
       "removeFromOrder": "プリセットを無効化",
       "disabled": "無効",
       "removeBeforeDelete": "メインモデルは削除できません",
@@ -1223,7 +1261,17 @@
       "providerNotConfigured": "モデルを読み込む前にこのプロバイダーを設定してください。",
       "autoProviderCustomOnly": "プロバイダーを自動で選ぶ場合は、モデル ID を直接入力してください。",
       "catalogAuthError": "認証に失敗しました。API キーを確認してください。",
-      "presetCreated": "プリセットを保存しました"
+      "presetCreated": "プリセットを保存しました",
+      "modelRequired": "モデルを選択または入力してください。",
+      "presetNameRequired": "プリセット名を入力してください。",
+      "presetNameReserved": "「default」は予約されたプリセット名です。",
+      "presetNameTooLong": "プリセット名は 48 文字以内で入力してください。",
+      "presetNameUnsupported": "プリセット名にサポートされていない文字が含まれています。",
+      "reorderPreset": "{{name}} の順序を変更します。上下矢印キーを使用してください。",
+      "reorderedAnnouncement": "{{name}} を {{total}} 件中 {{position}} 番目に移動しました。",
+      "savePresetBeforeParameters": "リクエストパラメータを編集する前に、保留中のプリセット変更を保存してください。",
+      "temperatureError": "{{min}} から {{max}} の間の温度を入力してください。",
+      "temperatureHint": "許容範囲: {{min}} 〜 {{max}}。"
     },
     "timezone": {
       "select": "タイムゾーンを選択"
@@ -1239,7 +1287,9 @@
       "update": "CLI を更新",
       "uninstall": "CLI をアンインストール",
       "install": "CLI をインストール",
-      "unavailable": "利用不可"
+      "unavailable": "利用不可",
+      "uninstallConfirmTitle": "{{name}} をアンインストールしますか？",
+      "uninstallConfirmDescription": "nanobot から CLI アプリ「{{name}}」をアンインストールします。"
     },
     "about": {
       "updateNotice": "アップデートがあります",
@@ -1357,7 +1407,12 @@
         "linear": "Issue、プロジェクト、コメントを検索・管理します。",
         "github": "リポジトリ、Issue、PR を管理します。",
         "supabase": "プロジェクトを確認・管理します。"
-      }
+      },
+      "removeConfirmTitle": "{{name}} を削除しますか？",
+      "removeConfirmDescription": "{{name}} の接続を解除し、保存済みの MCP 設定を削除します。",
+      "saveAndReconnect": "保存して再接続",
+      "unsavedToolsTitle": "未保存のツール変更",
+      "unsavedToolsDescription": "有効なツールの変更が保存されていません。続行する前に保存しますか、それとも破棄しますか？"
     },
     "observability": {
       "title": "実行の追跡",
@@ -1400,7 +1455,8 @@
       "pluginSkillCount": "{{count}} 件を含む",
       "searchPluginSkills": "スキルを検索",
       "noMatchingPluginSkills": "一致するスキルはありません",
-      "viewAllSkills": "すべて表示"
+      "viewAllSkills": "すべて表示",
+      "loadFailed": "ツールを読み込めませんでした。"
     },
     "channels": {
       "help": "ヘルプ",
@@ -1452,7 +1508,8 @@
         "connection": "接続",
         "access": "アクセス",
         "behavior": "動作",
-        "security": "セキュリティ"
+        "security": "セキュリティ",
+        "advanced": "詳細設定"
       },
       "validation": {
         "connected": "接続済み",
@@ -1469,7 +1526,77 @@
         "unsupported": "このチャンネルでは、まだ接続を確認できません。",
         "present": "入力済み",
         "required": "必須",
-        "manual": "このチャンネルでは、まだ接続を確認できません。"
+        "manual": "このチャンネルでは、まだ接続を確認できません。",
+        "checkMailboxConsent": "メールボックスの同意",
+        "consentEnabled": "このメールボックスの同意が有効です。",
+        "consentRequired": "nanobot がこのメールボックスを読む前に同意を付与してください。",
+        "checkTrustedAuthservIds": "信頼するメール認証サービス",
+        "trustedAuthservIdsOk": "Authentication-Results は設定済みの authserv-id に制限されています。",
+        "trustedAuthservIdsMissing": "SPF または DKIM 検証を有効にする場合は trustedAuthservIds を設定してください。",
+        "trustedAuthservIdsInvalid": "ワイルドカードや URL、空の項目ではなく正確な authserv-id を指定してください。",
+        "checkImapSettings": "IMAP 設定",
+        "checkImapReachability": "IMAP 到達性",
+        "checkImapAccount": "IMAP アカウント",
+        "checkImapPort": "IMAP ポート",
+        "checkSmtpSettings": "SMTP 設定",
+        "checkSmtpReachability": "SMTP 到達性",
+        "checkSmtpAccount": "SMTP アカウント",
+        "checkSmtpPort": "SMTP ポート",
+        "tcpAccepted": "サーバーは TCP 接続を受け入れました。",
+        "invalidPort": "ポート番号は 1 から 65535 の間で指定してください。",
+        "imapAccountOk": "IMAP がアカウント認証情報を受け入れました。",
+        "smtpAccountOk": "SMTP がアカウント認証情報を受け入れました。",
+        "imapMailboxFailed": "IMAP に接続しましたが、指定されたメールボックスを開けませんでした。",
+        "imapAuthFailed": "IMAP がユーザー名またはパスワードを拒否しました。",
+        "smtpAuthFailed": "SMTP がユーザー名またはパスワードを拒否しました。",
+        "imapSecurityFailed": "サーバーが IMAP セキュリティ設定を受け入れませんでした。",
+        "smtpSecurityFailed": "サーバーが SMTP セキュリティ設定を受け入れませんでした。",
+        "imapRejected": "IMAP が接続設定を拒否しました。",
+        "smtpRejected": "SMTP が接続設定を拒否しました。",
+        "imapUnreachable": "現在 IMAP に接続できません。しばらくしてからもう一度お試しください。",
+        "smtpUnreachable": "現在 SMTP に接続できません。しばらくしてからもう一度お試しください。",
+        "imapVerifyFailed": "現在 IMAP を検証できません。しばらくしてからもう一度お試しください。",
+        "smtpVerifyFailed": "現在 SMTP を検証できません。しばらくしてからもう一度お試しください。",
+        "imapEnvMissing": "IMAP 設定で参照されている環境変数をすべて設定してください。",
+        "smtpEnvMissing": "SMTP 設定で参照されている環境変数をすべて設定してください。",
+        "checkNetworkProxy": "ネットワークプロキシ",
+        "checkBotToken": "ボットトークン",
+        "checkTokenFormat": "トークン形式",
+        "checkBotIdentity": "ボット ID",
+        "checkServerInvite": "サーバー招待",
+        "checkSlackAppToken": "Socket Mode アプリトークン",
+        "checkWorkspaceIdentity": "ワークスペース情報",
+        "checkLoginCredentials": "ログイン認証情報",
+        "checkApiToken": "API トークン",
+        "checkLocalLoginState": "ローカルログイン状態",
+        "checkTerminalLogin": "ターミナルログイン",
+        "checkRequiredSetup": "必須設定",
+        "checkPublicCallbacks": "公開コールバック",
+        "checkLinearOAuthApp": "Linear OAuth アプリ",
+        "checkTokenEnv": "トークン環境変数",
+        "telegramTokenFormatOk": "BotFather トークンの形式と一致しています。",
+        "telegramTokenFormatInvalid": "Telegram トークンは 123456:ABC... の形式です。",
+        "telegramAccepted": "Telegram がボットトークンを受け入れました。",
+        "telegramRejected": "Telegram がトークンを拒否しました。",
+        "telegramUnreachable": "現在 Telegram に接続できません。しばらくしてからもう一度お試しください。",
+        "telegramProxyUnreachable": "ネットワークプロキシ経由で Telegram に接続できませんでした。",
+        "telegramVerifyFailed": "現在 Telegram を検証できません。しばらくしてからもう一度お試しください。",
+        "discordAccepted": "Discord がボットトークンを受け入れました。",
+        "discordUnreachable": "現在 Discord に接続できません。しばらくしてからもう一度お試しください。",
+        "slackAccepted": "Slack がボットトークンを受け入れました。",
+        "slackRejected": "Slack がボットトークンを拒否しました。",
+        "slackUnreachable": "現在 Slack に接続できません。しばらくしてからもう一度お試しください。",
+        "localStateDetected": "保存済みのローカルログイン状態を検出しました。",
+        "terminalLoginFlow": "このチャネルは QR コードによるログインが必要です。",
+        "whatsappFinishing": "WhatsApp の接続を完了しています。",
+        "whatsappConnected": "WhatsApp が接続されました。",
+        "whatsappExpired": "この WhatsApp ログインは期限切れです。もう一度開始してください。",
+        "feishuConnected": "Feishu が接続されました。",
+        "feishuExpired": "この Feishu 接続は期限切れです。もう一度開始してください。",
+        "feishuAuthFailed": "認証がキャンセルされたか期限切れになりました。",
+        "feishuCancelled": "Feishu の接続をキャンセルしました。",
+        "linearConnected": "Linear が接続されました。",
+        "linearCancelled": "Linear の認証をキャンセルしました。"
       },
       "search": "チャンネルを検索",
       "filterEnabled": "有効",
@@ -1482,7 +1609,20 @@
       "requiredPackages": "インストールするパッケージ",
       "installDependenciesHint": "{{name}} を設定して接続するには、必要な依存関係をインストールしてください。",
       "restartAfterInstall": "チャンネルの依存関係をインストールしました。設定を続けるには nanobot を再起動してください。",
-      "restartShort": "再起動"
+      "restartShort": "再起動",
+      "scanAgain": "再スキャン",
+      "officialSetup": "公式セットアップを開く",
+      "qrLoadFailed": "QR コードを生成できませんでした。",
+      "retry": "再試行",
+      "manualInstallHint": "この環境では自動インストールを利用できません。必要なパッケージを手動でインストールしてから nanobot を再起動してください。",
+      "manualInstallShort": "自動インストールは利用できません。チャネル設定を開いて必要なパッケージを確認してください。",
+      "saveAndEnable": "保存して有効化",
+      "applySecretRemoval": "認証情報の削除を確定",
+      "confirmRemoveSecretTitle": "保存済みの認証情報を削除しますか？",
+      "confirmRemoveSecretDescription": "次の保存済みシークレットが完全に削除されます: {{fields}}。",
+      "confirmRemoveSecretAction": "認証情報を削除",
+      "disabledMatchesHidden": "一致する {{count}} 件のチャネルが無効になっています。",
+      "showAllMatching": "一致する項目をすべて表示（{{count}}）"
     },
     "nanobotFeatures": {
       "enabled": "有効",
@@ -1505,14 +1645,14 @@
         "conflict": "タスクが別の場所で変更されました。下書きは保持されています。タスクを開き直して最新の設定を確認してください。",
         "unavailable": "このチャットは利用できないか、作業場所や権限が変わりました。別のチャットを選んでください。",
         "schedulerBusy": "実行中または待機中のタスクがあります。完了後に再試行してください。",
-        "label": "実行するチャット",
+        "label": "連携先チャット",
         "new": "変更先",
         "current": "現在のチャット",
         "web": "Webチャット",
         "change": "チャットを変更",
         "previous": "現在",
-        "hint": "このチャットで実行し、既定では結果もここに送ります。",
-        "effect": "次回から新しいチャットのメッセージを参照し、そこで返信します。",
+        "hint": "タスクはチャット履歴を参照せずに実行され、結果はここに届きます。",
+        "effect": "次回から結果は新しいチャットに届きます。必要な情報はすべてタスクの指示に含めてください。",
         "message": "タスクの指示",
         "review": "指示に含まれる宛先を確認してください。チャットを変更しても、その宛先は変わりません。新しいチャットのメンバーはタスクの内容と結果を見ることができます。",
         "history": "以前のメッセージは移動せず、実行予定も変わりません。",
@@ -1659,7 +1799,8 @@
         "intervalRequired": "間隔は正の数で指定してください。",
         "cronRequired": "Cron 式は必須です。",
         "timeRequired": "実行日時は必須です。",
-        "futureRequired": "実行日時は現在より後にしてください。"
+        "futureRequired": "実行日時は現在より後にしてください。",
+        "cronInvalid": "有効な 5 フィールドの Cron 式を入力してください（例: 0 9 * * *）。"
       }
     },
     "oauth": {
@@ -1688,7 +1829,10 @@
       "openChatGPT": "ChatGPT を開く",
       "pasteCallbackToContinue": "続行するにはコールバック URL を貼り付けてください。",
       "waitingForCallback": "サインインの完了を待機中",
-      "finishSignIn": "サインインを完了"
+      "finishSignIn": "サインインを完了",
+      "signOutConfirmTitle": "{{provider}} からサインアウトしますか？",
+      "signOutConfirmDescription": "{{provider}} に保存されている OAuth 認証情報は取り消されます。このプロバイダーのモデルを使用するには再サインインが必要です。",
+      "signingOut": "サインアウト中"
     },
     "skills": {
       "views": "スキル表示",
@@ -1771,6 +1915,9 @@
       "configureProvider": "プロバイダーを設定",
       "languageAuto": "自動",
       "invalidLanguage": "英字2～3文字（例：ja）"
+    },
+    "validation": {
+      "numberRange": "{{min}} から {{max}} の間の数値を入力してください。"
     }
   },
   "chat": {
@@ -1807,7 +1954,9 @@
       "project": "プロジェクト",
       "clearFilters": "フィルターをクリア",
       "filteredEmpty": "条件に一致するアクティブなトピックはありません",
-      "backToGroups": "グループ一覧に戻る"
+      "backToGroups": "グループ一覧に戻る",
+      "expandGroup": "{{title}} を展開",
+      "collapseGroup": "{{title}} を折りたたむ"
     },
     "activity": {
       "waiting": "確認待ち",
@@ -1857,7 +2006,10 @@
     "removeFromGroup": "グループから外す",
     "removeFromGroupNamed": "グループから外す：{{title}}",
     "group": "グループ化",
-    "groupNamed": "グループ化：{{title}}"
+    "groupNamed": "グループ化：{{title}}",
+    "select": "選択",
+    "deselect": "選択解除",
+    "batchCheckFailed": "関連する自動化を確認できませんでした。"
   },
   "connection": {
     "idle": "待機中",
@@ -2035,7 +2187,8 @@
         "contextTitle": "コンテキスト",
         "cacheHitRate": "キャッシュヒット率",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "生成時間"
+        "duration": "生成時間",
+        "resetZoom": "ズームをリセット"
       },
       "queued": {
         "label": "送信待ち",
@@ -2120,10 +2273,25 @@
       "pasteOutsideWorkspace": "パスが現在の作業ディレクトリ外のため、プレーンテキストとして保持しました。"
     },
     "scrollToBottom": "一番下へスクロール",
+    "returnToLive": "最新表示に戻る",
     "history": {
       "loading": "以前のメッセージを読み込み中",
       "exhausted": "これより前のメッセージはありません",
-      "retryLabel": "読み込みに失敗しました。再試行"
+      "retryLabel": "読み込みに失敗しました。再試行",
+      "loadingNewer": "新しいメッセージを読み込み中",
+      "jumping": "メッセージへ移動中",
+      "loadFailed": "会話履歴を読み込めませんでした",
+      "errors": {
+        "changed": "履歴が変更されました。メッセージをもう一度選択してください",
+        "unavailable": "履歴は利用できなくなりました",
+        "cursorStalled": "履歴の読み込み位置が進みませんでした",
+        "placeEvent": "以前の会話イベントを配置できませんでした",
+        "missingCursor": "以前の履歴にページカーソルが含まれていませんでした",
+        "earlierCursorStalled": "以前の履歴カーソルが進みませんでした",
+        "changedDuringLoad": "読み込み中に履歴が変更されました",
+        "bridgeMissing": "不足している履歴レコードを補完できませんでした",
+        "placeHistory": "以前の履歴を配置できませんでした"
+      }
     },
     "forkedFromHistory": "履歴から分岐",
     "promptNavigator": {
@@ -2132,7 +2300,8 @@
       "search": "メッセージを検索",
       "noResults": "一致するメッセージはありません",
       "jumpTo": "メッセージへ移動：{{label}}",
-      "railAria": "自分のメッセージのナビゲーション"
+      "railAria": "自分のメッセージのナビゲーション",
+      "promptFallback": "メッセージ {{index}}"
     }
   },
   "message": {
@@ -2186,8 +2355,6 @@
     "collapseUserMessage": "折りたたむ",
     "fileEditDiffUnavailable": "差分なし",
     "fileEditNoNetChanges": "最終的な変更なし",
-    "fileEditViewDiff": "変更を表示",
-    "fileEditViewLargeDiff": "変更を展開",
     "fileEditUnchangedLinesHidden": "未変更の {{count}} 行を非表示",
     "fileEditShowMoreLines": "さらに {{count}} 行を表示",
     "fileEditShowFewerLines": "表示行数を減らす",
@@ -2548,7 +2715,8 @@
       "rows": "上下に並べる",
       "grid": "グリッド",
       "bsp": "BSP",
-      "main-stack": "メインとサブ"
+      "main-stack": "メインとサブ",
+      "columnsConstrained": "より広いウィンドウが必要"
     }
   },
   "toast": {
@@ -2567,7 +2735,9 @@
     "automationCount": "タスク {{count}} 件",
     "excludeSession": "残す",
     "excludeSessionAria": "「{{title}}」を削除対象から外す",
-    "triggerCreated": "トリガーを作成しました: {{name}}"
+    "triggerCreated": "トリガーを作成しました: {{name}}",
+    "deleteFailedMany": "{{count}} 件のトピックを削除できませんでした",
+    "confirmDeleteAutomationsMany": "{{count}} 件のトピックと関連する自動化を削除しますか？"
   },
   "common": {
     "copyCommand": "コマンドをコピー",

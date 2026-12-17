@@ -458,16 +458,6 @@ class SessionState:
                 return entry.session
             return None
 
-    def peek(self, key: str) -> Session | None:
-        """Return a detached full committed view without storage I/O."""
-        session = self._cached_view(key)
-        # Published records are replaced, never mutated. Copying a stable view
-        # outside the lock lets narrow controls read while history is detached.
-        # Partial replay windows are never exposed as full snapshots.
-        if session is None or session.message_offset > 0:
-            return None
-        return self._draft(session)
-
     def peek_metadata(self, key: str) -> dict[str, Any] | None:
         """Return detached committed metadata without copying conversation history."""
         session = self._cached_view(key)
@@ -491,22 +481,6 @@ class SessionState:
         )
         header.last_archived = session.last_archived
         return header
-
-    async def set_policy(self, key: str, policy: SessionPolicy) -> None:
-        """Configure runtime privacy and tools for an existing durable session."""
-        if not policy.persist:
-            raise ValueError("use register_transient for non-persistent sessions")
-
-        def configure() -> None:
-            session = self._load(key)
-            if session is None or not session.policy.persist:
-                raise ValueError("policy requires an existing durable session")
-            with self._cache_lock:
-                self._policies[key] = policy
-            session.policy = policy
-            self._publish(session)
-
-        await self._execute(key, configure)
 
     async def register_transient(
         self, key: str, *, disabled_tools: frozenset[str] = frozenset(),
@@ -590,6 +564,7 @@ class SessionState:
     async def create_child(
         self, parent_key: str, key: str, *, metadata: Mapping[str, Any],
         content: str | None = None, policy: SessionPolicy,
+        expected_parent_generation: str | None = None,
     ) -> Session:
         """Establish a child and its parent before execution leaves the owner."""
         values = deepcopy(dict(metadata))
@@ -597,6 +572,10 @@ class SessionState:
         def create() -> Session:
             def write() -> Session:
                 parent = self._load(parent_key, history=False)
+                if expected_parent_generation is not None and (
+                    parent is None or parent.generation != expected_parent_generation
+                ):
+                    raise SessionConflictError("child belongs to a replaced session")
                 if parent is None:
                     with self._cache_lock:
                         if parent_key in self._retired:
@@ -1074,12 +1053,6 @@ class SessionState:
         values = list(keys)
         if values:
             await self._execute(values, lambda: self._store.set_archived(values, archived), operation_name="set_archived")
-
-    async def typed_session_headers(self, session_type: str) -> list[tuple[str, dict[str, Any]]]:
-        return await self._execute(
-            None, lambda: self._store.typed_session_headers(session_type),
-            operation_name="typed_session_headers", write=False,
-        )
 
     async def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
         return await self._execute(

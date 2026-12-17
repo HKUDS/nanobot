@@ -57,7 +57,7 @@ export interface FileEditEvent {
   diff?: FileDiff
 }
 
-interface FileDiff {
+export interface FileDiff {
   format: "unified" | string
   context?: number
   truncated?: boolean
@@ -278,9 +278,7 @@ export interface TokenUsage {
   total_tokens?: number
   context_tokens?: number
   request_count?: number
-  provider_tokens?: number
   estimated_tokens?: number
-  cost_usd?: number
   generation_ms?: number
   measured_completion_tokens?: number
   ttft_ms?: number
@@ -393,7 +391,6 @@ export interface SettingsProvider {
   adapterRequestApis: string[]
   api: ModelAPIConfig | null
   providerApiConfigurable: boolean
-  modelApiConfigurable: boolean
   codexFastModeSupported: boolean
   codexUltrafastModels: string[]
   advancedFields: string[]
@@ -445,7 +442,6 @@ export interface SettingsPayloadSnapshot {
   modelCallOrder: string[]
   modelCallOrderEditable: boolean
   modelConfigurationMigratable: boolean
-  modelRequestOverridesSupported: boolean
   requiresRestart: boolean
   webSearch: {
     provider: string

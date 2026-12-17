@@ -70,6 +70,7 @@
     "expired": "פג תוקף בקשת הכניסה ל־WeChat. כדי להתחבר מחדש, יש לסרוק את הקוד שוב.",
     "failed": "החיבור ל־WeChat נכשל. אפשר לנסות שוב.",
     "verifyPlaceholder": "קוד",
-    "verifySubmit": "אימות"
+    "verifySubmit": "אימות",
+    "switchAccount": "החלף / התחבר מחדש"
   }
 }

@@ -9,9 +9,12 @@ from typing import Any, Literal, TypedDict, cast
 
 from loguru import logger
 
-from nanobot.bus.events import InboundMessage
+from nanobot.agent.tools.context import BACKGROUND_CHECK_META
+from nanobot.bus.delivery import DELIVERY_RUN_META
+from nanobot.bus.events import INBOUND_META_MESSAGE_SOURCE, InboundMessage
 from nanobot.bus.outbound_events import SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.notification_routes import TurnRoute, notification_metadata
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.schema import AgentDefaults
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY, WorkspaceScope
@@ -72,6 +75,12 @@ class SubagentTurnOutcome:
     cancelled: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class ScheduledTaskResult:
+    session_key: str
+    content: str
+
+
 @dataclass(slots=True)
 class _ActiveChild:
     task_id: str
@@ -80,11 +89,12 @@ class _ActiveChild:
     parent_key: str
     parent_generation: str | None
     task_text: str
+    prompt: str
     workspace_scope: WorkspaceScope | None
-    wait: bool
     turn_future: asyncio.Future[SubagentTurnOutcome]
     origin_message_id: str | None = None
     log_content: bool = True
+    check_route: TurnRoute | None = None
     runner_task: asyncio.Task[str] | None = None
     slot_held: bool = False
     promoted: bool = False
@@ -280,6 +290,49 @@ class SubagentService:
         parent_generation: str | None = None,
     ) -> str:
         """Create a background child session and run *task* on AgentLoop."""
+        entry = await self._start(
+            task, parent_key=parent_key, origin_turn_id=origin_turn_id, origin_message_id=origin_message_id,
+            workspace_scope=workspace_scope, model_preset=model_preset, suppress_notice=wait,
+            session_policy=session_policy, parent_generation=parent_generation,
+        )
+        if wait:
+            return await self._wait(entry)
+        return (
+            f"Subagent started (id: {entry.task_id}, session_key: {entry.session_key}). "
+            "I'll notify you when it completes. Don't duplicate its work."
+        )
+
+    async def run_scheduled_task(
+        self, prompt: str, *, name: str, instructions: str, parent_key: str,
+        origin: tuple[str, str, Mapping[str, Any]], run_id: str,
+    ) -> ScheduledTaskResult:
+        """Wait for the child and its optional enqueue, never for the parent's reply."""
+        channel, chat_id, source = origin
+        metadata = notification_metadata(channel, source, scheduled=True)
+        metadata[DELIVERY_RUN_META] = run_id
+        if channel == _WEBUI_CHANNEL:
+            metadata[INBOUND_META_MESSAGE_SOURCE] = {"kind": "cron", "label": name}
+        entry = await self._start(
+            instructions, parent_key=parent_key, check_route=TurnRoute(channel, chat_id, metadata),
+            prompt=prompt, title=name,
+        )
+        return ScheduledTaskResult(entry.session_key, await self._wait(entry))
+
+    async def _wait(self, entry: _ActiveChild) -> str:
+        assert entry.runner_task is not None
+        try:
+            return await asyncio.shield(entry.runner_task)
+        except asyncio.CancelledError:
+            await self._cancel_entry(entry, suppress_notice=True)
+            raise
+
+    async def _start(
+        self, task: str, *, parent_key: str, suppress_notice: bool = False,
+        origin_turn_id: str | None = None, origin_message_id: str | None = None,
+        workspace_scope: WorkspaceScope | None = None, model_preset: str | None = None,
+        session_policy: SessionPolicy | None = None, parent_generation: str | None = None,
+        check_route: TurnRoute | None = None, prompt: str | None = None, title: str | None = None,
+    ) -> _ActiveChild:
         self.bus.admission.check()
         if self._closed or len(self._active) + self._admitting >= self.MAX_ACTIVE:
             raise SubagentControlError("subagent service is closed or at task capacity")
@@ -312,6 +365,14 @@ class SubagentService:
             }
             if self._is_webui_key(parent_key):
                 metadata["webui"] = True
+            if check_route is not None:
+                if parent_header is None:
+                    raise SubagentControlError("scheduled task requires an existing session")
+                metadata[SUBAGENT_METADATA_KEY]["scheduled"] = True
+                metadata["title"] = _preview_title(title or task)
+                parent_generation = parent_header.generation
+                if WORKSPACE_SCOPE_METADATA_KEY in parent_header.metadata:
+                    metadata[WORKSPACE_SCOPE_METADATA_KEY] = parent_header.metadata[WORKSPACE_SCOPE_METADATA_KEY]
             if workspace_scope is not None:
                 metadata[WORKSPACE_SCOPE_METADATA_KEY] = workspace_scope.metadata()
 
@@ -339,6 +400,7 @@ class SubagentService:
                     metadata=metadata,
                     content=None,
                     policy=session_policy or SessionPolicy(),
+                    expected_parent_generation=parent_generation,
                 ))
                 try:
                     child = await shield_and_drain(admission)
@@ -364,11 +426,13 @@ class SubagentService:
                 parent_key=parent_key,
                 parent_generation=parent_generation,
                 task_text=task,
+                prompt=prompt or task,
                 workspace_scope=workspace_scope,
-                wait=wait,
+                suppress_notice=suppress_notice,
                 turn_future=loop.create_future(),
                 origin_message_id=origin_message_id,
                 log_content=child.policy.log_content,
+                check_route=check_route,
             )
             self._active[task_id] = entry
         finally:
@@ -379,17 +443,7 @@ class SubagentService:
         runner.add_done_callback(lambda _t: self._active.pop(task_id, None))
         await self._notify_parent_ui(parent_key)
 
-        if wait:
-            try:
-                return await asyncio.shield(runner)
-            except asyncio.CancelledError:
-                await self._cancel_entry(entry, suppress_notice=True)
-                raise
-
-        return (
-            f"Subagent started (id: {task_id}, session_key: {child.key}). "
-            "I'll notify you when it completes. Don't duplicate its work."
-        )
+        return entry
 
     def complete_turn(
         self,
@@ -475,13 +529,15 @@ class SubagentService:
                         await self._update_task_fields(entry.session_key, {"state": "running"})
                         await self._notify_parent_ui(entry.parent_key)
                         msg_metadata: dict[str, Any] = {SUBAGENT_RUN_META: entry.task_id}
+                        if entry.check_route is not None:
+                            msg_metadata[BACKGROUND_CHECK_META] = True
                         if entry.workspace_scope is not None:
                             msg_metadata[WORKSPACE_SCOPE_METADATA_KEY] = entry.workspace_scope.metadata()
                         msg = InboundMessage(
                             channel="system",
                             sender_id=SUBAGENT_SPAWN_SENDER,
                             chat_id=entry.session_key,
-                            content=entry.task_text,
+                            content=entry.prompt,
                             session_key_override=entry.session_key,
                             session_generation=entry.session_generation,
                             require_existing_session=True,
@@ -531,9 +587,16 @@ class SubagentService:
             result_text = (outcome.final_content or "Iteration limit reached.")[:max_chars]
             stop_reason = "max_iterations"
             err = None
+        elif entry.check_route is not None and not (outcome.final_content or "").strip():
+            state = "error"
+            stop_reason = "empty_final_response"
+            err = "empty background check result"
+            result_text = ""
         else:
             state = "done"
-            result_text = (outcome.final_content or "Task completed.")[:max_chars]
+            result_text = outcome.final_content or "Task completed."
+            if entry.check_route is None:
+                result_text = result_text[:max_chars]
             stop_reason = outcome.stop_reason
             err = None
 
@@ -568,6 +631,11 @@ class SubagentService:
             and settled is not None
             and not settled["promoted"]
         )
+        if entry.check_route is not None:
+            if state != "done":
+                raise SubagentControlError(err or stop_reason or "scheduled task failed")
+            if not still_background or result_text.strip() == "NO_NOTIFY":
+                return ""
         display_title = (
             settled["title"]
             if settled is not None
@@ -578,17 +646,18 @@ class SubagentService:
         )
         if not still_background:
             # Once promoted to foreground (or deleted), never notify parent.
-            if entry.wait:
+            if entry.suppress_notice:
                 return (
                     f"Subagent [{display_title}] was opened as a foreground chat "
                     f"(session_key: {entry.session_key}). Use read_session if you need its output."
                 )
             return result_text
 
-        if not entry.wait and not entry.suppress_notice and not self._closed:
+        if not entry.suppress_notice and not self._closed:
             await self._announce_result(
                 entry,
                 title=display_title,
+                result=result_text,
                 state=state,
                 stop_reason=stop_reason,
             )
@@ -600,6 +669,7 @@ class SubagentService:
         entry: _ActiveChild,
         *,
         title: str,
+        result: str,
         state: SubagentState,
         stop_reason: str | None,
     ) -> None:
@@ -615,21 +685,25 @@ class SubagentService:
             latest_child is not None and self.sessions.types.public_history(latest_child.metadata)
         ):
             return
+        route = entry.check_route
         content = render_template(
-            "agent/subagent_announce.md",
+            "agent/cron_result.md" if route else "agent/subagent_announce.md",
+            instructions=entry.task_text,
             session_key=entry.session_key,
             title=title,
+            result=result,
             state=state,
             stop_reason=stop_reason,
         )
         metadata: dict[str, Any] = {
+            **(route.metadata if route else {}),
             "injected_event": "subagent_result",
             "subagent_task_id": entry.task_id,
             "subagent_session_key": entry.session_key,
             "subagent_state": state,
             "subagent_stop_reason": stop_reason,
             HIDDEN_HISTORY_META: {
-                "kind": "subagent_result",
+                "kind": "cron_result" if route else "subagent_result",
                 "subagent_task_id": entry.task_id,
             },
         }
@@ -638,7 +712,7 @@ class SubagentService:
         await self.bus.publish_inbound(InboundMessage(
             channel="system",
             sender_id="subagent",
-            chat_id=entry.parent_key,
+            chat_id=f"{route.channel}:{route.chat_id}" if route else entry.parent_key,
             content=content,
             session_key_override=entry.parent_key,
             session_generation=entry.parent_generation,
@@ -810,7 +884,7 @@ class SubagentService:
         return projected
 
     def list_for_parent(self, parent_key: str) -> list[SubagentRecord]:
-        """List all subagent child sessions owned by *parent_key*, newest first."""
+        """List child sessions newest first, bounding completed private scheduled runs."""
         rows = self.sessions.list_child_session_metadata(parent_key)
         records: list[SubagentRecord] = []
         for row in rows:

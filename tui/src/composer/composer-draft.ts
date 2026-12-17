@@ -6,13 +6,13 @@ const LARGE_PASTE_CHARS = 1_000
 const LARGE_PASTE_LINES = 10
 export const MAX_DRAFT_IMAGES = 4
 
-export interface PasteInsertion {
+interface PasteInsertion {
   text: string
   compacted: boolean
   description: string
 }
 
-export interface DraftEditReconciliation {
+interface DraftEditReconciliation {
   value: string
   cursor: number
   removedImages: string[]

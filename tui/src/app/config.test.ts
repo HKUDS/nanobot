@@ -76,7 +76,6 @@ describe("NanobotTui /config and onboarding integration", () => {
           adapter_request_apis: ["chat_completions"],
           api: null,
           provider_api_configurable: false,
-          model_api_configurable: false,
           codex_fast_mode_supported: false,
           advanced_fields: [],
           use_proxy: false,

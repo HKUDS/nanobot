@@ -33,7 +33,7 @@ export interface RemoteProfile {
   compatibility?: HostCompatibility;
 }
 
-export interface RemoteProfileGroup {
+interface RemoteProfileGroup {
   id: string;
   profile: RemoteProfile;
   connections: RemoteProfile[];
@@ -86,7 +86,7 @@ export interface RemoteConnection {
   url: string;
 }
 
-export interface RemoteLocation {
+interface RemoteLocation {
   config_path: string;
   runtime_user: string;
   service: string;

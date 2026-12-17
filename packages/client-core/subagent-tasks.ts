@@ -1,4 +1,4 @@
-export type SubagentTaskState =
+type SubagentTaskState =
   | "queued"
   | "running"
   | "stopping"
@@ -17,7 +17,7 @@ export interface SubagentTaskSnapshot {
   model_preset: string | null;
   state: SubagentTaskState;
   promoted: boolean;
-  revision?: number;
+  revision: number;
   origin_turn_id: string | null;
   origin_message_id: string | null;
   created_at: number;
@@ -44,9 +44,9 @@ export function isSubagentTask(value: unknown): value is SubagentTaskSnapshot {
   return typeof value.task_id === "string" && value.task_id.length > 0
     && typeof value.session_key === "string" && value.session_key.length > 0
     && typeof value.parent_session_key === "string" && value.parent_session_key.length > 0
-    && (value.revision === undefined || (typeof value.revision === "number" && Number.isSafeInteger(value.revision) && value.revision >= 0))
+    && typeof value.revision === "number" && Number.isSafeInteger(value.revision) && value.revision >= 0
     && typeof value.title === "string" && typeof value.task_description === "string"
-    && (value.model_preset === undefined || nullableText(value.model_preset))
+    && nullableText(value.model_preset)
     && typeof value.state === "string"
     && ["queued", "running", "stopping", "done", "incomplete", "error", "cancelled", "interrupted"].includes(value.state)
     && typeof value.promoted === "boolean"
@@ -60,19 +60,10 @@ export function isSubagentTask(value: unknown): value is SubagentTaskSnapshot {
 function supersedes(task: SubagentTaskSnapshot, previous: ObservedSubagentTask): boolean {
   if (previous.promoted && !task.promoted) return false;
   if (!isActiveSubagentTask(previous) && isActiveSubagentTask(task)) return false;
-  const revision = task.revision ?? 0;
-  const previousRevision = previous.revision ?? 0;
-  if (revision || previousRevision) {
-    if (revision > previousRevision) return true;
-    if (revision < previousRevision) return false;
-    // Native title renames and promotion can update metadata without incrementing subagent_task.revision.
-    return previous.promoted !== task.promoted || previous.state !== task.state || previous.title !== task.title;
-  }
-  // Unversioned reads must also respect cancellation, promotion, and terminal outcomes.
-  if (!previous.promoted && task.promoted) return true;
-  if (!isActiveSubagentTask(previous)) return previous.title !== task.title;
-  if (previous.state === "stopping" && (task.state === "queued" || task.state === "running")) return false;
-  return previous.state !== "running" || task.state !== "queued";
+  if (task.revision > previous.revision) return true;
+  if (task.revision < previous.revision) return false;
+  // Native title renames and promotion can update metadata without incrementing subagent_task.revision.
+  return previous.promoted !== task.promoted || previous.state !== task.state || previous.title !== task.title;
 }
 
 export function mergeSubagentTasks(

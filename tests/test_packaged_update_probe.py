@@ -158,12 +158,51 @@ async def test_native_history_fixture_reopens_without_mixing_model_and_display_d
     for key in ("websocket:mixed-history", "websocket:canonical-only"):
         assert sessions.read_session_file(key)["messages"] == [{"role": "user", "content": "配置和聊天不能丢失"}]
     assert sessions.read_session_file("websocket:display-only")["messages"] == []
-    assert sessions.project_history("websocket:canonical-only", lambda history: history.all_facts()) == []
+    assert sessions._store.project_history("websocket:canonical-only", lambda history: history.all_facts()) == []
     for key in ("websocket:mixed-history", "websocket:display-only"):
-        response = sessions.project_history(key, lambda history, key=key: build_webui_thread_response(key, history=history))
+        response = sessions._store.project_history(key, lambda history, key=key: build_webui_thread_response(key, history=history))
         assert response["completed_turn_ids"] == ["fixture-" + key.split(":", 1)[1]]
         assert {event.get("text") for event in response["events"]} >= {"配置和聊天不能丢失", "独立验收数据"}
     assert canonical_records(sessions.sessions_dir / "sessions.sqlite3") == records
+
+
+async def test_upgrade_allows_only_the_paused_import_topic_and_preserves_history(history_root):
+    from copy import deepcopy
+
+    from nanobot.cli.legacy_heartbeat import import_heartbeat_task
+    from nanobot.config.schema import Config
+    from nanobot.cron.service import CronService
+    from nanobot.session.manager import SessionManager
+
+    probe.seed_history(history_root)
+    workspace = history_root / "workspace"
+    workspace.mkdir(exist_ok=True)
+    source = workspace / "HEARTBEAT.md"
+    source.write_text("# Heartbeat Tasks\n<!-- Add tasks below -->\n## Active Tasks\n", encoding="utf-8")
+    sessions = SessionManager(workspace)
+    database = sessions.sessions_dir / "sessions.sqlite3"
+    before = canonical_records(database)
+    config = Config()
+    config.agents.defaults.workspace = str(workspace)
+    cron = CronService(workspace / "cron/jobs.json")
+    try:
+        probe.assert_preserved_canonical(before, before, workspace, restored=True)
+        with pytest.raises(AssertionError, match="missing Heartbeat import receipt"):
+            probe.assert_preserved_canonical(before, before, workspace)
+        await import_heartbeat_task(config, history_root / "account/.nanobot/config.json", cron, sessions)
+        current = canonical_records(database)
+        assert len(current["sessions"]) == len(before["sessions"]) + 1
+        probe.assert_preserved_canonical(before, current, workspace)
+        probe.assert_preserved_canonical(current, current, workspace)
+        changed_message = deepcopy(current)
+        changed_message["messages"][0][2] = '{"role":"user","content":"lost old content"}'
+        with pytest.raises(AssertionError):
+            probe.assert_preserved_canonical(before, changed_message, workspace)
+        current["sessions"].append(["websocket:unrelated-topic"])
+        with pytest.raises(AssertionError, match="only the imported task"):
+            probe.assert_preserved_canonical(before, current, workspace)
+    finally:
+        await sessions.state.aclose()
 
 
 def test_fixture_wheel_instrumentation_and_fault_seams(tmp_path):

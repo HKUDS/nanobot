@@ -12,7 +12,7 @@
         "container": "triển khai container",
         "system": "trình quản lý gói hệ thống"
       },
-      "host": "Gateway: {{host}}",
+      "host": "Cổng kết nối: {{host}}",
       "updateCommand": "Lệnh cập nhật",
       "reasons": {
         "application": "Trang này kiểm tra phiên bản lõi nanobot. Để kiểm tra bản cập nhật cho ứng dụng máy tính, hãy mở menu ứng dụng trên máy đang chạy nanobot.",
@@ -119,18 +119,18 @@
       "hint": "Chỉ thay đổi tên hiển thị tại đây."
     },
     "sameInstance": {
-      "forgetAction": "Forget",
-      "switchHint": "To use another authorization, disconnect the open connection first.",
-      "title": "This nanobot is already saved",
-      "saveAndOpen": "Save and open",
-      "pairHint": "Keep one server entry. This authorization will be saved too; existing connections are kept.",
-      "details": "Connection details",
-      "detailsHint": "These connections open the same nanobot. Choose one to use, or manage its authorization.",
-      "connection": "Connection {{count}}",
-      "manageConnection": "Manage connection {{count}}",
-      "forgetConnection": "Forget connection",
-      "forgetTitle": "Forget this connection?",
-      "forgetHint": "Only this saved connection will be removed. Other connections and data on the server will stay."
+      "forgetAction": "Xóa",
+      "switchHint": "Để dùng quyền truy cập khác, hãy ngắt kết nối đang mở trước.",
+      "title": "nanobot này đã được lưu",
+      "saveAndOpen": "Lưu và mở",
+      "pairHint": "Chỉ giữ một mục máy chủ. Quyền truy cập này cũng sẽ được lưu; các kết nối hiện có được giữ nguyên.",
+      "details": "Chi tiết kết nối",
+      "detailsHint": "Các kết nối này mở cùng một nanobot. Hãy chọn một kết nối để dùng hoặc quản lý quyền truy cập.",
+      "connection": "Kết nối {{count}}",
+      "manageConnection": "Quản lý kết nối {{count}}",
+      "forgetConnection": "Xóa kết nối",
+      "forgetTitle": "Xóa kết nối này?",
+      "forgetHint": "Chỉ kết nối đã lưu này bị xóa. Các kết nối khác và dữ liệu trên máy chủ vẫn được giữ nguyên."
     },
     "activeForgetWarning": "Tất cả thẻ đang dùng kết nối này sẽ bị ngắt. Nội dung chưa lưu có thể bị mất.",
     "saved": "Đã lưu",
@@ -201,60 +201,60 @@
     "noMatchingHosts": "Không có máy chủ phù hợp",
     "commandHint": "Nhập người_dùng@máy_chủ hoặc chọn máy SSH. Chúng tôi sẽ dùng thiết lập hiện có để đăng nhập, rồi tìm nanobot.",
     "commandImported": "Đã điền các tùy chọn SSH. Bạn có thể xem lại trong Tùy chọn kết nối.",
-    "hostPlaceholder": "Host alias or user@server",
-    "addressHint": "Your existing SSH username, key and port are used automatically.",
-    "connectionOptions": "Connection options",
+    "hostPlaceholder": "Bí danh máy chủ hoặc user@server",
+    "addressHint": "Tên người dùng, khóa và cổng SSH hiện có của bạn được dùng tự động.",
+    "connectionOptions": "Tùy chọn kết nối",
     "editDescription": "Lưu thiết lập kết nối, rồi kết nối khi sẵn sàng.",
-    "save": "Save changes",
-    "saving": "Saving",
-    "connect": "Connect",
-    "localShort": "Local",
-    "disconnectTitle": "Disconnect from {{name}}?",
+    "save": "Lưu thay đổi",
+    "saving": "Đang lưu",
+    "connect": "Kết nối",
+    "localShort": "Cục bộ",
+    "disconnectTitle": "Ngắt kết nối khỏi {{name}}?",
     "disconnectDescription": "Ngắt kết nối dùng chung; nanobot vẫn chạy.\n\nThis closes the server view and shared SSH connection. Unsaved work may be lost, and other tabs using this connection will disconnect. nanobot keeps running on the server.",
-    "switchHost": "Switch host",
+    "switchHost": "Đổi máy chủ",
     "manageConnections": "Quản lý kết nối",
-    "preparing": "Connecting to {{name}}",
-    "cancelSwitch": "Cancel switch",
-    "sshHosts": "From your SSH config",
-    "refreshHosts": "Refresh SSH hosts",
-    "useHost": "Use {{host}}",
-    "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
-    "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
-    "portPlaceholder": "From SSH config",
-    "loading": "Loading connections",
-    "retry": "Retry",
-    "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
-    "back": "Back",
-    "disconnect": "Disconnect",
+    "preparing": "Đang kết nối tới {{name}}",
+    "cancelSwitch": "Hủy chuyển",
+    "sshHosts": "Từ cấu hình SSH của bạn",
+    "refreshHosts": "Làm mới máy chủ SSH",
+    "useHost": "Dùng {{host}}",
+    "partialHosts": "Một số mục không thể hiển thị. Bạn vẫn có thể nhập bí danh hoặc địa chỉ thủ công.",
+    "discoveryError": "Không thể đọc máy chủ SSH. Hãy thử lại hoặc nhập địa chỉ thủ công.",
+    "portPlaceholder": "Theo cấu hình SSH",
+    "loading": "Đang tải kết nối",
+    "retry": "Thử lại",
+    "unavailable": "Hãy mở trang này từ nanobot đang chạy cục bộ để kết nối tới máy chủ qua SSH.",
+    "back": "Quay lại",
+    "disconnect": "Ngắt kết nối",
     "verifyTitle": "Xác minh máy chủ",
     "verifyDescription": "Kiểm tra dấu vân tay SSH trước lần kết nối đầu tiên.\n\nBefore connecting for the first time, compare this SSH fingerprint with your server console or administrator.",
-    "verifyHint": "Continue only if it matches. Only this server's public key is saved; your system SSH config is unchanged.",
-    "verifyConnect": "Connect to verified host",
-    "title": "Remote connections",
-    "local": "Local nanobot",
-    "current": "Currently using",
+    "verifyHint": "Chỉ tiếp tục nếu khớp. Chỉ khóa công khai của máy chủ này được lưu; cấu hình SSH hệ thống không bị thay đổi.",
+    "verifyConnect": "Kết nối tới máy chủ đã xác minh",
+    "title": "Kết nối từ xa",
+    "local": "nanobot cục bộ",
+    "current": "Đang sử dụng",
     "returnLocal": "Về máy cục bộ",
     "add": "Kết nối với nanobot từ xa",
     "addTitle": "Thêm kết nối",
     "addDescription": "Kết nối nanobot có sẵn; cuộc trò chuyện và thiết lập ở lại máy chủ.",
-    "host": "SSH address",
-    "name": "Name (optional)",
-    "namePlaceholder": "Team server",
-    "sshPort": "SSH port",
+    "host": "Địa chỉ SSH",
+    "name": "Tên (tùy chọn)",
+    "namePlaceholder": "Máy chủ nhóm",
+    "sshPort": "Cổng SSH",
     "ssh_config": "Cấu hình SSH",
     "identity_file": "Đường dẫn khóa riêng",
     "config_path": "Đường dẫn cấu hình",
     "runtime_user": "Tài khoản chạy",
-    "connecting": "Connecting",
-    "opening": "Opening your server",
-    "frameTitle": "nanobot on {{name}}",
-    "offline": "Server connection lost",
-    "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
-    "reconnect": "Reconnect",
-    "manage": "Manage {{name}}",
-    "edit": "Edit connection",
+    "connecting": "Đang kết nối",
+    "opening": "Đang mở máy chủ của bạn",
+    "frameTitle": "nanobot trên {{name}}",
+    "offline": "Mất kết nối máy chủ",
+    "noFallback": "Bạn vẫn đang dùng nanobot từ xa. Không có dữ liệu nào gửi về nanobot cục bộ.",
+    "reconnect": "Kết nối lại",
+    "manage": "Quản lý {{name}}",
+    "edit": "Chỉnh sửa kết nối",
     "forget": "Xóa kết nối",
-    "forgetTitle": "Forget {{name}}?",
+    "forgetTitle": "Xóa {{name}}?",
     "forgetDescription": "Xóa kết nối đã lưu; giữ nguyên dữ liệu và khóa trên máy chủ.\n\nOnly this saved connection will be removed. nanobot, its keys and conversations on the server will stay untouched.",
     "errors": {
       "webui_compatibility_unknown": "Máy chủ này chưa cung cấp thông tin giao thức WebUI được hỗ trợ. Hãy cập nhật nanobot trên máy chủ này rồi kết nối lại.",
@@ -266,14 +266,14 @@
       "disconnected": "Kết nối dùng chung này đã đóng. Bạn có thể kết nối lại khi sẵn sàng.",
       "instance_changed": "Kết nối đến máy chủ này đã thay đổi. Kết nối lại sẽ tải lại giao diện; bản nháp chưa gửi có thể bị mất.",
       "pair_authorization_rejected": "Máy chủ không còn chấp nhận khóa của thiết bị này. Quyền truy cập có thể đã bị thu hồi hoặc hết hạn. Hãy ghép nối lại từ bảng điều khiển máy chủ.",
-      "pair_route_mismatch": "Choose an SSH connection that resolves to this same server.",
-      "pair_route_unsupported": "This saved route uses a jump host. Use the existing SSH connection instead.",
-      "pair_invalid": "This code is invalid or belongs to another request. Copy it again from your server terminal.",
-      "pair_expired": "This pairing request expired. Generate a new command.",
-      "pair_authorization_expired": "This device authorization expired. Pair the server again.",
-      "pair_used": "This request was already used. Generate a new one.",
-      "pair_limit": "Close unused pairing windows and try again.",
-      "pair_managed": "Pair again to change the server or credentials.",
+      "pair_route_mismatch": "Hãy chọn một kết nối SSH trỏ tới cùng máy chủ này.",
+      "pair_route_unsupported": "Tuyến đã lưu này dùng jump host. Hãy dùng kết nối SSH hiện có thay thế.",
+      "pair_invalid": "Mã này không hợp lệ hoặc thuộc về yêu cầu khác. Hãy sao chép lại từ terminal trên máy chủ.",
+      "pair_expired": "Yêu cầu ghép nối này đã hết hạn. Hãy tạo lệnh mới.",
+      "pair_authorization_expired": "Quyền truy cập của thiết bị này đã hết hạn. Hãy ghép nối lại máy chủ.",
+      "pair_used": "Yêu cầu này đã được sử dụng. Hãy tạo yêu cầu mới.",
+      "pair_limit": "Hãy đóng các cửa sổ ghép nối không dùng đến rồi thử lại.",
+      "pair_managed": "Hãy ghép nối lại để thay đổi máy chủ hoặc thông tin xác thực.",
       "ssh_connection_closed": "Kết nối SSH đóng trong khi thiết lập. Chưa thể kết luận là lỗi khóa. Kiểm tra VPN/proxy hoặc dùng thiết lập SSH hoạt động trong terminal.",
       "ssh_refused": "Máy chủ từ chối SSH. Kiểm tra cổng và dịch vụ SSH.",
       "ssh_host_not_found": "Không phân giải được tên máy chủ. Kiểm tra địa chỉ hoặc chọn máy từ cấu hình SSH.",
@@ -286,39 +286,39 @@
       "probe_failed": "Đã đăng nhập SSH nhưng không chạy được bước kiểm tra nanobot. Hãy xác nhận tài khoản này chạy được lệnh Python không tương tác.",
       "location_required": "Chọn vị trí của nanobot hoặc nhập đường dẫn đến tệp cấu hình của nanobot.",
       "invalid_ssh_command": "Dùng bí danh, người_dùng@máy_chủ hoặc ssh với -p, -i, -F và -l. Đặt đường dẫn có dấu cách trong dấu nháy. Các tùy chọn khác cần đặt trong cấu hình SSH; không hỗ trợ lệnh từ xa.",
-      "view_limit": "Three server views are already kept open. Disconnect one in Manage connections before opening another.",
-      "view_load_failed": "The server view is taking too long to load. Retry; your current view is unchanged.",
-      "same_instance": "This is the nanobot you are already using. No remote connection is needed.",
-      "ssh_config_unreadable": "This SSH config could not be read. Check its path, permissions and format.",
-      "local_port_in_use": "This connection's local port is in use. Close the conflicting application, or forget and add this server again.",
-      "host_key_scan_failed": "Couldn't retrieve this server's fingerprint. For jump hosts, verify it through your existing SSH configuration.",
-      "unknown": "Couldn't connect. Check the server and try again.",
-      "directory_unavailable": "Couldn't read your saved servers. Please try again.",
-      "ssh_unavailable": "Install the OpenSSH client on this machine to connect.",
-      "ssh_auth_failed": "SSH couldn't sign in. Check the username and key, and unlock your key in the system SSH agent if needed.",
-      "ssh_unreachable": "Can't reach SSH on this server. Check the address, port and network.",
-      "host_key_unknown": "This server hasn't been verified by SSH on this machine yet. Verify its host fingerprint with your administrator before connecting.",
-      "host_key_changed": "The server's SSH identity has changed. Connection blocked. Confirm this change with your administrator; don't bypass the warning.",
-      "local_file_not_found": "The SSH config or private key file couldn't be found on this machine.",
+      "view_limit": "Đã có ba giao diện máy chủ đang mở. Hãy ngắt kết nối một máy chủ trong Quản lý kết nối trước khi mở thêm.",
+      "view_load_failed": "Giao diện máy chủ tải quá lâu. Hãy thử lại; giao diện hiện tại của bạn không thay đổi.",
+      "same_instance": "Đây là nanobot bạn đang sử dụng. Không cần kết nối từ xa.",
+      "ssh_config_unreadable": "Không thể đọc cấu hình SSH này. Hãy kiểm tra đường dẫn, quyền và định dạng.",
+      "local_port_in_use": "Cổng cục bộ của kết nối này đang được sử dụng. Hãy đóng ứng dụng xung đột, hoặc xóa rồi thêm lại máy chủ này.",
+      "host_key_scan_failed": "Không thể lấy dấu vân tay của máy chủ này. Với jump host, hãy xác minh thông qua cấu hình SSH hiện có.",
+      "unknown": "Không thể kết nối. Hãy kiểm tra máy chủ rồi thử lại.",
+      "directory_unavailable": "Không thể đọc các máy chủ đã lưu. Vui lòng thử lại.",
+      "ssh_unavailable": "Hãy cài đặt ứng dụng khách OpenSSH trên máy này để kết nối.",
+      "ssh_auth_failed": "SSH không thể đăng nhập. Hãy kiểm tra tên người dùng và khóa, và mở khóa trong SSH agent hệ thống nếu cần.",
+      "ssh_unreachable": "Không thể truy cập SSH trên máy chủ này. Hãy kiểm tra địa chỉ, cổng và mạng.",
+      "host_key_unknown": "Máy chủ này chưa được SSH xác minh trên máy này. Hãy đối chiếu dấu vân tay máy chủ với quản trị viên trước khi kết nối.",
+      "host_key_changed": "Danh tính SSH của máy chủ đã thay đổi. Kết nối đã bị chặn. Hãy xác nhận thay đổi này với quản trị viên và không bỏ qua cảnh báo.",
+      "local_file_not_found": "Không tìm thấy tệp cấu hình SSH hoặc khóa riêng trên máy này.",
       "file_picker_unavailable": "Không thể mở hộp thoại chọn tệp. Bạn có thể dán đường dẫn tệp cục bộ.",
-      "runtime_user_denied": "SSH signed in, but cannot read as that service account without a password. Check the account with your server administrator.",
-      "python_unavailable": "SSH signed in, but couldn't start Python 3. Make python3 or python available to the SSH login on the server.",
-      "config_not_found": "nanobot's config wasn't found. Set its server-side path in Connection options.",
-      "config_permission": "This SSH user can't read nanobot's config. Set the nanobot service account in Connection options.",
-      "config_invalid": "Couldn't read the server's nanobot configuration. Check that the selected file is valid UTF-8 JSON.",
-      "webui_disabled": "The server's WebUI is disabled. Enable it on the server first.",
-      "webui_auth_required": "The server needs a WebUI login secret in its config. No model key is needed here.",
-      "remote_auth_failed": "The server rejected its saved WebUI credential. Check its running configuration.",
-      "incompatible_gateway": "This endpoint isn't a compatible nanobot gateway. Update the server or check its configuration.",
-      "remote_unreachable": "SSH connected, but the nanobot WebUI isn't responding. Check that it's running.",
-      "profile_store_invalid": "Saved connections couldn't be read. They haven't been overwritten.",
-      "invalid_profile": "Check the address, port and Connection options fields.",
-      "profile_not_found": "This saved server no longer exists. Refresh the list.",
-      "profile_limit": "You can save up to 20 connections. Remove an unused authorization in Connection details, or forget an unused server.",
-      "connection_limit": "Disconnect an existing server before opening another connection.",
-      "disconnect_before_edit": "Disconnect this server before editing it.",
-      "local_io_error": "Couldn't save or open the connection. Check local file permissions.",
-      "invalid_remote_url": "The connection returned an unexpected address. It was blocked."
+      "runtime_user_denied": "SSH đã đăng nhập nhưng không thể đọc bằng tài khoản dịch vụ đó khi không có mật khẩu. Hãy kiểm tra lại với quản trị viên máy chủ.",
+      "python_unavailable": "SSH đã đăng nhập nhưng không thể khởi chạy Python 3. Hãy đảm bảo phiên SSH trên máy chủ dùng được python3 hoặc python.",
+      "config_not_found": "Không tìm thấy cấu hình nanobot. Hãy đặt đường dẫn phía máy chủ trong Tùy chọn kết nối.",
+      "config_permission": "Người dùng SSH này không thể đọc cấu hình nanobot. Hãy đặt tài khoản dịch vụ nanobot trong Tùy chọn kết nối.",
+      "config_invalid": "Không thể đọc cấu hình nanobot trên máy chủ. Hãy kiểm tra tệp đã chọn có phải JSON UTF-8 hợp lệ không.",
+      "webui_disabled": "WebUI trên máy chủ đang tắt. Hãy bật trên máy chủ trước.",
+      "webui_auth_required": "Máy chủ cần mã bí mật đăng nhập WebUI trong cấu hình. Ở đây không cần khóa mô hình.",
+      "remote_auth_failed": "Máy chủ từ chối thông tin đăng nhập WebUI đã lưu. Hãy kiểm tra cấu hình đang chạy.",
+      "incompatible_gateway": "Địa chỉ này không phải cổng nanobot tương thích. Hãy cập nhật máy chủ hoặc kiểm tra cấu hình.",
+      "remote_unreachable": "SSH đã kết nối nhưng WebUI nanobot không phản hồi. Hãy kiểm tra dịch vụ đang chạy.",
+      "profile_store_invalid": "Không thể đọc các kết nối đã lưu. Dữ liệu gốc không bị ghi đè.",
+      "invalid_profile": "Hãy kiểm tra địa chỉ, cổng và các mục trong Tùy chọn kết nối.",
+      "profile_not_found": "Máy chủ đã lưu này không còn tồn tại. Hãy làm mới danh sách.",
+      "profile_limit": "Bạn có thể lưu tối đa 20 kết nối. Hãy xóa quyền truy cập không dùng đến trong Chi tiết kết nối hoặc xóa một máy chủ không dùng.",
+      "connection_limit": "Hãy ngắt kết nối một máy chủ hiện có trước khi mở kết nối khác.",
+      "disconnect_before_edit": "Hãy ngắt kết nối máy chủ này trước khi chỉnh sửa.",
+      "local_io_error": "Không thể lưu hoặc mở kết nối. Hãy kiểm tra quyền tệp cục bộ.",
+      "invalid_remote_url": "Kết nối trả về địa chỉ bất thường và đã bị chặn."
     }
   },
   "previewTabs": {
@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "Không thể kết nối tới nanobot",
-      "gatewayHint": "Hãy chắc chắn gateway đang chạy (`nanobot gateway`) và trình duyệt này có thể truy cập địa chỉ WebUI của gateway."
+      "gatewayHint": "Hãy chắc chắn gateway đang chạy (`nanobot gateway`) và trình duyệt này có thể truy cập địa chỉ WebUI của gateway.",
+      "signIn": "Đăng nhập",
+      "sessionsLoadFailed": "Không thể tải danh sách chủ đề.",
+      "sidebarStateLoadFailed": "Không thể tải tùy chọn không gian làm việc.",
+      "sidebarStateSaveFailed": "Không thể lưu tùy chọn không gian làm việc."
     },
     "auth": {
       "title": "Kết nối với nanobot",
@@ -359,7 +363,8 @@
       "submit": "Kết nối",
       "required": "Nhập mật khẩu",
       "invalid": "Mật khẩu không đúng",
-      "helpLoginLink": "Chạy lệnh này trong terminal để lấy liên kết đăng nhập, rồi dán vào tab này:"
+      "helpLoginLink": "Chạy lệnh này trong terminal để lấy liên kết đăng nhập, rồi dán vào tab này:",
+      "sessionExpired": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục."
     },
     "account": {
       "logout": "Đăng xuất"
@@ -377,7 +382,8 @@
       "restartingEngine": "Đang khởi động lại bộ máy"
     },
     "restart": {
-      "completed": "Khởi động lại hoàn tất sau {{seconds}} giây."
+      "completed": "Khởi động lại hoàn tất sau {{seconds}} giây.",
+      "failed": "Không thể khởi động lại nanobot."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -399,7 +405,15 @@
       "noMatch": "Không có yêu cầu đang chờ nào khớp với mã này.",
       "deny": "Từ chối",
       "snooze": "Xử lý sau",
-      "pendingBadge": "Chờ ghép nối ({{count}})"
+      "pendingBadge": "Chờ ghép nối ({{count}})",
+      "expiresSoon": "sớm",
+      "codeExpired": "Mã ghép nối đã hết hạn.",
+      "expiresSeconds": "sau {{count}} giây",
+      "expiresMinutes": "sau {{count}} phút",
+      "previousRequest": "Yêu cầu ghép nối trước",
+      "nextRequest": "Yêu cầu ghép nối tiếp theo",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Xác nhận từ chối"
     }
   },
   "temporaryChat": {
@@ -410,7 +424,8 @@
     "sectionTitle": "Trò chuyện tạm thời",
     "closeAction": "Đóng trò chuyện tạm thời: {{title}}",
     "disconnectedToast": "Kết nối bị gián đoạn. Cuộc trò chuyện tạm thời được giữ ở chế độ chỉ đọc để bạn sao chép nội dung.",
-    "disconnectedPlaceholder": "Kết nối bị gián đoạn. Hãy sao chép nội dung cần thiết hoặc đóng cuộc trò chuyện tạm thời này."
+    "disconnectedPlaceholder": "Kết nối bị gián đoạn. Hãy sao chép nội dung cần thiết hoặc đóng cuộc trò chuyện tạm thời này.",
+    "closingToast": "Cuộc trò chuyện tạm thời sẽ được đóng"
   },
   "sidebar": {
     "newChat": "Chủ đề mới",
@@ -423,14 +438,17 @@
       "ariaLabel": "Đổi ngôn ngữ"
     },
     "apps": "Ứng dụng",
-    "automations": "Tự động hóa"
+    "automations": "Tự động hóa",
+    "searchFilterPlaceholder": "in:dự-án is:lưu-trữ is:đang-mở @tài-khoản",
+    "includeArchived": "Bao gồm đã lưu trữ"
   },
   "settings": {
     "timezoneNoMatches": "Không tìm thấy múi giờ phù hợp",
     "configure": "Cấu hình",
     "exit": {
       "unsavedTitle": "Có thay đổi chưa lưu",
-      "unsavedDescription": "Hãy lưu hoặc hủy các thay đổi chưa lưu trước khi rời đi."
+      "unsavedDescription": "Hãy lưu hoặc hủy các thay đổi chưa lưu trước khi rời đi.",
+      "incompleteDescription": "Một số cài đặt chưa đầy đủ hoặc không hợp lệ nên chưa thể lưu. Hãy hủy các thay đổi đó để tiếp tục, hoặc ở lại để sửa."
     },
     "network": {
       "useProxy": "Dùng proxy",
@@ -522,14 +540,6 @@
         "agents_defaults_dream_enabled": {
           "label": "Sắp xếp bộ nhớ",
           "help": "Tự động sắp xếp bộ nhớ; tắt vẫn giữ bộ nhớ có sẵn.\n\nTự động sắp xếp thông tin hữu ích từ cuộc trò chuyện. Bộ nhớ hiện có vẫn được sử dụng khi tắt."
-        },
-        "gateway_heartbeat_enabled": {
-          "label": "Kiểm tra định kỳ",
-          "help": "Kiểm tra tác vụ trong HEARTBEAT.md định kỳ.\n\nKiểm tra các tác vụ trong HEARTBEAT.md định kỳ."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Khoảng kiểm tra",
-          "help": "Số giây giữa các lần kiểm tra heartbeat.\n\nGateway lên lịch kiểm tra định kỳ khi khởi động."
         },
         "agents_defaults_max_tool_iterations": {
           "label": "Số lượt công cụ",
@@ -673,10 +683,6 @@
           "title": "Bộ nhớ",
           "help": "Bật hoặc tắt tự động sắp xếp bộ nhớ."
         },
-        "heartbeat": {
-          "title": "Lịch kiểm tra định kỳ",
-          "help": "Đặt kiểm tra tác vụ định kỳ."
-        },
         "execution": {
           "title": "Giới hạn chạy",
           "help": "Đặt giới hạn công cụ và thử lại yêu cầu."
@@ -753,7 +759,9 @@
       "standard": "Tiêu chuẩn",
       "persistent": "Liên tục",
       "unavailable": "Cập nhật gateway để chỉnh sửa các cài đặt này.",
-      "advancedOptions": "Tùy chọn nâng cao"
+      "advancedOptions": "Tùy chọn nâng cao",
+      "numberMinError": "Nhập số nguyên tối thiểu là {{min}}.",
+      "numberRangeError": "Nhập số nguyên từ {{min}} đến {{max}}."
     },
     "backToChat": "Quay lại chat",
     "sidebar": {
@@ -818,6 +826,15 @@
     "appearance": {
       "background": "Ảnh nền",
       "backgroundChoose": "Chọn ảnh",
+      "style": "Phong cách",
+      "paper": "Giấy",
+      "sunset": "Hoàng hôn",
+      "customStyle": "Kiểu tùy chỉnh",
+      "texture": "Họa tiết",
+      "wallpaper": "Hình nền",
+      "wallpaperHelp": "Phủ kín cửa sổ. Ảnh, độ mờ và độ nhạt được dùng chung trên phiên bản này.",
+      "customStyleHelp": "Dùng chung một ảnh cho cả hai chế độ hoặc chọn ảnh riêng cho từng chế độ. Ảnh chỉ được lưu trong trình duyệt này.",
+      "invalidArtwork": "Chọn ảnh PNG, JPEG hoặc WebP hợp lệ.",
       "backgroundTooLarge": "Ảnh không được lớn hơn 6 MiB.",
       "backgroundFade": "Làm nhạt nền",
       "backgroundBlur": "Độ mờ",
@@ -846,7 +863,10 @@
       "streamPhraseHelp": "Hiển thị trọn từng cụm câu khi đã đủ. Mã nguồn vẫn hiện mượt theo từng ký tự.",
       "streamPreviewPrompt": "Viết đoạn mở đầu một truyện ngắn về ngọn hải đăng.",
       "streamPlay": "Phát xem trước",
-      "streamPause": "Tạm dừng xem trước"
+      "streamPause": "Tạm dừng xem trước",
+      "backgroundSampleTitle": "Văn bản hội thoại mẫu",
+      "backgroundSampleBody": "Kiểm tra xem tin nhắn có dễ đọc trên hình nền hay không.",
+      "backgroundLowFadeWarning": "Độ làm nhạt nền thấp có thể khiến chữ khó đọc hơn."
     },
     "readingTextSize": {
       "small": "Cỡ chữ đọc nhỏ",
@@ -965,7 +985,9 @@
       "open": "Mở",
       "export": "Xuất",
       "opening": "Đang mở",
-      "exporting": "Đang xuất"
+      "exporting": "Đang xuất",
+      "copyPath": "Sao chép đường dẫn",
+      "discardChanges": "Hủy thay đổi"
     },
     "byok": {
       "apiKey": "Khóa API",
@@ -989,7 +1011,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Thêm thông tin bắt buộc trước khi lưu.",
         "saveHint": "Thay đổi áp dụng cho các yêu cầu tìm kiếm trên web mới."
-      }
+      },
+      "editApiKey": "Chỉnh sửa khóa API",
+      "keepExistingKey": "Giữ nguyên khóa hiện tại"
     },
     "overview": {
       "model": "Mô hình hiện tại",
@@ -1063,7 +1087,22 @@
       },
       "mostUsedBadge": "Dùng nhiều nhất",
       "showMoreModels": "Hiển thị thêm {{count}} mô hình",
-      "showFewerModels": "Thu gọn"
+      "showFewerModels": "Thu gọn",
+      "detailsUnavailable": "Không thể tải chi tiết mức sử dụng.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} token",
+      "total30dAria": "{{tokens}} token trong 30 ngày qua",
+      "tokensCount": "{{tokens}} token",
+      "cachedTokensCount": "{{tokens}} token từ bộ nhớ đệm",
+      "peakDayTokensCount": "{{tokens}} token vào ngày cao điểm",
+      "throughputValue": "{{value}} token/giây",
+      "ttftValue": "TTFT {{seconds}} giây",
+      "throughputUnit": "token/giây",
+      "secondsUnit": "giây",
+      "ttftShort": "TTFT",
+      "tokensUnit": "token",
+      "ttftSpoken": "{{seconds}} giây tới token đầu tiên",
+      "cacheHitSpoken": "{{percent}} trúng bộ nhớ đệm",
+      "modelDayLabel": "{{date}}: {{tokens}} token"
     },
     "providers": {
       "manageProviders": "Quản lý nhà cung cấp",
@@ -1205,7 +1244,6 @@
       "convertHelp": "Chuyển mô hình chính và dự phòng thành bộ thiết lập.",
       "converting": "Đang chuyển đổi",
       "convertAction": "Chuyển thành bộ thiết lập",
-      "dragToReorder": "Kéo để sắp xếp lại",
       "removeFromOrder": "Tắt cấu hình đặt trước",
       "disabled": "Đã tắt",
       "removeBeforeDelete": "Không thể xóa mô hình chính",
@@ -1223,7 +1261,17 @@
       "providerNotConfigured": "Hãy cấu hình nhà cung cấp này trước khi tải mô hình.",
       "autoProviderCustomOnly": "Nhập ID mô hình để dùng chế độ tự động chọn nhà cung cấp.",
       "catalogAuthError": "Xác thực thất bại. Hãy kiểm tra khóa API của bạn.",
-      "presetCreated": "Đã lưu cấu hình mẫu"
+      "presetCreated": "Đã lưu cấu hình mẫu",
+      "modelRequired": "Chọn hoặc nhập một mô hình.",
+      "presetNameRequired": "Nhập tên cấu hình sẵn.",
+      "presetNameReserved": "“default” là tên cấu hình sẵn được dành riêng.",
+      "presetNameTooLong": "Tên cấu hình sẵn không được vượt quá 48 ký tự.",
+      "presetNameUnsupported": "Tên cấu hình sẵn chứa ký tự không được hỗ trợ.",
+      "reorderPreset": "Sắp xếp lại {{name}}. Dùng phím mũi tên Lên hoặc Xuống.",
+      "reorderedAnnouncement": "Đã chuyển {{name}} sang vị trí {{position}} trên {{total}}.",
+      "savePresetBeforeParameters": "Lưu các thay đổi cấu hình sẵn đang chờ trước khi chỉnh sửa tham số yêu cầu.",
+      "temperatureError": "Nhập nhiệt độ từ {{min}} đến {{max}}.",
+      "temperatureHint": "Phạm vi cho phép: {{min}} đến {{max}}."
     },
     "timezone": {
       "select": "Chọn múi giờ"
@@ -1239,7 +1287,9 @@
       "update": "Cập nhật CLI",
       "uninstall": "Gỡ CLI",
       "install": "Cài CLI",
-      "unavailable": "Không khả dụng"
+      "unavailable": "Không khả dụng",
+      "uninstallConfirmTitle": "Gỡ cài đặt {{name}}?",
+      "uninstallConfirmDescription": "Thao tác này sẽ gỡ cài đặt ứng dụng CLI {{name}} khỏi nanobot."
     },
     "about": {
       "updateNotice": "Có bản cập nhật",
@@ -1357,7 +1407,12 @@
         "linear": "Tìm và quản lý issue, dự án và bình luận.",
         "github": "Quản lý kho mã, issue và PR.",
         "supabase": "Xem và quản lý dự án."
-      }
+      },
+      "removeConfirmTitle": "Xóa {{name}}?",
+      "removeConfirmDescription": "Thao tác này sẽ ngắt kết nối {{name}} và xóa cấu hình MCP đã lưu.",
+      "saveAndReconnect": "Lưu & kết nối lại",
+      "unsavedToolsTitle": "Thay đổi công cụ chưa được lưu",
+      "unsavedToolsDescription": "Bạn có thay đổi chưa lưu đối với các công cụ đã bật. Lưu trước khi tiếp tục hay hủy bỏ?"
     },
     "observability": {
       "title": "Theo dõi chạy",
@@ -1376,7 +1431,7 @@
       "cliLabel": "CLI App",
       "mcpLabel": "MCP",
       "readyOnly": "Chỉ mục sẵn sàng",
-      "filterPlugins": "Agent Plugins",
+      "filterPlugins": "Tiện ích Agent",
       "filterCli": "CLI Apps",
       "filterMcp": "MCP",
       "searchPlaceholder": "Tìm ứng dụng",
@@ -1393,14 +1448,15 @@
       "emptyPluginsHint": "Thêm plugin vào thư mục plugins của không gian làm việc để bật tại đây",
       "pluginPermissions": "Quyền đã khai báo",
       "pluginServers": "Máy chủ MCP",
-      "pluginDetails": "Agent Plugin",
+      "pluginDetails": "Tiện ích Agent",
       "pluginDisabled": "Agent Plugin đã tắt",
       "pluginTabs": "Các mục Agent Plugin",
       "pluginSkills": "Kỹ năng",
       "pluginSkillCount": "Gồm {{count}} mục",
       "searchPluginSkills": "Tìm kiếm kỹ năng",
       "noMatchingPluginSkills": "Không có kỹ năng phù hợp",
-      "viewAllSkills": "Xem tất cả"
+      "viewAllSkills": "Xem tất cả",
+      "loadFailed": "Không thể tải danh sách công cụ."
     },
     "channels": {
       "help": "Trợ giúp",
@@ -1452,7 +1508,8 @@
         "connection": "Kết nối",
         "access": "Quyền truy cập",
         "behavior": "Hành vi",
-        "security": "Bảo mật"
+        "security": "Bảo mật",
+        "advanced": "Nâng cao"
       },
       "validation": {
         "connected": "Đã kết nối",
@@ -1469,7 +1526,77 @@
         "unsupported": "Kênh này chưa hỗ trợ kiểm tra kết nối.",
         "present": "Đã điền",
         "required": "Bắt buộc",
-        "manual": "Kênh này chưa hỗ trợ kiểm tra kết nối."
+        "manual": "Kênh này chưa hỗ trợ kiểm tra kết nối.",
+        "checkMailboxConsent": "Quyền truy cập hộp thư",
+        "consentEnabled": "Đã cấp quyền truy cập cho hộp thư này.",
+        "consentRequired": "Hãy cấp quyền trước khi nanobot đọc hộp thư này.",
+        "checkTrustedAuthservIds": "Dịch vụ xác thực email đáng tin cậy",
+        "trustedAuthservIdsOk": "Authentication-Results được giới hạn theo các giá trị authserv-id đã cấu hình.",
+        "trustedAuthservIdsMissing": "Hãy cấu hình trustedAuthservIds khi bật xác minh SPF hoặc DKIM.",
+        "trustedAuthservIdsInvalid": "Hãy dùng giá trị authserv-id chính xác, không dùng ký tự đại diện, URL hoặc mục trống.",
+        "checkImapSettings": "Cài đặt IMAP",
+        "checkImapReachability": "Khả năng kết nối IMAP",
+        "checkImapAccount": "Tài khoản IMAP",
+        "checkImapPort": "Cổng IMAP",
+        "checkSmtpSettings": "Cài đặt SMTP",
+        "checkSmtpReachability": "Khả năng kết nối SMTP",
+        "checkSmtpAccount": "Tài khoản SMTP",
+        "checkSmtpPort": "Cổng SMTP",
+        "tcpAccepted": "Máy chủ đã chấp nhận kết nối TCP.",
+        "invalidPort": "Cổng phải nằm trong khoảng từ 1 đến 65535.",
+        "imapAccountOk": "IMAP đã chấp nhận thông tin tài khoản.",
+        "smtpAccountOk": "SMTP đã chấp nhận thông tin tài khoản.",
+        "imapMailboxFailed": "Đã kết nối IMAP nhưng không thể mở hộp thư đã chọn.",
+        "imapAuthFailed": "IMAP đã từ chối tên người dùng hoặc mật khẩu.",
+        "smtpAuthFailed": "SMTP đã từ chối tên người dùng hoặc mật khẩu.",
+        "imapSecurityFailed": "Máy chủ không chấp nhận cài đặt bảo mật IMAP.",
+        "smtpSecurityFailed": "Máy chủ không chấp nhận cài đặt bảo mật SMTP.",
+        "imapRejected": "IMAP đã từ chối cài đặt kết nối.",
+        "smtpRejected": "SMTP đã từ chối cài đặt kết nối.",
+        "imapUnreachable": "Hiện không thể kết nối tới IMAP. Vui lòng thử lại sau.",
+        "smtpUnreachable": "Hiện không thể kết nối tới SMTP. Vui lòng thử lại sau.",
+        "imapVerifyFailed": "Hiện không thể xác minh IMAP. Vui lòng thử lại sau.",
+        "smtpVerifyFailed": "Hiện không thể xác minh SMTP. Vui lòng thử lại sau.",
+        "imapEnvMissing": "Hãy thiết lập tất cả biến môi trường được tham chiếu trong cài đặt IMAP.",
+        "smtpEnvMissing": "Hãy thiết lập tất cả biến môi trường được tham chiếu trong cài đặt SMTP.",
+        "checkNetworkProxy": "Proxy mạng",
+        "checkBotToken": "Token bot",
+        "checkTokenFormat": "Định dạng token",
+        "checkBotIdentity": "Danh tính bot",
+        "checkServerInvite": "Lời mời máy chủ",
+        "checkSlackAppToken": "Token ứng dụng Socket Mode",
+        "checkWorkspaceIdentity": "Danh tính không gian làm việc",
+        "checkLoginCredentials": "Thông tin đăng nhập",
+        "checkApiToken": "Token API",
+        "checkLocalLoginState": "Trạng thái đăng nhập cục bộ",
+        "checkTerminalLogin": "Đăng nhập qua terminal",
+        "checkRequiredSetup": "Cấu hình bắt buộc",
+        "checkPublicCallbacks": "Địa chỉ gọi lại công khai",
+        "checkLinearOAuthApp": "Ứng dụng OAuth Linear",
+        "checkTokenEnv": "Biến môi trường của token",
+        "telegramTokenFormatOk": "Đúng định dạng token của BotFather.",
+        "telegramTokenFormatInvalid": "Token Telegram có dạng như 123456:ABC...",
+        "telegramAccepted": "Telegram đã chấp nhận token bot.",
+        "telegramRejected": "Telegram đã từ chối token.",
+        "telegramUnreachable": "Hiện không thể kết nối tới Telegram. Vui lòng thử lại sau.",
+        "telegramProxyUnreachable": "Không thể kết nối tới Telegram qua proxy mạng.",
+        "telegramVerifyFailed": "Hiện không thể xác minh Telegram. Vui lòng thử lại sau.",
+        "discordAccepted": "Discord đã chấp nhận token bot.",
+        "discordUnreachable": "Hiện không thể kết nối tới Discord. Vui lòng thử lại sau.",
+        "slackAccepted": "Slack đã chấp nhận token bot.",
+        "slackRejected": "Slack đã từ chối token bot.",
+        "slackUnreachable": "Hiện không thể kết nối tới Slack. Vui lòng thử lại sau.",
+        "localStateDetected": "Đã phát hiện trạng thái đăng nhập cục bộ đã lưu.",
+        "terminalLoginFlow": "Kênh này sử dụng quy trình đăng nhập bằng mã QR.",
+        "whatsappFinishing": "Đang hoàn tất kết nối WhatsApp.",
+        "whatsappConnected": "WhatsApp đã kết nối.",
+        "whatsappExpired": "Phiên đăng nhập WhatsApp này đã hết hạn. Hãy bắt đầu lại.",
+        "feishuConnected": "Feishu đã kết nối.",
+        "feishuExpired": "Kết nối Feishu này đã hết hạn. Hãy bắt đầu lại.",
+        "feishuAuthFailed": "Ủy quyền đã bị hủy hoặc đã hết hạn.",
+        "feishuCancelled": "Đã hủy kết nối Feishu.",
+        "linearConnected": "Linear đã kết nối.",
+        "linearCancelled": "Đã hủy ủy quyền Linear."
       },
       "search": "Tìm kênh",
       "filterEnabled": "Đã bật",
@@ -1482,7 +1609,20 @@
       "requiredPackages": "Các gói sẽ cài đặt",
       "installDependenciesHint": "Cài đặt các phần phụ thuộc cần thiết để cấu hình và kết nối {{name}}.",
       "restartAfterInstall": "Đã cài đặt phần phụ thuộc của kênh. Khởi động lại nanobot để tiếp tục thiết lập.",
-      "restartShort": "Khởi động lại"
+      "restartShort": "Khởi động lại",
+      "scanAgain": "Quét lại",
+      "officialSetup": "Mở hướng dẫn chính thức",
+      "qrLoadFailed": "Không thể tạo mã QR.",
+      "retry": "Thử lại",
+      "manualInstallHint": "Cài đặt tự động không khả dụng trong môi trường này. Hãy cài đặt thủ công các gói cần thiết rồi khởi động lại nanobot.",
+      "manualInstallShort": "Cài đặt tự động không khả dụng. Mở cài đặt kênh để xem các gói cần thiết.",
+      "saveAndEnable": "Lưu và bật",
+      "applySecretRemoval": "Xác nhận xóa thông tin xác thực",
+      "confirmRemoveSecretTitle": "Xóa thông tin xác thực đã lưu?",
+      "confirmRemoveSecretDescription": "Thao tác này sẽ xóa vĩnh viễn các khóa bí mật đã lưu cho: {{fields}}.",
+      "confirmRemoveSecretAction": "Xóa thông tin xác thực",
+      "disabledMatchesHidden": "Có {{count}} kênh khớp đang bị tắt.",
+      "showAllMatching": "Hiển thị tất cả kết quả ({{count}})"
     },
     "nanobotFeatures": {
       "enabled": "Đã bật",
@@ -1505,14 +1645,14 @@
         "conflict": "Tác vụ đã được đổi ở nơi khác. Bản nháp được giữ lại. Mở lại tác vụ để kiểm tra cài đặt mới nhất.",
         "unavailable": "Cuộc trò chuyện này không còn khả dụng với cùng không gian làm việc và quyền truy cập. Hãy chọn cuộc trò chuyện khác.",
         "schedulerBusy": "Có tác vụ đang chạy hoặc chờ. Hãy đợi hoàn tất rồi thử lại.",
-        "label": "Chạy trong trò chuyện",
+        "label": "Cuộc trò chuyện liên kết",
         "new": "Đổi sang",
         "current": "Cuộc trò chuyện hiện tại",
         "web": "Trò chuyện web",
         "change": "Đổi cuộc trò chuyện",
         "previous": "Hiện tại",
-        "hint": "Chạy ở đây và mặc định gửi kết quả vào đây.",
-        "effect": "Từ lần chạy sau, dùng tin nhắn trò chuyện mới và trả lời ở đó.",
+        "hint": "Tác vụ chạy không cần lịch sử trò chuyện và gửi kết quả đến đây.",
+        "effect": "Từ lần chạy sau, kết quả sẽ được gửi đến cuộc trò chuyện mới. Hãy ghi đầy đủ thông tin cần thiết trong hướng dẫn.",
         "message": "Hướng dẫn tác vụ",
         "review": "Kiểm tra người nhận trong chỉ dẫn. Đổi cuộc trò chuyện không thay đổi những người nhận này. Thành viên cuộc trò chuyện mới có thể xem tác vụ và kết quả.",
         "history": "Tin nhắn cũ ở nguyên chỗ; lịch không đổi.",
@@ -1659,7 +1799,8 @@
         "intervalRequired": "Khoảng lặp phải là số dương.",
         "cronRequired": "Biểu thức cron là bắt buộc.",
         "timeRequired": "Thời gian chạy là bắt buộc.",
-        "futureRequired": "Thời gian chạy phải ở tương lai."
+        "futureRequired": "Thời gian chạy phải ở tương lai.",
+        "cronInvalid": "Nhập biểu thức Cron 5 trường hợp lệ (ví dụ: 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1688,7 +1829,10 @@
       "openChatGPT": "Mở ChatGPT",
       "pasteCallbackToContinue": "Dán URL callback để tiếp tục.",
       "waitingForCallback": "Đang chờ hoàn tất đăng nhập",
-      "finishSignIn": "Hoàn tất đăng nhập"
+      "finishSignIn": "Hoàn tất đăng nhập",
+      "signOutConfirmTitle": "Đăng xuất khỏi {{provider}}?",
+      "signOutConfirmDescription": "Thông tin xác thực OAuth đã lưu cho {{provider}} sẽ bị thu hồi. Bạn sẽ cần đăng nhập lại để sử dụng các mô hình từ nhà cung cấp này.",
+      "signingOut": "Đang đăng xuất"
     },
     "skills": {
       "views": "Chế độ xem kỹ năng",
@@ -1771,6 +1915,9 @@
       "configureProvider": "Cấu hình nhà cung cấp",
       "languageAuto": "Tự động",
       "invalidLanguage": "Dùng 2–3 chữ cái Latinh, ví dụ: vi"
+    },
+    "validation": {
+      "numberRange": "Nhập một số từ {{min}} đến {{max}}."
     }
   },
   "chat": {
@@ -1807,7 +1954,9 @@
       "project": "Dự án",
       "clearFilters": "Xóa bộ lọc",
       "filteredEmpty": "Không có chủ đề đang hoạt động nào phù hợp",
-      "backToGroups": "Quay lại các nhóm"
+      "backToGroups": "Quay lại các nhóm",
+      "expandGroup": "Mở rộng {{title}}",
+      "collapseGroup": "Thu gọn {{title}}"
     },
     "activity": {
       "waiting": "Chờ xác nhận",
@@ -1857,7 +2006,10 @@
     "removeFromGroup": "Gỡ khỏi nhóm",
     "removeFromGroupNamed": "Gỡ khỏi nhóm: {{title}}",
     "group": "Tạo nhóm",
-    "groupNamed": "Tạo nhóm: {{title}}"
+    "groupNamed": "Tạo nhóm: {{title}}",
+    "select": "Chọn",
+    "deselect": "Bỏ chọn",
+    "batchCheckFailed": "Không thể kiểm tra các tự động hóa liên kết."
   },
   "connection": {
     "idle": "Rảnh",
@@ -2035,7 +2187,8 @@
         "contextTitle": "Ngữ cảnh",
         "cacheHitRate": "Tỷ lệ trúng bộ nhớ đệm",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Thời gian tạo"
+        "duration": "Thời gian tạo",
+        "resetZoom": "Đặt lại thu phóng"
       },
       "queued": {
         "label": "Đang chờ gửi",
@@ -2120,10 +2273,25 @@
       "pasteOutsideWorkspace": "Đường dẫn nằm ngoài thư mục làm việc hiện tại; đã giữ nguyên dạng văn bản thuần."
     },
     "scrollToBottom": "Cuộn xuống cuối",
+    "returnToLive": "Quay lại trực tiếp",
     "history": {
       "loading": "Đang tải tin nhắn trước đó",
       "exhausted": "Không có tin nhắn trước đó",
-      "retryLabel": "Tải thất bại. Thử lại"
+      "retryLabel": "Tải thất bại. Thử lại",
+      "loadingNewer": "Đang tải tin nhắn mới hơn",
+      "jumping": "Đang chuyển đến tin nhắn",
+      "loadFailed": "Không thể tải lịch sử trò chuyện",
+      "errors": {
+        "changed": "Lịch sử đã thay đổi; hãy chọn lại tin nhắn",
+        "unavailable": "Lịch sử không còn khả dụng",
+        "cursorStalled": "Con trỏ lịch sử không tiến thêm",
+        "placeEvent": "Không thể đặt sự kiện bản ghi trước đó",
+        "missingCursor": "Lịch sử trước đó không có con trỏ trang",
+        "earlierCursorStalled": "Con trỏ lịch sử trước đó không tiến thêm",
+        "changedDuringLoad": "Lịch sử đã thay đổi khi đang tải",
+        "bridgeMissing": "Không thể nối các bản ghi lịch sử bị thiếu",
+        "placeHistory": "Không thể đặt lịch sử trước đó"
+      }
     },
     "forkedFromHistory": "Tách nhánh từ lịch sử",
     "promptNavigator": {
@@ -2132,7 +2300,8 @@
       "search": "Tìm tin nhắn",
       "noResults": "Không có tin nhắn phù hợp",
       "jumpTo": "Đến tin nhắn: {{label}}",
-      "railAria": "Điều hướng tin nhắn của tôi"
+      "railAria": "Điều hướng tin nhắn của tôi",
+      "promptFallback": "Tin nhắn {{index}}"
     }
   },
   "message": {
@@ -2186,8 +2355,6 @@
     "collapseUserMessage": "Thu gọn",
     "fileEditDiffUnavailable": "Không có diff",
     "fileEditNoNetChanges": "Không có thay đổi sau cùng",
-    "fileEditViewDiff": "Xem thay đổi",
-    "fileEditViewLargeDiff": "Mở rộng thay đổi",
     "fileEditUnchangedLinesHidden": "Đã ẩn {{count}} dòng không đổi",
     "fileEditShowMoreLines": "Hiển thị thêm {{count}} dòng",
     "fileEditShowFewerLines": "Hiển thị ít dòng hơn",
@@ -2548,7 +2715,8 @@
       "rows": "Xếp dọc",
       "grid": "Lưới",
       "bsp": "BSP",
-      "main-stack": "Chính và phụ"
+      "main-stack": "Chính và phụ",
+      "columnsConstrained": "Cần cửa sổ rộng hơn"
     }
   },
   "toast": {
@@ -2567,7 +2735,9 @@
     "automationCount": "{{count}} tác vụ",
     "excludeSession": "Giữ lại",
     "excludeSessionAria": "Bỏ {{title}} khỏi lần xóa này",
-    "triggerCreated": "Đã tạo trình kích hoạt: {{name}}"
+    "triggerCreated": "Đã tạo trình kích hoạt: {{name}}",
+    "deleteFailedMany": "Không thể xóa {{count}} chủ đề",
+    "confirmDeleteAutomationsMany": "Xóa {{count}} chủ đề và các tự động hóa liên kết?"
   },
   "common": {
     "copyCommand": "Sao chép lệnh",

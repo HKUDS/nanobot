@@ -130,6 +130,7 @@ async def test_subagent_background_run_wakeup_and_read_session(tmp_path: Path) -
             if m.get("role") == "user" and "[Subagent 'Collect facts'" in str(m.get("content", ""))
         ]
         assert len(announce_msgs) == 1
+        assert "Facts collected: 42." in announce_msgs[0]["content"]
         assert announce_msgs[0].get(HIDDEN_HISTORY_META) == {
             "kind": "subagent_result",
             "subagent_task_id": task_id,

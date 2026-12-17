@@ -13,6 +13,7 @@ from datetime import datetime
 
 import pytest
 
+from agent.session_helpers import append_transcript_object
 from nanobot.agent.tools.context import RequestContext, request_context
 from nanobot.agent.tools.sessions import ReadSessionTool, SearchSessionsTool
 from nanobot.runtime_context import RuntimeContextBlock, append_runtime_context
@@ -21,7 +22,17 @@ from nanobot.session.automation_spec import AUTOMATION_HISTORY_META
 from nanobot.session.history import SessionHistoryReader
 from nanobot.session.manager import SessionManager
 from nanobot.session.types import SessionType
-from nanobot.webui.transcript import append_transcript_object
+
+
+def _search(
+    reader: SessionHistoryReader,
+    query: str,
+    limit: int,
+    *,
+    exclude_session_key: str | None = None,
+):
+    _, matches = reader._start_search(query, limit, exclude_session_key, None)
+    return [match for _, _, match in matches]
 
 
 @pytest.mark.asyncio
@@ -90,7 +101,7 @@ async def test_session_tools_search_and_read_full_compacted_and_canonical_histor
 
             def snapshot(manager=manager, key=key):
                 record = manager.read_session_file(key)
-                return record and record["messages"], manager.project_history(key, lambda history: history.all_facts())
+                return record and record["messages"], manager._store.project_history(key, lambda history: history.all_facts())
 
             original = snapshot()
             for _ in range(2):
@@ -197,10 +208,10 @@ def test_session_reader_ranking_visibility_snapshots_and_lazy_decoding(tmp_path,
         manager.save(session)
 
     reader = SessionHistoryReader(manager)
-    assert [match["session_key"] for match in reader.search("STRASSE", limit=3)] == [
+    assert [match["session_key"] for match in _search(reader, "STRASSE", limit=3)] == [
         "sdk:exact-new", "sdk:exact-old", "sdk:prefix",
     ]
-    matches = reader.search("STRASSE", limit=5, exclude_session_key="sdk:exact-old")
+    matches = _search(reader, "STRASSE", limit=5, exclude_session_key="sdk:exact-old")
     assert [match["session_key"] for match in matches] == [
         "sdk:exact-new", "sdk:prefix", "sdk:substring", "sdk:body",
     ]
@@ -209,8 +220,8 @@ def test_session_reader_ranking_visibility_snapshots_and_lazy_decoding(tmp_path,
     assert matches[-1]["updated_at"] == "2025-01-01T00:00:00"
     assert reader.read("sdk:private", query="", limit=8) is None
     assert reader.read("sdk:unknown", query="", limit=8) is None
-    assert len(reader.search("", limit=2)) == 2
-    assert reader.search("unmatched", limit=5) == []
+    assert len(_search(reader, "", limit=2)) == 2
+    assert _search(reader, "unmatched", limit=5) == []
 
     # Search never mixes visibility, title, and messages across concurrent saves.
     consistency_dir = tmp_path / "search_consistency"
@@ -236,7 +247,7 @@ def test_session_reader_ranking_visibility_snapshots_and_lazy_decoding(tmp_path,
     with monkeypatch.context() as mp:
         mp.setattr(manager, "list_sessions", list_then_commit)
         reader = SessionHistoryReader(manager)
-        matches = reader.search("needle", limit=5)
+        matches = _search(reader, "needle", limit=5)
         # A search may omit the now-private session rather than pinning one global
         # snapshot; if it returns a match, it must not combine the two versions.
         assert [(match["title"], match["updated_at"], match["messages"][0]["content"]) for match in matches] in (
@@ -328,7 +339,7 @@ def test_session_reader_ranking_visibility_snapshots_and_lazy_decoding(tmp_path,
 
     with monkeypatch.context() as mp:
         mp.setattr(reader, "read", change_before_read)
-        assert [match["session_key"] for match in reader.search("needle", limit=5)] == [
+        assert [match["session_key"] for match in _search(reader, "needle", limit=5)] == [
             newer.key, older.key,
         ]
 

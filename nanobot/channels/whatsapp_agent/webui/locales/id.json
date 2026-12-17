@@ -6,7 +6,8 @@
     "fields": {
       "token": {
         "label": "Token API",
-        "placeholder": "Di WhatsApp, buka Setelan → Agen, buat agen, lalu salin kunci dari obrolan agen → Info obrolan → Kunci API."
+        "placeholder": "Tempel kunci API agen",
+        "description": "Di WhatsApp, buka Setelan → Agen, buat agen, lalu salin kunci dari obrolan agen → Info obrolan → Kunci API."
       },
       "allowFrom": {
         "label": "Pengirim yang diizinkan",

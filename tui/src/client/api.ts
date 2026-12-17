@@ -463,7 +463,7 @@ export async function fetchSessionCatalog(
     try {
       sidebarState = parseSidebarState(await sidebarResponse.json())
     } catch {
-      // Session navigation remains available against older or damaged sidebar state.
+      // Session navigation remains available if sidebar state is damaged.
     }
   }
   const baseTitles = new Map<string, string>()
@@ -681,7 +681,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
           adapterRequestApis: asStringArray(raw.adapter_request_apis),
           api: decodeModelApiConfig(raw.api),
           providerApiConfigurable: raw.provider_api_configurable === true,
-          modelApiConfigurable: raw.model_api_configurable === true,
           codexFastModeSupported: raw.codex_fast_mode_supported === true,
           codexUltrafastModels: asStringArray(raw.codex_ultrafast_models),
           advancedFields: asStringArray(raw.advanced_fields),
@@ -751,7 +750,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
     modelCallOrder: asStringArray(payload.model_call_order),
     modelCallOrderEditable: payload.model_call_order_editable === true,
     modelConfigurationMigratable: payload.model_configuration_migratable === true,
-    modelRequestOverridesSupported: payload.model_request_overrides_supported === true,
     requiresRestart: payload.requires_restart === true,
     webSearch: {
       provider: asString(webSearch.provider, "duckduckgo"),
@@ -763,7 +761,7 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
             const rawCred = typeof item.credential === "string" ? item.credential : ""
             const credential = rawCred === "api_key" || rawCred === "optional_api_key" || rawCred === "base_url" || rawCred === "none"
               ? rawCred
-              : (item.requires_api_key === true ? "api_key" : "none")
+              : "none"
             return [{
               name: item.name,
               label: asString(item.label, item.name),
@@ -899,10 +897,9 @@ async function fetchSetupData(
   apiToken: string,
   path: string,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<unknown> {
   if (!apiUrl || !apiToken) throw new Error("gateway API is not ready")
-  const response = await fetchApi(apiUrl, apiToken, path, reauthenticate, signal)
+  const response = await fetchApi(apiUrl, apiToken, path, reauthenticate)
   if (!response.ok) throw new Error(await readErrorMessage(response, `request failed for ${path}`))
   return response.json() as Promise<unknown>
 }
@@ -911,9 +908,8 @@ export async function fetchSettingsSnapshot(
   apiUrl: string,
   apiToken: string,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<SettingsPayloadSnapshot> {
-  const payload = await fetchSetupData(apiUrl, apiToken, "/api/settings", reauthenticate, signal)
+  const payload = await fetchSetupData(apiUrl, apiToken, "/api/settings", reauthenticate)
   return decodeSettingsPayload(payload)
 }
 
@@ -923,7 +919,6 @@ export async function fetchProviderModels(
   provider: string,
   refresh = false,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<ProviderModelsResult> {
   const params = new URLSearchParams({ provider })
   if (refresh) params.set("refresh", "1")
@@ -932,7 +927,6 @@ export async function fetchProviderModels(
     apiToken,
     `/api/settings/provider-models?${params}`,
     reauthenticate,
-    signal,
   )
   return decodeProviderModelsPayload(payload)
 }
@@ -941,14 +935,12 @@ export async function fetchChannelFeatures(
   apiUrl: string,
   apiToken: string,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<ChannelFeatureInfo[]> {
   const payload = await fetchSetupData(
     apiUrl,
     apiToken,
     "/api/settings/nanobot-features",
     reauthenticate,
-    signal,
   )
   return decodeChannelFeaturesPayload(payload)
 }

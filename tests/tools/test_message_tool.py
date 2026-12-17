@@ -18,7 +18,7 @@ def _make_tool(**kwargs) -> tuple[MessageTool, list[OutboundMessage]]:
 
 
 @pytest.mark.asyncio
-async def test_message_tool_input_validation_and_delivery_suppression() -> None:
+async def test_message_tool_input_validation() -> None:
     # Missing target context returns an error.
     result = await MessageTool().execute(content="test")
     assert result == "Error: No target channel/chat specified"
@@ -39,20 +39,6 @@ async def test_message_tool_input_validation_and_delivery_suppression() -> None:
             buttons=bad,
         )
         assert result == "Error: buttons must be a list of list of strings", f"buttons={bad!r}"
-
-    # Delivery suppression suppresses outbound messages until reset.
-    tool, sent = _make_tool()
-    token = tool.set_suppress_delivery(True)
-    try:
-        result = await tool.execute(content="all clear", channel="telegram", chat_id="1")
-    finally:
-        tool.reset_suppress_delivery(token)
-    assert sent == []
-    assert "not delivered" in result
-
-    await tool.execute(content="real", channel="telegram", chat_id="1")
-    assert len(sent) == 1
-    assert sent[0].content == "real"
 
 
 @pytest.mark.asyncio

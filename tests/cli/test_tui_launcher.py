@@ -579,7 +579,9 @@ def test_ensure_gateway_reuse_degraded_and_ephemeral_lease(monkeypatch: pytest.M
             def start_on_demand(self, options: object) -> SimpleNamespace:
                 from nanobot.gateway import GatewayClientLease
 
-                GatewayClientLease(self, kind="test-tui").mark_ephemeral()
+                lease = GatewayClientLease(self, kind="test-tui")
+                with lease.transition_lock, lease.lifecycle_lock:
+                    lease._mark_ephemeral_locked()
                 return self.start_background(options)
 
             def stop(self, *, timeout_s: int) -> SimpleNamespace:

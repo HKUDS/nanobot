@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
+import { TOAST_ACTION_MS } from "@/components/ui/toast";
 import { openOverview } from "./open-overview";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import { FilePreviewStore } from "@/hooks/useFilePreviewState";
@@ -444,7 +445,6 @@ describe("temporary chat navigation", () => {
     const dialog = await screen.findByRole("dialog", { name: "Pair account" });
     fireEvent.keyDown(within(dialog).getByRole("textbox", { name: "Pairing code" }), { key: "Escape" });
     expect(screen.getByTestId("file-preview-panel")).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Handle later" }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     fireEvent.keyDown(screen.getByRole("button", { name: "notes.txt" }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("file-preview-panel")).not.toBeInTheDocument());
@@ -461,7 +461,7 @@ describe("temporary chat navigation", () => {
     vi.spyOn(resizePanel.parentElement!, "getBoundingClientRect")
       .mockReturnValue(DOMRect.fromRect({ width: 1_200 }));
     fireEvent(window, new Event("resize"));
-    const handle = screen.getByRole("button", { name: "Resize file preview" });
+    const handle = screen.getByRole("separator", { name: "Resize file preview" });
     const { cursor, userSelect } = document.body.style;
     fireEvent.pointerDown(handle, { clientX: 700 });
     expect(document.body.style.cursor).toBe("col-resize");
@@ -491,10 +491,12 @@ describe("temporary chat navigation", () => {
       value instanceof FilePreviewStore && value.get(`websocket:${chatId}`).tabs.length > 0,
     )!;
     expect(store.get(`websocket:${chatId}`).activeId).toBe("file:notes.txt");
+    vi.useFakeTimers();
     await selectTopic("Close temporary chat: Show example files");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
     expect(store.get(`websocket:${chatId}`).tabs).toEqual([]);
     act(() => store.open("websocket:regular", "notes.txt"));
-    vi.useFakeTimers();
     act(() => TestSocket.current.close());
     expect(store.get("websocket:regular").tabs).toEqual([]);
   });
@@ -512,7 +514,7 @@ describe("temporary chat navigation", () => {
       { type: "update_active_dialogue", key: "websocket:regular", viewed: true, unread: false },
     ]);
     expect(within(screen.getByTestId("thread-message-region")).getByText("Count from one to three")).toBeInTheDocument();
-    expect(screen.queryByTestId("thread-welcome-mark")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("thread-empty-region")).not.toBeInTheDocument();
     resetScenario();
 
     groupedTopics = true;
@@ -655,13 +657,30 @@ describe("temporary chat navigation", () => {
     await selectTopic("List three colors");
     expect(within(screen.getByTestId("thread-message-region")).getAllByText("List three colors")).toHaveLength(1);
 
-    await selectTopic("Close temporary chat: Count from one to three");
-    expect(deleteCache).toHaveBeenCalledWith(firstChatId);
-    expect(TestSocket.current.sent).toContainEqual({ type: "discard_temporary_chat", chat_id: firstChatId });
-    expect(window.location.hash).toBe(`#/temporary/${secondChatId}`);
-    await selectTopic("Close temporary chat: List three colors");
-    expect(deleteCache).toHaveBeenCalledWith(secondChatId);
-    expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
+    deleteCache.mockClear();
+    vi.useFakeTimers();
+    try {
+      await selectTopic("Close temporary chat: Count from one to three");
+      expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+      expect(deleteCache).not.toHaveBeenCalledWith(firstChatId);
+      expect(TestSocket.current.sent).not.toContainEqual({ type: "discard_temporary_chat", chat_id: firstChatId });
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+      expect(deleteCache).not.toHaveBeenCalledWith(firstChatId);
+      expect(TestSocket.current.sent).not.toContainEqual({ type: "discard_temporary_chat", chat_id: firstChatId });
+
+      await selectTopic("Close temporary chat: Count from one to three");
+      await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+      expect(deleteCache).toHaveBeenCalledWith(firstChatId);
+      expect(TestSocket.current.sent).toContainEqual({ type: "discard_temporary_chat", chat_id: firstChatId });
+      expect(window.location.hash).toBe(`#/temporary/${secondChatId}`);
+      await selectTopic("Close temporary chat: List three colors");
+      await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+      expect(deleteCache).toHaveBeenCalledWith(secondChatId);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await screen.findByRole("heading", { level: 1, name: "New topic" })).toBeInTheDocument();
     for (const cache of deleteCache.mock.contexts) {
       if (!(cache instanceof ThreadMessageCache)) throw new Error("Expected thread message cache");
       expect(cache.get(firstChatId)).toBeUndefined();

@@ -1046,10 +1046,10 @@ describe("Settings channels", () => {
 
       const advanced = await screen.findByRole("button", { name: "Advanced" });
       expect(screen.getByRole("heading", { name: "WeChat" })).toBeVisible();
-      expect(screen.queryByRole("group", { name: "Send progress" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: "Send progress" })).not.toBeInTheDocument();
       advanced.focus();
       await userEvent.setup().keyboard("[Enter]");
-      expect(screen.getByRole("group", { name: "Send progress" })).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Send progress" })).toBeVisible();
       const apiUrl = screen.getByRole("textbox", { name: "API URL" });
       expect(apiUrl).toBeVisible();
       expect(screen.queryByLabelText("Token")).not.toBeInTheDocument();
@@ -1914,7 +1914,8 @@ describe("Settings channels", () => {
       expect(screen.getByLabelText("IMAP host")).toHaveValue("imap.custom.test");
       expect(screen.getByLabelText("SMTP host")).toHaveValue("smtp.gmail.com");
       fireEvent.click(screen.getByRole("button", { name: "Outlook" }));
-      expect(screen.getByLabelText("SMTP host")).toHaveValue("smtp.gmail.com");
+      expect(screen.getByLabelText("IMAP host")).toHaveValue("imap.custom.test");
+      expect(screen.getByLabelText("SMTP host")).toHaveValue("smtp.office365.com");
       fireEvent.change(screen.getByLabelText("IMAP host"), { target: { value: "imap.example.com" } });
       fireEvent.change(screen.getByLabelText("IMAP username"), { target: { value: "bot@example.com" } });
       fireEvent.change(screen.getByLabelText("IMAP password"), { target: { value: "imap-secret" } });
@@ -2355,6 +2356,448 @@ describe("Settings channels", () => {
       expect(requestMutationMock).toHaveBeenCalledTimes(1);
       expect(requestMutationMock).toHaveBeenCalledWith("settings.channel.connect.start", { channel: "qq" }, 150_000);
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    }
+  });
+
+  it("shows all Email validation checks, confirms secret removal safely, serializes blur saves with Enable, and exposes Email primary fields", async () => {
+    // 1. Shows all 8 Email validation checks including SMTP failures and surfaces failed check message
+    {
+      const email = configuredEmailFeature({
+        setup: { ...channelSetupContract("email"), verifies_connection: true },
+      });
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") return jsonResponse({ features: [email], enabled_count: 1 });
+        return jsonResponse({});
+      }));
+      requestMutationMock.mockResolvedValueOnce({
+        name: "email",
+        status: "invalid",
+        checks: [
+          { id: "consent", label: "Mailbox consent", status: "pass" },
+          { id: "authserv", label: "Trusted mail authentication service", status: "pass" },
+          { id: "imap_settings", label: "IMAP settings", status: "pass" },
+          { id: "imap_reachability", label: "IMAP reachability", status: "pass" },
+          { id: "imap_account", label: "IMAP account", status: "pass" },
+          { id: "smtp_settings", label: "SMTP settings", status: "pass" },
+          { id: "smtp_reachability", label: "SMTP reachability", status: "pass" },
+          { id: "smtp_account", label: "SMTP account", status: "fail", message: "SMTP rejected the username or password." },
+        ],
+        missing_fields: [],
+        can_enable: false,
+        requires_restart: false,
+      });
+
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
+      vi.useFakeTimers();
+      try {
+        fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
+        await act(async () => {});
+        act(() => vi.advanceTimersByTime(2600));
+        expect(screen.getByText("SMTP reachability")).toBeVisible();
+        expect(screen.getByText("SMTP account")).toBeVisible();
+        expect(screen.getAllByText("SMTP rejected the username or password.").length).toBeGreaterThan(0);
+      } finally {
+        vi.useRealTimers();
+      }
+      resetSubScenario();
+    }
+
+    // 2. Stages secret removal with Keep undo and requires AlertDialog confirmation before clearing
+    {
+      const discord: NanobotFeatureInfo = {
+        ...catalogFeature("discord", false),
+        display_name: "Discord",
+        webui: "webui/index.ts",
+        configured: true,
+        configured_fields: ["channels.discord.token"],
+        setup: channelSetupContract("discord"),
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") return jsonResponse({ features: [discord], enabled_count: 0 });
+        return jsonResponse({});
+      }));
+      requestMutationMock.mockResolvedValue({ name: "discord", saved: true });
+
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View Discord settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      fireEvent.click(screen.getByRole("button", { name: "Remove credentials" }));
+
+      expect(requestMutationMock).not.toHaveBeenCalled();
+      expect(screen.getByText("Will be removed")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Keep credentials" })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Keep credentials" }));
+      expect(screen.queryByText("Will be removed")).not.toBeInTheDocument();
+      expect(requestMutationMock).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove credentials" }));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm credential removal" }));
+      const confirm = await screen.findByRole("alertdialog", { name: "Remove saved credentials?" });
+      expect(requestMutationMock).not.toHaveBeenCalled();
+      fireEvent.click(within(confirm).getByRole("button", { name: "Remove credentials" }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.configure",
+        { name: "discord", values: { "channels.discord.token": null } },
+        150_000,
+      ));
+      resetSubScenario();
+    }
+
+    // 3. Serializes in-flight blur autosave before Enable so stale autosave does not revert the switch
+    {
+      let resolveDraft!: (value: Record<string, unknown>) => void;
+      const baseDiscord: NanobotFeatureInfo = {
+        ...catalogFeature("discord", false),
+        display_name: "Discord",
+        webui: "webui/index.ts",
+        configured: false,
+        setup: channelSetupContract("discord"),
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") return jsonResponse({ features: [baseDiscord], enabled_count: 0 });
+        return jsonResponse({});
+      }));
+      requestMutationMock.mockImplementation((action: string, params: Record<string, unknown>) => {
+        if (action === "settings.channel.configure" && !params.enable) {
+          return new Promise((resolve) => { resolveDraft = resolve; });
+        }
+        if (action === "settings.channel.validate") {
+          return Promise.resolve({ name: "discord", status: "ready", checks: [], missing_fields: [], can_enable: true, requires_restart: false });
+        }
+        return Promise.resolve({
+          name: "discord",
+          saved: true,
+          nanobot_features: {
+            features: [{ ...baseDiscord, enabled: true, configured: true, running: true, runtime_status: "running" }],
+            enabled_count: 1,
+          },
+        });
+      });
+
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View Discord settings" }));
+      const tokenInput = screen.getByPlaceholderText("Discord bot token");
+      fireEvent.change(tokenInput, { target: { value: "discord-token" } });
+      fireEvent.blur(tokenInput);
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.configure",
+        expect.objectContaining({ name: "discord", values: { "channels.discord.token": "discord-token" } }),
+        150_000,
+      ));
+
+      fireEvent.click(screen.getByRole("switch", { name: "Enable channel" }));
+      expect(requestMutationMock.mock.calls.some(([action]) => action === "settings.channel.validate")).toBe(false);
+
+      await act(async () => {
+        resolveDraft({
+          name: "discord",
+          saved: true,
+          nanobot_features: { features: [{ ...baseDiscord, enabled: false, configured: true }], enabled_count: 0 },
+        });
+      });
+
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.configure",
+        expect.objectContaining({ name: "discord", enable: true }),
+        150_000,
+      ));
+      expect(screen.getByRole("switch", { name: "Enable channel" })).toBeChecked();
+      resetSubScenario();
+    }
+
+    // 4. Surfaces Email trustedAuthservIds in primary setup when DKIM/SPF is on and defaults postAction to Keep in inbox
+    {
+      const emailContract = channelSetupContract("email");
+      const email: NanobotFeatureInfo = {
+        ...catalogFeature("email", false),
+        display_name: "Email",
+        webui: "webui/index.ts",
+        setup: {
+          ...emailContract,
+          fields: [
+            ...emailContract.fields,
+            { ...channelSetupField("email", "postAction", "enum", { choices: ["delete", "move"], defaultValue: "" }), inheritable: true },
+          ],
+        },
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") return jsonResponse({ features: [email], enabled_count: 0 });
+        return jsonResponse({});
+      }));
+
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View Email settings" }));
+      expect(screen.getByLabelText("Trusted authentication services")).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      const postActionGroup = screen.getByRole("group", { name: "After processing" });
+      expect(within(postActionGroup).getByRole("radio", { name: "Keep in inbox" })).toBeChecked();
+    }
+  });
+
+  it("handles multi-instance toasts, connect-mode enable controls, configured WeChat controls, WhatsApp steps, Feishu remove, and hidden search matches", async () => {
+    // 1. Multi-instance success toast tone, instance runtime error, aria-controls, and instance-switch commit guard
+    {
+      const multi: NanobotFeatureInfo = {
+        ...catalogFeature("multiplugin", true),
+        display_name: "Multi Plugin",
+        setup: {
+          fields: [channelSetupField("multiplugin", "label", "string")],
+        },
+        instances: [
+          {
+            id: "first",
+            name: "First worker",
+            enabled: true,
+            configured: true,
+            runtime_status: "failed",
+            runtime_error: "Worker one token rejected.",
+            config_values: { "channels.multiplugin.label": "one" },
+            configured_fields: [],
+          },
+          {
+            id: "second",
+            name: "Second worker",
+            enabled: true,
+            configured: true,
+            runtime_status: "running",
+            config_values: { "channels.multiplugin.label": "two" },
+            configured_fields: [],
+          },
+        ],
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") return jsonResponse({ features: [multi], enabled_count: 1 });
+        return jsonResponse({});
+      }));
+      requestMutationMock.mockResolvedValue({ name: "multiplugin", saved: true });
+
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View Multi Plugin settings" }));
+      expect(screen.getByText("Worker one token rejected.")).toBeVisible();
+
+      const firstCard = within(screen.getByText("First worker").closest("article")!);
+      const secondCard = within(screen.getByText("Second worker").closest("article")!);
+      const firstAdvanced = firstCard.getByRole("button", { name: "Advanced" });
+      expect(firstAdvanced).toHaveAttribute("aria-controls");
+      fireEvent.click(firstAdvanced);
+      fireEvent.change(firstCard.getByLabelText("Label"), { target: { value: "one-edited" } });
+      fireEvent.click(secondCard.getByRole("button", { name: "Advanced" }));
+
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.configure",
+        expect.objectContaining({
+          name: "multiplugin",
+          instance_id: "first",
+          values: expect.objectContaining({ "channels.multiplugin.label": "one-edited" }),
+        }),
+        150_000,
+      ));
+      const savedToast = await screen.findByText("Settings saved.");
+      expect(savedToast.closest("[data-toast-tone]")).toHaveAttribute("data-toast-tone", "success");
+      expect(savedToast.closest(".text-destructive")).toBeNull();
+      resetSubScenario();
+    }
+
+    // 2. Connect-mode channels expose Enable & Save and Enable and cancel active QR polling when switching to manual mode
+    {
+      const qq: NanobotFeatureInfo = {
+        ...catalogFeature("qq", false),
+        display_name: "QQ",
+        webui: "webui/index.tsx",
+        configured: false,
+        setup: channelSetupContract("qq"),
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") return jsonResponse({ features: [qq], enabled_count: 0 });
+        return jsonResponse({});
+      }));
+      requestMutationMock
+        .mockResolvedValueOnce({ status: "pending", session_id: "qq-manual-cancel", qr_url: "https://example.com/qq" })
+        .mockResolvedValueOnce({ status: "cancelled", session_id: "qq-manual-cancel" });
+
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View QQ settings" }));
+      await screen.findByRole("img", { name: "QQ binding QR code" });
+      fireEvent.click(screen.getByRole("button", { name: "Enter credentials manually" }));
+
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.connect.cancel",
+        { channel: "qq", session_id: "qq-manual-cancel" },
+        20_000,
+      ));
+      expect(screen.getByRole("button", { name: "Save & Enable" })).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Enable channel" })).toBeVisible();
+      resetSubScenario();
+    }
+
+    // 3. Configured running WeChat dialog shows connected status, Enable toggle, Switch / Reconnect (force: true), and flushes edits on Close
+    {
+      const weixin: NanobotFeatureInfo = {
+        ...catalogFeature("weixin", true),
+        display_name: "WeChat",
+        webui: "webui/index.tsx",
+        configured: true,
+        running: true,
+        runtime_status: "running",
+        setup: { fields: [channelSetupField("weixin", "baseUrl")] },
+        config_values: { "channels.weixin.baseUrl": "https://api.example.com" },
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") return jsonResponse({ features: [weixin], enabled_count: 1 });
+        return jsonResponse({});
+      }));
+      requestMutationMock.mockResolvedValue({ name: "weixin", saved: true });
+
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View WeChat settings" }));
+      const dialog = screen.getByRole("dialog");
+      expect(within(dialog).getByText("WeChat is connected.")).toBeVisible();
+      expect(within(dialog).getByRole("switch", { name: "Enable channel" })).toBeChecked();
+      expect(within(dialog).getByRole("button", { name: "Switch / Reconnect" })).toBeEnabled();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Advanced" }));
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "API URL" }), {
+        target: { value: "https://close-flush.example.com" },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.configure",
+        expect.objectContaining({
+          name: "weixin",
+          values: expect.objectContaining({ "channels.weixin.baseUrl": "https://close-flush.example.com" }),
+        }),
+        150_000,
+      ));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+      requestMutationMock.mockReset().mockResolvedValueOnce({
+        status: "pending", session_id: "wx-force", qr_url: "https://example.com/wx-force",
+      });
+      fireEvent.click(screen.getByRole("button", { name: "View WeChat settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "Switch / Reconnect" }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.connect.start",
+        { channel: "weixin", force: true },
+        150_000,
+      ));
+      resetSubScenario();
+    }
+
+    // 4. WhatsApp pending view shows setup instructions, Refresh, and Cancel; WhatsApp Agent uses field description
+    {
+      const whatsapp: NanobotFeatureInfo = {
+        ...catalogFeature("whatsapp", false),
+        display_name: "WhatsApp",
+        webui: "webui/index.tsx",
+        configured: false,
+      };
+      const whatsappAgent: NanobotFeatureInfo = {
+        ...catalogFeature("whatsapp_agent", false),
+        display_name: "WhatsApp Agent Platform",
+        webui: "webui/index.ts",
+        setup: {
+          fields: [channelSetupField("whatsapp_agent", "token", "secret", { required: true })],
+          requirements: [{ alternatives: [["channels.whatsapp_agent.token"]] }],
+        },
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") {
+          return jsonResponse({ features: [whatsapp, whatsappAgent], enabled_count: 0 });
+        }
+        return jsonResponse({});
+      }));
+      requestMutationMock.mockResolvedValueOnce({
+        status: "pending", session_id: "wa-1", qr_url: "https://example.com/wa",
+      });
+
+      renderSettingsView({ initialSection: "channels" });
+      fireEvent.click(await screen.findByRole("button", { name: "View WhatsApp settings" }));
+      expect(await screen.findByRole("img", { name: "WhatsApp linking QR code" })).toBeInTheDocument();
+      expect(screen.getByText("Link WhatsApp")).toBeVisible();
+      expect(screen.getByText(/Linked devices/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Refresh" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "View WhatsApp Agent Platform settings" }));
+      const agentToken = screen.getByLabelText("API token");
+      expect(agentToken).toHaveAttribute("placeholder", "Paste agent API key");
+      expect(agentToken).toHaveAccessibleDescription(/Settings → Agents/);
+      resetSubScenario();
+    }
+
+    // 5. Feishu uses configured Lark domain, allows Reauthorize and Remove with confirmation, and ChannelsSettings surfaces hidden disabled search matches
+    {
+      const feishu: NanobotFeatureInfo = {
+        ...catalogFeature("feishu", true),
+        display_name: "Feishu",
+        webui: "webui/index.tsx",
+        running: true,
+        runtime_status: "running",
+        instances: [{
+          id: "default",
+          name: "Lark Bot",
+          enabled: false,
+          configured: true,
+          runtime_status: "stopped",
+          config_values: { "channels.feishu.domain": "lark", "channels.feishu.appId": "cli_lark" },
+          configured_fields: ["channels.feishu.appId", "channels.feishu.appSecret"],
+        }],
+      };
+      const disabledTelegram: NanobotFeatureInfo = {
+        ...catalogFeature("telegram", false),
+        display_name: "Telegram",
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/settings") return jsonResponse(settingsPayload());
+        if (String(input) === "/api/settings/nanobot-features") {
+          return jsonResponse({ features: [feishu, disabledTelegram], enabled_count: 1 });
+        }
+        return jsonResponse({});
+      }));
+      requestMutationMock.mockImplementation(async (action: string, params: Record<string, unknown>) => {
+        if (action === "settings.channel.connect.cancel") {
+          return { status: "cancelled", session_id: params.session_id };
+        }
+        if (action === "settings.channel.connect.start" && params.operation === "remove") {
+          return { status: "removed", instance_id: params.instance_id };
+        }
+        return { status: "pending", session_id: "lark-reauth", qr_url: "https://example.com/lark" };
+      });
+
+      renderSettingsView({ initialSection: "channels" });
+      await screen.findByRole("button", { name: "View Feishu settings" });
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search channels" }), { target: { value: "telegram" } });
+      expect(await screen.findByText("1 matching channel(s) are currently disabled.")).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Show all matching (1)" }));
+      expect(await screen.findByRole("button", { name: "View Telegram settings" })).toBeVisible();
+
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search channels" }), { target: { value: "" } });
+      fireEvent.click(await screen.findByRole("button", { name: "View Feishu settings" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Reauthorize" }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.connect.start",
+        { channel: "feishu", domain: "lark", instance_id: "default", mode: "replace" },
+        150_000,
+      ));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Remove Lark Bot" }));
+      const confirmRemove = await screen.findByRole("alertdialog", { name: "Remove Lark Bot?" });
+      fireEvent.click(within(confirmRemove).getByRole("button", { name: "Remove assistant" }));
+      await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
+        "settings.channel.connect.start",
+        { channel: "feishu", operation: "remove", instance_id: "default" },
+        150_000,
+      ));
     }
   });
 });

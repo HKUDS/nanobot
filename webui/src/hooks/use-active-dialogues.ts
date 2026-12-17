@@ -85,6 +85,7 @@ interface Inputs {
   visible: ReadonlySet<string>;
   deleting: ReadonlySet<string>;
   archived: ReadonlySet<string>;
+  fallbackTitle?: string;
 }
 
 function reasonFor(row: ActiveDialogueRow, now: number): ActiveDialogue["reason"] | null {
@@ -92,7 +93,9 @@ function reasonFor(row: ActiveDialogueRow, now: number): ActiveDialogue["reason"
     : row.pinned ? "pinned" : row.active_until_ms > now ? "recent" : row.viewed_until_ms > now ? "viewed" : null;
 }
 
-export function useActiveDialogues(client: DialogueClient, { catalog, temporary, feed, deleting, archived, updatedChatIds, visible }: Inputs) {
+export function useActiveDialogues(client: DialogueClient, {
+  catalog, temporary, feed, deleting, archived, updatedChatIds, visible, fallbackTitle = "New topic",
+}: Inputs) {
   const { sharedRows, online, views, clearVisible } = feed;
   useEffect(() => { if (online) clearVisible(visible); }, [clearVisible, online, sharedRows, visible]);
 
@@ -188,7 +191,7 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
       const info = catalog.get(row.key);
       rows.push({
         key: row.key,
-        title: info?.title ?? row.key,
+        title: info?.title ?? fallbackTitle,
         handle: info?.session.handle,
         projectKey: info?.project.key ?? undefined,
         projectName: info && !info.project.isGeneral ? info.project.name : undefined,
@@ -203,7 +206,7 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
     }
     emitLocalBefore(Infinity);
     return { rows, anchors, expiresAt };
-  }, [archived, catalog, completions, deleting, queued, sharedRows, temporary, tick, views]);
+  }, [archived, catalog, completions, deleting, fallbackTitle, queued, sharedRows, temporary, tick, views]);
   useLayoutEffect(() => { previousAnchors.current = anchors; }, [anchors]);
   useEffect(() => {
     if (!Number.isFinite(expiresAt)) return;

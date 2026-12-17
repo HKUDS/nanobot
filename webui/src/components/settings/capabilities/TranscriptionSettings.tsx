@@ -50,6 +50,11 @@ export function transcriptionFormFromPayload(payload: SettingsPayload): Transcri
   };
 }
 
+export function transcriptionNumbersValid(form: TranscriptionSettingsUpdate): boolean {
+  return Number.isFinite(form.maxDurationSec) && form.maxDurationSec >= 1 && form.maxDurationSec <= 600 &&
+    Number.isFinite(form.maxUploadMb) && form.maxUploadMb >= 1 && form.maxUploadMb <= 100;
+}
+
 function TranscriptionLanguageInput({ value, onChange }: { value: string; onChange: (language: string) => void }) {
   const { t } = useTranslation();
   const errorId = useId();
@@ -118,7 +123,8 @@ export function TranscriptionSettings({
   requiresRestartPending: boolean;
 }) {
   const { t } = useTranslation();
-  const localEdits = useEditCompletion(form, dirty, onSave, !editCompletion);
+  const numbersValid = transcriptionNumbersValid(form);
+  const localEdits = useEditCompletion(form, dirty, onSave, !editCompletion && numbersValid);
   const edits = editCompletion ?? localEdits;
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const transcription = settings.transcription ?? DEFAULT_TRANSCRIPTION_SETTINGS;
@@ -217,6 +223,7 @@ export function TranscriptionSettings({
           autoSave
           dirty={dirty}
           saving={saving}
+          disabled={!numbersValid}
           pendingRestart={!embedded && requiresRestartPending}
           onSave={onSave}
           onRestart={onRestart}

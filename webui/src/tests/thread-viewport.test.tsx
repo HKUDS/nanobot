@@ -1911,12 +1911,12 @@ describe("ThreadViewport", () => {
       expect(within(dialog).getByText("My messages")).toBeInTheDocument();
       expect(within(dialog).getByText("message 4")).toBeInTheDocument();
 
-      fireEvent.change(within(dialog).getByRole("textbox", { name: "Search messages" }), {
+      fireEvent.change(within(dialog).getByRole("combobox", { name: "Search messages" }), {
         target: { value: "message 4" },
       });
       await waitFor(() => expect(within(dialog).queryByText("message 1")).not.toBeInTheDocument());
 
-      fireEvent.click(within(dialog).getByRole("button", { name: "Jump to message: message 4" }));
+      fireEvent.click(within(dialog).getByRole("option", { name: "Jump to message: message 4" }));
 
       expect(navigateTo).toHaveBeenCalledWith(1200);
     }
@@ -1930,8 +1930,8 @@ describe("ThreadViewport", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Message navigation" }));
       const dialog = screen.getByRole("dialog");
-      fireEvent.change(within(dialog).getByRole("textbox", { name: "Search messages" }), { target: { value: "message 20" } });
-      const result = await within(dialog).findByRole("button", { name: "Jump to message: message 20" });
+      fireEvent.change(within(dialog).getByRole("combobox", { name: "Search messages" }), { target: { value: "message 20" } });
+      const result = await within(dialog).findByRole("option", { name: "Jump to message: message 20" });
       expect(within(result).getByText("message 20", { selector: "mark" })).toBeVisible();
       fireEvent.click(result);
 
@@ -2468,5 +2468,91 @@ describe("ThreadViewport", () => {
     mockScrollGeometry(nested, 300, 300, 0);
     dispatchHistoryInput(child, "wheel");
     expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Return to live at the newest end of a detached history window and auto-reattaches on downward tail scroll", async () => {
+    const history = makePromptExchangeMessages(5);
+    const latest = vi.fn();
+    const newer = vi.fn();
+    const baseNavigation: PromptHistoryNavigation = {
+      prompts: [],
+      window: {
+        messages: history,
+        userMessageOffset: 0,
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+        forkBoundaryMessageCount: null,
+      },
+      target: null,
+      operation: null,
+      loading: false,
+      error: null,
+      jump: vi.fn(),
+      older: vi.fn(),
+      newer,
+      cancel: vi.fn(),
+      latest,
+      retry: vi.fn(),
+      expandTraceDetail: vi.fn(),
+    };
+    const view = render(<ThreadViewport messages={messages} isStreaming={false} composer={<div />} navigation={baseNavigation} />);
+    await flushAnimationFrame();
+
+    const returnButton = screen.getByRole("button", { name: "Return to live" });
+    expect(returnButton).toHaveTextContent("Return to live");
+
+    const scroller = view.getByTestId("thread-message-region");
+    mockScrollGeometry(scroller, 2000, 500, 100);
+    fireEvent.wheel(scroller, { deltaY: -200 });
+    act(() => {
+      scroller.scrollTop = 50;
+      fireEvent.scroll(scroller);
+    });
+    expect(latest).not.toHaveBeenCalled();
+
+    fireEvent.wheel(scroller, { deltaY: 10000 });
+    act(() => {
+      scroller.scrollTop = 1500;
+      fireEvent.scroll(scroller);
+    });
+    expect(latest).toHaveBeenCalledOnce();
+    expect(newer).not.toHaveBeenCalled();
+
+    resetViewportScenario();
+    const olderNavigation: PromptHistoryNavigation = {
+      ...baseNavigation,
+      window: { ...baseNavigation.window!, hasMoreAfter: true },
+      latest: vi.fn(),
+    };
+    render(<ThreadViewport messages={messages} isStreaming={false} composer={<div />} navigation={olderNavigation} />);
+    await flushAnimationFrame();
+    expect(screen.getByRole("button", { name: "Scroll to bottom" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Return to live" })).not.toBeInTheDocument();
+  });
+
+  it("renders PromptRail as a landmark with roving tabIndex and preserves focus preview during programmatic scroll", async () => {
+    await renderPromptRailViewport({ messages: makePromptExchangeMessages(10) });
+
+    const nav = screen.getByRole("navigation", { name: "My message navigation" });
+    const ticks = within(nav).getAllByRole("button", { name: /Jump to message:/ });
+    expect(ticks.filter((tick) => tick.tabIndex === 0)).toHaveLength(1);
+    expect(ticks.filter((tick) => tick.tabIndex === -1)).toHaveLength(ticks.length - 1);
+
+    const rail = screen.getByTestId("prompt-rail-scroll");
+    mockScrollGeometry(rail, 300, 60, 0);
+
+    fireEvent.focus(ticks[0]);
+    expect(screen.getByTestId("prompt-rail-preview")).toBeInTheDocument();
+
+    fireEvent.keyDown(ticks[0], { key: "End" });
+    expect(rail.scrollTop).toBeGreaterThan(0);
+    // Programmatic scroll caused by keyboard navigation keeps the preview open.
+    fireEvent.scroll(rail);
+    expect(screen.getByTestId("prompt-rail-preview")).toBeInTheDocument();
+
+    // A subsequent manual scroll clears the preview.
+    rail.scrollTop = 0;
+    fireEvent.scroll(rail);
+    await waitFor(() => expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument());
   });
 });

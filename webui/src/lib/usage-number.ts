@@ -5,14 +5,14 @@
  */
 const COMPACT_THRESHOLD = 10_000;
 
-export interface UsageNumberFormats {
+interface UsageNumberFormats {
   /** Locale units for five-digit and larger values, exact digits below that. */
   display: (value: number) => string;
   /** Grouped exact digits. */
   exact: (value: number) => string;
 }
 
-export interface UsageFormats extends UsageNumberFormats {
+interface UsageFormats extends UsageNumberFormats {
   /** Locale units regardless of magnitude. */
   compact: (value: number) => string;
   /** Percentage with one fraction digit. */

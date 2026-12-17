@@ -23,6 +23,7 @@ from nanobot.providers.base import (
     LLMResponse,
     LLMUsage,
     ProviderCallContext,
+    RetryBudget,
     ToolCallRequest,
 )
 from nanobot.providers.compaction import ProviderStateCommitError
@@ -238,6 +239,36 @@ async def test_pressure_compaction_normal_and_parallel_call_paths(transport):
         {"type": "function_call_output", "call_id": "read-b", "output": "source B"},
         {"type": "function_call_output", "call_id": "read-a", "output": "source A"},
     ]
+
+
+@pytest.mark.parametrize("required", [False, True])
+async def test_compaction_exhausts_shared_budget_before_sending_tool_output(transport, monkeypatch, required):
+    bodies, behavior = transport
+    provider = OpenAICodexProvider()
+    monkeypatch.setattr(provider, "_sleep_with_heartbeat", AsyncMock())
+    state, raw, _ = _request_state(provider, repetitions=12_000 if required else 1)
+    prepared, context = await ContextGovernor().prepare_request(
+        state, raw, tool_definitions=[], transcript=raw,
+    )
+    assert (context.compaction_input_budget is not None) is required
+    behavior["errors"] = [httpx.ReadTimeout("stalled")] * 2
+    budget = RetryBudget(remaining=1)
+    result = await provider.chat_stream_with_retry(
+        prepared, model=state.config.model, max_tokens=8192, provider_context=context, retry_mode=budget,
+    )
+    assert budget.remaining == 0
+    assert bodies[0]["input"] == bodies[1]["input"]
+    assert bodies[0]["input"][-1] == {"type": "compaction_trigger"}
+    assert not any(item.get("type") == "function_call_output" for item in bodies[0]["input"])
+    if required:
+        assert result.finish_reason == "error" and len(bodies) == 2
+        assert result.preserve_provider_state_on_error
+    else:
+        assert result.content == "done" and len(bodies) == 3
+        assert not result.provider_compaction_applied
+        assert bodies[2]["input"][-1] == {
+            "type": "function_call_output", "call_id": "read-1", "output": raw[-1]["content"],
+        }
 
 
 async def test_compaction_survives_generation_retries_and_terminal_error(transport, monkeypatch):

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { useToast } from "@/components/ui/toast";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
 import type { NanobotClient } from "@/lib/nanobot-client";
@@ -11,11 +12,29 @@ export function GatewayOfflineBanner({
 }) {
   const { t } = useTranslation();
   const showToast = useToast();
-  const { showBanner } = useGatewayOfflineState(client);
+  const { status, showBanner } = useGatewayOfflineState(client);
+  const [retrying, setRetrying] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const showConnecting = retrying && status === "connecting";
+
+  useEffect(() => {
+    if (!showBanner || (retrying && status !== "connecting")) {
+      setRetrying(false);
+    }
+  }, [retrying, showBanner, status]);
 
   useEffect(() => {
     if (!showBanner || !showToast) return;
+    if (showConnecting) {
+      const controller = showToast({
+        message: t("connection.reconnecting"),
+        tone: "info",
+        icon: <LoadingRing className="size-3.5 shrink-0" />,
+        persistent: true,
+        dedupeKey: "gateway-offline",
+      });
+      return () => controller.dismiss();
+    }
     const controller = showToast({
       message: t("connection.offlineBannerTitle"),
       tone: "error",
@@ -42,11 +61,12 @@ export function GatewayOfflineBanner({
           if (typeof client.reconnectNow === "function") client.reconnectNow();
           else if (typeof client.connect === "function") client.connect();
           setRetryCount((count) => count + 1);
+          if (client.status === "connecting") setRetrying(true);
         },
       },
     });
     return () => controller.dismiss();
-  }, [client, retryCount, showBanner, showToast, t]);
+  }, [client, retryCount, showBanner, showConnecting, showToast, t]);
 
   return null;
 }

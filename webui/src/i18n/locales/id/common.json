@@ -12,7 +12,7 @@
         "container": "deployment container",
         "system": "pengelola paket sistem"
       },
-      "host": "Gateway: {{host}}",
+      "host": "Gerbang: {{host}}",
       "updateCommand": "Perintah pembaruan",
       "reasons": {
         "application": "Halaman ini memeriksa versi inti nanobot. Untuk pembaruan aplikasi desktop, periksa menu aplikasi di komputer yang menjalankan nanobot.",
@@ -119,18 +119,18 @@
       "hint": "Hanya nama yang ditampilkan di sini yang berubah."
     },
     "sameInstance": {
-      "forgetAction": "Forget",
-      "switchHint": "To use another authorization, disconnect the open connection first.",
-      "title": "This nanobot is already saved",
-      "saveAndOpen": "Save and open",
-      "pairHint": "Keep one server entry. This authorization will be saved too; existing connections are kept.",
-      "details": "Connection details",
-      "detailsHint": "These connections open the same nanobot. Choose one to use, or manage its authorization.",
-      "connection": "Connection {{count}}",
-      "manageConnection": "Manage connection {{count}}",
-      "forgetConnection": "Forget connection",
-      "forgetTitle": "Forget this connection?",
-      "forgetHint": "Only this saved connection will be removed. Other connections and data on the server will stay."
+      "forgetAction": "Hapus",
+      "switchHint": "Untuk menggunakan otorisasi lain, putuskan koneksi yang sedang terbuka terlebih dahulu.",
+      "title": "nanobot ini sudah tersimpan",
+      "saveAndOpen": "Simpan dan buka",
+      "pairHint": "Simpan satu entri server saja. Otorisasi ini juga akan disimpan; koneksi yang ada tetap dipertahankan.",
+      "details": "Detail koneksi",
+      "detailsHint": "Koneksi ini membuka nanobot yang sama. Pilih salah satu untuk digunakan, atau kelola otorisasinya.",
+      "connection": "Koneksi {{count}}",
+      "manageConnection": "Kelola koneksi {{count}}",
+      "forgetConnection": "Hapus koneksi",
+      "forgetTitle": "Hapus koneksi ini?",
+      "forgetHint": "Hanya koneksi tersimpan ini yang akan dihapus. Koneksi lain dan data di server tetap tersimpan."
     },
     "activeForgetWarning": "Semua tab yang memakai koneksi ini akan terputus. Pekerjaan yang belum disimpan dapat hilang.",
     "saved": "Tersimpan",
@@ -201,60 +201,60 @@
     "noMatchingHosts": "Tidak ada host yang cocok",
     "commandHint": "Masukkan pengguna@server atau pilih host SSH. Kami akan masuk dengan pengaturan yang ada, lalu mencari nanobot.",
     "commandImported": "Opsi SSH telah diisi. Periksa di Opsi koneksi.",
-    "hostPlaceholder": "Host alias or user@server",
-    "addressHint": "Your existing SSH username, key and port are used automatically.",
-    "connectionOptions": "Connection options",
+    "hostPlaceholder": "Alias host atau pengguna@server",
+    "addressHint": "Nama pengguna, kunci, dan port SSH yang ada digunakan secara otomatis.",
+    "connectionOptions": "Opsi koneksi",
     "editDescription": "Simpan pengaturan koneksi; hubungkan saat siap.",
-    "save": "Save changes",
-    "saving": "Saving",
-    "connect": "Connect",
-    "localShort": "Local",
-    "disconnectTitle": "Disconnect from {{name}}?",
+    "save": "Simpan perubahan",
+    "saving": "Menyimpan",
+    "connect": "Hubungkan",
+    "localShort": "Lokal",
+    "disconnectTitle": "Putuskan koneksi dari {{name}}?",
     "disconnectDescription": "Putuskan koneksi bersama; nanobot tetap berjalan.\n\nThis closes the server view and shared SSH connection. Unsaved work may be lost, and other tabs using this connection will disconnect. nanobot keeps running on the server.",
-    "switchHost": "Switch host",
+    "switchHost": "Ganti host",
     "manageConnections": "Kelola koneksi",
-    "preparing": "Connecting to {{name}}",
-    "cancelSwitch": "Cancel switch",
-    "sshHosts": "From your SSH config",
-    "refreshHosts": "Refresh SSH hosts",
-    "useHost": "Use {{host}}",
-    "partialHosts": "Some entries couldn't be listed. You can still enter an alias or address manually.",
-    "discoveryError": "Couldn't read SSH hosts. Retry or enter an address manually.",
-    "portPlaceholder": "From SSH config",
-    "loading": "Loading connections",
-    "retry": "Retry",
-    "unavailable": "Open this page from a locally running nanobot to connect to servers over SSH.",
-    "back": "Back",
-    "disconnect": "Disconnect",
+    "preparing": "Menghubungkan ke {{name}}",
+    "cancelSwitch": "Batalkan peralihan",
+    "sshHosts": "Dari konfigurasi SSH Anda",
+    "refreshHosts": "Muat ulang host SSH",
+    "useHost": "Gunakan {{host}}",
+    "partialHosts": "Beberapa entri tidak dapat ditampilkan. Anda masih dapat memasukkan alias atau alamat secara manual.",
+    "discoveryError": "Tidak dapat membaca host SSH. Coba lagi atau masukkan alamat secara manual.",
+    "portPlaceholder": "Dari konfigurasi SSH",
+    "loading": "Memuat koneksi",
+    "retry": "Coba lagi",
+    "unavailable": "Buka halaman ini dari nanobot yang berjalan secara lokal untuk terhubung ke server melalui SSH.",
+    "back": "Kembali",
+    "disconnect": "Putuskan",
     "verifyTitle": "Verifikasi server",
     "verifyDescription": "Periksa sidik jari SSH sebelum koneksi pertama.\n\nBefore connecting for the first time, compare this SSH fingerprint with your server console or administrator.",
-    "verifyHint": "Continue only if it matches. Only this server's public key is saved; your system SSH config is unchanged.",
-    "verifyConnect": "Connect to verified host",
-    "title": "Remote connections",
-    "local": "Local nanobot",
-    "current": "Currently using",
+    "verifyHint": "Lanjutkan hanya jika cocok. Hanya kunci publik server ini yang disimpan; konfigurasi SSH sistem Anda tidak diubah.",
+    "verifyConnect": "Hubungkan ke host terverifikasi",
+    "title": "Koneksi jarak jauh",
+    "local": "nanobot lokal",
+    "current": "Sedang digunakan",
     "returnLocal": "Kembali ke lokal",
     "add": "Hubungkan ke nanobot jarak jauh",
     "addTitle": "Tambah koneksi",
     "addDescription": "Hubungkan ke nanobot yang sudah ada; chat dan pengaturan tetap di server.",
-    "host": "SSH address",
-    "name": "Name (optional)",
-    "namePlaceholder": "Team server",
-    "sshPort": "SSH port",
+    "host": "Alamat SSH",
+    "name": "Nama (opsional)",
+    "namePlaceholder": "Server tim",
+    "sshPort": "Port SSH",
     "ssh_config": "Konfigurasi SSH",
     "identity_file": "Lokasi kunci privat",
     "config_path": "Lokasi konfigurasi",
     "runtime_user": "Akun layanan",
-    "connecting": "Connecting",
-    "opening": "Opening your server",
-    "frameTitle": "nanobot on {{name}}",
-    "offline": "Server connection lost",
-    "noFallback": "You're still using remote nanobot. Nothing is sent to local nanobot.",
-    "reconnect": "Reconnect",
-    "manage": "Manage {{name}}",
-    "edit": "Edit connection",
+    "connecting": "Menghubungkan",
+    "opening": "Membuka server Anda",
+    "frameTitle": "nanobot di {{name}}",
+    "offline": "Koneksi server terputus",
+    "noFallback": "Anda masih menggunakan nanobot jarak jauh. Tidak ada yang dikirim ke nanobot lokal.",
+    "reconnect": "Hubungkan ulang",
+    "manage": "Kelola {{name}}",
+    "edit": "Edit koneksi",
     "forget": "Hapus koneksi",
-    "forgetTitle": "Forget {{name}}?",
+    "forgetTitle": "Hapus {{name}}?",
     "forgetDescription": "Hapus koneksi tersimpan; data dan kunci server tetap tersimpan.\n\nOnly this saved connection will be removed. nanobot, its keys and conversations on the server will stay untouched.",
     "errors": {
       "webui_compatibility_unknown": "Server ini belum menyediakan kontrak WebUI yang didukung. Perbarui nanobot di server ini, lalu hubungkan kembali.",
@@ -266,14 +266,14 @@
       "disconnected": "Koneksi bersama ini telah ditutup. Sambungkan kembali saat Anda siap.",
       "instance_changed": "Koneksi server ini berubah. Menyambungkan kembali akan memuat ulang tampilan; draf yang belum dikirim dapat hilang.",
       "pair_authorization_rejected": "Server tidak lagi menerima kunci perangkat ini. Otorisasinya mungkin dicabut atau kedaluwarsa. Pasangkan kembali melalui konsol server.",
-      "pair_route_mismatch": "Choose an SSH connection that resolves to this same server.",
-      "pair_route_unsupported": "This saved route uses a jump host. Use the existing SSH connection instead.",
-      "pair_invalid": "This code is invalid or belongs to another request. Copy it again from your server terminal.",
-      "pair_expired": "This pairing request expired. Generate a new command.",
-      "pair_authorization_expired": "This device authorization expired. Pair the server again.",
-      "pair_used": "This request was already used. Generate a new one.",
-      "pair_limit": "Close unused pairing windows and try again.",
-      "pair_managed": "Pair again to change the server or credentials.",
+      "pair_route_mismatch": "Pilih koneksi SSH yang mengarah ke server yang sama ini.",
+      "pair_route_unsupported": "Rute tersimpan ini menggunakan jump host. Gunakan koneksi SSH yang ada sebagai gantinya.",
+      "pair_invalid": "Kode ini tidak valid atau milik permintaan lain. Salin lagi dari terminal server Anda.",
+      "pair_expired": "Permintaan pemasangan ini telah kedaluwarsa. Buat perintah baru.",
+      "pair_authorization_expired": "Otorisasi perangkat ini telah kedaluwarsa. Pasangkan ulang server.",
+      "pair_used": "Permintaan ini sudah digunakan. Buat permintaan baru.",
+      "pair_limit": "Tutup jendela pemasangan yang tidak digunakan lalu coba lagi.",
+      "pair_managed": "Pasangkan ulang untuk mengubah server atau kredensial.",
       "ssh_connection_closed": "Koneksi SSH ditutup saat penyiapan. Ini belum membuktikan masalah kunci. Periksa VPN/proksi atau gunakan pengaturan SSH yang berfungsi di terminal.",
       "ssh_refused": "Server menolak SSH. Periksa port dan layanan SSH.",
       "ssh_host_not_found": "Nama server tidak dapat ditemukan. Periksa alamat atau pilih host dari konfigurasi SSH.",
@@ -286,39 +286,39 @@
       "probe_failed": "SSH berhasil masuk, tetapi pemeriksaan nanobot tidak dapat dijalankan. Pastikan akun ini dapat menjalankan perintah Python noninteraktif.",
       "location_required": "Pilih lokasi nanobot atau masukkan jalur konfigurasinya.",
       "invalid_ssh_command": "Gunakan alias host, pengguna@server, atau ssh dengan -p, -i, -F, dan -l. Apit jalur yang berisi spasi dengan tanda kutip. Masukkan opsi lain ke konfigurasi SSH; perintah jarak jauh tidak didukung.",
-      "view_limit": "Three server views are already kept open. Disconnect one in Manage connections before opening another.",
-      "view_load_failed": "The server view is taking too long to load. Retry; your current view is unchanged.",
-      "same_instance": "This is the nanobot you are already using. No remote connection is needed.",
-      "ssh_config_unreadable": "This SSH config could not be read. Check its path, permissions and format.",
-      "local_port_in_use": "This connection's local port is in use. Close the conflicting application, or forget and add this server again.",
-      "host_key_scan_failed": "Couldn't retrieve this server's fingerprint. For jump hosts, verify it through your existing SSH configuration.",
-      "unknown": "Couldn't connect. Check the server and try again.",
-      "directory_unavailable": "Couldn't read your saved servers. Please try again.",
-      "ssh_unavailable": "Install the OpenSSH client on this machine to connect.",
-      "ssh_auth_failed": "SSH couldn't sign in. Check the username and key, and unlock your key in the system SSH agent if needed.",
-      "ssh_unreachable": "Can't reach SSH on this server. Check the address, port and network.",
-      "host_key_unknown": "This server hasn't been verified by SSH on this machine yet. Verify its host fingerprint with your administrator before connecting.",
-      "host_key_changed": "The server's SSH identity has changed. Connection blocked. Confirm this change with your administrator; don't bypass the warning.",
-      "local_file_not_found": "The SSH config or private key file couldn't be found on this machine.",
+      "view_limit": "Tiga tampilan server sudah terbuka. Putuskan salah satunya di Kelola koneksi sebelum membuka yang lain.",
+      "view_load_failed": "Tampilan server terlalu lama dimuat. Coba lagi; tampilan Anda saat ini tidak berubah.",
+      "same_instance": "Ini adalah nanobot yang sedang Anda gunakan. Koneksi jarak jauh tidak diperlukan.",
+      "ssh_config_unreadable": "Konfigurasi SSH ini tidak dapat dibaca. Periksa jalur, izin, dan formatnya.",
+      "local_port_in_use": "Port lokal koneksi ini sedang digunakan. Tutup aplikasi yang berkonflik, atau hapus lalu tambahkan kembali server ini.",
+      "host_key_scan_failed": "Tidak dapat mengambil sidik jari server ini. Untuk jump host, verifikasi melalui konfigurasi SSH yang ada.",
+      "unknown": "Tidak dapat terhubung. Periksa server lalu coba lagi.",
+      "directory_unavailable": "Tidak dapat membaca daftar server tersimpan. Silakan coba lagi.",
+      "ssh_unavailable": "Pasang klien OpenSSH di komputer ini untuk menghubungkan.",
+      "ssh_auth_failed": "SSH gagal masuk. Periksa nama pengguna dan kunci, lalu buka kunci Anda di agen SSH sistem jika perlu.",
+      "ssh_unreachable": "Tidak dapat menjangkau SSH di server ini. Periksa alamat, port, dan jaringan.",
+      "host_key_unknown": "Server ini belum diverifikasi oleh SSH di komputer ini. Verifikasi sidik jari host dengan administrator sebelum menghubungkan.",
+      "host_key_changed": "Identitas SSH server telah berubah. Koneksi diblokir. Konfirmasi perubahan ini dengan administrator Anda; jangan abaikan peringatan ini.",
+      "local_file_not_found": "File konfigurasi SSH atau kunci privat tidak ditemukan di komputer ini.",
       "file_picker_unavailable": "Pemilih file tidak dapat dibuka. Tempel jalur file lokal sebagai gantinya.",
-      "runtime_user_denied": "SSH signed in, but cannot read as that service account without a password. Check the account with your server administrator.",
-      "python_unavailable": "SSH signed in, but couldn't start Python 3. Make python3 or python available to the SSH login on the server.",
-      "config_not_found": "nanobot's config wasn't found. Set its server-side path in Connection options.",
-      "config_permission": "This SSH user can't read nanobot's config. Set the nanobot service account in Connection options.",
-      "config_invalid": "Couldn't read the server's nanobot configuration. Check that the selected file is valid UTF-8 JSON.",
-      "webui_disabled": "The server's WebUI is disabled. Enable it on the server first.",
-      "webui_auth_required": "The server needs a WebUI login secret in its config. No model key is needed here.",
-      "remote_auth_failed": "The server rejected its saved WebUI credential. Check its running configuration.",
-      "incompatible_gateway": "This endpoint isn't a compatible nanobot gateway. Update the server or check its configuration.",
-      "remote_unreachable": "SSH connected, but the nanobot WebUI isn't responding. Check that it's running.",
-      "profile_store_invalid": "Saved connections couldn't be read. They haven't been overwritten.",
-      "invalid_profile": "Check the address, port and Connection options fields.",
-      "profile_not_found": "This saved server no longer exists. Refresh the list.",
-      "profile_limit": "You can save up to 20 connections. Remove an unused authorization in Connection details, or forget an unused server.",
-      "connection_limit": "Disconnect an existing server before opening another connection.",
-      "disconnect_before_edit": "Disconnect this server before editing it.",
-      "local_io_error": "Couldn't save or open the connection. Check local file permissions.",
-      "invalid_remote_url": "The connection returned an unexpected address. It was blocked."
+      "runtime_user_denied": "SSH berhasil masuk, tetapi tidak dapat membaca sebagai akun layanan tersebut tanpa kata sandi. Periksa akun dengan administrator server Anda.",
+      "python_unavailable": "SSH berhasil masuk, tetapi tidak dapat menjalankan Python 3. Pastikan python3 atau python tersedia untuk login SSH di server.",
+      "config_not_found": "Konfigurasi nanobot tidak ditemukan. Atur jalurnya di sisi server pada Opsi koneksi.",
+      "config_permission": "Pengguna SSH ini tidak dapat membaca konfigurasi nanobot. Atur akun layanan nanobot pada Opsi koneksi.",
+      "config_invalid": "Tidak dapat membaca konfigurasi nanobot di server. Pastikan file yang dipilih adalah JSON UTF-8 yang valid.",
+      "webui_disabled": "WebUI server dinonaktifkan. Aktifkan terlebih dahulu di server.",
+      "webui_auth_required": "Server memerlukan rahasia login WebUI di konfigurasinya. Kunci model tidak diperlukan di sini.",
+      "remote_auth_failed": "Server menolak kredensial WebUI yang tersimpan. Periksa konfigurasi yang sedang berjalan.",
+      "incompatible_gateway": "Alamat ini bukan gateway nanobot yang kompatibel. Perbarui server atau periksa konfigurasinya.",
+      "remote_unreachable": "SSH terhubung, tetapi WebUI nanobot tidak merespons. Pastikan layanan sedang berjalan.",
+      "profile_store_invalid": "Koneksi tersimpan tidak dapat dibaca. Data tidak ditimpa.",
+      "invalid_profile": "Periksa alamat, port, dan kolom pada Opsi koneksi.",
+      "profile_not_found": "Server tersimpan ini tidak lagi ada. Muat ulang daftar.",
+      "profile_limit": "Anda dapat menyimpan hingga 20 koneksi. Hapus otorisasi yang tidak digunakan di Detail koneksi, atau hapus server yang tidak digunakan.",
+      "connection_limit": "Putuskan koneksi server yang ada sebelum membuka koneksi lain.",
+      "disconnect_before_edit": "Putuskan koneksi server ini sebelum mengeditnya.",
+      "local_io_error": "Tidak dapat menyimpan atau membuka koneksi. Periksa izin file lokal.",
+      "invalid_remote_url": "Koneksi mengembalikan alamat yang tidak terduga dan telah diblokir."
     }
   },
   "previewTabs": {
@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "Tidak dapat menjangkau nanobot",
-      "gatewayHint": "Pastikan gateway sedang berjalan (`nanobot gateway`) dan browser ini dapat menjangkau alamat WebUI-nya."
+      "gatewayHint": "Pastikan gateway sedang berjalan (`nanobot gateway`) dan browser ini dapat menjangkau alamat WebUI-nya.",
+      "signIn": "Masuk",
+      "sessionsLoadFailed": "Tidak dapat memuat daftar topik.",
+      "sidebarStateLoadFailed": "Tidak dapat memuat preferensi ruang kerja.",
+      "sidebarStateSaveFailed": "Tidak dapat menyimpan preferensi ruang kerja."
     },
     "auth": {
       "title": "Hubungkan ke nanobot",
@@ -359,7 +363,8 @@
       "submit": "Hubungkan",
       "required": "Masukkan kata sandi",
       "invalid": "Kata sandi salah",
-      "helpLoginLink": "Jalankan perintah ini di terminal untuk mendapatkan tautan masuk, lalu tempel di tab ini:"
+      "helpLoginLink": "Jalankan perintah ini di terminal untuk mendapatkan tautan masuk, lalu tempel di tab ini:",
+      "sessionExpired": "Sesi Anda telah berakhir. Masuk kembali untuk melanjutkan."
     },
     "account": {
       "logout": "Keluar"
@@ -377,7 +382,8 @@
       "restartingEngine": "Memulai ulang mesin"
     },
     "restart": {
-      "completed": "Mulai ulang selesai dalam {{seconds}} dtk."
+      "completed": "Mulai ulang selesai dalam {{seconds}} dtk.",
+      "failed": "Tidak dapat memulai ulang nanobot."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -399,7 +405,15 @@
       "noMatch": "Tidak ada permintaan tertunda yang cocok dengan kode ini.",
       "deny": "Tolak",
       "snooze": "Tangani nanti",
-      "pendingBadge": "Menunggu pemasangan ({{count}})"
+      "pendingBadge": "Menunggu pemasangan ({{count}})",
+      "expiresSoon": "segera",
+      "codeExpired": "Kode pemasangan kedaluwarsa.",
+      "expiresSeconds": "dalam {{count}} dtk",
+      "expiresMinutes": "dalam {{count}} mnt",
+      "previousRequest": "Permintaan pemasangan sebelumnya",
+      "nextRequest": "Permintaan pemasangan berikutnya",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "Konfirmasi tolak"
     }
   },
   "temporaryChat": {
@@ -410,7 +424,8 @@
     "sectionTitle": "Obrolan sementara",
     "closeAction": "Tutup obrolan sementara: {{title}}",
     "disconnectedToast": "Koneksi terputus. Obrolan sementara dipertahankan dalam mode baca-saja agar Anda dapat menyalin isinya.",
-    "disconnectedPlaceholder": "Koneksi terputus. Salin konten yang dibutuhkan atau tutup obrolan sementara ini."
+    "disconnectedPlaceholder": "Koneksi terputus. Salin konten yang dibutuhkan atau tutup obrolan sementara ini.",
+    "closingToast": "Obrolan sementara akan ditutup"
   },
   "sidebar": {
     "newChat": "Topik baru",
@@ -423,14 +438,17 @@
       "ariaLabel": "Ganti bahasa"
     },
     "apps": "Aplikasi",
-    "automations": "Otomasi"
+    "automations": "Otomasi",
+    "searchFilterPlaceholder": "in:proyek is:arsip is:aktif @pengguna",
+    "includeArchived": "Sertakan yang diarsipkan"
   },
   "settings": {
     "timezoneNoMatches": "Tidak ada zona waktu yang cocok",
     "configure": "Konfigurasi",
     "exit": {
       "unsavedTitle": "Perubahan belum disimpan",
-      "unsavedDescription": "Simpan atau buang perubahan pengaturan sebelum keluar."
+      "unsavedDescription": "Simpan atau buang perubahan pengaturan sebelum keluar.",
+      "incompleteDescription": "Beberapa pengaturan belum lengkap atau tidak valid sehingga tidak dapat disimpan. Buang perubahan tersebut untuk melanjutkan, atau tetap di sini untuk memperbaikinya."
     },
     "network": {
       "useProxy": "Gunakan proxy",
@@ -522,14 +540,6 @@
         "agents_defaults_dream_enabled": {
           "label": "Penataan memori",
           "help": "Atur memori otomatis; menonaktifkan tetap menyimpan memori yang ada.\n\nMenata informasi berguna dari percakapan secara otomatis. Memori yang ada tetap digunakan saat dinonaktifkan."
-        },
-        "gateway_heartbeat_enabled": {
-          "label": "Pemeriksaan berkala",
-          "help": "Periksa tugas di HEARTBEAT.md secara berkala.\n\nMemeriksa tugas di HEARTBEAT.md secara berkala."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "Interval pemeriksaan",
-          "help": "Jeda pemeriksaan heartbeat dalam detik.\n\nGateway menjadwalkan pemeriksaan berkala saat dimulai."
         },
         "agents_defaults_max_tool_iterations": {
           "label": "Putaran alat",
@@ -673,10 +683,6 @@
           "title": "Memori",
           "help": "Aktifkan atau nonaktifkan pengaturan memori otomatis."
         },
-        "heartbeat": {
-          "title": "Jadwal pemeriksaan berkala",
-          "help": "Atur pemeriksaan tugas berkala."
-        },
         "execution": {
           "title": "Batas eksekusi",
           "help": "Atur batas alat dan percobaan ulang permintaan."
@@ -753,7 +759,9 @@
       "standard": "Standar",
       "persistent": "Terus-menerus",
       "unavailable": "Perbarui gateway untuk mengedit pengaturan ini.",
-      "advancedOptions": "Opsi lanjutan"
+      "advancedOptions": "Opsi lanjutan",
+      "numberMinError": "Masukkan bilangan bulat minimal {{min}}.",
+      "numberRangeError": "Masukkan bilangan bulat dari {{min}} hingga {{max}}."
     },
     "backToChat": "Kembali ke chat",
     "sidebar": {
@@ -818,6 +826,15 @@
     "appearance": {
       "background": "Gambar latar",
       "backgroundChoose": "Pilih gambar",
+      "style": "Gaya",
+      "paper": "Kertas",
+      "sunset": "Senja",
+      "customStyle": "Gaya kustom",
+      "texture": "Tekstur",
+      "wallpaper": "Gambar latar",
+      "wallpaperHelp": "Memenuhi jendela. Gambar, efek buram, dan pemudaran digunakan bersama dalam instans ini.",
+      "customStyleHelp": "Gunakan satu gambar untuk kedua mode atau pilih gambar berbeda untuk setiap mode. Gambar hanya disimpan di peramban ini.",
+      "invalidArtwork": "Pilih gambar PNG, JPEG, atau WebP yang valid.",
       "backgroundTooLarge": "Ukuran gambar maksimal 6 MiB.",
       "backgroundFade": "Pudarkan latar",
       "backgroundBlur": "Keburaman",
@@ -846,7 +863,10 @@
       "streamPhraseHelp": "Tampilkan setiap frasa sekaligus setelah lengkap. Kode tetap muncul halus per karakter.",
       "streamPreviewPrompt": "Tulis pembuka cerita pendek tentang sebuah mercusuar.",
       "streamPlay": "Putar pratinjau",
-      "streamPause": "Jeda pratinjau"
+      "streamPause": "Jeda pratinjau",
+      "backgroundSampleTitle": "Contoh teks percakapan",
+      "backgroundSampleBody": "Pastikan pesan tetap mudah dibaca di atas latar belakang Anda.",
+      "backgroundLowFadeWarning": "Pemudaran latar yang rendah dapat membuat teks lebih sulit dibaca."
     },
     "readingTextSize": {
       "small": "Teks bacaan kecil",
@@ -965,7 +985,9 @@
       "open": "Buka",
       "export": "Ekspor",
       "opening": "Membuka",
-      "exporting": "Mengekspor"
+      "exporting": "Mengekspor",
+      "copyPath": "Salin jalur",
+      "discardChanges": "Buang perubahan"
     },
     "byok": {
       "apiKey": "Kunci API",
@@ -989,7 +1011,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "Tambahkan kredensial yang diperlukan sebelum menyimpan.",
         "saveHint": "Perubahan berlaku untuk permintaan pencarian web baru."
-      }
+      },
+      "editApiKey": "Edit kunci API",
+      "keepExistingKey": "Pertahankan yang ada"
     },
     "overview": {
       "model": "Model saat ini",
@@ -1016,7 +1040,7 @@
       "cacheMiss": "Cache tidak ditemukan",
       "cacheWrite": "Penulisan cache",
       "cacheUnknown": "Status tidak diketahui",
-      "outputTokens": "Output",
+      "outputTokens": "Keluaran",
       "otherTokens": "Token lainnya",
       "totalTokens": "Total token",
       "requests": "Permintaan",
@@ -1059,11 +1083,26 @@
       "breakdownSwitcher": "Tampilan rincian 30 hari",
       "breakdownModes": {
         "models": "Per model",
-        "cache": "Cache & output"
+        "cache": "Cache dan keluaran"
       },
       "mostUsedBadge": "Paling sering",
       "showMoreModels": "Tampilkan {{count}} model lainnya",
-      "showFewerModels": "Tampilkan lebih sedikit"
+      "showFewerModels": "Tampilkan lebih sedikit",
+      "detailsUnavailable": "Tidak dapat memuat rincian penggunaan.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} token",
+      "total30dAria": "{{tokens}} token dalam 30 hari terakhir",
+      "tokensCount": "{{tokens}} token",
+      "cachedTokensCount": "{{tokens}} token dari cache",
+      "peakDayTokensCount": "{{tokens}} token pada puncak harian",
+      "throughputValue": "{{value}} token/dtk",
+      "ttftValue": "TTFT {{seconds}} dtk",
+      "throughputUnit": "token/dtk",
+      "secondsUnit": "dtk",
+      "ttftShort": "TTFT",
+      "tokensUnit": "token",
+      "ttftSpoken": "{{seconds}} detik ke token pertama",
+      "cacheHitSpoken": "{{percent}} kecocokan cache",
+      "modelDayLabel": "{{date}}: {{tokens}} token"
     },
     "providers": {
       "manageProviders": "Kelola penyedia",
@@ -1205,7 +1244,6 @@
       "convertHelp": "Ubah model utama dan cadangan menjadi preset.",
       "converting": "Mengonversi",
       "convertAction": "Ubah ke preset",
-      "dragToReorder": "Seret untuk mengurutkan ulang",
       "removeFromOrder": "Nonaktifkan prasetel",
       "disabled": "Nonaktif",
       "removeBeforeDelete": "Model utama tidak dapat dihapus",
@@ -1223,7 +1261,17 @@
       "providerNotConfigured": "Konfigurasikan penyedia ini sebelum memuat model.",
       "autoProviderCustomOnly": "Masukkan ID model untuk memilih penyedia secara otomatis.",
       "catalogAuthError": "Autentikasi gagal. Periksa kunci API Anda.",
-      "presetCreated": "Preset disimpan"
+      "presetCreated": "Preset disimpan",
+      "modelRequired": "Pilih atau masukkan model.",
+      "presetNameRequired": "Masukkan nama preset.",
+      "presetNameReserved": "“default” adalah nama preset yang dicadangkan.",
+      "presetNameTooLong": "Nama preset maksimal 48 karakter.",
+      "presetNameUnsupported": "Nama preset berisi karakter yang tidak didukung.",
+      "reorderPreset": "Ubah urutan {{name}}. Gunakan tombol panah Atas atau Bawah.",
+      "reorderedAnnouncement": "{{name}} dipindahkan ke posisi {{position}} dari {{total}}.",
+      "savePresetBeforeParameters": "Simpan perubahan preset yang tertunda sebelum mengedit parameter permintaan.",
+      "temperatureError": "Masukkan suhu antara {{min}} dan {{max}}.",
+      "temperatureHint": "Rentang yang diizinkan: {{min}} hingga {{max}}."
     },
     "timezone": {
       "select": "Pilih zona waktu"
@@ -1239,7 +1287,9 @@
       "update": "Perbarui CLI",
       "uninstall": "Copot CLI",
       "install": "Pasang CLI",
-      "unavailable": "Tidak tersedia"
+      "unavailable": "Tidak tersedia",
+      "uninstallConfirmTitle": "Hapus instalan {{name}}?",
+      "uninstallConfirmDescription": "Ini akan menghapus instalan aplikasi CLI {{name}} dari nanobot."
     },
     "about": {
       "updateNotice": "Pembaruan tersedia",
@@ -1357,7 +1407,12 @@
         "linear": "Cari dan kelola issue, proyek, dan komentar.",
         "github": "Kelola repositori, issue, dan PR.",
         "supabase": "Lihat dan kelola proyek."
-      }
+      },
+      "removeConfirmTitle": "Hapus {{name}}?",
+      "removeConfirmDescription": "Ini akan memutus sambungan {{name}} dan menghapus konfigurasi MCP yang tersimpan.",
+      "saveAndReconnect": "Simpan & sambungkan ulang",
+      "unsavedToolsTitle": "Perubahan alat belum disimpan",
+      "unsavedToolsDescription": "Anda memiliki perubahan yang belum disimpan pada alat yang diaktifkan. Simpan sebelum melanjutkan atau buang?"
     },
     "observability": {
       "title": "Pelacakan eksekusi",
@@ -1376,7 +1431,7 @@
       "cliLabel": "CLI App",
       "mcpLabel": "MCP",
       "readyOnly": "Hanya yang siap",
-      "filterPlugins": "Agent Plugins",
+      "filterPlugins": "Plugin Agen",
       "filterCli": "CLI Apps",
       "filterMcp": "MCP",
       "searchPlaceholder": "Cari aplikasi",
@@ -1393,14 +1448,15 @@
       "emptyPluginsHint": "Tambahkan plugin ke direktori plugins ruang kerja untuk mengaktifkannya di sini",
       "pluginPermissions": "Izin yang dinyatakan",
       "pluginServers": "Server MCP",
-      "pluginDetails": "Agent Plugin",
+      "pluginDetails": "Plugin Agen",
       "pluginDisabled": "Agent Plugin dinonaktifkan",
       "pluginTabs": "Bagian Agent Plugin",
       "pluginSkills": "Keterampilan",
       "pluginSkillCount": "{{count}} disertakan",
       "searchPluginSkills": "Cari keterampilan",
       "noMatchingPluginSkills": "Tidak ada keterampilan yang cocok",
-      "viewAllSkills": "Lihat semua"
+      "viewAllSkills": "Lihat semua",
+      "loadFailed": "Tidak dapat memuat alat."
     },
     "channels": {
       "help": "Bantuan",
@@ -1452,7 +1508,8 @@
         "connection": "Koneksi",
         "access": "Akses",
         "behavior": "Perilaku",
-        "security": "Keamanan"
+        "security": "Keamanan",
+        "advanced": "Lanjutan"
       },
       "validation": {
         "connected": "Terhubung",
@@ -1469,7 +1526,77 @@
         "unsupported": "Kanal ini belum mendukung pemeriksaan koneksi.",
         "present": "Terisi",
         "required": "Wajib",
-        "manual": "Kanal ini belum mendukung pemeriksaan koneksi."
+        "manual": "Kanal ini belum mendukung pemeriksaan koneksi.",
+        "checkMailboxConsent": "Persetujuan kotak surat",
+        "consentEnabled": "Persetujuan diaktifkan untuk kotak surat ini.",
+        "consentRequired": "Berikan persetujuan sebelum nanobot membaca kotak surat ini.",
+        "checkTrustedAuthservIds": "Layanan autentikasi email tepercaya",
+        "trustedAuthservIdsOk": "Authentication-Results dibatasi pada nilai authserv-id yang dikonfigurasi.",
+        "trustedAuthservIdsMissing": "Atur trustedAuthservIds saat verifikasi SPF atau DKIM aktif.",
+        "trustedAuthservIdsInvalid": "Gunakan nilai authserv-id yang tepat, bukan wildcard, URL, atau entri kosong.",
+        "checkImapSettings": "Pengaturan IMAP",
+        "checkImapReachability": "Jangkauan IMAP",
+        "checkImapAccount": "Akun IMAP",
+        "checkImapPort": "Port IMAP",
+        "checkSmtpSettings": "Pengaturan SMTP",
+        "checkSmtpReachability": "Jangkauan SMTP",
+        "checkSmtpAccount": "Akun SMTP",
+        "checkSmtpPort": "Port SMTP",
+        "tcpAccepted": "Server menerima koneksi TCP.",
+        "invalidPort": "Port harus antara 1 dan 65535.",
+        "imapAccountOk": "IMAP menerima kredensial akun.",
+        "smtpAccountOk": "SMTP menerima kredensial akun.",
+        "imapMailboxFailed": "IMAP terhubung, tetapi kotak surat yang dipilih tidak dapat dibuka.",
+        "imapAuthFailed": "IMAP menolak nama pengguna atau kata sandi.",
+        "smtpAuthFailed": "SMTP menolak nama pengguna atau kata sandi.",
+        "imapSecurityFailed": "Pengaturan keamanan IMAP tidak diterima oleh server.",
+        "smtpSecurityFailed": "Pengaturan keamanan SMTP tidak diterima oleh server.",
+        "imapRejected": "IMAP menolak pengaturan koneksi.",
+        "smtpRejected": "SMTP menolak pengaturan koneksi.",
+        "imapUnreachable": "Tidak dapat menjangkau IMAP saat ini. Coba lagi nanti.",
+        "smtpUnreachable": "Tidak dapat menjangkau SMTP saat ini. Coba lagi nanti.",
+        "imapVerifyFailed": "Tidak dapat memverifikasi IMAP saat ini. Coba lagi nanti.",
+        "smtpVerifyFailed": "Tidak dapat memverifikasi SMTP saat ini. Coba lagi nanti.",
+        "imapEnvMissing": "Atur semua variabel lingkungan yang direferensikan pengaturan IMAP.",
+        "smtpEnvMissing": "Atur semua variabel lingkungan yang direferensikan pengaturan SMTP.",
+        "checkNetworkProxy": "Proksi jaringan",
+        "checkBotToken": "Token bot",
+        "checkTokenFormat": "Format token",
+        "checkBotIdentity": "Identitas bot",
+        "checkServerInvite": "Undangan server",
+        "checkSlackAppToken": "Token aplikasi Socket Mode",
+        "checkWorkspaceIdentity": "Identitas ruang kerja",
+        "checkLoginCredentials": "Kredensial masuk",
+        "checkApiToken": "Token API",
+        "checkLocalLoginState": "Status masuk lokal",
+        "checkTerminalLogin": "Masuk terminal",
+        "checkRequiredSetup": "Pengaturan wajib",
+        "checkPublicCallbacks": "Callback publik",
+        "checkLinearOAuthApp": "Aplikasi OAuth Linear",
+        "checkTokenEnv": "Variabel lingkungan token",
+        "telegramTokenFormatOk": "Format sesuai dengan token BotFather.",
+        "telegramTokenFormatInvalid": "Token Telegram berbentuk seperti 123456:ABC...",
+        "telegramAccepted": "Telegram menerima token bot.",
+        "telegramRejected": "Telegram menolak token.",
+        "telegramUnreachable": "Tidak dapat menjangkau Telegram saat ini. Coba lagi nanti.",
+        "telegramProxyUnreachable": "Tidak dapat menjangkau Telegram melalui proksi jaringan.",
+        "telegramVerifyFailed": "Tidak dapat memverifikasi Telegram saat ini. Coba lagi nanti.",
+        "discordAccepted": "Discord menerima token bot.",
+        "discordUnreachable": "Tidak dapat menjangkau Discord saat ini. Coba lagi nanti.",
+        "slackAccepted": "Slack menerima token bot.",
+        "slackRejected": "Slack menolak token bot.",
+        "slackUnreachable": "Tidak dapat menjangkau Slack saat ini. Coba lagi nanti.",
+        "localStateDetected": "Status masuk lokal yang tersimpan terdeteksi.",
+        "terminalLoginFlow": "Kanal ini menggunakan alur masuk kode QR.",
+        "whatsappFinishing": "Menyelesaikan koneksi WhatsApp.",
+        "whatsappConnected": "WhatsApp terhubung.",
+        "whatsappExpired": "Sesi masuk WhatsApp ini telah kedaluwarsa. Mulai lagi.",
+        "feishuConnected": "Feishu terhubung.",
+        "feishuExpired": "Koneksi Feishu ini telah kedaluwarsa. Mulai lagi.",
+        "feishuAuthFailed": "Otorisasi dibatalkan atau kedaluwarsa.",
+        "feishuCancelled": "Koneksi Feishu dibatalkan.",
+        "linearConnected": "Linear terhubung.",
+        "linearCancelled": "Otorisasi Linear dibatalkan."
       },
       "search": "Cari kanal",
       "filterEnabled": "Aktif",
@@ -1482,7 +1609,20 @@
       "requiredPackages": "Paket yang akan dipasang",
       "installDependenciesHint": "Pasang dependensi yang diperlukan untuk mengonfigurasi dan menghubungkan {{name}}.",
       "restartAfterInstall": "Dependensi kanal telah dipasang. Mulai ulang nanobot untuk melanjutkan pengaturan.",
-      "restartShort": "Mulai ulang"
+      "restartShort": "Mulai ulang",
+      "scanAgain": "Pindai lagi",
+      "officialSetup": "Buka panduan resmi",
+      "qrLoadFailed": "Tidak dapat menampilkan kode QR.",
+      "retry": "Coba lagi",
+      "manualInstallHint": "Instalasi otomatis tidak tersedia di lingkungan ini. Instal paket yang diperlukan secara manual, lalu mulai ulang nanobot.",
+      "manualInstallShort": "Instalasi otomatis tidak tersedia. Buka pengaturan kanal untuk melihat paket yang diperlukan.",
+      "saveAndEnable": "Simpan & Aktifkan",
+      "applySecretRemoval": "Konfirmasi penghapusan kredensial",
+      "confirmRemoveSecretTitle": "Hapus kredensial tersimpan?",
+      "confirmRemoveSecretDescription": "Ini akan menghapus permanen nilai rahasia yang tersimpan untuk: {{fields}}.",
+      "confirmRemoveSecretAction": "Hapus kredensial",
+      "disabledMatchesHidden": "{{count}} kanal yang cocok saat ini nonaktif.",
+      "showAllMatching": "Tampilkan semua yang cocok ({{count}})"
     },
     "nanobotFeatures": {
       "enabled": "Aktif",
@@ -1505,14 +1645,14 @@
         "conflict": "Tugas diubah di tempat lain. Draf disimpan. Buka ulang tugas untuk memeriksa pengaturan terbaru.",
         "unavailable": "Chat ini tidak tersedia lagi dengan ruang kerja dan mode akses yang sama. Pilih chat lain.",
         "schedulerBusy": "Ada tugas berjalan atau mengantre. Tunggu hingga selesai, lalu coba lagi.",
-        "label": "Jalankan di chat",
+        "label": "Chat tertaut",
         "new": "Ganti ke",
         "current": "Chat saat ini",
         "web": "Chat web",
         "change": "Ganti chat",
         "previous": "Saat ini",
-        "hint": "Jalankan di sini dan kirim hasil ke sini secara default.",
-        "effect": "Mulai eksekusi berikutnya, gunakan pesan chat baru dan balas di sana.",
+        "hint": "Tugas berjalan tanpa riwayat chat dan mengirim hasilnya ke sini.",
+        "effect": "Mulai eksekusi berikutnya, hasil akan dikirim ke chat baru. Sertakan semua informasi yang diperlukan dalam instruksi.",
         "message": "Instruksi tugas",
         "review": "Periksa penerima dalam instruksi. Mengganti percakapan tidak mengubah penerima tersebut. Anggota percakapan baru dapat melihat tugas dan hasilnya.",
         "history": "Pesan lama tetap di tempat; jadwal tidak berubah.",
@@ -1555,7 +1695,7 @@
         "calendar": "Kalender"
       },
       "filter": "Filter",
-      "filteredBy": "Filter: {{status}}",
+      "filteredBy": "Filter status: {{status}}",
       "commandCondition": "Pemicu perintah",
       "moreActions": "Tindakan lainnya",
       "neverRun": "Belum dijalankan",
@@ -1659,7 +1799,8 @@
         "intervalRequired": "Interval harus berupa angka positif.",
         "cronRequired": "Ekspresi cron wajib diisi.",
         "timeRequired": "Waktu eksekusi wajib diisi.",
-        "futureRequired": "Waktu eksekusi harus berada di masa depan."
+        "futureRequired": "Waktu eksekusi harus berada di masa depan.",
+        "cronInvalid": "Masukkan ekspresi Cron 5 bidang yang valid (misalnya, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1688,7 +1829,10 @@
       "openChatGPT": "Buka ChatGPT",
       "pasteCallbackToContinue": "Tempel URL callback untuk melanjutkan.",
       "waitingForCallback": "Menunggu proses masuk selesai",
-      "finishSignIn": "Selesaikan masuk"
+      "finishSignIn": "Selesaikan masuk",
+      "signOutConfirmTitle": "Keluar dari {{provider}}?",
+      "signOutConfirmDescription": "Kredensial OAuth tersimpan untuk {{provider}} akan dicabut. Anda harus masuk lagi untuk menggunakan model dari penyedia ini.",
+      "signingOut": "Sedang keluar"
     },
     "skills": {
       "views": "Tampilan keterampilan",
@@ -1771,6 +1915,9 @@
       "configureProvider": "Konfigurasi penyedia",
       "languageAuto": "Otomatis",
       "invalidLanguage": "Gunakan 2–3 huruf, misalnya id"
+    },
+    "validation": {
+      "numberRange": "Masukkan angka antara {{min}} dan {{max}}."
     }
   },
   "chat": {
@@ -1802,12 +1949,14 @@
       "groupByStatus": "Status",
       "groupByProject": "Proyek",
       "filter": "Filter",
-      "filterActive": "Filter ({{count}})",
+      "filterActive": "Saring ({{count}})",
       "status": "Status",
       "project": "Proyek",
       "clearFilters": "Hapus filter",
       "filteredEmpty": "Tidak ada topik aktif yang cocok",
-      "backToGroups": "Kembali ke grup"
+      "backToGroups": "Kembali ke grup",
+      "expandGroup": "Perluas {{title}}",
+      "collapseGroup": "Ciutkan {{title}}"
     },
     "activity": {
       "waiting": "Menunggu",
@@ -1857,7 +2006,10 @@
     "removeFromGroup": "Keluarkan dari grup",
     "removeFromGroupNamed": "Keluarkan dari grup: {{title}}",
     "group": "Kelompokkan",
-    "groupNamed": "Kelompokkan: {{title}}"
+    "groupNamed": "Kelompokkan: {{title}}",
+    "select": "Pilih",
+    "deselect": "Batal pilih",
+    "batchCheckFailed": "Tidak dapat memeriksa otomatisasi tertaut."
   },
   "connection": {
     "idle": "Tidak aktif",
@@ -2035,7 +2187,8 @@
         "contextTitle": "Konteks",
         "cacheHitRate": "Rasio cache hit",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "Waktu pembuatan"
+        "duration": "Waktu pembuatan",
+        "resetZoom": "Atur ulang zoom"
       },
       "queued": {
         "label": "Menunggu dikirim",
@@ -2120,10 +2273,25 @@
       "pasteOutsideWorkspace": "Jalur berada di luar direktori kerja saat ini; dipertahankan sebagai teks biasa."
     },
     "scrollToBottom": "Gulir ke bawah",
+    "returnToLive": "Kembali ke siaran langsung",
     "history": {
       "loading": "Memuat pesan sebelumnya",
       "exhausted": "Tidak ada pesan sebelumnya",
-      "retryLabel": "Gagal memuat. Coba lagi"
+      "retryLabel": "Gagal memuat. Coba lagi",
+      "loadingNewer": "Memuat pesan lebih baru",
+      "jumping": "Menuju ke pesan",
+      "loadFailed": "Gagal memuat riwayat percakapan",
+      "errors": {
+        "changed": "Riwayat berubah; pilih pesan lagi",
+        "unavailable": "Riwayat tidak lagi tersedia",
+        "cursorStalled": "Kursor riwayat tidak maju",
+        "placeEvent": "Tidak dapat menempatkan peristiwa transkrip sebelumnya",
+        "missingCursor": "Riwayat sebelumnya tidak menyertakan kursor halaman",
+        "earlierCursorStalled": "Kursor riwayat sebelumnya tidak maju",
+        "changedDuringLoad": "Riwayat berubah saat memuat",
+        "bridgeMissing": "Tidak dapat menyambungkan catatan riwayat yang hilang",
+        "placeHistory": "Tidak dapat menempatkan riwayat sebelumnya"
+      }
     },
     "forkedFromHistory": "Cabang dari riwayat",
     "promptNavigator": {
@@ -2132,7 +2300,8 @@
       "search": "Cari pesan",
       "noResults": "Tidak ada pesan yang cocok",
       "jumpTo": "Ke pesan: {{label}}",
-      "railAria": "Navigasi pesan saya"
+      "railAria": "Navigasi pesan saya",
+      "promptFallback": "Pesan {{index}}"
     }
   },
   "message": {
@@ -2186,8 +2355,6 @@
     "collapseUserMessage": "Tampilkan lebih sedikit",
     "fileEditDiffUnavailable": "Diff tidak tersedia",
     "fileEditNoNetChanges": "Tidak ada perubahan bersih",
-    "fileEditViewDiff": "Lihat perubahan",
-    "fileEditViewLargeDiff": "Perluas perubahan",
     "fileEditUnchangedLinesHidden": "{{count}} baris tidak berubah disembunyikan",
     "fileEditShowMoreLines": "Tampilkan {{count}} baris lagi",
     "fileEditShowFewerLines": "Tampilkan lebih sedikit baris",
@@ -2548,7 +2715,8 @@
       "rows": "Baris",
       "grid": "Kisi",
       "bsp": "BSP",
-      "main-stack": "Utama dan tumpukan"
+      "main-stack": "Utama dan tumpukan",
+      "columnsConstrained": "Perlu jendela lebih lebar"
     }
   },
   "toast": {
@@ -2567,7 +2735,9 @@
     "automationCount": "{{count}} otomatisasi",
     "excludeSession": "Simpan",
     "excludeSessionAria": "Keluarkan {{title}} dari penghapusan ini",
-    "triggerCreated": "Pemicu dibuat: {{name}}"
+    "triggerCreated": "Pemicu dibuat: {{name}}",
+    "deleteFailedMany": "Tidak dapat menghapus {{count}} topik",
+    "confirmDeleteAutomationsMany": "Hapus {{count}} topik dan otomatisasi tertaut?"
   },
   "common": {
     "copyCommand": "Salin perintah",

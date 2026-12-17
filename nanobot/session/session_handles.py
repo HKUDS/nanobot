@@ -189,13 +189,6 @@ class SessionHandleResolver:
     def __init__(self, sessions: SessionManager) -> None:
         self._sessions = sessions
 
-    def _ensure_all(self) -> dict[str, SessionHandle]:
-        names = self._sessions.ensure_session_handles_offline()
-        return {
-            key: session_handle_for_name(key, name)
-            for key, name in names.items()
-        }
-
     async def _ensure_all_async(self) -> dict[str, SessionHandle]:
         names = await self._sessions.state.ensure_session_handles()
         return {
@@ -212,14 +205,6 @@ class SessionHandleResolver:
             return None
         return {key: session_handle_for_name(key, names[key]) for row in rows if (key := row["key"]) in names}
 
-    def handle_for_session(self, session_key: str) -> SessionHandle | None:
-        """Offline compatibility API; runtime callers must use ahandle_for_session()."""
-        try:
-            key = _clean_session_key(session_key)
-        except ValueError:
-            return None
-        return self._ensure_all().get(key)
-
     async def ahandle_for_session(self, session_key: str) -> SessionHandle | None:
         try:
             key = _clean_session_key(session_key)
@@ -227,37 +212,14 @@ class SessionHandleResolver:
             return None
         return (await self._ensure_all_async()).get(key)
 
-    def list_all(self) -> list[SessionHandle]:
-        """Offline compatibility API; runtime callers must use alist_all()."""
-        return sorted(self._ensure_all().values(), key=lambda handle: handle.name)
-
     async def alist_all(self) -> list[SessionHandle]:
         return sorted(
             (await self._ensure_all_async()).values(),
             key=lambda handle: handle.name,
         )
 
-    def list_all_by_key(self) -> dict[str, SessionHandle]:
-        """Offline compatibility API; runtime callers must use alist_all_by_key()."""
-        return self._ensure_all()
-
     async def alist_all_by_key(self) -> dict[str, SessionHandle]:
         return await self._ensure_all_async()
-
-    def resolve(self, name: str) -> SessionHandle | None:
-        """Offline compatibility API; runtime callers must use aresolve()."""
-        try:
-            normalized = normalize_session_handle(name)
-        except ValueError:
-            return None
-        return next(
-            (
-                handle
-                for handle in self._ensure_all().values()
-                if handle.name == normalized
-            ),
-            None,
-        )
 
     async def aresolve(self, name: str) -> SessionHandle | None:
         try:

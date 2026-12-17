@@ -348,9 +348,7 @@ export class NanobotClient {
       else {
         const message = response.error?.message || "gateway request failed"
         const status = response.error?.status
-        const err = new Error(typeof status === "number" ? `HTTP ${status}: ${message}` : message)
-        if (typeof status === "number") (err as Error & { status?: number }).status = status
-        pending.reject(err)
+        pending.reject(new Error(typeof status === "number" ? `HTTP ${status}: ${message}` : message))
       }
       return
     }

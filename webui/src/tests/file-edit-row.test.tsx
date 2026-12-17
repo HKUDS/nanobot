@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { FileEditGroup, type FileEditSummary } from "@/components/thread/activity/FileEditRow";
+import { FileEditTimelineRow, type FileEditSummary } from "@/components/thread/activity/FileEditRow";
+import { TrajectoryFileEditRow } from "@/components/thread/activity/TrajectoryTimeline";
 import { DiffSyntaxHighlight } from "@/components/thread/activity/DiffSyntaxHighlight";
 import type { UIFileEdit } from "@/lib/types";
 
@@ -13,13 +14,13 @@ vi.mock("@/components/thread/activity/DiffSyntaxHighlight", async (importOrigina
 const patch = (before: string, after: string) => ({ format: "unified", text: `--- a/test.ts\n+++ b/test.ts\n@@ -1 +1 @@\n-${before}\n+${after}\n` });
 const first: UIFileEdit = { tool: "edit_file", call_id: "first", path: "test.ts", status: "done", added: 1, deleted: 1, diff: patch("original", "one") };
 const row: FileEditSummary = { ...first, key: "test.ts", approximate: false, pending: false, binary: false, history: [first], live: true };
-const show = (edit: FileEditSummary) => <FileEditGroup edits={[edit]} displayMode="collapsed_diff" onOpenFilePreview={() => {}} />;
+const show = (edit: FileEditSummary) => <TrajectoryFileEditRow edit={edit} displayMode="collapsed_diff" onOpenFilePreview={() => {}} />;
 
 describe("file edit row", () => {
   it("keeps the open net patch through pending and failed attempts without re-highlighting unchanged text", () => {
     vi.mocked(DiffSyntaxHighlight).mockClear();
     const { rerender } = render(show(row));
-    const toggle = screen.getByRole("button", { name: "View changes test.ts" });
+    const toggle = screen.getByTestId("file-edit-diff-toggle");
     fireEvent.click(toggle);
     const body = screen.getByTestId("file-edit-diff");
     expect(body).toHaveTextContent("one");
@@ -28,7 +29,7 @@ describe("file edit row", () => {
     rerender(show({ ...row, status: "editing", history: [first, pending], diff: { ...first.diff! } }));
     const failed = { ...pending, status: "error" as const, error: "target not found" };
     rerender(show({ ...row, status: "error", history: [first, failed], diff: { ...first.diff! } }));
-    expect(screen.getByRole("img", { name: "Edit failed" })).toBeVisible();
+    expect(screen.getByText("Edit failed")).toBeVisible();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("file-edit-diff")).toBe(body);
     expect(vi.mocked(DiffSyntaxHighlight).mock.calls).toHaveLength(initialRenders);
@@ -39,7 +40,7 @@ describe("file edit row", () => {
   });
 
   it("keeps an inline patch open and its line limit intact as the patch grows", () => {
-    const inline = (edit: FileEditSummary) => <FileEditGroup edits={[edit]} displayMode="diff" />;
+    const inline = (edit: FileEditSummary) => <TrajectoryFileEditRow edit={edit} displayMode="diff" />;
     const { rerender } = render(inline(row));
     const growing = (count: number) => ({ ...row, added: count, deleted: 0, diff: {
       format: "unified", text: `--- a/test.ts\n+++ b/test.ts\n@@ -0,0 +1,${count} @@\n${Array.from({ length: count }, (_, i) => `+line ${i + 1}`).join("\n")}\n`,
@@ -54,12 +55,13 @@ describe("file edit row", () => {
   it("distinguishes reverted and unavailable changes and opens the file when there is no combined diff", () => {
     const history = [first, { ...first, call_id: "undo", diff: patch("one", "original") }];
     const reverted = { ...row, history, added: 0, deleted: 0, diff: undefined };
-    const { rerender } = render(show(reverted));
+    const { rerender } = render(<FileEditTimelineRow edit={reverted} />);
     expect(screen.getByText("No net changes")).toBeVisible();
-    const openFile = vi.fn();
-    rerender(<FileEditGroup edits={[{ ...reverted, netUnavailable: true }]} displayMode="collapsed_diff" onOpenFilePreview={openFile} />);
+    rerender(<FileEditTimelineRow edit={{ ...reverted, netUnavailable: true }} />);
     expect(screen.getByText("Diff unavailable")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "test.ts" }));
+    const openFile = vi.fn();
+    rerender(<TrajectoryFileEditRow edit={{ ...reverted, netUnavailable: true }} displayMode="collapsed_diff" onOpenFilePreview={openFile} />);
+    fireEvent.click(screen.getByTestId("activity-file-reference"));
     expect(openFile).toHaveBeenCalledWith("test.ts");
   });
 });

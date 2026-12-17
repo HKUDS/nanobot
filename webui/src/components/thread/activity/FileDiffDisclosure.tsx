@@ -1,16 +1,14 @@
-import { memo, useCallback, useId, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { DisclosureContent } from "@/components/ui/disclosure";
 import { BlurMorph } from "@/components/ui/motion-primitives";
-import { ChevronDown, ChevronRight, ExternalLink } from "@/icons";
+import { ChevronDown, ExternalLink } from "@/icons";
 import { codeLanguageFromPath } from "@/lib/code-language";
 import { hasRenderableFileDiff, parseRenderableFileDiff } from "@/lib/file-diff";
 import type { FileEditDisplayMode } from "@/lib/local-preferences";
 import type { UIFileDiff } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-import { formatActivityTarget } from "./activity-text";
 import { DiffSyntaxHighlight } from "./DiffSyntaxHighlight";
 
 const INITIAL_VISIBLE_DIFF_LINES = 160;
@@ -18,7 +16,7 @@ const HighlightedDiff = memo(DiffSyntaxHighlight);
 
 // Inspect only enough hunk lines to choose the default. Parsing and highlighting
 // belong to the open body, never to a summary or a closed disclosure.
-export function exceedsDiffLineLimit(text: string): boolean {
+function exceedsDiffLineLimit(text: string): boolean {
   const start = text.indexOf("@@ ");
   if (start < 0) return false;
   const line = /^[ +-]/gm;
@@ -66,56 +64,7 @@ export function useFileDiffDisclosure(
     setChoice({ mode: displayMode, open: !open });
     if (onLayoutChange) requestAnimationFrame(onLayoutChange);
   };
-  return { id, available, large, startsCollapsed, open, closing, toggle, release };
-}
-
-/** Disclosure preferences belong to the file, not the current patch object. */
-export function FileDiffDisclosure({
-  diff, displayMode, previewPath, onOpenFilePreview, renderSummary,
-}: DiffProps & {
-  diff?: UIFileDiff;
-  displayMode: FileEditDisplayMode;
-  renderSummary: (toggle?: () => void) => ReactNode;
-}) {
-  const { t } = useTranslation();
-  const { id, available, large, startsCollapsed, open, closing, toggle, release } = useFileDiffDisclosure(diff, displayMode);
-  return (
-    <div className="min-w-0">
-      <div
-        className={cn(
-          "flex min-w-0 items-center gap-1",
-          available && "cursor-pointer rounded-compact transition-colors hover:bg-[hsl(var(--muted)/0.4)]",
-        )}
-        onClick={available ? toggle : undefined}
-      >
-        <div className="min-w-0 flex-1">{renderSummary(available && startsCollapsed ? toggle : undefined)}</div>
-        {available && (
-          <button
-            type="button"
-            aria-label={formatActivityTarget(t, t(large ? "message.fileEditViewLargeDiff" : "message.fileEditViewDiff"), previewPath)}
-            aria-expanded={open}
-            aria-controls={id}
-            data-testid="file-edit-diff-toggle"
-            className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <ChevronRight className={cn("h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-90")} aria-hidden />
-          </button>
-        )}
-      </div>
-      {available && diff && (
-        <DisclosureContent id={id} open={open} onExitComplete={release}>
-          {(open || closing) && (
-            <FileDiffBody
-              text={diff.text!}
-              truncated={diff.truncated}
-              previewPath={previewPath}
-              onOpenFilePreview={onOpenFilePreview}
-            />
-          )}
-        </DisclosureContent>
-      )}
-    </div>
-  );
+  return { id, available, open, closing, toggle, release };
 }
 
 // Snapshot/replay can deliver a fresh diff object with identical text. Keep
@@ -125,11 +74,9 @@ export const FileDiffBody = memo(function FileDiffBody({
   truncated,
   previewPath,
   onOpenFilePreview,
-  embedded = false,
 }: DiffProps & {
   text: string;
   truncated?: boolean;
-  embedded?: boolean;
 }) {
   const { t } = useTranslation();
   const [expandedLines, setExpandedLines] = useState(false);
@@ -141,19 +88,14 @@ export const FileDiffBody = memo(function FileDiffBody({
   const language = codeLanguageFromPath(previewPath);
   if (!totalLineCount) {
     return (
-      <p className={cn("text-xs text-muted-foreground", embedded && "border-t border-border/50 px-3 py-2")}>
+      <p className="border-t border-border/50 px-3 py-2 text-xs text-muted-foreground">
         {t("message.fileEditDiffUnavailable")}
       </p>
     );
   }
   return (
     <div
-      className={cn(
-        "file-edit-diff-surface overflow-hidden",
-        embedded
-          ? "border-t border-border/55 bg-background/85"
-          : "mt-1.5 rounded-control border border-border/70 bg-background/90 shadow-[0_2px_10px_-6px_rgba(15,23,42,0.08)]",
-      )}
+      className="file-edit-diff-surface overflow-hidden border-t border-border/55 bg-background/85"
       data-testid="file-edit-diff"
     >
       <HighlightedDiff language={language} text={text} diff={renderableDiff} lineLimit={lineLimit} />

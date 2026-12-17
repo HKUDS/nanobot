@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "לא ניתן להתחבר ל־nanobot",
-      "gatewayHint": "ודאו ששער החיבור פועל (`nanobot gateway`) ושהדפדפן יכול להגיע לכתובת ממשק האינטרנט שלו."
+      "gatewayHint": "ודאו ששער החיבור פועל (`nanobot gateway`) ושהדפדפן יכול להגיע לכתובת ממשק האינטרנט שלו.",
+      "signIn": "כניסה לחשבון",
+      "sessionsLoadFailed": "לא ניתן לטעון את הנושאים.",
+      "sidebarStateLoadFailed": "לא ניתן לטעון את העדפות סביבת העבודה.",
+      "sidebarStateSaveFailed": "לא ניתן לשמור את העדפות סביבת העבודה."
     },
     "auth": {
       "title": "התחברות ל־nanobot",
@@ -359,7 +363,8 @@
       "submit": "התחברות",
       "required": "הזינו סיסמה",
       "invalid": "הסיסמה שגויה",
-      "helpLoginLink": "הריצו פקודה זו במסוף לקבלת קישור התחברות והדביקו אותו בכרטיסייה זו:"
+      "helpLoginLink": "הריצו פקודה זו במסוף לקבלת קישור התחברות והדביקו אותו בכרטיסייה זו:",
+      "sessionExpired": "פג תוקף ההתחברות. יש להיכנס מחדש כדי להמשיך."
     },
     "account": {
       "logout": "התנתקות"
@@ -377,7 +382,8 @@
       "restartingEngine": "המנוע מופעל מחדש"
     },
     "restart": {
-      "completed": "ההפעלה מחדש הושלמה תוך {{seconds}} שניות."
+      "completed": "ההפעלה מחדש הושלמה תוך {{seconds}} שניות.",
+      "failed": "לא ניתן להפעיל מחדש את nanobot."
     },
     "documentTitle": {
       "base": "nanobot",
@@ -399,7 +405,15 @@
       "noMatch": "אין בקשה ממתינה שתואמת את הקוד הזה.",
       "deny": "דחייה",
       "snooze": "טיפול מאוחר יותר",
-      "pendingBadge": "צימוד ממתין ({{count}})"
+      "pendingBadge": "צימוד ממתין ({{count}})",
+      "expiresSoon": "בקרוב",
+      "codeExpired": "פג תוקף קוד השיוך.",
+      "expiresSeconds": "בעוד {{count}} שנ׳",
+      "expiresMinutes": "בעוד {{count}} דק׳",
+      "previousRequest": "בקשת השיוך הקודמת",
+      "nextRequest": "בקשת השיוך הבאה",
+      "queuePosition": "{{current}} / {{total}}",
+      "confirmDeny": "אשר דחייה"
     }
   },
   "temporaryChat": {
@@ -410,7 +424,8 @@
     "sectionTitle": "שיחות זמניות",
     "closeAction": "סגירת שיחה זמנית: {{title}}",
     "disconnectedToast": "החיבור נותק. הצ'אט הזמני נשמר לקריאה בלבד כדי שתוכל להעתיק תוכן.",
-    "disconnectedPlaceholder": "החיבור נותק. העתק את התוכן הדרוש או סגור את הצ'אט הזמני הזה."
+    "disconnectedPlaceholder": "החיבור נותק. העתק את התוכן הדרוש או סגור את הצ'אט הזמני הזה.",
+    "closingToast": "השיחה הזמנית תיסגר"
   },
   "sidebar": {
     "newChat": "נושא חדש",
@@ -423,14 +438,17 @@
       "ariaLabel": "שינוי שפה"
     },
     "apps": "יישומים",
-    "automations": "אוטומציות"
+    "automations": "אוטומציות",
+    "searchFilterPlaceholder": "in:פרויקט is:ארכיון is:פעיל @משתמש",
+    "includeArchived": "כלול שיחות בארכיון"
   },
   "settings": {
     "timezoneNoMatches": "לא נמצאו אזורי זמן תואמים",
     "configure": "הגדרה",
     "exit": {
       "unsavedTitle": "שינויים שלא נשמרו",
-      "unsavedDescription": "יש לשמור או לבטל את השינויים שלא נשמרו לפני היציאה."
+      "unsavedDescription": "יש לשמור או לבטל את השינויים שלא נשמרו לפני היציאה.",
+      "incompleteDescription": "חלק מההגדרות חלקיות או לא תקינות ולא ניתן היה לשמור אותן. ניתן לבטל שינויים אלה כדי להמשיך, או להישאר כדי לתקן אותם."
     },
     "network": {
       "useProxy": "שימוש בשרת פרוקסי",
@@ -522,14 +540,6 @@
         "agents_defaults_dream_enabled": {
           "label": "איחוד זיכרון",
           "help": "ארגן את הזיכרון באופן אוטומטי; כיבוי שומר על זיכרונות קיימים.\n\nארגן באופן אוטומטי מידע שימושי משיחות. כיבוי זה שומר על זיכרונות קיימים זמינים."
-        },
-        "gateway_heartbeat_enabled": {
-          "label": "דופק",
-          "help": "בדוק את HEARTBEAT.md עבור משימות באופן קבוע.\n\nבדוק מדי פעם את HEARTBEAT.md עבור משימות."
-        },
-        "gateway_heartbeat_interval_s": {
-          "label": "מרווח בין בדיקות",
-          "help": "שניות בין בדיקת פעימות הלב.\n\nתזמן את פעימת הלב המובנית כאשר שער החיבור מתחיל."
         },
         "agents_defaults_max_tool_iterations": {
           "label": "סבבי הפעלת כלים",
@@ -673,10 +683,6 @@
           "title": "זיכרון",
           "help": "הפעלה או השבתה של ארגון הזיכרון האוטומטי."
         },
-        "heartbeat": {
-          "title": "תזמון בדיקת משימות",
-          "help": "הגדרת בדיקה תקופתית של משימות."
-        },
         "execution": {
           "title": "מגבלות הרצה",
           "help": "הגדרת מגבלות לכלים וניסיונות חוזרים לבקשות שנכשלו."
@@ -753,7 +759,9 @@
       "standard": "רגיל",
       "persistent": "מתמשך",
       "unavailable": "כדי לערוך את ההגדרות האלה יש לעדכן את שער החיבור.",
-      "advancedOptions": "אפשרויות מתקדמות"
+      "advancedOptions": "אפשרויות מתקדמות",
+      "numberMinError": "הזן מספר שלם של {{min}} לפחות.",
+      "numberRangeError": "הזן מספר שלם בין {{min}} ל-{{max}}."
     },
     "backToChat": "חזרה לשיחה",
     "sidebar": {
@@ -837,7 +845,6 @@
       "convertHelp": "המרת המודל הראשי והמודלים החלופיים לתצורות שמורות.",
       "converting": "ממיר",
       "convertAction": "המרה לתצורות שמורות",
-      "dragToReorder": "גררו כדי לשנות את הסדר",
       "removeFromOrder": "כיבוי התצורה",
       "disabled": "כבוי",
       "removeBeforeDelete": "אי אפשר למחוק את המודל הראשי",
@@ -855,7 +862,17 @@
       "autoProviderCustomOnly": "כשבחירת הספק אוטומטית, הזינו מזהה מודל ידנית.",
       "availableCount": "מודלים זמינים: {{count}}",
       "catalogAuthError": "האימות נכשל. בדקו את מפתח ה-API.",
-      "presetCreated": "הקביעה המוקדמת נשמרה"
+      "presetCreated": "הקביעה המוקדמת נשמרה",
+      "modelRequired": "בחר או הזן מודל.",
+      "presetNameRequired": "הזן שם להגדרה המוכנה.",
+      "presetNameReserved": "״default״ הוא שם שמור להגדרה מוכנה.",
+      "presetNameTooLong": "שם ההגדרה המוכנה יכול להכיל עד 48 תווים.",
+      "presetNameUnsupported": "שם ההגדרה המוכנה מכיל תווים שאינם נתמכים.",
+      "reorderPreset": "שנה את סדר {{name}}. השתמש במקשי החצים למעלה או למטה.",
+      "reorderedAnnouncement": "{{name}} הועבר למיקום {{position}} מתוך {{total}}.",
+      "savePresetBeforeParameters": "שמור את השינויים הממתינים בהגדרה המוכנה לפני עריכת פרמטרי הבקשה.",
+      "temperatureError": "הזן ערך טמפרטורה בין {{min}} ל-{{max}}.",
+      "temperatureHint": "טווח מותר: {{min}} עד {{max}}."
     },
     "notifications": {
       "scope": "הדפדפן הזה",
@@ -878,6 +895,15 @@
     "appearance": {
       "background": "רקע",
       "backgroundChoose": "בחירת תמונה",
+      "style": "סגנון",
+      "paper": "נייר",
+      "sunset": "שקיעה",
+      "customStyle": "סגנון מותאם אישית",
+      "texture": "מרקם",
+      "wallpaper": "טפט",
+      "wallpaperHelp": "ממלא את החלון. התמונה, הטשטוש והעמעום משותפים לכל המכשירים במופע הזה.",
+      "customStyleHelp": "אפשר להשתמש בתמונה אחת לשני המצבים או לבחור תמונה שונה לכל מצב. התמונות נשמרות בדפדפן הזה בלבד.",
+      "invalidArtwork": "יש לבחור תמונת PNG, JPEG או WebP תקינה.",
       "backgroundTooLarge": "גודל התמונה המרבי הוא 6 MiB.",
       "backgroundFade": "עמעום רקע",
       "backgroundBlur": "טשטוש",
@@ -906,7 +932,10 @@
       "streamPhraseHelp": "חושף כל ביטוי שלם בבת אחת עם השלמתו. קוד עדיין מוצג תו אחר תו.",
       "streamPreviewPrompt": "כתוב פתיחה לסיפור קצר על מגדלור.",
       "streamPlay": "נגן תצוגה מקדימה",
-      "streamPause": "השהה תצוגה מקדימה"
+      "streamPause": "השהה תצוגה מקדימה",
+      "backgroundSampleTitle": "טקסט שיחה לדוגמה",
+      "backgroundSampleBody": "בדקו שההודעות נשארות קלות לקריאה מעל הרקע.",
+      "backgroundLowFadeWarning": "עמעום רקע נמוך עלול להקשות על קריאת הטקסט."
     },
     "readingTextSize": {
       "small": "קטן",
@@ -988,7 +1017,9 @@
       "readyCopied": "הועתק",
       "readyPrompt": "בקש מ־nanobot להשתמש ב-@{{name}} עבור משימה זו.",
       "openChat": "פתיחת שיחה",
-      "unavailable": "לא זמין"
+      "unavailable": "לא זמין",
+      "uninstallConfirmTitle": "להסיר את {{name}}?",
+      "uninstallConfirmDescription": "פעולה זו תסיר את יישום ה-CLI {{name}} מ-nanobot."
     },
     "about": {
       "updateNotice": "עדכון זמין",
@@ -1106,7 +1137,12 @@
         "linear": "איתור וניהול של סוגיות, פרויקטים ותגובות.",
         "github": "ניהול מאגרי קוד, סוגיות ובקשות משיכה (PR).",
         "supabase": "הצגת פרויקטים וניהולם."
-      }
+      },
+      "removeConfirmTitle": "להסיר את {{name}}?",
+      "removeConfirmDescription": "פעולה זו תנתק את {{name}} ותסיר את תצורת ה-MCP השמורה שלו.",
+      "saveAndReconnect": "שמור והתחבר מחדש",
+      "unsavedToolsTitle": "שינויים שלא נשמרו בכלים",
+      "unsavedToolsDescription": "יש לך שינויים שלא נשמרו בכלים המופעלים. לשמור אותם לפני ההמשך או לבטל אותם?"
     },
     "values": {
       "light": "בהיר",
@@ -1159,7 +1195,9 @@
       "open": "פתיחה",
       "export": "ייצוא",
       "opening": "פותח",
-      "exporting": "מייצא"
+      "exporting": "מייצא",
+      "copyPath": "העתק נתיב",
+      "discardChanges": "בטל שינויים"
     },
     "byok": {
       "apiKey": "מפתח API",
@@ -1183,7 +1221,9 @@
         "baseUrlPlaceholder": "https://search.example.com",
         "missingCredential": "הוסיפו את פרטי הגישה הנדרשים לפני השמירה.",
         "saveHint": "השינויים יחולו על בקשות חיפוש חדשות."
-      }
+      },
+      "editApiKey": "ערוך מפתח API",
+      "keepExistingKey": "שמור על הקיים"
     },
     "overview": {
       "model": "מודל נוכחי",
@@ -1257,7 +1297,22 @@
       },
       "mostUsedBadge": "בשימוש הנפוץ ביותר",
       "showMoreModels": "הצג עוד {{count}} מודלים",
-      "showFewerModels": "הצג פחות"
+      "showFewerModels": "הצג פחות",
+      "detailsUnavailable": "לא ניתן היה לטעון את פירוט השימוש.",
+      "weeklyBarLabel": "{{start}} – {{end}}: {{tokens}} אסימונים",
+      "total30dAria": "{{tokens}} אסימונים ב-30 הימים האחרונים",
+      "tokensCount": "{{tokens}} אסימונים",
+      "cachedTokensCount": "{{tokens}} אסימונים מהמטמון",
+      "peakDayTokensCount": "{{tokens}} אסימונים ביום השיא",
+      "throughputValue": "{{value}} אסימונים/שנ׳",
+      "ttftValue": "זמן לראשון {{seconds}} שנ׳",
+      "throughputUnit": "אסימונים/שנ׳",
+      "secondsUnit": "שנ׳",
+      "ttftShort": "זמן לראשון",
+      "tokensUnit": "אסימונים",
+      "ttftSpoken": "{{seconds}} שניות לאסימון ראשון",
+      "cacheHitSpoken": "{{percent}} פגיעה במטמון",
+      "modelDayLabel": "{{date}}: {{tokens}} אסימונים"
     },
     "providers": {
       "manageProviders": "ניהול ספקים",
@@ -1400,7 +1455,8 @@
       "pluginSkillCount": "{{count}} כלולות",
       "searchPluginSkills": "חיפוש מיומנויות",
       "noMatchingPluginSkills": "אין מיומנויות שתואמות לחיפוש זה",
-      "viewAllSkills": "הצגת הכול"
+      "viewAllSkills": "הצגת הכול",
+      "loadFailed": "לא ניתן היה לטעון את הכלים."
     },
     "channels": {
       "loading": "טוען ערוצים",
@@ -1452,7 +1508,8 @@
         "connection": "חיבור",
         "access": "גישה",
         "behavior": "התנהגות",
-        "security": "אבטחה"
+        "security": "אבטחה",
+        "advanced": "מתקדם"
       },
       "validation": {
         "connected": "מחובר",
@@ -1469,7 +1526,77 @@
         "unsupported": "בדיקות חיבור אינן נתמכות עבור ערוץ זה עדיין.",
         "present": "מולא",
         "required": "חובה",
-        "manual": "בדיקות חיבור אינן נתמכות עבור ערוץ זה עדיין."
+        "manual": "בדיקות חיבור אינן נתמכות עבור ערוץ זה עדיין.",
+        "checkMailboxConsent": "הסכמת תיבת דואר",
+        "consentEnabled": "ניתנה הסכמה לתיבת דואר זו.",
+        "consentRequired": "אשר גישה לפני ש-nanobot יקרא את תיבת הדואר הזו.",
+        "checkTrustedAuthservIds": "שירות אימות דואר מהימן",
+        "trustedAuthservIdsOk": "Authentication-Results מוגבל לערכי authserv-id שהוגדרו.",
+        "trustedAuthservIdsMissing": "הגדר trustedAuthservIds כאשר אימות SPF או DKIM מופעל.",
+        "trustedAuthservIdsInvalid": "השתמש בערכי authserv-id מדויקים, ללא תווים כלליים, כתובות URL או ערכים ריקים.",
+        "checkImapSettings": "הגדרות IMAP",
+        "checkImapReachability": "זמינות IMAP",
+        "checkImapAccount": "חשבון IMAP",
+        "checkImapPort": "פורט IMAP",
+        "checkSmtpSettings": "הגדרות SMTP",
+        "checkSmtpReachability": "זמינות SMTP",
+        "checkSmtpAccount": "חשבון SMTP",
+        "checkSmtpPort": "פורט SMTP",
+        "tcpAccepted": "השרת קיבל חיבור TCP.",
+        "invalidPort": "הפורט חייב להיות בין 1 ל-65535.",
+        "imapAccountOk": "שרת IMAP אישר את פרטי החשבון.",
+        "smtpAccountOk": "שרת SMTP אישר את פרטי החשבון.",
+        "imapMailboxFailed": "החיבור ל-IMAP הצליח, אך לא ניתן לפתוח את התיבה שנבחרה.",
+        "imapAuthFailed": "שרת IMAP דחה את שם המשתמש או הסיסמה.",
+        "smtpAuthFailed": "שרת SMTP דחה את שם המשתמש או הסיסמה.",
+        "imapSecurityFailed": "השרת אינו מקבל את הגדרות האבטחה של IMAP.",
+        "smtpSecurityFailed": "השרת אינו מקבל את הגדרות האבטחה של SMTP.",
+        "imapRejected": "שרת IMAP דחה את הגדרות החיבור.",
+        "smtpRejected": "שרת SMTP דחה את הגדרות החיבור.",
+        "imapUnreachable": "לא ניתן להגיע לשרת IMAP כרגע. נסה שוב מאוחר יותר.",
+        "smtpUnreachable": "לא ניתן להגיע לשרת SMTP כרגע. נסה שוב מאוחר יותר.",
+        "imapVerifyFailed": "לא ניתן לאמת את IMAP כרגע. נסה שוב מאוחר יותר.",
+        "smtpVerifyFailed": "לא ניתן לאמת את SMTP כרגע. נסה שוב מאוחר יותר.",
+        "imapEnvMissing": "הגדר את כל משתני הסביבה שאליהם מפנות הגדרות IMAP.",
+        "smtpEnvMissing": "הגדר את כל משתני הסביבה שאליהם מפנות הגדרות SMTP.",
+        "checkNetworkProxy": "פרוקסי רשת",
+        "checkBotToken": "אסימון בוט",
+        "checkTokenFormat": "פורמט אסימון",
+        "checkBotIdentity": "זהות הבוט",
+        "checkServerInvite": "הזמנה לשרת",
+        "checkSlackAppToken": "אסימון אפליקציית Socket Mode",
+        "checkWorkspaceIdentity": "זהות סביבת העבודה",
+        "checkLoginCredentials": "פרטי התחברות",
+        "checkApiToken": "אסימון API",
+        "checkLocalLoginState": "מצב התחברות מקומי",
+        "checkTerminalLogin": "התחברות במסוף",
+        "checkRequiredSetup": "הגדרה נדרשת",
+        "checkPublicCallbacks": "כתובות חזרה ציבוריות",
+        "checkLinearOAuthApp": "אפליקציית Linear OAuth",
+        "checkTokenEnv": "משתנה סביבה של האסימון",
+        "telegramTokenFormatOk": "נראה כמו אסימון BotFather תקין.",
+        "telegramTokenFormatInvalid": "אסימוני Telegram נראים כמו 123456:ABC...",
+        "telegramAccepted": "Telegram אישר את אסימון הבוט.",
+        "telegramRejected": "Telegram דחה את האסימון.",
+        "telegramUnreachable": "לא ניתן להגיע ל-Telegram כרגע. נסה שוב מאוחר יותר.",
+        "telegramProxyUnreachable": "לא ניתן להגיע ל-Telegram דרך פרוקסי הרשת.",
+        "telegramVerifyFailed": "לא ניתן לאמת את Telegram כרגע. נסה שוב מאוחר יותר.",
+        "discordAccepted": "Discord אישר את אסימון הבוט.",
+        "discordUnreachable": "לא ניתן להגיע ל-Discord כרגע. נסה שוב מאוחר יותר.",
+        "slackAccepted": "Slack אישר את אסימון הבוט.",
+        "slackRejected": "Slack דחה את אסימון הבוט.",
+        "slackUnreachable": "לא ניתן להגיע ל-Slack כרגע. נסה שוב מאוחר יותר.",
+        "localStateDetected": "זוהה מצב התחברות מקומי שמור.",
+        "terminalLoginFlow": "ערוץ זה משתמש בהתחברות באמצעות קוד QR.",
+        "whatsappFinishing": "משלים את החיבור ל-WhatsApp.",
+        "whatsappConnected": "WhatsApp מחובר.",
+        "whatsappExpired": "תוקף ההתחברות ל-WhatsApp פג. התחל מחדש.",
+        "feishuConnected": "Feishu מחובר.",
+        "feishuExpired": "תוקף החיבור ל-Feishu פג. התחל מחדש.",
+        "feishuAuthFailed": "האישור בוטל או פג תוקפו.",
+        "feishuCancelled": "החיבור ל-Feishu בוטל.",
+        "linearConnected": "Linear מחובר.",
+        "linearCancelled": "אישור Linear בוטל."
       },
       "search": "חיפוש ערוצים",
       "filterEnabled": "פעיל",
@@ -1482,7 +1609,20 @@
       "requiredPackages": "חבילות להתקנה",
       "installDependenciesHint": "יש להתקין את הרכיבים הנדרשים כדי להגדיר ולחבר את {{name}}.",
       "restartAfterInstall": "הרכיבים הנדרשים של הערוץ הותקנו. הפעל מחדש את nanobot כדי להמשיך בהגדרה.",
-      "restartShort": "הפעלה מחדש"
+      "restartShort": "הפעלה מחדש",
+      "scanAgain": "סרוק שוב",
+      "officialSetup": "פתח הגדרה רשמית",
+      "qrLoadFailed": "לא ניתן להציג את קוד ה-QR.",
+      "retry": "נסה שוב",
+      "manualInstallHint": "התקנה אוטומטית אינה זמינה בסביבה זו. התקן את החבילות הנדרשות ידנית ולאחר מכן הפעל מחדש את nanobot.",
+      "manualInstallShort": "התקנה אוטומטית אינה זמינה. פתח את הגדרות הערוץ כדי לראות את החבילות הנדרשות.",
+      "saveAndEnable": "שמור והפעל",
+      "applySecretRemoval": "אשר הסרת פרטי התחברות",
+      "confirmRemoveSecretTitle": "להסיר את פרטי ההתחברות השמורים?",
+      "confirmRemoveSecretDescription": "פעולה זו תמחק לצמיתות את הסודות השמורים עבור: {{fields}}.",
+      "confirmRemoveSecretAction": "הסר פרטי התחברות",
+      "disabledMatchesHidden": "{{count}} ערוצים תואמים מושבתים כעת.",
+      "showAllMatching": "הצג את כל ההתאמות ({{count}})"
     },
     "nanobotFeatures": {
       "enabled": "פעיל",
@@ -1505,14 +1645,14 @@
         "conflict": "המשימה שונתה במקום אחר. הטיוטה נשמרה. אפשר לפתוח שוב את המשימה כדי לבדוק את ההגדרות העדכניות.",
         "unavailable": "השיחה כבר אינה זמינה באותה סביבת עבודה ובאותו מצב גישה. יש לבחור שיחה אחרת.",
         "schedulerBusy": "יש משימה פעילה או בהמתנה. אפשר לנסות שוב לאחר שתסתיים.",
-        "label": "הפעלה בשיחה",
+        "label": "שיחה מקושרת",
         "new": "מעבר אל",
         "current": "השיחה הנוכחית",
         "web": "שיחה בדפדפן",
         "change": "החלפת שיחה",
         "previous": "עכשיו",
-        "hint": "המשימה תפעל כאן והתוצאות יישלחו לכאן כברירת מחדל.",
-        "effect": "מההפעלה הבאה המשימה תשתמש בהודעות שבשיחה החדשה ותענה שם.",
+        "hint": "המשימה פועלת ללא היסטוריית השיחה ושולחת לכאן את התוצאות.",
+        "effect": "מההפעלה הבאה התוצאות יישלחו לשיחה החדשה. יש לכלול בהוראות את כל המידע הדרוש למשימה.",
         "message": "הוראות משימה",
         "review": "כדאי לבדוק אילו נמענים צוינו בהוראות: החלפת השיחה אינה משנה אותם. משתתפי השיחה החדשה יוכלו לראות את המשימה ואת התוצאות שלה.",
         "history": "ההודעות הקודמות יישארו בשיחה המקורית ולוח הזמנים לא ישתנה.",
@@ -1659,7 +1799,8 @@
         "intervalRequired": "מרווח הזמן חייב להיות מספר שלם וחיובי.",
         "cronRequired": "יש להזין ביטוי Cron.",
         "timeRequired": "יש לבחור שעת הפעלה.",
-        "futureRequired": "יש לבחור מועד עתידי."
+        "futureRequired": "יש לבחור מועד עתידי.",
+        "cronInvalid": "הזן ביטוי Cron תקין בן 5 שדות (לדוגמה, 0 9 * * *)."
       }
     },
     "oauth": {
@@ -1688,7 +1829,10 @@
       "openChatGPT": "פתיחת ChatGPT",
       "pasteCallbackToContinue": "כדי להמשיך יש להדביק את כתובת החזרה.",
       "waitingForCallback": "ממתין לסיום הכניסה",
-      "finishSignIn": "השלמת הכניסה"
+      "finishSignIn": "השלמת הכניסה",
+      "signOutConfirmTitle": "להתנתק מ-{{provider}}?",
+      "signOutConfirmDescription": "אישורי ה-OAuth השמורים עבור {{provider}} יבוטלו. תצטרך להתחבר מחדש כדי להשתמש במודלים של ספק זה.",
+      "signingOut": "מתנתק"
     },
     "skills": {
       "views": "תצוגות מיומנויות",
@@ -1771,6 +1915,9 @@
       "configureProvider": "הגדרת ספק",
       "languageAuto": "אוטומטי",
       "invalidLanguage": "2–3 אותיות לטיניות, למשל he"
+    },
+    "validation": {
+      "numberRange": "יש להזין מספר בין {{min}} ל-{{max}}."
     }
   },
   "chat": {
@@ -1807,7 +1954,9 @@
       "project": "פרויקט",
       "clearFilters": "ניקוי מסננים",
       "filteredEmpty": "אין נושאים פעילים תואמים",
-      "backToGroups": "חזרה לקבוצות"
+      "backToGroups": "חזרה לקבוצות",
+      "expandGroup": "הרחב {{title}}",
+      "collapseGroup": "כווץ {{title}}"
     },
     "activity": {
       "waiting": "בהמתנה",
@@ -1858,7 +2007,10 @@
     "removeFromGroup": "הסרה מהקבוצה",
     "removeFromGroupNamed": "הסרה מהקבוצה: {{title}}",
     "group": "קיבוץ",
-    "groupNamed": "קיבוץ: {{title}}"
+    "groupNamed": "קיבוץ: {{title}}",
+    "select": "בחר",
+    "deselect": "בטל בחירה",
+    "batchCheckFailed": "לא ניתן לבדוק אוטומציות מקושרות."
   },
   "connection": {
     "idle": "לא פעיל",
@@ -2036,7 +2188,8 @@
         "contextTitle": "הקשר",
         "cacheHitRate": "שיעור הקריאות שנענו מהמטמון",
         "tokenUsage": "{{used}} / {{limit}}",
-        "duration": "זמן יצירת התשובה"
+        "duration": "זמן יצירת התשובה",
+        "resetZoom": "איפוס זום"
       },
       "queued": {
         "label": "ממתינה לשליחה",
@@ -2121,10 +2274,25 @@
       "pasteOutsideWorkspace": "הנתיב נמצא מחוץ לתיקיית העבודה הנוכחית; נשמר כטקסט רגיל."
     },
     "scrollToBottom": "גלילה לתחתית",
+    "returnToLive": "חזרה לשידור חי",
     "history": {
       "loading": "טוען הודעות קודמות",
       "exhausted": "אין הודעות קודמות",
-      "retryLabel": "הטעינה נכשלה. אפשר לנסות שוב"
+      "retryLabel": "הטעינה נכשלה. אפשר לנסות שוב",
+      "loadingNewer": "טוען הודעות חדשות יותר",
+      "jumping": "עובר להודעה",
+      "loadFailed": "לא ניתן לטעון את היסטוריית השיחה",
+      "errors": {
+        "changed": "ההיסטוריה השתנתה; יש לבחור את ההודעה שוב",
+        "unavailable": "ההיסטוריה אינה זמינה עוד",
+        "cursorStalled": "סמן ההיסטוריה לא התקדם",
+        "placeEvent": "לא ניתן למקם אירוע קודם בתיעוד",
+        "missingCursor": "ההיסטוריה הקודמת לא כללה סמן עמוד",
+        "earlierCursorStalled": "סמן ההיסטוריה הקודמת לא התקדם",
+        "changedDuringLoad": "ההיסטוריה השתנתה במהלך הטעינה",
+        "bridgeMissing": "לא ניתן לגשר על רשומות ההיסטוריה החסרות",
+        "placeHistory": "לא ניתן למקם את ההיסטוריה הקודמת"
+      }
     },
     "forkedFromHistory": "השיחה הסתעפה מנקודה קודמת",
     "promptNavigator": {
@@ -2133,7 +2301,8 @@
       "search": "חיפוש בהודעות",
       "noResults": "אין הודעות תואמות",
       "jumpTo": "מעבר להודעה: {{label}}",
-      "railAria": "ניווט בין ההודעות שלי"
+      "railAria": "ניווט בין ההודעות שלי",
+      "promptFallback": "הודעה {{index}}"
     }
   },
   "message": {
@@ -2414,8 +2583,6 @@
     "collapseUserMessage": "כיווץ הודעה",
     "fileEditDiffUnavailable": "אין הבדל זמין",
     "fileEditNoNetChanges": "אין שינוי כולל",
-    "fileEditViewDiff": "הצגת השינויים",
-    "fileEditViewLargeDiff": "הרחבת תצוגת השינויים",
     "fileEditUnchangedLinesHidden": "הוסתרו {{count}} שורות שלא השתנו",
     "fileEditShowMoreLines": "הצגת {{count}} שורות נוספות",
     "fileEditShowFewerLines": "הצגת פחות שורות",
@@ -2558,7 +2725,8 @@
       "rows": "שורות",
       "grid": "רשת",
       "bsp": "BSP",
-      "main-stack": "ראשי וערימה"
+      "main-stack": "ראשי וערימה",
+      "columnsConstrained": "נדרש חלון רחב יותר"
     }
   },
   "toast": {
@@ -2577,7 +2745,9 @@
     "automationCount": "{{count}} אוטומציות",
     "excludeSession": "השארה",
     "excludeSessionAria": "השארת {{title}} מחוץ למחיקה",
-    "triggerCreated": "הטריגר נוצר: {{name}}"
+    "triggerCreated": "הטריגר נוצר: {{name}}",
+    "deleteFailedMany": "לא ניתן למחוק {{count}} נושאים",
+    "confirmDeleteAutomationsMany": "למחוק {{count}} נושאים ואוטומציות מקושרות?"
   },
   "common": {
     "copyCommand": "העתקת הפקודה",

@@ -5,6 +5,35 @@
     color: hsl(var(--background));
     transition: color var(--theme-paint-duration, 0s) linear;
   }
+  .thread-history-status[data-placement="bottom"] {
+    background: linear-gradient(to top, currentColor 35%, transparent);
+  }
+  .thread-history-status[data-floating="true"] {
+    background: none;
+  }
+  .thread-history-status[data-floating="true"] .thread-history-control {
+    width: auto;
+    min-width: 72px;
+    height: 36px;
+    padding-inline: 16px;
+    border-radius: var(--radius-pill, 9999px);
+    border: 1px solid hsl(var(--border) / 0.65);
+    background: var(--liquid-glass-panel-bg, hsl(var(--popover) / 0.92));
+    -webkit-backdrop-filter: blur(var(--liquid-glass-blur, 12px)) brightness(var(--liquid-glass-gain, 1)) saturate(var(--liquid-glass-saturate, 1));
+    backdrop-filter: blur(var(--liquid-glass-blur, 12px)) brightness(var(--liquid-glass-gain, 1)) saturate(var(--liquid-glass-saturate, 1));
+    box-shadow: inset 0 1px 0 var(--liquid-glass-specular-top, transparent), var(--liquid-glass-capsule-drop, 0 4px 16px rgb(0 0 0 / 0.12));
+  }
+  /* Clear the mobile 3rem floating WorkspaceTopBar so top status and retry stay visible and clickable. */
+  :where(body:has([data-workspace-topbar="mobile"][data-topbar-overlay])) .thread-viewport-frame > .thread-history-status[data-placement="top"] {
+    top: calc(var(--app-viewport-top, 0px) + 3rem + env(safe-area-inset-top));
+  }
+  :where(body:has([data-workspace-topbar="mobile"][data-topbar-overlay])) [data-thread-prelude="top"]:has(> .thread-history-slot) {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+  :where(.thread-conversation:has(.thread-header-with-goal), :has(> [data-topbar-overlay] .goal-island-position)) .thread-viewport-frame > .thread-history-status[data-floating="true"][data-placement="top"] {
+    top: 3rem;
+  }
   .thread-history-status > [role="status"] {
     color: hsl(var(--muted-foreground));
     transition: var(--theme-ink-transition, color 0s);

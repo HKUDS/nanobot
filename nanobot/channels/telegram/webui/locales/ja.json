@@ -14,6 +14,10 @@
         "label": "許可ユーザー",
         "placeholder": "* または Telegram ユーザー ID"
       },
+      "language": {
+        "label": "コマンドの言語",
+        "placeholder": "Telegram に従う"
+      },
       "groupPolicy": {
         "label": "グループのルール",
         "choices": {

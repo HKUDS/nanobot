@@ -3,8 +3,9 @@ import { join } from "node:path"
 import { BoxRenderable, TextareaRenderable } from "@opentui/core"
 import { MockTreeSitterClient, createTestRenderer } from "@opentui/core/testing"
 
-import { NanobotTui, terminalModelFailureLine } from "./app"
+import { NanobotTui } from "./app"
 import type { TuiHost } from "../platform/host"
+import { terminalModelFailureLine } from "../platform/turn-failure"
 import { client, occurrences, options, waitUntil } from "./test-support"
 
 describe("NanobotTui host lifecycle and reporting", () => {

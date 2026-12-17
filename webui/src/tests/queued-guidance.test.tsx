@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@/components/ui/toast";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
-import type { SessionMention, SlashCommand, WebUIIngressLimits } from "@/lib/types";
+import type { CliAppInfo, McpPresetInfo, SessionMention, SlashCommand, WebUIIngressLimits } from "@/lib/types";
 import { ComposerDraftStore } from "@/lib/composer-draft";
 import { formatQuotedUserMessage } from "@/lib/user-message-quote";
 
@@ -235,7 +235,7 @@ describe("merged waiting messages", () => {
       createdAt: null, updatedAt: null, handle: { id: `handle_${"a".repeat(32)}`, name: "target8" },
     }]} />, { wrapper: ToastProvider });
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "@target8" } });
-    fireEvent.mouseDown(screen.getByRole("option", { name: /target8/i }));
+    fireEvent.click(screen.getByRole("option", { name: /target8/i }));
     fireEvent.keyDown(screen.getByLabelText("Message input"), { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect(onAppendSend.mock.calls[0]?.[2].sessionMentions).toEqual([
@@ -404,5 +404,107 @@ describe("waiting-message execution authorization", () => {
       expect(onSend, event).toHaveBeenCalledWith("confirm after returning");
       resetScenario();
     }
+  });
+
+  it("preserves @CLI and @MCP mention metadata across queueing, merging, persistence, and send", () => {
+    const cliApp: CliAppInfo = {
+      name: "gimp", display_name: "GIMP", category: "image", description: "Image editing",
+      requires: "", source: "harness", entry_point: "cli-anything-gimp", install_supported: true,
+      installed: true, available: true, status: "installed", logo_url: null, brand_color: "#5C5543",
+      skill_installed: true,
+    };
+    const mcpPreset: McpPresetInfo = {
+      name: "browserbase", display_name: "Browserbase", category: "browser", description: "Browser automation",
+      docs_url: "https://docs.browserbase.com", transport: "streamableHttp", requires: "", note: "",
+      install_supported: true, installed: true, configured: true, available: true, status: "configured",
+      logo_url: null, brand_color: "#111827", required_fields: [], connection_summary: "",
+    };
+    const onSend = vi.fn();
+    const view = render(
+      <ThreadComposer
+        onSend={onSend}
+        isStreaming
+        pendingQueueKey="chat-a"
+        cliApps={[cliApp]}
+        mcpPresets={[mcpPreset]}
+      />,
+    );
+    const input = screen.getByLabelText("Message input");
+    fireEvent.change(input, { target: { value: "@gim crop logo", selectionStart: 4 } });
+    fireEvent.keyDown(input, { key: "Tab" });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    fireEvent.change(input, { target: { value: "@bro verify page", selectionStart: 4 } });
+    fireEvent.keyDown(input, { key: "Tab" });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    // Unmount and remount without catalogs loaded yet to ensure persisted metadata is sent directly.
+    view.unmount();
+    render(<ThreadComposer onSend={onSend} pendingQueueKey="chat-a" />);
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith(
+      "@gimp crop logo\n@browserbase verify page",
+      undefined,
+      expect.objectContaining({
+        cliApps: [expect.objectContaining({ name: "gimp", entry_point: "cli-anything-gimp" })],
+        mcpPresets: [expect.objectContaining({ name: "browserbase", transport: "streamableHttp" })],
+      }),
+    );
+  });
+
+  it("shows paused status and quoted context in QueuedPromptPreview, enforces model setup, and retains temporary queues across remounts", () => {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([
+      { id: "paused-1", text: "follow up", quotedContext: "Earlier assistant reply", autoPaused: true },
+    ]));
+    const onSend = vi.fn();
+    const onModelBadgeClick = vi.fn();
+    const view = render(
+      <ThreadComposer
+        onSend={onSend}
+        pendingQueueKey="chat-a"
+        modelNeedsSetup
+        modelLabel="Set up model"
+        onModelBadgeClick={onModelBadgeClick}
+      />,
+      { wrapper: ToastProvider },
+    );
+    const queue = screen.getByRole("group", { name: "Waiting to send" });
+    expect(queue).toHaveAttribute("data-auto-paused", "true");
+    expect(within(queue).getByTestId("queued-prompt-paused-badge")).toHaveTextContent("Paused");
+    expect(queue).toHaveTextContent("Earlier assistant reply");
+
+    fireEvent.click(within(queue).getByRole("button", { name: "Send now" }));
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Set up a model before sending.");
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toBeInTheDocument();
+
+    view.rerender(
+      <ThreadComposer
+        onSend={onSend}
+        pendingQueueKey="chat-a"
+        modelNeedsSetup={false}
+        modelLabel="gpt-4o"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith("follow up", undefined, { quotedContext: "Earlier assistant reply" });
+
+    resetScenario();
+
+    const onTempSend = vi.fn();
+    const tempView = render(
+      <ThreadComposer onSend={onTempSend} isStreaming temporaryQueueChatId="temp-nav-1" />,
+    );
+    enter("keep across temp navigation");
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("keep across temp navigation");
+    expect(window.localStorage.length).toBe(0);
+    tempView.unmount();
+
+    render(<ThreadComposer onSend={onTempSend} isStreaming temporaryQueueChatId="temp-nav-1" />);
+    expect(screen.getByRole("group", { name: "Waiting to send" })).toHaveTextContent("keep across temp navigation");
+    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+    expect(onTempSend).toHaveBeenCalledWith("keep across temp navigation", undefined, { continueActiveTurn: true });
   });
 });

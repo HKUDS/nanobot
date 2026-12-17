@@ -704,9 +704,9 @@ export class NanobotTui {
     if (prompt) this.sendPrompt(prompt, Boolean(this.activeTurn))
   }
 
-  private sendPrompt(prompt: QueuedPrompt, steering = false, acceptedTurnId?: string): boolean {
+  private sendPrompt(prompt: QueuedPrompt, steering = false, acceptedTurnId?: string): void {
     if (!acceptedTurnId && prompt.options.media?.length) {
-      if (this.attachmentSendPending) return false
+      if (this.attachmentSendPending) return
       this.attachmentSendPending = true
       const originalText = this.composer.plainText
       const chatId = this.client.activeChatId
@@ -718,14 +718,14 @@ export class NanobotTui {
         this.unsentSubmit = true
         this.status.content = error instanceof Error ? error.message : "Attachment send failed · draft retained"
       }).finally(() => { this.attachmentSendPending = false })
-      return true
+      return
     }
     let turnId: string
     try {
       turnId = acceptedTurnId ?? this.client.send(prompt.content, prompt.options)
     } catch {
       this.markSubmitUnsent(true)
-      return false
+      return
     }
     this.unsentSubmit = false
     this.clearComposer()
@@ -744,10 +744,9 @@ export class NanobotTui {
     if (steering) {
       this.renderActiveStatus()
       this.updateMeta()
-      return true
+      return
     }
     this.beginTurn(turnId)
-    return true
   }
 
   private beginTurn(turnId: string | null, startedAt?: number): void {
@@ -1354,10 +1353,8 @@ export class NanobotTui {
       return
     }
     if (status === "error") {
-      if (info) {
-        this.ready = false
-        this.invalidateSidebarState()
-      }
+      this.ready = false
+      this.invalidateSidebarState()
       this.setTurnStatus("error")
       this.renderConnectionMessage()
       return
@@ -1436,7 +1433,7 @@ export class NanobotTui {
     )
   }
 
-  private readyStatus(detail = this.readyDetail): string {
+  private readyStatus(): string {
     if (this.historyEditor.hint) return this.historyEditor.hint
     if (this.unsentSubmit) return "Not sent. Press Enter to retry."
     if (this.transcriptNavigation.awayFromBottom) {
@@ -1444,7 +1441,7 @@ export class NanobotTui {
         ? "New output  Ctrl+End latest"
         : "History  Ctrl+End latest"
     }
-    if (detail) return `Ready  ${detail}`
+    if (this.readyDetail) return `Ready  ${this.readyDetail}`
     return this.historyHasMore ? "Ready  PageUp for earlier history" : "Ready"
   }
 
@@ -2307,7 +2304,7 @@ export class NanobotTui {
         this.apiReauthenticator,
       )
     } catch {
-      // Local navigation remains available against older gateways.
+      // Local navigation remains available if command discovery fails.
     }
     const commands = new Map(discovered.map((command) => [command.command, command]))
     this.commandMenu.setCommands([...commands.values()], LOCAL_COMMANDS)
@@ -3022,5 +3019,4 @@ export class NanobotTui {
 }
 
 export { sessionExitMessage } from "./status"
-export { terminalModelFailureLine } from "../platform/turn-failure"
 export type { AppOptions } from "./types"
