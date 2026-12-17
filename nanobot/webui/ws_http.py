@@ -224,6 +224,9 @@ _SESSION_WEBUI_THREAD_RE = re.compile(r"^/api/sessions/([^/]+)/webui-thread$")
 _SESSION_CONTEXT_RE = re.compile(r"^/api/sessions/([^/]+)/context$")
 _SESSION_FILE_PREVIEW_RE = re.compile(r"^/api/sessions/([^/]+)/file-preview$")
 _SESSION_AUTOMATIONS_RE = re.compile(r"^/api/sessions/([^/]+)/automations$")
+_SESSION_SUBAGENT_TRACE_DETAIL_RE = re.compile(
+    r"^/api/sessions/([^/]+)/subagents/([^/]+)/webui-thread/trace-detail$"
+)
 _SESSION_SUBAGENT_THREAD_RE = re.compile(r"^/api/sessions/([^/]+)/subagents/([^/]+)/webui-thread$")
 _SESSION_SUBAGENTS_RE = re.compile(r"^/api/sessions/([^/]+)/subagents$")
 _SESSION_DELETE_RE = re.compile(r"^/api/sessions/([^/]+)/delete$")
@@ -878,6 +881,10 @@ class GatewayHTTPHandler:
         if m:
             return await asyncio.to_thread(self._handle_session_automations, request, m.group(1))
 
+        m = _SESSION_SUBAGENT_TRACE_DETAIL_RE.fullmatch(got)
+        if m:
+            return await self._handle_subagent_trace_detail_get(request, m.group(1), m.group(2))
+
         m = _SESSION_SUBAGENT_THREAD_RE.fullmatch(got)
         if m:
             return await self._handle_subagent_thread_get(request, m.group(1), m.group(2))
@@ -1421,6 +1428,28 @@ class GatewayHTTPHandler:
         return _http_json_response(
             self.automation_routes.session_payload(decoded_key),
             accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
+
+    async def _handle_subagent_trace_detail_get(
+        self, request: WsRequest, key: str, task_id: str,
+    ) -> Response:
+        from nanobot.agent.subagent import SubagentControlError
+
+        session_key = self._authorize_websocket_session(request, key)
+        if isinstance(session_key, Response):
+            return session_key
+        decoded_task_id = _decode_api_key(task_id)
+        if decoded_task_id is None:
+            return _http_error(400, "invalid task key")
+        if self.subagent_service is None:
+            return _http_error(503, "subagent service unavailable")
+        try:
+            record = await self.subagent_service.aget(decoded_task_id, session_key)
+        except SubagentControlError:
+            return _http_error(404, "task unavailable")
+        child_key = record["session_key"]
+        return await self._project_session_history(
+            request, child_key, self._handle_webui_trace_detail_get, authorized_key=child_key,
         )
 
     async def _handle_subagent_thread_get(self, request: WsRequest, key: str, task_id: str) -> Response:

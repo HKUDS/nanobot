@@ -106,13 +106,13 @@ function SubagentResults({ tasks, expanded, onToggle }: {
     : t("thread.subagents.finished", { count: tasks.length });
 
   return <section data-subagent-results aria-label={title}
-    className="thread-message-row mt-2 grid grid-cols-[1rem_minmax(0,1fr)_minmax(6rem,max-content)_3rem] items-center gap-x-2.5">
+    className="thread-message-row mt-2 grid grid-cols-[1rem_minmax(0,1fr)_auto_3rem] items-center gap-x-2.5 sm:grid-cols-[1rem_minmax(0,1fr)_minmax(6rem,max-content)_3rem]">
     <button type="button" data-thread-disclosure data-subagent-results-summary aria-expanded={expanded} aria-controls={rowsId}
       onClick={onToggle}
       className="col-span-full grid min-h-11 w-full min-w-0 grid-cols-subgrid items-center gap-y-0.5 rounded-control py-2 text-left text-[13px] leading-5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-9 sm:py-1.5">
-      <img src="/brand/nanobot_mark.svg" alt="" draggable={false} className="h-3.5 w-3.5 shrink-0" />
-      <span className="min-w-0 truncate font-medium">{title}</span>
-      <span className="col-start-3 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-4">
+      <img src="/brand/nanobot_mark.svg" alt="" draggable={false} className="col-start-1 row-start-1 h-3.5 w-3.5 shrink-0 self-center" />
+      <span className="col-start-2 col-span-2 row-start-1 min-w-0 truncate font-medium sm:col-span-1">{title}</span>
+      <span className="col-start-2 col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-4 sm:col-start-3 sm:col-span-1 sm:row-start-1">
         <span>{summary}</span>
         {attention ? <span className="text-destructive">{t("thread.subagents.needsReview", { count: attention })}</span> : null}
       </span>
@@ -125,7 +125,7 @@ function SubagentResults({ tasks, expanded, onToggle }: {
           className={
             !expanded && !closing
               ? "hidden"
-              : "grid grid-cols-[1rem_minmax(0,1fr)_minmax(6rem,max-content)_3rem] items-center gap-x-2.5"
+              : "grid grid-cols-[1rem_minmax(0,1fr)_auto_3rem] items-center gap-x-2.5 sm:grid-cols-[1rem_minmax(0,1fr)_minmax(6rem,max-content)_3rem]"
           }
         >
           {tasks.map((task) => <li key={task.task_id} className="col-span-full grid min-w-0 grid-cols-subgrid">
