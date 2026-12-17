@@ -36,6 +36,7 @@ import {
   overviewShellRoute,
   readShellRoute,
   rememberRestartRoute,
+  shellRouteKey,
   shellViewForSettingsSection,
   writeShellRoute,
   type ShellRoute,
@@ -79,7 +80,7 @@ import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { cn } from "@/lib/utils";
-import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
+import { hasAnyOverlayMounted, hasOpenDialogSurface } from "@/lib/dom-overlays";
 import { channelPlatformLabel } from "@/channel-plugins/registry";
 import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
 import { deriveTitle, displayTitle } from "@/lib/format";
@@ -148,8 +149,9 @@ const RenameDialog = lazy(async () => {
   return { default: module.RenameDialog };
 });
 
-function AuthForm({ onSecret }: {
+function AuthForm({ onSecret, sessionExpired = false }: {
   onSecret: (secret: string, onAuthRejected: () => void) => void;
+  sessionExpired?: boolean;
 }) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -257,6 +259,11 @@ function AuthForm({ onSecret }: {
             <h1 id="webui-auth-title" className="text-balance text-2xl font-semibold tracking-tight text-foreground">
               {t("app.auth.title")}
             </h1>
+            {sessionExpired ? (
+              <p role="status" className="mt-2 text-balance text-sm leading-5 text-muted-foreground">
+                {t("app.auth.sessionExpired")}
+              </p>
+            ) : null}
           </div>
           <form onSubmit={handleSubmit} className="mt-8">
             <label htmlFor="webui-access-password" className="sr-only">{passwordLabel}</label>
@@ -387,25 +394,36 @@ export default function App() {
   useBrowserNotificationLifecycle();
   useReadingTypography();
   const { t } = useTranslation();
-  const { state, bootstrapWithSecret, changeModelName, logout, restartEngine } = useLocalGateway(prefetchChat);
+  const { state, bootstrapWithSecret, retryBootstrap, openAuth, changeModelName, logout, restartEngine } = useLocalGateway(prefetchChat);
 
   if (state.status === "loading") {
     return <StartupShell />;
   }
   if (state.status === "auth") {
-    return <AuthForm onSecret={bootstrapWithSecret} />;
+    return <AuthForm onSecret={bootstrapWithSecret} sessionExpired={state.reason === "expired"} />;
   }
   if (state.status === "error") {
     return (
-      <div className="flex h-full w-full items-center justify-center px-4 text-center">
-        <div className="flex max-w-md flex-col items-center gap-3">
+      <main className="flex h-full w-full items-center justify-center px-4 text-center">
+        <div role="alert" className="flex max-w-md flex-col items-center gap-3">
           <p className="text-lg font-semibold">{t("app.error.title")}</p>
           <p className="text-sm text-muted-foreground">{state.message}</p>
           <p className="text-xs text-muted-foreground">
             {t("app.error.gatewayHint")}
           </p>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+            <Button type="button" onClick={retryBootstrap}>
+              {t("common.retry")}
+            </Button>
+            <Button type="button" variant="outline" onClick={() => window.location.reload()}>
+              {t("app.loading.reloadPage")}
+            </Button>
+            <Button type="button" variant="ghost" onClick={openAuth}>
+              {t("app.error.signIn")}
+            </Button>
+          </div>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -475,6 +493,7 @@ function Shell({
   useReconnectRuns(client, getToken);
   const initialRouteRef = useRef<ShellRoute | null>(null);
   if (!initialRouteRef.current) initialRouteRef.current = readShellRoute();
+  const lastAppliedRouteKeyRef = useRef(shellRouteKey(initialRouteRef.current));
   const [includeArchived, setIncludeArchived] = useState(
     () => initialRouteRef.current!.view === "overview",
   );
@@ -496,11 +515,66 @@ function Shell({
   const {
     state: sidebarState,
     loading: sidebarStateLoading,
+    loadError: sidebarStateLoadError,
+    retryLoad: retrySidebarStateLoad,
+    saveError: sidebarStateSaveError,
+    retrySave: retrySidebarStateSave,
     update: updateSidebarState,
     updateConfirmed: saveSidebarState,
     rename: saveSessionTitle,
   } =
     useSidebarState(sessions, catalogLoaded);
+  useEffect(() => {
+    if (!localActive || !sessionsError || loading) return;
+    const controller = showToast({
+      message: t("app.error.sessionsLoadFailed"),
+      detail: sessionsError,
+      tone: "error",
+      persistent: true,
+      dedupeKey: "sessions-load-failed",
+      action: {
+        label: t("common.retry"),
+        run: () => {
+          void refresh();
+        },
+      },
+    });
+    return () => controller.dismiss();
+  }, [loading, localActive, refresh, sessionsError, showToast, t]);
+  useEffect(() => {
+    if (!localActive || !sidebarStateLoadError) return;
+    const controller = showToast({
+      message: t("app.error.sidebarStateLoadFailed"),
+      detail: sidebarStateLoadError,
+      tone: "error",
+      persistent: true,
+      dedupeKey: "sidebar-state-load-failed",
+      action: {
+        label: t("common.retry"),
+        run: () => {
+          retrySidebarStateLoad();
+        },
+      },
+    });
+    return () => controller.dismiss();
+  }, [localActive, retrySidebarStateLoad, showToast, sidebarStateLoadError, t]);
+  useEffect(() => {
+    if (!localActive || !sidebarStateSaveError) return;
+    const controller = showToast({
+      message: t("app.error.sidebarStateSaveFailed"),
+      detail: sidebarStateSaveError,
+      tone: "error",
+      persistent: true,
+      dedupeKey: "sidebar-state-save-failed",
+      action: {
+        label: t("common.retry"),
+        run: () => {
+          retrySidebarStateSave();
+        },
+      },
+    });
+    return () => controller.dismiss();
+  }, [localActive, retrySidebarStateSave, showToast, sidebarStateSaveError, t]);
   const [activeKey, setActiveKey] = useState<string | null>(
     initialRouteRef.current.activeKey,
   );
@@ -574,6 +648,7 @@ function Shell({
   } | null>(null);
   const lastProjectRenameRef = useRef<{ key: string; label: string; returnFocus: HTMLElement | null } | null>(null);
   if (pendingProjectRename) lastProjectRenameRef.current = pendingProjectRename;
+  const restartAttemptRef = useRef(0);
   const restartSawDisconnectRef = useRef(false);
   const restartStartedAtRef = useRef(0);
   const [isRestarting, setIsRestarting] = useState(false);
@@ -693,10 +768,12 @@ function Shell({
     setView(route.view);
     setSettingsInitialSection(route.settingsSection);
     setSettingsFocus(route.settingsFocus);
-    writeShellRoute({
+    const normalizedRoute: ShellRoute = {
       ...route,
       temporary: route.temporary || Boolean(route.activeKey && temporarySessionsRef.current[route.activeKey]),
-    }, options?.replace);
+    };
+    lastAppliedRouteKeyRef.current = shellRouteKey(normalizedRoute);
+    writeShellRoute(normalizedRoute, options?.replace);
   }, [recordRouteView]);
   const changesVisibleSession = useCallback((current: ShellRoute, next: ShellRoute) => {
     if (current.view !== "chat" || next.view !== "chat" || current.activeKey === next.activeKey) return false;
@@ -734,15 +811,18 @@ function Shell({
 
   useEffect(() => {
     const applyRoute = () => {
-      setSearchDestination(null);
-      creationNavigation.current++;
       const route = readShellRoute();
-      setPendingLanding(Boolean(route.landing));
-      if (route.view === "remote") setSessionSearchOpen(false);
+      const targetKey = shellRouteKey(route);
+      if (targetKey === lastAppliedRouteKeyRef.current) return;
       const current = currentShellRouteRef.current;
       if (changesSettingsSurface(current, route) && settingsExitGuardRef.current) {
-        writeShellRoute(current, true);
+        writeShellRoute(current, false);
         settingsExitGuardRef.current(() => {
+          lastAppliedRouteKeyRef.current = targetKey;
+          setSearchDestination(null);
+          creationNavigation.current++;
+          setPendingLanding(Boolean(route.landing));
+          if (route.view === "remote") setSessionSearchOpen(false);
           recordRouteView(route);
           setActiveKey(route.activeKey);
           setView(route.view);
@@ -754,6 +834,11 @@ function Shell({
         }, { promptRestart: current.view !== route.view });
         return;
       }
+      lastAppliedRouteKeyRef.current = targetKey;
+      setSearchDestination(null);
+      creationNavigation.current++;
+      setPendingLanding(Boolean(route.landing));
+      if (route.view === "remote") setSessionSearchOpen(false);
       const transitionKind = shellTransitionFor(current, route);
       transitionSession(() => {
         recordRouteView(route);
@@ -1071,10 +1156,10 @@ function Shell({
     if (!pendingLanding || loading) return;
     if (sessions.length || temporarySessionList.length) {
       navigate(overviewShellRoute(null), { replace: true, animate: false });
-    } else {
+    } else if (sessionsError === null) {
       setPendingLanding(false);
     }
-  }, [loading, navigate, pendingLanding, sessions.length, temporarySessionList.length]);
+  }, [loading, navigate, pendingLanding, sessions.length, sessionsError, temporarySessionList.length]);
 
   const applyWorkspaceScope = useCallback(
     (scope: WorkspaceScopePayload) => {
@@ -1505,7 +1590,7 @@ function Shell({
   useEffect(() => () => { archiveFallback.current = null; }, []);
 
   function onArchiveMany(keys: string[], archive: boolean) {
-    if (sidebarStateLoading) return;
+    if (sidebarStateLoading && !sidebarStateLoadError) return;
     const candidates = new Set(keys);
     const batch = startArchive(topicSessions.filter(row => candidates.has(row.key)), archive,
       (affected, value) => client.archiveSessions(affected, value), () => {
@@ -1534,13 +1619,13 @@ function Shell({
 
   const onOpenOverview = useCallback((scope?: OverviewScope) => {
     setSessionSearchOpen(false);
-    if ((scope === undefined || scope === "all") && !sidebarStateLoading && topicSessions.length === 0 && temporarySessionList.length === 0) {
+    if ((scope === undefined || scope === "all") && !sidebarStateLoading && sessionsError === null && topicSessions.length === 0 && temporarySessionList.length === 0) {
       navigate({ view: "chat", activeKey: null, settingsSection: "overview" });
       return;
     }
     if (scope !== undefined) setOverviewScope(scope);
     navigate(overviewShellRoute(activeKey));
-  }, [activeKey, navigate, sidebarStateLoading, temporarySessionList.length, topicSessions.length]);
+  }, [activeKey, navigate, sessionsError, sidebarStateLoading, temporarySessionList.length, topicSessions.length]);
 
   const onOpenSessionSearch = useCallback(() => {
     setSessionSearchOpen(true);
@@ -1715,7 +1800,7 @@ function Shell({
   useEffect(() => {
     const actions = {
       newChat: onNewChat,
-      search: onOpenSessionSearch,
+      search: () => setSessionSearchOpen((open) => !open),
       overview: () => {
         if (view === "overview" && activeKey) onBackToChat();
         else onOpenOverview();
@@ -1728,12 +1813,20 @@ function Shell({
       if (!localActive) return;
       const action = matchSidebarShortcut(event);
       if (!action) return;
+      if (managingConnections || view === "remote") return;
+      if (hasOpenDialogSurface()) {
+        if (action === "search" && sessionSearchOpen) {
+          event.preventDefault();
+          setSessionSearchOpen(false);
+        }
+        return;
+      }
       event.preventDefault();
       actions[action]();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeKey, localActive, onBackToChat, onNewChat, onOpenApps, onOpenAutomations, onOpenOverview, onOpenSessionSearch, onOpenSettings, view]);
+  }, [activeKey, localActive, managingConnections, onBackToChat, onNewChat, onOpenApps, onOpenAutomations, onOpenOverview, onOpenSettings, sessionSearchOpen, view]);
 
   // Allow Escape to return to chat from secondary surfaces (Settings, Apps, Automations).
   useEffect(() => {
@@ -1771,9 +1864,41 @@ function Shell({
     [activeKey, commitNavigation, navigate],
   );
 
+  const clearRestartStorage = useCallback(() => {
+    try {
+      window.localStorage.removeItem(RESTART_STARTED_KEY);
+      window.localStorage.removeItem(RESTART_ROUTE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const onRestartRef = useRef<() => void>(() => {});
   const onRestart = useCallback(() => {
+    const failRestart = (detail?: string) => {
+      restartAttemptRef.current += 1;
+      restartSawDisconnectRef.current = false;
+      restartStartedAtRef.current = 0;
+      setIsRestarting(false);
+      clearRestartStorage();
+      showToast({
+        message: t("app.restart.failed"),
+        detail: detail || undefined,
+        tone: "error",
+        dedupeKey: "restart-failed",
+        action: { label: t("common.retry"), run: () => onRestartRef.current() },
+      });
+    };
+    if (client.status === "reconnecting" || client.status === "closed" || client.status === "error") {
+      failRestart(t("connection.closed"));
+      return;
+    }
     const chatId = activeSession?.kind === "channel" ? client.defaultChatId : activeSession?.chatId ?? client.defaultChatId;
-    if (!chatId) return;
+    if (!chatId) {
+      failRestart();
+      return;
+    }
+    const attempt = ++restartAttemptRef.current;
     restartSawDisconnectRef.current = false;
     restartStartedAtRef.current = Date.now();
     setIsRestarting(true);
@@ -1783,8 +1908,12 @@ function Shell({
     } catch {
       // ignore storage errors
     }
-    void client.sendSystemCommand(chatId, "/restart").catch(() => {});
-  }, [activeSession, client]);
+    void client.sendSystemCommand(chatId, "/restart").catch((error: unknown) => {
+      if (restartAttemptRef.current !== attempt || restartSawDisconnectRef.current) return;
+      failRestart(error instanceof Error ? error.message : String(error));
+    });
+  }, [activeSession, clearRestartStorage, client, showToast, t]);
+  onRestartRef.current = onRestart;
 
   useEffect(() => {
     return client.onRuntimeModelUpdate((modelName) => {
@@ -1880,13 +2009,9 @@ function Shell({
       }
       const elapsedMs = Date.now() - startedAt;
       if (!restartSawDisconnectRef.current && elapsedMs < 1500) return;
-      try {
-        window.localStorage.removeItem(RESTART_STARTED_KEY);
-        window.localStorage.removeItem(RESTART_ROUTE_KEY);
-      } catch {
-        // ignore storage errors
-      }
+      clearRestartStorage();
       const refreshGeneration = ++settingsRefreshGenerationRef.current;
+      restartAttemptRef.current += 1;
       restartStartedAtRef.current = 0;
       setIsRestarting(false);
       showToast({ message: t("app.restart.completed", { seconds: (elapsedMs / 1000).toFixed(1) }), tone: "success", dedupeKey: "restart-completed" });
@@ -1897,7 +2022,7 @@ function Shell({
       unsubscribe();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [client, getToken, showToast, t]);
+  }, [clearRestartStorage, client, getToken, showToast, t]);
 
   const onTurnEnd = useDeferredTitleRefresh(
     temporaryChatActive ? null : activePaneSession,
@@ -2369,6 +2494,9 @@ function Shell({
     };
   }, [showHostChrome]);
 
+  const sessionsEmptyOnError =
+    sessionsError !== null && !loading && !sidebarStateLoading && topicSessions.length === 0 && temporarySessionList.length === 0;
+
   return (
     <ThemeProvider theme={theme}>
       <ChannelPairingProvider>
@@ -2455,33 +2583,42 @@ function Shell({
           >
             <div className={cn("absolute inset-0 flex flex-col", managingConnections && "hidden")}
               aria-hidden={managingConnections || undefined} {...(managingConnections ? { inert: "" } : {})}>
+              {pendingLanding && (loading || sessionsError === null) && localActive && !managingConnections ? (
+                <StartupShell embedded surface="overview" />
+              ) : null}
               {view === "overview" && localActive && !managingConnections ? (
                 <Suspense fallback={<StartupShell embedded surface="overview" />}>
-                  <MissionControlView
-                    refreshAutomationCounts={refreshAutomationCounts}
-                    intelligence={sessionIntelligence}
-                    temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
-                    loading={sidebarStateLoading}
-                    activeKey={activeKey}
-                    scope={overviewScope}
-                    onScopeChange={setOverviewScope}
-                    onSelectSession={onSelectChat}
-                    onCloseTemporaryChat={onCloseTemporaryChat}
-                    onSelectWorkbenchGroup={onSelectSidebarTab}
-                    onNewChat={onNewChat}
-                    onNewChatInProject={onNewChatInProject}
-                    onTogglePin={onTogglePin}
-                    onArchiveMany={onArchiveMany}
-                    onRequestDeleteMany={(items) => { void onRequestDeleteMany(items); }}
-                    onRequestRename={onRequestRename}
-                    onRequestRenameProject={onRequestRenameProject}
-                    onRequestRenameTab={onRequestRenameTab}
-                    onCreateTab={mobileWorkbench ? undefined : (paneKey) => { void onCreateWorkbenchTab(paneKey); }}
-                    onCreateGroup={mobileWorkbench ? undefined : onCreateWorkbenchGroup}
-                    onAttachPanesToTab={mobileWorkbench ? undefined : onAttachPanesToTab}
-                    onDetachPaneFromTab={mobileWorkbench ? undefined : onDetachPaneFromTab}
-                    onDissolveTab={mobileWorkbench ? undefined : onDissolveWorkbenchTab}
-                  />
+                  <div
+                    className={sessionsEmptyOnError ? "hidden" : "flex min-h-0 flex-1 flex-col"}
+                    aria-hidden={sessionsEmptyOnError || undefined}
+                    {...(sessionsEmptyOnError ? { inert: "" } : {})}
+                  >
+                    <MissionControlView
+                      refreshAutomationCounts={refreshAutomationCounts}
+                      intelligence={sessionIntelligence}
+                      temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
+                      loading={sidebarStateLoading}
+                      activeKey={activeKey}
+                      scope={overviewScope}
+                      onScopeChange={setOverviewScope}
+                      onSelectSession={onSelectChat}
+                      onCloseTemporaryChat={onCloseTemporaryChat}
+                      onSelectWorkbenchGroup={onSelectSidebarTab}
+                      onNewChat={onNewChat}
+                      onNewChatInProject={onNewChatInProject}
+                      onTogglePin={onTogglePin}
+                      onArchiveMany={onArchiveMany}
+                      onRequestDeleteMany={(items) => { void onRequestDeleteMany(items); }}
+                      onRequestRename={onRequestRename}
+                      onRequestRenameProject={onRequestRenameProject}
+                      onRequestRenameTab={onRequestRenameTab}
+                      onCreateTab={mobileWorkbench ? undefined : (paneKey) => { void onCreateWorkbenchTab(paneKey); }}
+                      onCreateGroup={mobileWorkbench ? undefined : onCreateWorkbenchGroup}
+                      onAttachPanesToTab={mobileWorkbench ? undefined : onAttachPanesToTab}
+                      onDetachPaneFromTab={mobileWorkbench ? undefined : onDetachPaneFromTab}
+                      onDissolveTab={mobileWorkbench ? undefined : onDissolveWorkbenchTab}
+                    />
+                  </div>
                 </Suspense>
               ) : null}
               {(renderChat || chatVisited) && <div

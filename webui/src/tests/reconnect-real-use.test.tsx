@@ -459,9 +459,21 @@ describe("reconnect across chat selection and transport generations", () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
     });
     expect(bannerSockets.length).toBe(socketsBeforeRetry + 1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Reconnecting");
+
+    // If the manual retry fails, switch back from connecting status to the offline error toast.
+    act(() => bannerSockets.at(-1)!.close());
     expect(screen.getByRole("alert")).toHaveTextContent("Local gateway disconnected. Reconnecting…");
 
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    });
+    expect(bannerSockets.length).toBe(socketsBeforeRetry + 2);
+    expect(screen.getByRole("status")).toHaveTextContent("Reconnecting");
+
     act(() => bannerSockets.at(-1)!.open());
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // Browser offline events (e.g., network drop or DevTools Offline) also surface the toast after 2s.

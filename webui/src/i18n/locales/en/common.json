@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "Couldn't reach nanobot",
-      "gatewayHint": "Make sure the gateway is running (`nanobot gateway`) and this browser can reach its WebUI address."
+      "gatewayHint": "Make sure the gateway is running (`nanobot gateway`) and this browser can reach its WebUI address.",
+      "signIn": "Sign in",
+      "sessionsLoadFailed": "Could not load topics.",
+      "sidebarStateLoadFailed": "Could not load workspace preferences.",
+      "sidebarStateSaveFailed": "Could not save workspace preferences."
     },
     "auth": {
       "title": "Connect to nanobot",
@@ -359,7 +363,8 @@
       "submit": "Connect",
       "required": "Enter password",
       "invalid": "Incorrect password",
-      "helpLoginLink": "Run this in your terminal for a sign-in link, then paste it into this tab:"
+      "helpLoginLink": "Run this in your terminal for a sign-in link, then paste it into this tab:",
+      "sessionExpired": "Your session expired. Sign in again to continue."
     },
     "account": {
       "logout": "Sign out"
@@ -377,7 +382,8 @@
       "restartingEngine": "Restarting engine"
     },
     "restart": {
-      "completed": "Restart completed in {{seconds}}s."
+      "completed": "Restart completed in {{seconds}}s.",
+      "failed": "Could not restart nanobot."
     },
     "documentTitle": {
       "base": "nanobot",

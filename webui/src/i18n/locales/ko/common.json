@@ -346,7 +346,11 @@
     },
     "error": {
       "title": "nanobot에 연결할 수 없습니다",
-      "gatewayHint": "gateway(`nanobot gateway`)가 실행 중이고 이 브라우저에서 WebUI 주소에 접근할 수 있는지 확인하세요."
+      "gatewayHint": "gateway(`nanobot gateway`)가 실행 중이고 이 브라우저에서 WebUI 주소에 접근할 수 있는지 확인하세요.",
+      "signIn": "로그인",
+      "sessionsLoadFailed": "주제 목록을 불러오지 못했습니다.",
+      "sidebarStateLoadFailed": "작업공간 환경설정을 불러오지 못했습니다.",
+      "sidebarStateSaveFailed": "작업공간 환경설정을 저장하지 못했습니다."
     },
     "auth": {
       "title": "nanobot에 연결",
@@ -359,7 +363,8 @@
       "submit": "연결",
       "required": "비밀번호를 입력하세요",
       "invalid": "비밀번호를 확인하세요",
-      "helpLoginLink": "터미널에서 아래 명령으로 로그인 링크를 받아 이 탭에 붙여 넣으세요:"
+      "helpLoginLink": "터미널에서 아래 명령으로 로그인 링크를 받아 이 탭에 붙여 넣으세요:",
+      "sessionExpired": "세션이 만료되었습니다. 계속하려면 다시 로그인하세요."
     },
     "account": {
       "logout": "로그아웃"
@@ -377,7 +382,8 @@
       "restartingEngine": "엔진 다시 시작 중"
     },
     "restart": {
-      "completed": "{{seconds}}초 만에 다시 시작되었습니다."
+      "completed": "{{seconds}}초 만에 다시 시작되었습니다.",
+      "failed": "nanobot을 다시 시작하지 못했습니다."
     },
     "documentTitle": {
       "base": "nanobot",
