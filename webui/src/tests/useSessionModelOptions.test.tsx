@@ -206,3 +206,21 @@ it.each(["temporary", "unsupported"])("hides and omits options for %s chats", (m
   expect(localStorage.length).toBe(0);
   expect(api.fetchProviderModels).not.toHaveBeenCalled();
 });
+
+it("exposes effortsFailed and onRetryEfforts when the catalog request fails and recovers on retry", async () => {
+  const initial = props();
+  vi.mocked(api.fetchProviderModels)
+    .mockRejectedValueOnce(new Error("catalog down"))
+    .mockResolvedValueOnce(payload);
+  const view = renderHook(useSessionModelOptions, {
+    wrapper: wrapper(),
+    initialProps: { ...initial, open: true },
+  });
+  await waitFor(() => expect(view.result.current.data?.effortsFailed).toBe(true));
+  expect(view.result.current.data?.effortsPending).toBe(false);
+  expect(view.result.current.data?.efforts).toEqual(["low", "high"]);
+  act(() => { view.result.current.data?.onRetryEfforts?.(); });
+  await waitFor(() => expect(view.result.current.data?.efforts).toEqual(reasoningEffortValues(payload, initial.settings.agent.model)));
+  expect(view.result.current.data?.effortsFailed).toBeUndefined();
+  expect(api.fetchProviderModels).toHaveBeenLastCalledWith("old", "custom", "", { refresh: true });
+});

@@ -30,8 +30,7 @@ describe("provider logo surfaces", () => {
   function expectFrame(surface: Surface, icon: HTMLElement) {
     expect(icon).toHaveClass("shrink-0", "overflow-hidden");
     expect(icon.className.split(/\s+/).some((value) => value.startsWith("border"))).toBe(false);
-    if (surface === "composer") expect(icon).toHaveClass("h-[18px]", "w-[18px]");
-    else if (surface === "hero") expect(icon).toHaveClass("h-4", "w-4");
+    if (surface === "composer" || surface === "hero") expect(icon).toHaveClass("h-4", "w-4");
     else expect(icon).toHaveClass("h-5", "w-5");
   }
 
@@ -40,23 +39,41 @@ describe("provider logo surfaces", () => {
     __clearLogoFallbackCacheForTests();
   }
 
-  it("renders inset tiles, Moonshot fallback handling, initials exhaustion, and disabled mode across surfaces", () => {
+  it("renders surface-appropriate logos, Moonshot fallback handling, initials exhaustion, and disabled mode", () => {
     for (const surface of SURFACES) {
-      for (const provider of ["github_copilot", "deepseek", "kimi_coding"]) {
+      const isInlinePill = surface === "composer" || surface === "hero";
+
+      for (const provider of ["openai", "anthropic", "github_copilot", "deepseek", "kimi_coding"]) {
         resetScenario();
         const view = renderIcon(surface, provider);
         const icon = view.icon();
         const image = icon.querySelector("img")!;
         expectFrame(surface, icon);
         expect(icon).toHaveClass("bg-muted");
-        expect(image).toHaveClass("h-3.5", "w-3.5", "opacity-0");
+        expect(image).toHaveClass("opacity-0");
         const fallback = icon.querySelector("span")!;
         expect(fallback).toHaveTextContent(providerBrand(provider)!.initials);
         expect(fallback).toHaveClass("opacity-100");
         fireEvent.load(image);
-        expect(icon).toHaveClass("bg-white");
-        expect(image).toHaveClass("opacity-100");
         expect(fallback).toHaveClass("opacity-0");
+
+        if (!isInlinePill) {
+          expect(icon).toHaveClass("bg-white");
+          expect(image).toHaveClass("h-3.5", "w-3.5", "opacity-100");
+        } else if (provider === "kimi_coding") {
+          expect(icon).toHaveClass("bg-white/95", "rounded-full");
+          expect(image).toHaveClass("h-3", "w-3", "opacity-100");
+        } else if (provider === "deepseek") {
+          expect(icon).toHaveClass("bg-transparent");
+          expect(icon).not.toHaveClass("bg-white");
+          expect(icon).not.toHaveClass("rounded-full");
+          expect(image).toHaveClass(surface === "hero" ? "h-3.5" : "h-[15px]", "opacity-100");
+        } else {
+          expect(icon).toHaveClass("bg-transparent");
+          expect(icon).not.toHaveClass("bg-white");
+          expect(icon).not.toHaveClass("rounded-full");
+          expect(image).toHaveClass(surface === "hero" ? "h-3.5" : "h-[15px]", "dark:invert");
+        }
       }
 
       // Avoids the Moonshot halo and insets unknown fallback images.
@@ -69,13 +86,13 @@ describe("provider logo surfaces", () => {
         fireEvent.load(image);
         expect(icon).toHaveClass("bg-transparent");
         expect(icon).not.toHaveClass("bg-white");
-        expect(image).toHaveClass(surface === "composer" || surface === "hero" ? "h-full" : "h-5");
+        expect(image).toHaveClass(isInlinePill ? "h-full" : "h-5");
         fireEvent.error(image);
         expect(image).toHaveAttribute("src", providerBrand("moonshot")!.logoUrls[1]);
         expect(icon).toHaveClass("bg-muted");
-        expect(image).toHaveClass("h-3.5", "w-3.5", "opacity-0");
+        expect(image).toHaveClass(isInlinePill ? "h-3" : "h-3.5", "opacity-0");
         fireEvent.load(image);
-        expect(icon).toHaveClass("bg-white");
+        expect(icon).toHaveClass(isInlinePill ? "bg-white/95" : "bg-white");
         expect(image).toHaveClass("opacity-100");
       }
 

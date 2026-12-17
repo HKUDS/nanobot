@@ -1,4 +1,4 @@
-.startup-scroll { height: 100%; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; }
+.startup-scroll { height: 100%; overflow: hidden; }
 .startup-page { --startup-page-gutter: 0.75rem; container-type: inline-size; width: 100%; max-width: calc(var(--content-column-width) + 2 * var(--startup-page-gutter)); padding: 24px var(--startup-page-gutter); margin: 0 auto; }
 .startup-back { display: flex; align-items: center; height: 30px; margin-bottom: 16px; padding-left: 10px; }
 @media (pointer: coarse) { .startup-back { height: 44px; } }
@@ -81,7 +81,6 @@
 .startup-shell:is([data-startup-surface="chat"], [data-startup-surface="overview"], [data-startup-surface="landing"]) .startup-scroll { display: none; }
 @media (min-width: 640px) {
   .startup-page { --startup-page-gutter: 1rem; padding-block: 32px; }
-  .startup-shell:is([data-startup-surface="apps"], [data-startup-surface="skills"], [data-startup-surface="channels"], [data-startup-surface="automations"]) .startup-scroll { scrollbar-gutter: stable both-edges; }
   .startup-shell[data-startup-surface="apps"] .startup-catalog-frame { padding-inline: 16px; }
   .startup-shell[data-startup-surface="skills"] .startup-catalog { padding-inline: 16px; }
   .startup-shell[data-startup-surface="skills"] .startup-catalog-action { display: block; flex-basis: 80px; height: 12px; margin-left: 12px; }

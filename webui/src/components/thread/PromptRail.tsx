@@ -26,7 +26,8 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
   const motionAllowed = useMotionAllowed();
   const anchorPositions = useMemo(() => new Map(prompts.map((anchor, index) => [anchor.id, index])), [prompts]);
   const railRef = useRef<HTMLDivElement>(null);
-  const frameRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLElement>(null);
+  const programmaticScrollRef = useRef<number | null>(null);
   const [frame, setFrame] = useState<{ center: number; height: number } | null>(null);
   const inside = useRef(false);
   const [height, setHeight] = useState(300);
@@ -114,29 +115,40 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     };
   }, [userIds, scrollRef]);
 
+  const scrollRailTo = (rail: HTMLDivElement, target: number) => {
+    const maxScroll = rail.scrollHeight > rail.clientHeight ? rail.scrollHeight - rail.clientHeight : null;
+    const clamped = maxScroll === null ? Math.max(0, target) : Math.max(0, Math.min(maxScroll, target));
+    if (Math.abs(rail.scrollTop - clamped) > 0.5) {
+      rail.scrollTop = clamped;
+      programmaticScrollRef.current = rail.scrollTop;
+    }
+    setScrollTop(rail.scrollTop);
+  };
+
   useEffect(() => {
     if (inside.current) return;
     const rail = railRef.current;
     const index = activeId ? anchorPositions.get(activeId) : undefined;
     if (rail && index !== undefined) {
-      rail.scrollTop = Math.max(0, padding + index * GAP - height / 2);
-      setScrollTop(rail.scrollTop);
+      scrollRailTo(rail, padding + index * GAP - height / 2);
     }
   }, [activeId, anchorPositions, height, padding]);
 
   if (prompts.length < 2) return null;
   const preview = focused === null ? undefined : prompts[focused];
+  const activeIndex = activeId ? anchorPositions.get(activeId) : undefined;
+  const preferredTabStop = focused ?? activeIndex ?? first;
+  const tabStopIndex = preferredTabStop >= first && preferredTabStop < end ? preferredTabStop : first;
   const moveFocus = (index: number) => {
     const rail = railRef.current;
     if (!rail) return;
     const next = Math.max(0, Math.min(prompts.length - 1, index));
-    rail.scrollTop = Math.max(0, padding + next * GAP - height / 2);
-    setScrollTop(rail.scrollTop);
+    scrollRailTo(rail, padding + next * GAP - height / 2);
     setFocused(next);
     requestAnimationFrame(() => rail.querySelector<HTMLButtonElement>('[data-prompt-index="' + next + '"]')?.focus());
   };
 
-  return <div
+  return <nav
     ref={frameRef}
     aria-label={t("thread.promptNavigator.railAria")}
     className="thread-prompt-rail pointer-events-auto absolute inset-y-[10%] z-20 w-9"
@@ -145,18 +157,32 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
     onPointerLeave={() => { inside.current = false; setFocused(null); }}
   >
     <div ref={railRef} data-testid="prompt-rail-scroll" className="thread-prompt-rail-scroll h-full overflow-y-auto overscroll-contain"
-      onScroll={(event) => { setScrollTop(event.currentTarget.scrollTop); setFocused(null); }}>
+      onScroll={(event) => {
+        const nextTop = event.currentTarget.scrollTop;
+        setScrollTop(nextTop);
+        if (programmaticScrollRef.current !== null) {
+          const expected = programmaticScrollRef.current;
+          programmaticScrollRef.current = null;
+          if (Math.abs(nextTop - expected) <= 1) return;
+        }
+        setFocused(null);
+      }}>
       <div className="relative w-9" style={{ height: contentHeight }}>
         {prompts.slice(first, end).map((anchor, offset) => {
           const index = first + offset;
           const distance = focused === null ? null : Math.abs(index - focused);
           const active = anchor.id === activeId;
           return <button key={anchor.id} type="button" data-prompt-index={index}
+            tabIndex={index === tabStopIndex ? 0 : -1}
             aria-label={t("thread.promptNavigator.jumpTo", { label: anchor.label })}
             aria-current={active ? "location" : undefined}
             onClick={() => onJumpToPrompt(anchor.id)}
             onFocus={() => { inside.current = true; setFocused(index); }}
-            onBlur={() => { inside.current = false; setFocused(null); }}
+            onBlur={(event) => {
+              if (frameRef.current?.contains(event.relatedTarget as Node | null)) return;
+              inside.current = false;
+              setFocused(null);
+            }}
             onPointerEnter={() => setFocused(index)}
             onPointerLeave={() => setFocused(null)}
             onKeyDown={(event) => {
@@ -208,5 +234,5 @@ export const PromptRail = memo(function PromptRail({ prompts, userIds, onJumpToP
         </div> : null}
       </div>
     ) : null}
-  </div>;
+  </nav>;
 });

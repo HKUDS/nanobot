@@ -7,10 +7,11 @@ import pytest
 from openai import APIConnectionError, AsyncOpenAI
 
 from nanobot.providers.base import LLMUsage
-from nanobot.providers.openai_responses import (
+from nanobot.providers.openai_responses.parsing import (
     ResponsesStreamCapture,
-    consume_sdk_stream,
-    consume_sse_with_reasoning,
+    consume_responses_events,
+    iter_sdk_events,
+    iter_sse,
 )
 
 
@@ -42,11 +43,11 @@ async def _consume(transport, body):
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http_client:
         if transport == "sse":
             async with http_client.stream("POST", "https://responses.test/v1/responses") as response:
-                yield consume_sse_with_reasoning, response
+                yield consume_responses_events, iter_sse(response)
         else:
             async with AsyncOpenAI(api_key="test", http_client=http_client) as client:
                 async with await client.responses.create(model="test", input="test", stream=True) as stream:
-                    yield consume_sdk_stream, stream
+                    yield consume_responses_events, iter_sdk_events(stream)
 
 
 @pytest.mark.parametrize("transport", ["sse", "sdk"])

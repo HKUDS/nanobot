@@ -177,6 +177,9 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
                     "path": "HEARTBEAT.md", "action": "replace",
                     "old_text": "Existing scheduled checks", "new_text": "New checks",
                 }]}),
+                ToolCallRequest(id="seed-heartbeat", name="write_file", arguments={
+                    "path": "heartbeat.md", "content": "New checks",
+                }),
                 ToolCallRequest(id="edit", name="apply_patch", arguments={"edits": [{
                     "path": "USER.md", "action": "replace", "old_text": "Private Marker", "new_text": "Remember this",
                 }]}),
@@ -198,6 +201,7 @@ async def test_transient_session_isolation_tools_and_file_access(tmp_path) -> No
         assert memory.user_file.read_text(encoding="utf-8") == "Profile contains Private Marker"
         assert "Existing scheduled checks" in results["read-heartbeat"]
         assert "read-only to file tools in this session" in results["edit-heartbeat"]
+        assert "read-only to file tools in this session" in results["seed-heartbeat"]
         assert heartbeat.read_text(encoding="utf-8") == "Existing scheduled checks"
         assert (case3 / "result.txt").read_text(encoding="utf-8") == "Project artifact"
 

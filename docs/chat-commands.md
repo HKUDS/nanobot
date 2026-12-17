@@ -20,8 +20,6 @@ Use these slash commands inside the WebUI, terminal chat, or connected chat apps
 | `/dream-restore <sha>` | Restore memory to the state before a specific change |
 | `/dream-prompt` | Show how Dream is guided for memory |
 | `/dream-prompt init` | Create an editable Dream guide at `prompts/dream.md` |
-| `/evaluator-prompt` | Show how the heartbeat evaluator prompt is configured |
-| `/evaluator-prompt init` | Create an editable heartbeat evaluator prompt at `prompts/evaluator.md` |
 | `/skill` | List enabled skills in text channels. In WebUI and TUI, use `$` instead. |
 | `/trigger <name>` | Create a named local trigger for the current chat |
 | `/pairing` | List pending pairing requests |
@@ -85,15 +83,6 @@ printf '%s\n' "Review the latest failed CI job" | nanobot trigger trg_8K4P2Q9X
 
 For multiple instances, pass the same `--config` or `--workspace` used by the running gateway. Keep `nanobot gateway` running so trigger messages can be delivered. Manage existing triggers in the WebUI **Automations** view, and see [Automations](./automations.md) for delivery behavior and examples.
 
-## Periodic Tasks (Heartbeat)
+## Periodic Tasks
 
-Heartbeat runs quiet background checks from `~/.nanobot/workspace/HEARTBEAT.md` every 30 minutes while `nanobot gateway` is running, and only messages you when something needs attention. Add tasks under `## Active Tasks` (or ask nanobot to add one for you):
-
-```markdown
-## Active Tasks
-
-- Check weather forecast and notify me only if storms are expected
-- Scan inbox for urgent emails and notify me if any are found
-```
-
-Remove completed tasks from the file when they are no longer needed. To change the interval or disable heartbeat, see [Configuration: Heartbeat](./configuration.md#gateway-heartbeat).
+Ask for a [background check](./automations.md#background-checks) in the chat where you want replies. For example, “Every hour, check my inbox and only tell me about urgent emails.” Manage the task in **Automations**.

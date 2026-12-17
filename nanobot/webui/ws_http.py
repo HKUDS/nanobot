@@ -224,6 +224,9 @@ _SESSION_WEBUI_THREAD_RE = re.compile(r"^/api/sessions/([^/]+)/webui-thread$")
 _SESSION_CONTEXT_RE = re.compile(r"^/api/sessions/([^/]+)/context$")
 _SESSION_FILE_PREVIEW_RE = re.compile(r"^/api/sessions/([^/]+)/file-preview$")
 _SESSION_AUTOMATIONS_RE = re.compile(r"^/api/sessions/([^/]+)/automations$")
+_SESSION_SUBAGENT_TRACE_DETAIL_RE = re.compile(
+    r"^/api/sessions/([^/]+)/subagents/([^/]+)/webui-thread/trace-detail$"
+)
 _SESSION_SUBAGENT_THREAD_RE = re.compile(r"^/api/sessions/([^/]+)/subagents/([^/]+)/webui-thread$")
 _SESSION_SUBAGENTS_RE = re.compile(r"^/api/sessions/([^/]+)/subagents$")
 _SESSION_DELETE_RE = re.compile(r"^/api/sessions/([^/]+)/delete$")
@@ -572,6 +575,21 @@ class GatewayHTTPHandler:
             ])
         if got == "/api/remote-instances":
             return await self._read_remote_instances(connection, request)
+        if got == "/api/webui/local-document":
+            if not self._allow_local_access(connection, request.headers):
+                return _http_error(403, "Local access required")
+            secret = self.config.token_issue_secret.strip() or self.config.token.strip()
+            try:
+                authorized = bool(secret) and _issue_route_secret_matches(request.headers, secret)
+            except (MultipleValuesError, TypeError):  # Duplicate or non-ASCII credentials.
+                authorized = False
+            if not authorized:
+                return _http_error(401, "Unauthorized")
+            ticket = _case_insensitive_header(request.headers, "X-Nanobot-Document")
+            path = await asyncio.to_thread(self.media.resolve_document, ticket, self._media_scope_for_session)
+            if path is None:
+                return _http_error(404, "Document unavailable")
+            return _http_json_response({"path": str(path)}, extra_headers=_NO_STORE_HEADERS)
         if self.config.token_issue_path:
             issue_expected = _normalize_config_path(self.config.token_issue_path)
             if got == issue_expected:
@@ -618,8 +636,8 @@ class GatewayHTTPHandler:
 
         return connection.respond(404, "Not Found")
 
-    def _allow_remote_instances(self, connection: Any, headers: Any) -> bool:
-        # A public/reverse-proxied WebUI must not gain access to host SSH credentials.
+    def _allow_local_access(self, connection: Any, headers: Any) -> bool:
+        # A public/reverse-proxied WebUI must not gain local desktop or SSH access.
         if not (_is_loopback_host(self.config.host)
                 and _is_local_browser_request(connection, headers)):
             return False
@@ -634,7 +652,7 @@ class GatewayHTTPHandler:
     async def _read_remote_instances(self, connection: Any, request: WsRequest) -> Response:
         if not self.check_api_token(request):
             return _http_error(401, "Unauthorized")
-        if not self._allow_remote_instances(connection, request.headers):
+        if not self._allow_local_access(connection, request.headers):
             return _http_error(403, "remote_connections_local_only")
         parsed = urlsplit(request.path)
         try:
@@ -661,7 +679,7 @@ class GatewayHTTPHandler:
 
         from nanobot.webui.remote_ssh import RemoteError
 
-        if not self._allow_remote_instances(connection, headers):
+        if not self._allow_local_access(connection, headers):
             return MutationResult.failure(403, "remote_connections_local_only")
         try:
             return MutationResult.success(await self.remote_instances.action(action, payload))
@@ -862,6 +880,10 @@ class GatewayHTTPHandler:
         m = _SESSION_AUTOMATIONS_RE.match(got)
         if m:
             return await asyncio.to_thread(self._handle_session_automations, request, m.group(1))
+
+        m = _SESSION_SUBAGENT_TRACE_DETAIL_RE.fullmatch(got)
+        if m:
+            return await self._handle_subagent_trace_detail_get(request, m.group(1), m.group(2))
 
         m = _SESSION_SUBAGENT_THREAD_RE.fullmatch(got)
         if m:
@@ -1329,7 +1351,7 @@ class GatewayHTTPHandler:
         data = build_webui_thread_response(
             decoded_key, history=history, include_model_requests=include_model_requests,
             augment_user_media=lambda paths, local: self.media.augment_transcript_user_media(paths, local, session_key=decoded_key),
-            augment_assistant_media=self.media.augment_transcript_media,
+            augment_assistant_media=lambda paths, urls: self.media.augment_transcript_media(paths, urls, session_key=decoded_key),
             augment_assistant_text=lambda text: self.media.rewrite_local_markdown_images(
                 text,
                 workspace_path=scope.project_path,
@@ -1406,6 +1428,28 @@ class GatewayHTTPHandler:
         return _http_json_response(
             self.automation_routes.session_payload(decoded_key),
             accept_encoding=_combined_list_header(request.headers, "Accept-Encoding"),
+        )
+
+    async def _handle_subagent_trace_detail_get(
+        self, request: WsRequest, key: str, task_id: str,
+    ) -> Response:
+        from nanobot.agent.subagent import SubagentControlError
+
+        session_key = self._authorize_websocket_session(request, key)
+        if isinstance(session_key, Response):
+            return session_key
+        decoded_task_id = _decode_api_key(task_id)
+        if decoded_task_id is None:
+            return _http_error(400, "invalid task key")
+        if self.subagent_service is None:
+            return _http_error(503, "subagent service unavailable")
+        try:
+            record = await self.subagent_service.aget(decoded_task_id, session_key)
+        except SubagentControlError:
+            return _http_error(404, "task unavailable")
+        child_key = record["session_key"]
+        return await self._project_session_history(
+            request, child_key, self._handle_webui_trace_detail_get, authorized_key=child_key,
         )
 
     async def _handle_subagent_thread_get(self, request: WsRequest, key: str, task_id: str) -> Response:

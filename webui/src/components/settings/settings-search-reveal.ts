@@ -38,7 +38,7 @@ export function revealSettingsSearchTarget(
 
   const rowHost =
     element.closest<HTMLElement>(
-      ".settings-row, .appearance-reading-card, .background-settings-row, [data-settings-highlight-host]",
+      ".settings-row, .appearance-reading-card, [data-settings-highlight-host]",
     ) ?? element;
 
   rowHost.scrollIntoView?.({ block: "center" });

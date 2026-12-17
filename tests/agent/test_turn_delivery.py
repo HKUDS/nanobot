@@ -51,6 +51,16 @@ async def test_internal_compaction_suppression_and_legacy_websocket_delivery() -
                         "user-compact", "succeeded",
                     )
 
+    factory = TurnDeliveryFactory(MessageBus())
+    email = InboundMessage(channel="email", sender_id="user", chat_id="chat", content="report",
+                           metadata={"subject": "Status", "force_send": True})
+    metadata = {}
+    factory.create(email, email.session_key).remember_session_route(metadata)
+    assert metadata["_compaction_route"]["metadata"] == email.metadata
+    idle = factory.session_events(email.session_key, metadata, generation="generation")
+    await idle.emit(ContextCompactionEvent("email-compact", "succeeded"))
+    assert "force_send" not in factory.bus.outbound.get_nowait().metadata
+
     # Automatic compaction reaches a legacy websocket session without saved route metadata
     legacy_factory = TurnDeliveryFactory(MessageBus())
     event = ContextCompactionEvent(compaction_id="compact-1", phase="succeeded")

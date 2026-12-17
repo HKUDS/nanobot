@@ -6,7 +6,8 @@
     "fields": {
       "token": {
         "label": "API 토큰",
-        "placeholder": "WhatsApp에서 설정 → 에이전트를 열고 에이전트를 만든 뒤 에이전트 채팅 → 채팅 정보 → API 키에서 키를 복사하세요."
+        "placeholder": "에이전트 API 키 붙여넣기",
+        "description": "WhatsApp에서 설정 → 에이전트를 열고 에이전트를 만든 뒤 에이전트 채팅 → 채팅 정보 → API 키에서 키를 복사하세요."
       },
       "allowFrom": {
         "label": "허용된 발신자",

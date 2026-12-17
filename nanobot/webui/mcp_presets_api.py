@@ -59,7 +59,7 @@ _MCP_ATTACHMENT_KEYS = (
 )
 _DEFAULT_TEST_TIMEOUT = 20
 _DEFAULT_CUSTOM_TIMEOUT = 30
-_CUSTOM_ACTIONS = {"custom", "import", "import-cursor", "tools"}
+_CUSTOM_ACTIONS = {"custom", "import", "tools"}
 _MCP_RUNTIME_STATUSES = {"connecting", "connected", "failed"}
 
 McpReload = Callable[[], Awaitable[dict[str, Any]]]
@@ -1194,7 +1194,7 @@ def custom_mcp_action(
         name, cfg = _custom_server_from_query(query)
         servers = {name: cfg}
         last_action = _server_action_message(action, name)
-    elif action in {"import", "import-cursor"}:
+    elif action == "import":
         servers = _import_mcp_servers(parameter_value(query, "config"))
         last_action = {"ok": True, "message": f"Imported {len(servers)} MCP server(s)."}
     else:

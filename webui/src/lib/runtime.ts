@@ -52,7 +52,11 @@ type HostSocketBridge = Required<Pick<
 declare global {
   interface Window {
     nanobotHost?: NanobotHostApi;
-    webkit?: { messageHandlers?: { nanobotTitlebarDrag?: { postMessage(value: null): void } } };
+    chrome?: { webview?: { postMessage(message: { nanobotDocument: string }): void } };
+    webkit?: { messageHandlers?: {
+      nanobotTitlebarDrag?: { postMessage(value: null): void };
+      nanobotDocument?: { postMessage(ticket: string): Promise<boolean> };
+    } };
   }
 }
 
@@ -102,6 +106,20 @@ export function isNativeRuntime(surface?: string | null): boolean {
 export function isManagedDesktopWindow(): boolean {
   if (typeof window === "undefined" || window.top !== window) return false;
   return getHostApi() !== null || window.navigator.userAgent.split(" ").some(token => token.startsWith("nanobot-window/"));
+}
+
+/** WebKit replies to the request. WebView2 owns the result, including failure UI. */
+export function localDocumentOpener() {
+  if (typeof window === "undefined" || window.top !== window) return;
+  const handler = window.webkit?.messageHandlers?.nanobotDocument;
+  if (handler) return (ticket: string) => handler.postMessage(ticket);
+  const webview = window.chrome?.webview;
+  if (webview && navigator.userAgent.split(" ").includes("nanobot-documents/1")) {
+    return async (ticket: string) => {
+      webview.postMessage({ nanobotDocument: ticket });
+      return true;
+    };
+  }
 }
 
 export function openGatewaySocket(url: string, events: GatewayEvents, factory?: (url: string) => WebSocket): GatewaySocket {

@@ -60,6 +60,7 @@ import {
   type ProviderForm,
 } from "@/components/settings/models/providerForm";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import type {
@@ -1179,6 +1180,7 @@ export function ProvidersSettings({
       {view.kind === "list" ? (
         <div key="list" ref={listRef} onScroll={(event) => { scrollTop.current.list = event.currentTarget.scrollTop; }}
           className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
+          <Scrollbar compact />
           <div className="space-y-1">
             {configuredProviders.map((provider) => (
               <button key={provider.name} type="button" aria-label={provider.label}
@@ -1217,8 +1219,11 @@ export function ProvidersSettings({
           onSelect={(name) => { lastChoice.current = name; editProvider(name, true); }}
           onCustom={beginCustomProviderCreation} onClose={entry.kind === "manage" ? goBack : closePanel} />
       ) : (
-        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-5 pb-5">
-          {view.kind === "custom" ? customProviderForm : selectedProvider ? renderProviderForm(selectedProvider) : null}
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5">
+          <Scrollbar />
+          <div className="space-y-4">
+            {view.kind === "custom" ? customProviderForm : selectedProvider ? renderProviderForm(selectedProvider) : null}
+          </div>
         </div>
       )}
     </ProviderSetupPanel>

@@ -17,10 +17,9 @@ from websockets.http11 import Request
 import nanobot.webui.session_list_index as session_list_index
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketConfig
-from nanobot.cron.session_turns import CRON_HISTORY_META
 from nanobot.providers.base import ProviderConversationState
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
-from nanobot.session.automation_turns import AUTOMATION_HISTORY_META
+from nanobot.session.automation_turns import AUTOMATION_HISTORY_META, CRON_HISTORY_META
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.manager import SessionManager
 from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY

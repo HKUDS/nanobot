@@ -1,11 +1,11 @@
 import type { ContextCompaction, NotificationEvent, RecoveryState, RetryStatus as WireRetryStatus } from "../../../packages/client-events/notifications";
 import type { CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceScopePayload } from "../../../packages/client-core/sessions";
-import type { SubagentTaskSnapshot, SubagentTaskState } from "../../../packages/client-core/subagent-tasks";
+import type { SubagentTaskSnapshot } from "../../../packages/client-core/subagent-tasks";
 export type { RecoveryState } from "../../../packages/client-events/notifications";
 export type {
   ChatSummary, CodexFastMode, SessionHandle, SessionModelOptions, WorkspaceAccessMode, WorkspaceScopePayload,
 } from "../../../packages/client-core/sessions";
-export type { SubagentTaskSnapshot, SubagentTaskState };
+export type { SubagentTaskSnapshot };
 
 type Role = "user" | "assistant" | "tool" | "system";
 
@@ -53,6 +53,7 @@ export interface UIMediaAttachment {
   kind: UIMediaKind;
   url?: string;
   name?: string;
+  document?: string;
 }
 
 interface UIMessageSource { kind: "cron" | "local_trigger" | "trigger" | string; label?: string; }
@@ -963,10 +964,6 @@ export interface SettingsPayload extends RestartState {
     workspace_path: string;
     gateway_host: string;
     gateway_port: number;
-    heartbeat: {
-      enabled: boolean;
-      interval_s: number;
-    };
     dream: {
       schedule: string;
     };

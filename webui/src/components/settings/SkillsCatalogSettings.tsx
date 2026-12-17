@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import {
   Check,
@@ -32,10 +32,12 @@ import { MarketplaceProviderFilter, SkillsMarketplace } from "@/components/setti
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { Input } from "@/components/ui/input";
+import { LocalToastViewport, PersistentToast, ToastViewport, useToast } from "@/components/ui/toast";
 import { ToggleButton, ToggleButtonSkeleton } from "@/components/ui/toggle-button";
 import { deleteSkill, fetchSkillDetail, updateSkillEnabled } from "@/lib/api";
 import { notifySkillsChanged, requestSkillsRefresh } from "@/lib/skill-events";
 import type { MarketplaceProvider, SkillDetail, SkillSummary } from "@/lib/types";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
 import { useClient } from "@/providers/ClientProvider";
 
@@ -78,6 +80,12 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
   showSearch?: boolean;
 }) {
   const { t } = useTranslation();
+  const showToast = useToast();
+  const [fallbackActionError, setFallbackActionError] = useState("");
+  const reportActionError = useCallback((message: string) => {
+    if (showToast) showToast({ tone: "error", message });
+    else setFallbackActionError(message);
+  }, [showToast]);
   const { view, setView, search } = searchState;
   const [selectedSkill, setSelectedSkill] = useState<SkillSummary | null>(null);
   const [pending, setPending] = useState<Record<string, boolean | "remove">>({});
@@ -211,11 +219,22 @@ export function SkillsCatalogPage({ skills: confirmedSkills, loading = false, er
         </BlurMorph>
       </CatalogAnimatedBody>
 
+      {!showToast && fallbackActionError ? (
+        <ToastViewport>
+          <PersistentToast
+            tone="error"
+            message={fallbackActionError}
+            secondaryAction={{ label: t("common.dismiss"), run: () => setFallbackActionError("") }}
+          />
+        </ToastViewport>
+      ) : null}
+
       <SkillDetailSheet
         key={selectedSkill ? `${selectedSkill.source}:${selectedSkill.name}` : "closed"}
         skill={selectedSkill}
         preview={selectedSkill ? pending[selectedSkill.name] : undefined}
         patchSkill={patchSkill}
+        onReportError={reportActionError}
         open={selectedSkill !== null}
         onOpenChange={(open) => {
           if (!open) setSelectedSkill(current => current === selectedSkill ? null : current);
@@ -277,7 +296,9 @@ function SkillCatalogRow({
       <span
         title={enabled && !skill.available ? skill.unavailable_reason : undefined}
         className={cn(
-          "hidden w-[92px] shrink-0 items-center justify-end gap-1 text-[11px] font-medium sm:inline-flex",
+          enabled && !skill.available
+            ? "inline-flex shrink-0 items-center justify-end gap-1 whitespace-nowrap text-[11px] font-medium sm:w-[92px]"
+            : "hidden w-[92px] shrink-0 items-center justify-end gap-1 text-[11px] font-medium sm:inline-flex",
           !enabled
             ? "text-muted-foreground"
             : skill.available
@@ -296,12 +317,14 @@ function SkillDetailSheet({
   skill,
   preview,
   patchSkill,
+  onReportError,
   open,
   onOpenChange,
 }: {
   skill: SkillSummary | null;
   preview?: boolean | "remove";
   patchSkill: (name: string, change?: boolean | "remove") => void;
+  onReportError: (message: string) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -312,21 +335,27 @@ function SkillDetailSheet({
   const [loadFailed, setLoadFailed] = useState(false);
   const [submitting, setActionBusy] = useState(false);
   const actionBusy = submitting || preview !== undefined;
-  const [actionError, setActionError] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const confirmInput = useRef<HTMLInputElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
+  const mountedRef = useRef(true);
   const [refreshKey, setRefreshKey] = useState(0);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const descriptionId = useId();
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!open || !skill) return;
     let cancelled = false;
     setLoading(true);
     setLoadFailed(false);
-    setActionError("");
     setDeleteOpen(false);
     setDescriptionExpanded(false);
     fetchSkillDetail(getToken(), skill.name)
@@ -358,18 +387,19 @@ function SkillDetailSheet({
   const descriptionExpandable = activeSkill.description.length > 240;
 
   const toggleEnabled = async () => {
+    const targetName = activeSkill.name;
+    const nextEnabled = !enabled;
     setActionBusy(true);
-    setActionError("");
-    patchSkill(activeSkill.name, !enabled);
+    patchSkill(targetName, nextEnabled);
     try {
-      const payload = await updateSkillEnabled(client, activeSkill.name, !enabled);
+      const payload = await updateSkillEnabled(client, targetName, nextEnabled);
       notifySkillsChanged(payload);
-      const updated = payload.skills.find((item) => item.name === activeSkill.name);
-      if (updated) {
+      const updated = payload.skills.find((item) => item.name === targetName);
+      if (updated && mountedRef.current) {
         setDetail((current) => current ? { ...current, ...updated } : current);
       }
     } catch (reason) {
-      setActionError(
+      onReportError(
         reason instanceof Error
           ? reason.message
           : t("settings.skills.updateFailed", {
@@ -377,24 +407,24 @@ function SkillDetailSheet({
             }),
       );
     } finally {
-      patchSkill(activeSkill.name);
-      setActionBusy(false);
+      patchSkill(targetName);
+      if (mountedRef.current) setActionBusy(false);
     }
   };
 
   const canDelete = deleteOpen && deletable && !loading && !actionBusy && confirmation === activeSkill.name;
   const removeSkill = async () => {
     if (!canDelete) return;
+    const targetName = activeSkill.name;
     setDeleteOpen(false);
     setActionBusy(true);
-    setActionError("");
-    patchSkill(activeSkill.name, "remove");
+    patchSkill(targetName, "remove");
     try {
-      const payload = await deleteSkill(client, activeSkill.name);
+      const payload = await deleteSkill(client, targetName);
       notifySkillsChanged(payload);
-      onOpenChange(false);
+      if (mountedRef.current) onOpenChange(false);
     } catch (reason) {
-      setActionError(
+      onReportError(
         reason instanceof Error
           ? reason.message
           : t("settings.skills.deleteFailed", {
@@ -402,8 +432,8 @@ function SkillDetailSheet({
             }),
       );
     } finally {
-      patchSkill(activeSkill.name);
-      setActionBusy(false);
+      patchSkill(targetName);
+      if (mountedRef.current) setActionBusy(false);
     }
   };
 
@@ -422,12 +452,23 @@ function SkillDetailSheet({
             "sm:w-[min(34rem,calc(100vw-1rem))] sm:max-w-none",
           )}
         >
+          {loadFailed ? (
+            <LocalToastViewport surface="catalog">
+              <PersistentToast
+                tone="error"
+                message={t("settings.skills.loadFailed", { defaultValue: "Could not load skill details." })}
+                action={{ label: t("settings.skills.retry"), run: () => setRefreshKey((value) => value + 1) }}
+                secondaryAction={detail ? { label: t("common.dismiss"), run: () => setLoadFailed(false) } : undefined}
+              />
+            </LocalToastViewport>
+          ) : null}
           <div
             className={cn(
               "min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5",
               "pb-[max(1rem,env(safe-area-inset-bottom))]",
             )}
           >
+            <Scrollbar />
             <div className="flex items-start gap-3 pr-8">
               <div className="min-w-0 flex-1">
                 <SheetTitle className="truncate text-[19px] font-semibold sm:text-[20px]">
@@ -496,8 +537,8 @@ function SkillDetailSheet({
                   </SkeletonStatus>
                 </div>
               ) : loadFailed && !detail ? (
-                <div className="mt-8 rounded-floating bg-destructive/10 px-3 py-3 text-sm text-destructive">
-                  {t("settings.skills.loadFailed", { defaultValue: "Could not load skill details." })}
+                <div className="mt-8 px-4 py-6 text-center text-sm text-muted-foreground">
+                  <p>{t("settings.skills.loadFailed", { defaultValue: "Could not load skill details." })}</p>
                 </div>
               ) : (
                 <div className="mt-6 space-y-5">
@@ -523,14 +564,6 @@ function SkillDetailSheet({
                     />
                   </div>
 
-                  <AnimatedPresencePanel open={Boolean(actionError || loadFailed)}>
-                    {actionError || loadFailed ? (
-                      <p role="alert" className="text-[13px] leading-5 text-destructive">
-                        {actionError || t("settings.skills.loadFailed", { defaultValue: "Could not load skill details." })}
-                      </p>
-                    ) : null}
-                  </AnimatedPresencePanel>
-
                   <AnimatedPresencePanel
                     open={Boolean(
                       detail
@@ -543,6 +576,7 @@ function SkillDetailSheet({
                         detail={detail}
                         checking={loading}
                         onRefresh={() => setRefreshKey((value) => value + 1)}
+                        onReportError={onReportError}
                       />
                     ) : null}
                   </AnimatedPresencePanel>
@@ -629,6 +663,7 @@ function SkillDetailSheet({
 
 function RawInstructionsBlock({ markdown }: { markdown: string }) {
   const { t } = useTranslation();
+  const instructions = useRef<HTMLPreElement>(null);
   const content =
     markdown ||
     t("settings.skills.rawInstructionsEmpty", {
@@ -648,18 +683,16 @@ function RawInstructionsBlock({ markdown }: { markdown: string }) {
         </code>
       </>}
     >
-      <div className="mt-3 overflow-hidden rounded-control border border-border/35 bg-background/70">
-        <pre
+      <div className="relative mt-3 overflow-hidden rounded-control border border-border/35 bg-background/70">
+        <pre ref={instructions}
           className={cn(
             "max-h-[min(42vh,32rem)] overflow-auto overscroll-contain px-3.5 py-3 pr-4",
             "whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.7] text-foreground/62",
-            "scrollbar-thin scrollbar-track-transparent",
-            "[&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar]:w-1.5",
-            "[&::-webkit-scrollbar-thumb]:bg-muted-foreground/25",
           )}
         >
           {content}
         </pre>
+        <Scrollbar viewport={instructions} compact />
       </div>
     </Disclosure>
   );
@@ -669,15 +702,22 @@ function RequirementsSection({
   detail,
   checking = false,
   onRefresh,
+  onReportError,
 }: {
   detail: SkillDetail;
   checking?: boolean;
   onRefresh: () => void;
+  onReportError: (message: string) => void;
 }) {
   const { t } = useTranslation();
   const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const { missing_bins, missing_env } = detail.requirements;
   const hasMissing = missing_bins.length > 0 || missing_env.length > 0;
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
 
   if (!hasMissing) return null;
 
@@ -686,8 +726,14 @@ function RequirementsSection({
     try {
       await navigator.clipboard.writeText(command);
       setCopiedCommand(command);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedCommand((current) => (current === command ? null : current));
+      }, 2000);
     } catch {
       setCopiedCommand(null);
+      onReportError(t("settings.channels.commandCopyFailed", { defaultValue: "Could not copy command." }));
     }
   };
 

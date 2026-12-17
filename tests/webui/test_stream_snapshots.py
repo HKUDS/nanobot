@@ -15,6 +15,7 @@ from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
+from nanobot.security.workspace_access import default_workspace_scope
 from nanobot.session.manager import SessionManager
 from nanobot.webui import transcript
 from nanobot.webui.gateway_services import build_gateway_services
@@ -56,6 +57,103 @@ def _frames(ws):
 def _stored_records(sessions):
     with closing(sqlite3.connect(sessions.sessions_dir / "sessions.sqlite3")) as db:
         return db.execute("SELECT session_key, turn_ordinal, position, record FROM history_entries ORDER BY session_key, turn_ordinal, position").fetchall()
+
+
+@pytest.mark.asyncio
+async def test_desktop_document_resolves_the_original_not_the_download(history, tmp_path, monkeypatch):
+    monkeypatch.setenv("NANOBOT_DESKTOP_DOCUMENTS", "1")
+    gateway, channel = _gateway(history, tmp_path, monkeypatch)
+    gateway.http.config.token_issue_secret = "desktop-test"
+    source = tmp_path / "花城 广州.pptx"
+    source.write_bytes(b"slides")
+    ws = AsyncMock()
+    channel._attach(ws, "slides")
+    metadata = await history.metadata("slides", {WEBUI_TURN_METADATA_KEY: "turn-one"})
+    await gateway.transcripts.append_user_message("slides", "slides", metadata=metadata)
+    await channel.send(OutboundMessage(
+        channel="websocket", chat_id="slides", content="ready", media=[str(source)], metadata=metadata,
+    ))
+    live = next(event for event in _frames(ws) if event["event"] == "message")
+    replay = next(event for event in (await _http_thread(gateway, "slides"))["events"] if event["event"] == "message")
+    stored = next(e for e in history.read("websocket:slides") if e["event"] == "message")
+    assert "document" not in stored["media_urls"][0]
+
+    async def resolve(ticket, *, secret="desktop-test", peer="127.0.0.1", duplicate=False):
+        headers = Headers({"Host": "127.0.0.1", "X-Nanobot-Auth": secret, "X-Nanobot-Document": ticket})
+        if duplicate:
+            headers["X-Nanobot-Auth"] = secret
+        request = Request("/api/webui/local-document", headers)
+        return await gateway.http.dispatch(SimpleNamespace(remote_address=(peer, 2345)), request)
+
+    for event in (live, replay):
+        item, = event["media_urls"]
+        assert str(source) not in json.dumps(item, ensure_ascii=False)
+        ticket = item["document"]
+        response = await resolve(ticket)
+        assert response.status_code == 200
+        assert json.loads(response.body) == {"path": str(source.resolve())}
+        assert "no-store" in response.headers["Cache-Control"]
+    assert (await resolve(ticket, secret="wrong")).status_code == 401
+    assert (await resolve(ticket, secret="错误")).status_code == 401
+    assert (await resolve(ticket, duplicate=True)).status_code == 401
+    assert (await resolve(ticket, peer="192.0.2.1")).status_code == 403
+    assert (await resolve("invalid")).status_code == 404
+    with monkeypatch.context() as patch:
+        other = default_workspace_scope(tmp_path / "other", False)
+        patch.setattr(gateway.workspaces, "existing_scope_for_session_key", lambda _: other)
+        assert (await resolve(ticket)).status_code == 404
+    async def replay_item(owner, limit):
+        page = await _http_thread(owner, "slides", f"?limit={limit}")
+        return next(e for e in page["events"] if e["event"] == "message")["media_urls"][0]
+
+    restarted, _ = _gateway(history, tmp_path, monkeypatch)
+    fresh = await replay_item(restarted, 9)
+    assert fresh["document"] != ticket
+    assert restarted.media.resolve_document(
+        fresh["document"], restarted.workspaces.existing_scope_for_session_key,
+    ) == source.resolve()
+    source.write_bytes(b"edited in place")
+    assert (await resolve(ticket)).status_code == 404
+    source.rename(tmp_path / "original.pptx")
+    source.write_bytes(b"not the original")
+    assert (await resolve(ticket)).status_code == 404
+    for owner, limit in ((gateway, 10), (restarted, 11)):
+        saved = await replay_item(owner, limit)
+        assert "document" not in saved
+        sig, payload = saved["url"].split("/")[-2:]
+        assert bytes(owner.media.serve_signed_media(sig, payload).body) == b"slides"
+    source.unlink()
+    assert (await resolve(ticket)).status_code == 404
+    saved = await replay_item(gateway, 12)
+    assert "document" not in saved
+    sig, payload = saved["url"].split("/")[-2:]
+    assert bytes(gateway.media.serve_signed_media(sig, payload).body) == b"slides"
+    snapshot, = (tmp_path / "media" / "websocket").glob("*.pptx")
+    snapshot.unlink()
+    source.write_bytes(b"different file")
+    assert await replay_item(gateway, 13) == {"kind": "file", "name": source.name, "url": ""}
+
+
+@pytest.mark.asyncio
+async def test_desktop_document_outside_project_is_download_only(history, tmp_path, monkeypatch):
+    monkeypatch.setenv("NANOBOT_DESKTOP_DOCUMENTS", "1")
+    project = tmp_path / "project"
+    project.mkdir()
+    gateway, channel = _gateway(history, project, monkeypatch)
+    source = tmp_path / "outside.pdf"
+    source.write_bytes(b"report")
+    ws = AsyncMock()
+    channel._attach(ws, "report")
+    metadata = await history.metadata("report", {WEBUI_TURN_METADATA_KEY: "report"})
+    await gateway.transcripts.append_user_message("report", "report", metadata=metadata)
+    await channel.send(OutboundMessage(
+        channel="websocket", chat_id="report", content="done", media=[str(source)], metadata=metadata,
+    ))
+    for events in (_frames(ws), (await _http_thread(gateway, "report"))["events"]):
+        item, = next(e for e in events if e["event"] == "message")["media_urls"]
+        assert "document" not in item
+        sig, payload = item["url"].split("/")[-2:]
+        assert bytes(gateway.media.serve_signed_media(sig, payload).body) == b"report"
 
 
 @pytest.mark.asyncio

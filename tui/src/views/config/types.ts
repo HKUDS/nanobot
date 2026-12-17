@@ -31,7 +31,6 @@ export interface ConfigEditorTheme {
   text: ColorInput
   muted: ColorInput
   faint: ColorInput
-  border: ColorInput
   accent: ColorInput
   success: ColorInput
   warning: ColorInput

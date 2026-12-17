@@ -18,6 +18,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import partial
+from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypeVar, cast
 from uuid import uuid4
@@ -46,7 +47,7 @@ from nanobot.runtime_context import (
     detach_runtime_context,
     reattach_runtime_context,
 )
-from nanobot.session.history_visibility import is_hidden_history_message
+from nanobot.session.history_visibility import HIDDEN_HISTORY_META, is_hidden_history_message
 from nanobot.session.summary import (
     SUMMARY_CONTINUATION_TEXT,
     RecoveredToolBatch,
@@ -59,6 +60,7 @@ from nanobot.utils.helpers import (
     maybe_persist_tool_result,
     message_content_blocks,
 )
+from nanobot.utils.prompt_templates import render_template
 from nanobot.utils.runtime import ensure_nonempty_tool_result
 from nanobot.utils.token_encoding import PromptPrefix
 
@@ -405,12 +407,21 @@ class ContextGovernor:
 
         return message_content_blocks(left) + message_content_blocks(right)
 
+    @staticmethod
+    def _is_scheduled_result(row: dict[str, Any]) -> bool:
+        marker = row.get(HIDDEN_HISTORY_META)
+        return (
+            row.get("role") == "user" and isinstance(marker, dict)
+            and cast(dict[str, Any], marker).get("kind") == "cron_result"
+            and allows_conversation_message_merge(row)
+        )
+
     @classmethod
     def merge_adjacent_users(
         cls,
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Merge adjacent visible user messages only in the model-facing copy."""
+        """Merge compatible consecutive inputs only in the model-facing copy."""
         prepared: list[dict[str, Any]] = []
         for source in messages:
             injection = deepcopy(source)
@@ -455,7 +466,22 @@ class ContextGovernor:
                 prepared[-1] = merged
                 continue
             prepared.append(injection)
-        return prepared
+
+        # Keep every raw result separate for history. The inbox already verified
+        # the destination; give the model a single numbered request for the batch.
+        projected: list[dict[str, Any]] = []
+        for scheduled, rows in groupby(prepared, cls._is_scheduled_result):
+            if not scheduled:
+                projected.extend(rows)
+                continue
+            batch = list(rows)
+            first = batch[0]
+            if len(batch) > 1:
+                first["content"] = render_template(
+                    "agent/cron_result_batch.md", results=[row["content"] for row in batch], strip=True,
+                )
+            projected.append(first)
+        return projected
 
     def prepare_messages_for_model(
         self,

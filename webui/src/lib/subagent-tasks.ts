@@ -2,9 +2,7 @@ import type { ChatSummary, UIMessage } from "./types";
 export {
   isActiveSubagentTask,
   isSubagentTask,
-  mergeSubagentTasks,
   type ObservedSubagentTask,
-  type SubagentTaskSnapshot,
 } from "../../../packages/client-core/subagent-tasks";
 
 export function resolveParentSession(

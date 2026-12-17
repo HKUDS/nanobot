@@ -6,6 +6,7 @@ import { copyTextToClipboard } from "@/lib/clipboard";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { ConnectionStatus } from "@/lib/types";
 import { UpdateFlowProvider, useUpdateFlow } from "@/providers/UpdateFlowProvider";
+import { VersionCheckProvider, useVersionCheck } from "@/providers/VersionCheckProvider";
 import { ClientProvider } from "@/providers/ClientProvider";
 import { AboutSettings } from "@/components/settings/overview/OverviewSettings";
 import { settingsPayload } from "@/tests/settings-test-utils";
@@ -727,5 +728,38 @@ describe("Real update consent and recovery", () => {
     expect(api.createUpdateReview).not.toHaveBeenCalled();
     expect(api.prepareUpdate).not.toHaveBeenCalled();
     expect(api.executeUpdate).not.toHaveBeenCalled();
+  });
+
+  it("offers Dismiss update notice inside the update modal and persists dismissal to VersionCheckProvider", async () => {
+    vi.mocked(api.checkVersion).mockResolvedValue({
+      installation_method: "uv",
+      updateAvailable: { currentVersion: "0.3.5", latestVersion: "0.3.6" },
+    });
+    function Harness() {
+      const flow = useUpdateFlow();
+      const version = useVersionCheck();
+      return (
+        <>
+          <button onClick={() => void version.check()}>Check</button>
+          <button onClick={flow.open}>Open update</button>
+          <span data-testid="dismissed">{version.dismissedVersion ?? ""}</span>
+        </>
+      );
+    }
+    render(
+      <VersionCheckProvider token="gateway-a">
+        <UpdateFlowProvider client={client} token="gateway-a" enabled>
+          <Harness />
+        </UpdateFlowProvider>
+      </VersionCheckProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await waitFor(() => expect(api.checkVersion).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "Open update" }));
+    const dismissButton = await screen.findByRole("button", { name: "Dismiss update notice" });
+    expect(dismissButton).toBeVisible();
+    fireEvent.click(dismissButton);
+    expect(screen.getByTestId("dismissed")).toHaveTextContent("0.3.6");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 });

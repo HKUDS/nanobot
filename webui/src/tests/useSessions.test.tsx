@@ -40,6 +40,7 @@ function fakeClient(reload?: ReloadCache) {
     requestMutation: vi.fn(),
     onStatus: () => () => {},
     runStore: new ClientRunLedger(),
+    stops: { getSnapshot: () => false, subscribe: () => () => {} },
     onRunCompletion: () => () => {},
     onError: () => () => {},
     onChat: () => () => {},

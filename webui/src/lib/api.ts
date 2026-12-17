@@ -693,6 +693,24 @@ export async function fetchPromptIndex(token: string, key: string, signal: Abort
     revision: typeof body.revision === "string" ? body.revision : undefined };
 }
 
+export async function fetchSubagentThreadTraceDetail(
+  token: string,
+  sessionKey: string,
+  taskId: string,
+  ref: string,
+  base: string = "",
+): Promise<WebuiThreadTraceDetailPayload> {
+  const query = new URLSearchParams({ ref });
+  const url = `${base}/api/sessions/${encodeURIComponent(sessionKey)}/subagents/${encodeURIComponent(taskId)}/webui-thread/trace-detail?${query}`;
+  const res = await fetchWithTimeout(url, {
+    headers: { Authorization: `Bearer ${token}` },
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
+  return parseWebuiThreadTraceDetailPayload(await res.json());
+}
+
 export async function fetchWebuiThreadTraceDetail(
   token: string,
   key: string,

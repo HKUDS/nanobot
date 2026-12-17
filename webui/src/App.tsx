@@ -36,6 +36,7 @@ import {
   overviewShellRoute,
   readShellRoute,
   rememberRestartRoute,
+  shellRouteKey,
   shellViewForSettingsSection,
   writeShellRoute,
   type ShellRoute,
@@ -79,7 +80,7 @@ import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { cn } from "@/lib/utils";
-import { hasAnyOverlayMounted } from "@/lib/dom-overlays";
+import { hasAnyOverlayMounted, hasOpenDialogSurface } from "@/lib/dom-overlays";
 import { channelPlatformLabel } from "@/channel-plugins/registry";
 import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
 import { deriveTitle, displayTitle } from "@/lib/format";
@@ -148,8 +149,9 @@ const RenameDialog = lazy(async () => {
   return { default: module.RenameDialog };
 });
 
-function AuthForm({ onSecret }: {
+function AuthForm({ onSecret, sessionExpired = false }: {
   onSecret: (secret: string, onAuthRejected: () => void) => void;
+  sessionExpired?: boolean;
 }) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -257,6 +259,11 @@ function AuthForm({ onSecret }: {
             <h1 id="webui-auth-title" className="text-balance text-2xl font-semibold tracking-tight text-foreground">
               {t("app.auth.title")}
             </h1>
+            {sessionExpired ? (
+              <p role="status" className="mt-2 text-balance text-sm leading-5 text-muted-foreground">
+                {t("app.auth.sessionExpired")}
+              </p>
+            ) : null}
           </div>
           <form onSubmit={handleSubmit} className="mt-8">
             <label htmlFor="webui-access-password" className="sr-only">{passwordLabel}</label>
@@ -387,25 +394,36 @@ export default function App() {
   useBrowserNotificationLifecycle();
   useReadingTypography();
   const { t } = useTranslation();
-  const { state, bootstrapWithSecret, changeModelName, logout, restartEngine } = useLocalGateway(prefetchChat);
+  const { state, bootstrapWithSecret, retryBootstrap, openAuth, changeModelName, logout, restartEngine } = useLocalGateway(prefetchChat);
 
   if (state.status === "loading") {
     return <StartupShell />;
   }
   if (state.status === "auth") {
-    return <AuthForm onSecret={bootstrapWithSecret} />;
+    return <AuthForm onSecret={bootstrapWithSecret} sessionExpired={state.reason === "expired"} />;
   }
   if (state.status === "error") {
     return (
-      <div className="flex h-full w-full items-center justify-center px-4 text-center">
-        <div className="flex max-w-md flex-col items-center gap-3">
+      <main className="flex h-full w-full items-center justify-center px-4 text-center">
+        <div role="alert" className="flex max-w-md flex-col items-center gap-3">
           <p className="text-lg font-semibold">{t("app.error.title")}</p>
           <p className="text-sm text-muted-foreground">{state.message}</p>
           <p className="text-xs text-muted-foreground">
             {t("app.error.gatewayHint")}
           </p>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+            <Button type="button" onClick={retryBootstrap}>
+              {t("common.retry")}
+            </Button>
+            <Button type="button" variant="outline" onClick={() => window.location.reload()}>
+              {t("app.loading.reloadPage")}
+            </Button>
+            <Button type="button" variant="ghost" onClick={openAuth}>
+              {t("app.error.signIn")}
+            </Button>
+          </div>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -475,6 +493,7 @@ function Shell({
   useReconnectRuns(client, getToken);
   const initialRouteRef = useRef<ShellRoute | null>(null);
   if (!initialRouteRef.current) initialRouteRef.current = readShellRoute();
+  const lastAppliedRouteKeyRef = useRef(shellRouteKey(initialRouteRef.current));
   const [includeArchived, setIncludeArchived] = useState(
     () => initialRouteRef.current!.view === "overview",
   );
@@ -496,11 +515,66 @@ function Shell({
   const {
     state: sidebarState,
     loading: sidebarStateLoading,
+    loadError: sidebarStateLoadError,
+    retryLoad: retrySidebarStateLoad,
+    saveError: sidebarStateSaveError,
+    retrySave: retrySidebarStateSave,
     update: updateSidebarState,
     updateConfirmed: saveSidebarState,
     rename: saveSessionTitle,
   } =
     useSidebarState(sessions, catalogLoaded);
+  useEffect(() => {
+    if (!localActive || !sessionsError || loading) return;
+    const controller = showToast({
+      message: t("app.error.sessionsLoadFailed"),
+      detail: sessionsError,
+      tone: "error",
+      persistent: true,
+      dedupeKey: "sessions-load-failed",
+      action: {
+        label: t("common.retry"),
+        run: () => {
+          void refresh();
+        },
+      },
+    });
+    return () => controller.dismiss();
+  }, [loading, localActive, refresh, sessionsError, showToast, t]);
+  useEffect(() => {
+    if (!localActive || !sidebarStateLoadError) return;
+    const controller = showToast({
+      message: t("app.error.sidebarStateLoadFailed"),
+      detail: sidebarStateLoadError,
+      tone: "error",
+      persistent: true,
+      dedupeKey: "sidebar-state-load-failed",
+      action: {
+        label: t("common.retry"),
+        run: () => {
+          retrySidebarStateLoad();
+        },
+      },
+    });
+    return () => controller.dismiss();
+  }, [localActive, retrySidebarStateLoad, showToast, sidebarStateLoadError, t]);
+  useEffect(() => {
+    if (!localActive || !sidebarStateSaveError) return;
+    const controller = showToast({
+      message: t("app.error.sidebarStateSaveFailed"),
+      detail: sidebarStateSaveError,
+      tone: "error",
+      persistent: true,
+      dedupeKey: "sidebar-state-save-failed",
+      action: {
+        label: t("common.retry"),
+        run: () => {
+          retrySidebarStateSave();
+        },
+      },
+    });
+    return () => controller.dismiss();
+  }, [localActive, retrySidebarStateSave, showToast, sidebarStateSaveError, t]);
   const [activeKey, setActiveKey] = useState<string | null>(
     initialRouteRef.current.activeKey,
   );
@@ -519,7 +593,10 @@ function Shell({
     }
   }, []);
   const [temporarySessions, setTemporarySessions] = useState<Record<string, ChatSummary>>({});
+  const pendingTemporaryDiscardsRef = useRef(new Map<string, { session: ChatSummary; wasDisconnected: boolean }>());
   const [disconnectedTemporaryKeys, setDisconnectedTemporaryKeys] = useState<Set<string>>(() => new Set());
+  const disconnectedTemporaryKeysRef = useRef(disconnectedTemporaryKeys);
+  disconnectedTemporaryKeysRef.current = disconnectedTemporaryKeys;
   const disconnectedTemporaryToastRef = useRef<ToastController | null>(null);
   const [temporaryChatEnabled, setTemporaryChatEnabled] = useState(false);
   const [settingsInitialSection, setSettingsInitialSection] =
@@ -560,11 +637,18 @@ function Shell({
   const [pendingTabRename, setPendingTabRename] = useState<{
     key: string;
     label: string;
+    returnFocus: HTMLElement | null;
   } | null>(null);
+  const lastTabRenameRef = useRef<{ key: string; label: string; returnFocus: HTMLElement | null } | null>(null);
+  if (pendingTabRename) lastTabRenameRef.current = pendingTabRename;
   const [pendingProjectRename, setPendingProjectRename] = useState<{
     key: string;
     label: string;
+    returnFocus: HTMLElement | null;
   } | null>(null);
+  const lastProjectRenameRef = useRef<{ key: string; label: string; returnFocus: HTMLElement | null } | null>(null);
+  if (pendingProjectRename) lastProjectRenameRef.current = pendingProjectRename;
+  const restartAttemptRef = useRef(0);
   const restartSawDisconnectRef = useRef(false);
   const restartStartedAtRef = useRef(0);
   const [isRestarting, setIsRestarting] = useState(false);
@@ -648,7 +732,10 @@ function Shell({
     (key) => retainedTemporaryChatIdsRef.current.has(key),
   ));
   useEffect(() => {
-    const retained = new Set(temporaryChatIds);
+    const retained = new Set([
+      ...temporaryChatIds,
+      ...[...pendingTemporaryDiscardsRef.current.values()].map((entry) => entry.session.chatId),
+    ]);
     for (const chatId of retainedTemporaryChatIdsRef.current) {
       if (!retained.has(chatId)) {
         threadMessageCache.delete(chatId);
@@ -681,10 +768,12 @@ function Shell({
     setView(route.view);
     setSettingsInitialSection(route.settingsSection);
     setSettingsFocus(route.settingsFocus);
-    writeShellRoute({
+    const normalizedRoute: ShellRoute = {
       ...route,
       temporary: route.temporary || Boolean(route.activeKey && temporarySessionsRef.current[route.activeKey]),
-    }, options?.replace);
+    };
+    lastAppliedRouteKeyRef.current = shellRouteKey(normalizedRoute);
+    writeShellRoute(normalizedRoute, options?.replace);
   }, [recordRouteView]);
   const changesVisibleSession = useCallback((current: ShellRoute, next: ShellRoute) => {
     if (current.view !== "chat" || next.view !== "chat" || current.activeKey === next.activeKey) return false;
@@ -722,15 +811,18 @@ function Shell({
 
   useEffect(() => {
     const applyRoute = () => {
-      setSearchDestination(null);
-      creationNavigation.current++;
       const route = readShellRoute();
-      setPendingLanding(Boolean(route.landing));
-      if (route.view === "remote") setSessionSearchOpen(false);
+      const targetKey = shellRouteKey(route);
+      if (targetKey === lastAppliedRouteKeyRef.current) return;
       const current = currentShellRouteRef.current;
       if (changesSettingsSurface(current, route) && settingsExitGuardRef.current) {
-        writeShellRoute(current, true);
+        writeShellRoute(current, false);
         settingsExitGuardRef.current(() => {
+          lastAppliedRouteKeyRef.current = targetKey;
+          setSearchDestination(null);
+          creationNavigation.current++;
+          setPendingLanding(Boolean(route.landing));
+          if (route.view === "remote") setSessionSearchOpen(false);
           recordRouteView(route);
           setActiveKey(route.activeKey);
           setView(route.view);
@@ -742,6 +834,11 @@ function Shell({
         }, { promptRestart: current.view !== route.view });
         return;
       }
+      lastAppliedRouteKeyRef.current = targetKey;
+      setSearchDestination(null);
+      creationNavigation.current++;
+      setPendingLanding(Boolean(route.landing));
+      if (route.view === "remote") setSessionSearchOpen(false);
       const transitionKind = shellTransitionFor(current, route);
       transitionSession(() => {
         recordRouteView(route);
@@ -774,7 +871,8 @@ function Shell({
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      const hasActiveTemporary = Object.keys(temporarySessionsRef.current).length > 0;
+      const hasActiveTemporary = Object.keys(temporarySessionsRef.current).length > 0
+        || pendingTemporaryDiscardsRef.current.size > 0;
       const tempDraft = draftStore.get("new:temporary");
       const hasTemporaryDraft = Boolean(
         tempDraft
@@ -792,6 +890,10 @@ function Shell({
     for (const session of Object.values(temporarySessionsRef.current)) {
       client.discardTemporaryChat(session.chatId);
     }
+    for (const { session } of pendingTemporaryDiscardsRef.current.values()) {
+      client.discardTemporaryChat(session.chatId);
+    }
+    pendingTemporaryDiscardsRef.current.clear();
   }, [client]);
 
   useEffect(() => {
@@ -1054,10 +1156,10 @@ function Shell({
     if (!pendingLanding || loading) return;
     if (sessions.length || temporarySessionList.length) {
       navigate(overviewShellRoute(null), { replace: true, animate: false });
-    } else {
+    } else if (sessionsError === null) {
       setPendingLanding(false);
     }
-  }, [loading, navigate, pendingLanding, sessions.length, temporarySessionList.length]);
+  }, [loading, navigate, pendingLanding, sessions.length, sessionsError, temporarySessionList.length]);
 
   const applyWorkspaceScope = useCallback(
     (scope: WorkspaceScopePayload) => {
@@ -1308,6 +1410,24 @@ function Shell({
   const onCloseTemporaryChat = useCallback((key: string) => {
     const session = temporarySessionsRef.current[key];
     if (!session) return;
+    const hasMessages = threadMessageCache.readLoadedMessages(key).some((group) => group.length > 0)
+      || threadMessageCache.readLoadedMessages(session.chatId).some((group) => group.length > 0)
+      || session.preview.trim().length > 0
+      || runningChatIds.has(session.chatId);
+    const draft = draftStore.get(key);
+    const hasDraft = Boolean(
+      draft && (draft.text.trim().length > 0 || draft.attachments.length > 0 || draft.quotedContext),
+    );
+    const needsUndo = hasMessages || hasDraft;
+    const wasDisconnected = disconnectedTemporaryKeysRef.current.has(key);
+    const wasActive = activeKey === key;
+    const previousRoute = wasActive ? readShellRoute() : null;
+
+    if (needsUndo) {
+      pendingTemporaryDiscardsRef.current.set(key, { session, wasDisconnected });
+      retainedTemporaryChatIdsRef.current.add(session.chatId);
+    }
+
     const remaining = temporarySessionList.filter((item) => item.key !== key);
     const nextSessions = Object.fromEntries(remaining.map((item) => [item.key, item]));
     temporarySessionsRef.current = nextSessions;
@@ -1322,8 +1442,12 @@ function Shell({
       }
       return next;
     });
-    client.discardTemporaryChat(session.chatId);
-    if (activeKey === key) {
+
+    if (!needsUndo) {
+      client.discardTemporaryChat(session.chatId);
+    }
+    let fallbackHash: string | null = null;
+    if (wasActive) {
       setWorkspaceError(null);
       // Closing invalidates the source session immediately. Commit its replacement
       // in the same batch rather than leaving cleanup an invalid active route
@@ -1334,8 +1458,46 @@ function Shell({
         settingsSection: "overview",
         ...(remaining[0] ? { temporary: true } : {}),
       }, { replace: true, animate: false });
+      fallbackHash = window.location.hash;
     }
-  }, [activeKey, client, navigate, temporarySessionList]);
+
+    if (needsUndo) {
+      const title = deriveTemporaryChatTitle(session.preview, t("temporaryChat.title"));
+      showToast({
+        message: t("temporaryChat.closingToast"),
+        detail: title,
+        tone: "pending",
+        action: {
+          label: t("toast.undo"),
+          run: () => {
+            const entry = pendingTemporaryDiscardsRef.current.get(key);
+            if (!entry) return;
+            pendingTemporaryDiscardsRef.current.delete(key);
+            const restored = { ...temporarySessionsRef.current, [key]: entry.session };
+            temporarySessionsRef.current = restored;
+            setTemporarySessions(restored);
+            if (entry.wasDisconnected) {
+              setDisconnectedTemporaryKeys((current) => new Set([...current, key]));
+            }
+            if (previousRoute && fallbackHash !== null && window.location.hash === fallbackHash) {
+              navigate(previousRoute, { replace: true, animate: false });
+            }
+          },
+        },
+        onExpire: () => {
+          const entry = pendingTemporaryDiscardsRef.current.get(key);
+          if (!entry) return;
+          pendingTemporaryDiscardsRef.current.delete(key);
+          retainedTemporaryChatIdsRef.current.delete(entry.session.chatId);
+          client.discardTemporaryChat(entry.session.chatId);
+          threadMessageCache.delete(entry.session.chatId);
+          threadMessageCache.delete(entry.session.key);
+          filePreviewStore.delete(entry.session.key);
+          draftStore.delete(entry.session.key);
+        },
+      });
+    }
+  }, [activeKey, client, draftStore, filePreviewStore, navigate, runningChatIds, showToast, t, temporarySessionList, threadMessageCache]);
 
   const onTogglePin = useCallback((key: string) => {
     updateSidebarState(current => ({ ...current, pinned_keys: current.pinned_keys.includes(key)
@@ -1364,9 +1526,22 @@ function Shell({
     }
   }, [nativeSessionKeys, saveSessionTitle, showToast, t]);
 
-  const onRequestRenameTab = useCallback((key: string, label: string) => {
-    setPendingTabRename({ key, label });
+  const captureDialogReturnFocus = useCallback((): HTMLElement | null => {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const menu = active?.closest<HTMLElement>('[role="menu"]');
+    if (menu?.id) {
+      for (const candidate of document.querySelectorAll<HTMLElement>("[aria-controls]")) {
+        if (candidate.getAttribute("aria-controls") === menu.id) return candidate;
+      }
+    }
+    const openTrigger = document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]');
+    if (openTrigger) return openTrigger;
+    return active && active !== document.body ? active : null;
   }, []);
+
+  const onRequestRenameTab = useCallback((key: string, label: string) => {
+    setPendingTabRename({ key, label, returnFocus: captureDialogReturnFocus() });
+  }, [captureDialogReturnFocus]);
 
   const onConfirmTabRename = useCallback((title: string) => {
     if (!pendingTabRename) return;
@@ -1377,8 +1552,8 @@ function Shell({
   }, [pendingTabRename, updateWorkbenchState]);
 
   const onRequestRenameProject = useCallback((key: string, label: string) => {
-    setPendingProjectRename({ key, label });
-  }, []);
+    setPendingProjectRename({ key, label, returnFocus: captureDialogReturnFocus() });
+  }, [captureDialogReturnFocus]);
 
   const onConfirmProjectRename = useCallback(
     (title: string) => {
@@ -1415,7 +1590,7 @@ function Shell({
   useEffect(() => () => { archiveFallback.current = null; }, []);
 
   function onArchiveMany(keys: string[], archive: boolean) {
-    if (sidebarStateLoading) return;
+    if (sidebarStateLoading && !sidebarStateLoadError) return;
     const candidates = new Set(keys);
     const batch = startArchive(topicSessions.filter(row => candidates.has(row.key)), archive,
       (affected, value) => client.archiveSessions(affected, value), () => {
@@ -1444,13 +1619,13 @@ function Shell({
 
   const onOpenOverview = useCallback((scope?: OverviewScope) => {
     setSessionSearchOpen(false);
-    if ((scope === undefined || scope === "all") && !sidebarStateLoading && topicSessions.length === 0 && temporarySessionList.length === 0) {
+    if ((scope === undefined || scope === "all") && !sidebarStateLoading && sessionsError === null && topicSessions.length === 0 && temporarySessionList.length === 0) {
       navigate({ view: "chat", activeKey: null, settingsSection: "overview" });
       return;
     }
     if (scope !== undefined) setOverviewScope(scope);
     navigate(overviewShellRoute(activeKey));
-  }, [activeKey, navigate, sidebarStateLoading, temporarySessionList.length, topicSessions.length]);
+  }, [activeKey, navigate, sessionsError, sidebarStateLoading, temporarySessionList.length, topicSessions.length]);
 
   const onOpenSessionSearch = useCallback(() => {
     setSessionSearchOpen(true);
@@ -1625,7 +1800,7 @@ function Shell({
   useEffect(() => {
     const actions = {
       newChat: onNewChat,
-      search: onOpenSessionSearch,
+      search: () => setSessionSearchOpen((open) => !open),
       overview: () => {
         if (view === "overview" && activeKey) onBackToChat();
         else onOpenOverview();
@@ -1638,12 +1813,20 @@ function Shell({
       if (!localActive) return;
       const action = matchSidebarShortcut(event);
       if (!action) return;
+      if (managingConnections || view === "remote") return;
+      if (hasOpenDialogSurface()) {
+        if (action === "search" && sessionSearchOpen) {
+          event.preventDefault();
+          setSessionSearchOpen(false);
+        }
+        return;
+      }
       event.preventDefault();
       actions[action]();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeKey, localActive, onBackToChat, onNewChat, onOpenApps, onOpenAutomations, onOpenOverview, onOpenSessionSearch, onOpenSettings, view]);
+  }, [activeKey, localActive, managingConnections, onBackToChat, onNewChat, onOpenApps, onOpenAutomations, onOpenOverview, onOpenSettings, sessionSearchOpen, view]);
 
   // Allow Escape to return to chat from secondary surfaces (Settings, Apps, Automations).
   useEffect(() => {
@@ -1681,9 +1864,41 @@ function Shell({
     [activeKey, commitNavigation, navigate],
   );
 
+  const clearRestartStorage = useCallback(() => {
+    try {
+      window.localStorage.removeItem(RESTART_STARTED_KEY);
+      window.localStorage.removeItem(RESTART_ROUTE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const onRestartRef = useRef<() => void>(() => {});
   const onRestart = useCallback(() => {
+    const failRestart = (detail?: string) => {
+      restartAttemptRef.current += 1;
+      restartSawDisconnectRef.current = false;
+      restartStartedAtRef.current = 0;
+      setIsRestarting(false);
+      clearRestartStorage();
+      showToast({
+        message: t("app.restart.failed"),
+        detail: detail || undefined,
+        tone: "error",
+        dedupeKey: "restart-failed",
+        action: { label: t("common.retry"), run: () => onRestartRef.current() },
+      });
+    };
+    if (client.status === "reconnecting" || client.status === "closed" || client.status === "error") {
+      failRestart(t("connection.closed"));
+      return;
+    }
     const chatId = activeSession?.kind === "channel" ? client.defaultChatId : activeSession?.chatId ?? client.defaultChatId;
-    if (!chatId) return;
+    if (!chatId) {
+      failRestart();
+      return;
+    }
+    const attempt = ++restartAttemptRef.current;
     restartSawDisconnectRef.current = false;
     restartStartedAtRef.current = Date.now();
     setIsRestarting(true);
@@ -1693,8 +1908,12 @@ function Shell({
     } catch {
       // ignore storage errors
     }
-    void client.sendSystemCommand(chatId, "/restart").catch(() => {});
-  }, [activeSession, client]);
+    void client.sendSystemCommand(chatId, "/restart").catch((error: unknown) => {
+      if (restartAttemptRef.current !== attempt || restartSawDisconnectRef.current) return;
+      failRestart(error instanceof Error ? error.message : String(error));
+    });
+  }, [activeSession, clearRestartStorage, client, showToast, t]);
+  onRestartRef.current = onRestart;
 
   useEffect(() => {
     return client.onRuntimeModelUpdate((modelName) => {
@@ -1790,13 +2009,9 @@ function Shell({
       }
       const elapsedMs = Date.now() - startedAt;
       if (!restartSawDisconnectRef.current && elapsedMs < 1500) return;
-      try {
-        window.localStorage.removeItem(RESTART_STARTED_KEY);
-        window.localStorage.removeItem(RESTART_ROUTE_KEY);
-      } catch {
-        // ignore storage errors
-      }
+      clearRestartStorage();
       const refreshGeneration = ++settingsRefreshGenerationRef.current;
+      restartAttemptRef.current += 1;
       restartStartedAtRef.current = 0;
       setIsRestarting(false);
       showToast({ message: t("app.restart.completed", { seconds: (elapsedMs / 1000).toFixed(1) }), tone: "success", dedupeKey: "restart-completed" });
@@ -1807,7 +2022,7 @@ function Shell({
       unsubscribe();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [client, getToken, showToast, t]);
+  }, [clearRestartStorage, client, getToken, showToast, t]);
 
   const onTurnEnd = useDeferredTitleRefresh(
     temporaryChatActive ? null : activePaneSession,
@@ -1837,17 +2052,25 @@ function Shell({
       });
     }
 
-    function stage(items: SessionDeleteItem[], confirmedAutomationIds?: string[]): ToastNotice {
+    function stage(items: SessionDeleteItem[], confirmedByKey?: ReadonlyMap<string, string[]>): ToastNotice {
       const keys = new Set(items.map(item => item.key));
       setDeletingKeys(current => new Set([...current, ...keys]));
       const { topicSessions: listed, activeKey: active, activeTabState: tab, view } = deleteContext.current;
+      let rollbackNavigation: (() => void) | undefined;
       if (view === "chat" && active && keys.has(active)) {
+        const previousRoute = readShellRoute();
         const index = listed.findIndex(session => session.key === active);
         const available = new Set(listed.filter(session => !keys.has(session.key)).map(session => session.key));
         const fallback = tab?.paneKeys.find(key => available.has(key))
           ?? listed.slice(index + 1).find(session => available.has(session.key))?.key
           ?? listed.slice(0, index).reverse().find(session => available.has(session.key))?.key ?? null;
         navigate({ view: "chat", activeKey: fallback, settingsSection: "overview" }, { replace: true });
+        const fallbackHash = window.location.hash;
+        rollbackNavigation = () => {
+          if (window.location.hash === fallbackHash) {
+            navigate(previousRoute, { replace: true, animate: false });
+          }
+        };
       }
       return {
         message: t(items.length === 1 ? "toast.pendingDeleteSingle" : "toast.pendingDelete", { count: items.length }),
@@ -1856,45 +2079,131 @@ function Shell({
         action: { label: t("toast.undo"), run: () => {
           for (const item of items) pending.delete(item.key);
           reveal(items);
+          rollbackNavigation?.();
         } },
-        onExpire: () => { for (const item of items) void commit(item, confirmedAutomationIds); },
+        onExpire: () => { commitBatch(items, confirmedByKey); },
       };
     }
 
-    async function commit(item: SessionDeleteItem, confirmedAutomationIds?: string[]) {
-      try {
-        const result = confirmedAutomationIds
-          ? await deleteChat(item.key, { confirmedAutomationIds }) : await deleteChat(item.key);
-        if (result.deleted) {
-          filePreviewStore.delete(item.key);
-          draftStore.delete(item.key);
-        } else if (result.blocked_by_automations && result.automations?.length) {
-          reveal([item]);
-          showToast(confirm(item, result.automations));
-          return;
-        } else {
-          showToast({ message: t("toast.deleteFailedSingle"), tone: "error" });
-        }
-      } catch {
-        showToast({ message: t("toast.deleteFailedSingle"), tone: "error" });
+    function commitBatch(items: SessionDeleteItem[], confirmedByKey?: ReadonlyMap<string, string[]>) {
+      const batchId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const blockedDedupeKey = `delete-blocked-${batchId}`;
+      const failedDedupeKey = `delete-failed-${batchId}`;
+      const blockedGroups: Array<{ item: SessionDeleteItem; jobs: SessionAutomationJob[] }> = [];
+      const failedItems: SessionDeleteItem[] = [];
+
+      function buildBlockedNotice(): ToastNotice {
+        const snapshot = [...blockedGroups];
+        const totalJobs = snapshot.reduce((sum, group) => sum + group.jobs.length, 0);
+        const cancelAll = () => {
+          for (const group of blockedGroups) pending.delete(group.item.key);
+          blockedGroups.length = 0;
+        };
+        return {
+          message: snapshot.length === 1
+            ? t("toast.confirmDeleteAutomationsSingle")
+            : t("toast.confirmDeleteAutomationsMany", { count: snapshot.length }),
+          tone: "pending",
+          persistent: true,
+          dedupeKey: blockedDedupeKey,
+          details: {
+            label: totalJobs === 1 ? t("toast.automationCountSingle") : t("toast.automationCount", { count: totalJobs }),
+            render: controller => (
+              <AutomationDeleteToastDetails
+                groups={snapshot}
+                onExcludeSession={(key) => {
+                  pending.delete(key);
+                  const idx = blockedGroups.findIndex((group) => group.item.key === key);
+                  if (idx >= 0) blockedGroups.splice(idx, 1);
+                  if (!blockedGroups.length) controller.dismiss();
+                  else controller.update(buildBlockedNotice());
+                }}
+              />
+            ),
+          },
+          secondaryAction: { label: t("common.cancel"), run: cancelAll },
+          action: {
+            label: t("chat.delete"),
+            tone: "destructive",
+            run: () => {
+              const confirmedItems = [...blockedGroups];
+              blockedGroups.length = 0;
+              const nextConfirmed = new Map(confirmedItems.map((group) => [
+                group.item.key,
+                group.jobs.map((job) => job.id),
+              ]));
+              return stage(confirmedItems.map((group) => group.item), nextConfirmed);
+            },
+          },
+        };
       }
-      pending.delete(item.key);
-      reveal([item]);
-    }
 
-    function confirm(item: SessionDeleteItem, jobs: SessionAutomationJob[]): ToastNotice {
-      const cancel = () => { pending.delete(item.key); };
-      return {
-        message: t("toast.confirmDeleteAutomationsSingle"),
-        tone: "pending", persistent: true,
-        details: {
-          label: jobs.length === 1 ? t("toast.automationCountSingle") : t("toast.automationCount", { count: jobs.length }),
-          render: controller => <AutomationDeleteToastDetails groups={[{ item, jobs }]}
-            onExcludeSession={() => { cancel(); controller.dismiss(); }} />,
-        },
-        secondaryAction: { label: t("common.cancel"), run: cancel },
-        action: { label: t("chat.delete"), tone: "destructive", run: () => stage([item], jobs.map(job => job.id)) },
-      };
+      function reportFailed(item: SessionDeleteItem) {
+        if (!failedItems.some((entry) => entry.key === item.key)) {
+          failedItems.push(item);
+        }
+        const snapshot = [...failedItems];
+        const detail = snapshot.map((entry) => entry.label).join(", ");
+        showToast({
+          message: snapshot.length === 1
+            ? t("toast.deleteFailedSingle")
+            : t("toast.deleteFailedMany", { count: snapshot.length }),
+          detail,
+          tone: "error",
+          dedupeKey: failedDedupeKey,
+          action: {
+            label: t("common.retry"),
+            run: () => {
+              const retryItems = [...failedItems];
+              failedItems.length = 0;
+              const retryLive = new Set(deleteContext.current.topicSessions
+                .filter(session => session.kind !== "channel").map(session => session.key));
+              const eligible = retryItems.filter((entry) => {
+                if (!retryLive.has(entry.key) || pending.has(entry.key)) return false;
+                pending.add(entry.key);
+                return true;
+              });
+              if (!eligible.length) return;
+              setDeletingKeys(current => new Set([...current, ...eligible.map(entry => entry.key)]));
+              commitBatch(eligible, confirmedByKey);
+            },
+          },
+        });
+      }
+
+      for (const item of items) {
+        const confirmedAutomationIds = confirmedByKey?.get(item.key);
+        void (async () => {
+          try {
+            const result = confirmedAutomationIds
+              ? await deleteChat(item.key, { confirmedAutomationIds })
+              : await deleteChat(item.key);
+            if (result.deleted) {
+              filePreviewStore.delete(item.key);
+              draftStore.delete(item.key);
+            } else if (result.blocked_by_automations && result.automations?.length) {
+              reveal([item]);
+              const existingIdx = blockedGroups.findIndex((group) => group.item.key === item.key);
+              if (existingIdx >= 0) blockedGroups[existingIdx] = { item, jobs: result.automations };
+              else blockedGroups.push({ item, jobs: result.automations });
+              showToast(buildBlockedNotice());
+              return;
+            } else {
+              pending.delete(item.key);
+              reveal([item]);
+              reportFailed(item);
+              return;
+            }
+          } catch {
+            pending.delete(item.key);
+            reveal([item]);
+            reportFailed(item);
+            return;
+          }
+          pending.delete(item.key);
+          reveal([item]);
+        })();
+      }
     }
 
     showToast(stage(unique));
@@ -2143,6 +2452,7 @@ function Shell({
   const activeDialogues = useActiveDialogues(client, {
     catalog: sessionIntelligence.byKey, temporary: temporaryDialogues, feed: dialogueFeed,
     deleting: deletingKeys, archived: archivedPaneKeys, updatedChatIds, visible: visibleSessionKeys,
+    fallbackTitle: t("chat.newChat"),
   });
 
   function navigateForArchive(keys: string[]) {
@@ -2183,6 +2493,9 @@ function Shell({
       document.documentElement.classList.remove("native-host");
     };
   }, [showHostChrome]);
+
+  const sessionsEmptyOnError =
+    sessionsError !== null && !loading && !sidebarStateLoading && topicSessions.length === 0 && temporarySessionList.length === 0;
 
   return (
     <ThemeProvider theme={theme}>
@@ -2270,33 +2583,42 @@ function Shell({
           >
             <div className={cn("absolute inset-0 flex flex-col", managingConnections && "hidden")}
               aria-hidden={managingConnections || undefined} {...(managingConnections ? { inert: "" } : {})}>
+              {pendingLanding && (loading || sessionsError === null) && localActive && !managingConnections ? (
+                <StartupShell embedded surface="overview" />
+              ) : null}
               {view === "overview" && localActive && !managingConnections ? (
                 <Suspense fallback={<StartupShell embedded surface="overview" />}>
-                  <MissionControlView
-                    refreshAutomationCounts={refreshAutomationCounts}
-                    intelligence={sessionIntelligence}
-                    temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
-                    loading={sidebarStateLoading}
-                    activeKey={activeKey}
-                    scope={overviewScope}
-                    onScopeChange={setOverviewScope}
-                    onSelectSession={onSelectChat}
-                    onCloseTemporaryChat={onCloseTemporaryChat}
-                    onSelectWorkbenchGroup={onSelectSidebarTab}
-                    onNewChat={onNewChat}
-                    onNewChatInProject={onNewChatInProject}
-                    onTogglePin={onTogglePin}
-                    onArchiveMany={onArchiveMany}
-                    onRequestDeleteMany={(items) => { void onRequestDeleteMany(items); }}
-                    onRequestRename={onRequestRename}
-                    onRequestRenameProject={onRequestRenameProject}
-                    onRequestRenameTab={onRequestRenameTab}
-                    onCreateTab={mobileWorkbench ? undefined : (paneKey) => { void onCreateWorkbenchTab(paneKey); }}
-                    onCreateGroup={mobileWorkbench ? undefined : onCreateWorkbenchGroup}
-                    onAttachPanesToTab={mobileWorkbench ? undefined : onAttachPanesToTab}
-                    onDetachPaneFromTab={mobileWorkbench ? undefined : onDetachPaneFromTab}
-                    onDissolveTab={mobileWorkbench ? undefined : onDissolveWorkbenchTab}
-                  />
+                  <div
+                    className={sessionsEmptyOnError ? "hidden" : "flex min-h-0 flex-1 flex-col"}
+                    aria-hidden={sessionsEmptyOnError || undefined}
+                    {...(sessionsEmptyOnError ? { inert: "" } : {})}
+                  >
+                    <MissionControlView
+                      refreshAutomationCounts={refreshAutomationCounts}
+                      intelligence={sessionIntelligence}
+                      temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
+                      loading={sidebarStateLoading}
+                      activeKey={activeKey}
+                      scope={overviewScope}
+                      onScopeChange={setOverviewScope}
+                      onSelectSession={onSelectChat}
+                      onCloseTemporaryChat={onCloseTemporaryChat}
+                      onSelectWorkbenchGroup={onSelectSidebarTab}
+                      onNewChat={onNewChat}
+                      onNewChatInProject={onNewChatInProject}
+                      onTogglePin={onTogglePin}
+                      onArchiveMany={onArchiveMany}
+                      onRequestDeleteMany={(items) => { void onRequestDeleteMany(items); }}
+                      onRequestRename={onRequestRename}
+                      onRequestRenameProject={onRequestRenameProject}
+                      onRequestRenameTab={onRequestRenameTab}
+                      onCreateTab={mobileWorkbench ? undefined : (paneKey) => { void onCreateWorkbenchTab(paneKey); }}
+                      onCreateGroup={mobileWorkbench ? undefined : onCreateWorkbenchGroup}
+                      onAttachPanesToTab={mobileWorkbench ? undefined : onAttachPanesToTab}
+                      onDetachPaneFromTab={mobileWorkbench ? undefined : onDetachPaneFromTab}
+                      onDissolveTab={mobileWorkbench ? undefined : onDissolveWorkbenchTab}
+                    />
+                  </div>
                 </Suspense>
               ) : null}
               {(renderChat || chatVisited) && <div
@@ -2538,11 +2860,12 @@ function Shell({
           </main>
         </div>
 
-        {pendingTabRename ? (
+        {lastTabRenameRef.current ? (
           <Suspense fallback={null}>
             <RenameDialog
-              open
-              title={pendingTabRename.label}
+              open={Boolean(pendingTabRename)}
+              title={(pendingTabRename ?? lastTabRenameRef.current).label}
+              returnFocusTo={(pendingTabRename ?? lastTabRenameRef.current).returnFocus}
               dialogTitle={t("workbench.renameGroupTitle")}
               description={t("workbench.renameGroupDescription")}
               placeholder={t("workbench.renameGroupPlaceholder")}
@@ -2551,14 +2874,16 @@ function Shell({
             />
           </Suspense>
         ) : null}
-        {pendingProjectRename ? (
+        {lastProjectRenameRef.current ? (
           <Suspense fallback={null}>
             <RenameDialog
-              open
-              title={pendingProjectRename.label}
+              open={Boolean(pendingProjectRename)}
+              title={(pendingProjectRename ?? lastProjectRenameRef.current).label}
+              returnFocusTo={(pendingProjectRename ?? lastProjectRenameRef.current).returnFocus}
               dialogTitle={t("chat.renameProjectTitle")}
               description={t("chat.renameProjectDescription")}
               placeholder={t("chat.renameProjectPlaceholder")}
+              allowEmpty
               onCancel={() => setPendingProjectRename(null)}
               onConfirm={onConfirmProjectRename}
             />

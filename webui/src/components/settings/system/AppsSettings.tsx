@@ -1134,7 +1134,7 @@ function McpCustomServerPanel({
   const [activeMode, setActiveMode] = useState<"custom" | "import" | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const customBusy = actionKey?.startsWith("custom:") ?? false;
-  const importBusy = actionKey === "import" || actionKey === "import-cursor";
+  const importBusy = actionKey === "import";
   const remote = form.transport !== "stdio";
   const canSave = Boolean(form.name.trim()) && (remote ? Boolean(form.url.trim()) : Boolean(form.command.trim()));
   const update = <K extends keyof CustomMcpForm>(key: K, value: CustomMcpForm[K]) => {

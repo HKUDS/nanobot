@@ -85,6 +85,7 @@ class ResponsesBackend:
         provider: str,
         verify: ssl.SSLContext,
         proxy: str | None,
+        timeout_s: float,
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
         on_thinking_delta: Callable[[str], Awaitable[None]] | None = None,
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
@@ -111,7 +112,7 @@ class ResponsesBackend:
             session.active_requests += 1
         try:
             return await session.request(
-                url, headers, body, provider=provider, verify=verify, proxy=proxy,
+                url, headers, body, provider=provider, verify=verify, proxy=proxy, timeout_s=timeout_s,
                 on_content_delta=on_content_delta, on_thinking_delta=on_thinking_delta,
                 on_tool_call_delta=on_tool_call_delta,
             )
@@ -162,6 +163,7 @@ class ResponsesBackend:
         context_window_tokens: int | None,
         max_output_tokens: int,
         input_budget: int | None,
+        should_retry: Callable[[Exception], bool],
         send: Callable[[dict[str, Any]], Awaitable[LLMResponse]],
     ) -> tuple[ProviderConversationState, ProviderConversationState] | None:
         """Return resumable and summary-only states, keeping pending tool pairs intact."""
@@ -180,8 +182,8 @@ class ResponsesBackend:
         except Exception as exc:
             if is_compaction_compatibility_error(exc):
                 self.native_compaction_available = False
-            if input_budget is not None:
-                # Required compaction cannot fall through to the original oversized request.
+            if input_budget is not None or (self.native_compaction_available and should_retry(exc)):
+                # Required compaction must never fall through to oversized generation.
                 raise
             logger.warning(
                 "Responses trigger compaction unavailable; continuing without it "
@@ -247,6 +249,7 @@ class ResponsesBackend:
         body: dict[str, Any],
         *,
         error_factory: Callable[[int, httpx.Headers, str], Exception],
+        timeout_s: float | None = None,
         provider: str | None = None,
         verify: ssl.SSLContext | bool | None = None,
         proxy: str | None = None,
@@ -255,7 +258,8 @@ class ResponsesBackend:
         on_tool_call_delta: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         on_response_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> LLMResponse:
-        options: dict[str, Any] = {"timeout": resolve_stream_idle_timeout_s()}
+        idle_timeout = resolve_stream_idle_timeout_s() if timeout_s is None else timeout_s
+        options: dict[str, Any] = {"timeout": idle_timeout}
         body = await prepare_inline_images(body)
         if verify is not None:
             options["verify"] = verify

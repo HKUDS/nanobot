@@ -89,7 +89,7 @@ def gateway_probe(version: str, directory: Path) -> dict[str, object]:
         health_port, web_port = health_socket.getsockname()[1], web_socket.getsockname()[1]
         config.write_text(json.dumps({
             "agents": {"defaults": {"workspace": str(directory / "workspace")}},
-            "gateway": {"host": "127.0.0.1", "port": health_port, "heartbeat": {"enabled": False}},
+            "gateway": {"host": "127.0.0.1", "port": health_port},
             "channels": {"websocket": {"enabled": True, "host": "127.0.0.1", "port": web_port,
                                         "tokenIssueSecret": token, "websocketRequiresToken": True}},
             "tools": {"mcpServers": {}},

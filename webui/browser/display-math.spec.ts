@@ -7,7 +7,16 @@ async function expectFittedFormula(page: Page) {
     const box = element.getBoundingClientRect();
     const content = element.querySelector<HTMLElement>(".math-fit-content")!.getBoundingClientRect();
     const tag = element.querySelector<HTMLElement>(".katex-html > .tag")!.getBoundingClientRect();
-    return box.height > 0 && content.width <= box.width + 1
+    const scale = Number(element.dataset.mathScale);
+    const overflowing = element.dataset.mathOverflow === "true";
+    if (!(box.height > 0 && scale >= 0.72 && scale <= 1)) return false;
+    if (overflowing) {
+      return element.scrollWidth > element.clientWidth
+        && Math.abs(content.left - box.left) <= 2
+        && content.height <= box.height + 1
+        && tag.right <= box.left + element.scrollWidth + 2;
+    }
+    return content.width <= box.width + 1
       && Math.abs(content.height - box.height) <= 1
       && Math.abs((content.left + content.right) - (box.left + box.right)) <= 2
       && tag.left >= box.left - 1 && tag.right <= box.right + 1;

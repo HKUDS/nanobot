@@ -1021,9 +1021,12 @@ def _client_projection_source(record: dict[str, Any]) -> dict[str, Any] | None:
     return projected
 
 
+_AugmentMedia = Callable[[list[str], list[str]], list[dict[str, Any]]]
+
+
 def _augment_projected_message(
     record: dict[str, Any], projected: dict[str, Any], *,
-    augment_media: Callable[[list[str]], list[dict[str, Any]]] | None,
+    augment_media: _AugmentMedia | None,
     augment_text: Callable[[str], str] | None,
     cached: bool = False,
 ) -> None:
@@ -1033,7 +1036,8 @@ def _augment_projected_message(
         paths = [path for path in cast(list[object], raw_media) if isinstance(path, str) and path]
         if paths:
             # When re-signing local paths, do not fall back to stale signed URLs.
-            media = augment_media(paths)
+            saved = _media_from_signed_urls(record.get("media_urls"))
+            media = augment_media(paths, [item["url"] for item in saved])
             if media:
                 projected["media_urls"] = media
             else:
@@ -1046,8 +1050,8 @@ def _augment_projected_message(
 def _client_projection_event(
     record: dict[str, Any],
     *,
-    augment_user_media: Callable[[list[str], list[str]], list[dict[str, Any]]] | None,
-    augment_assistant_media: Callable[[list[str]], list[dict[str, Any]]] | None,
+    augment_user_media: _AugmentMedia | None,
+    augment_assistant_media: _AugmentMedia | None,
     augment_assistant_text: Callable[[str], str] | None,
 ) -> dict[str, Any] | None:
     event = record.get("event")
@@ -1219,8 +1223,8 @@ def _index_trace_projection(lines: list[dict[str, Any]]) -> TraceProjection:
 def _client_projection_events(
     lines: list[dict[str, Any]],
     *,
-    augment_user_media: Callable[[list[str], list[str]], list[dict[str, Any]]] | None,
-    augment_assistant_media: Callable[[list[str]], list[dict[str, Any]]] | None,
+    augment_user_media: _AugmentMedia | None,
+    augment_assistant_media: _AugmentMedia | None,
     augment_assistant_text: Callable[[str], str] | None,
     defer_traces: bool = True,
 ) -> tuple[list[dict[str, Any]], int | None]:
@@ -1263,8 +1267,8 @@ def build_webui_thread_response(
     session_key: str,
     *,
     history: HistoryReader,
-    augment_user_media: Callable[[list[str], list[str]], list[dict[str, Any]]] | None = None,
-    augment_assistant_media: Callable[[list[str]], list[dict[str, Any]]] | None = None,
+    augment_user_media: _AugmentMedia | None = None,
+    augment_assistant_media: _AugmentMedia | None = None,
     augment_assistant_text: Callable[[str], str] | None = None,
     session_messages: list[dict[str, Any]] | None = None,
     session_messages_loader: Callable[[], list[dict[str, Any]] | None] | None = None,

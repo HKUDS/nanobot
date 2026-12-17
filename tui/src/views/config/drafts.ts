@@ -9,12 +9,12 @@ import type {
 import { suggestedPresetName } from "./provider-catalog"
 import type { ChannelDraft, PresetDraft, ProviderDraft } from "./types"
 
-export function jsonObjectToText(value: Record<string, unknown> | null | undefined): string {
+function jsonObjectToText(value: Record<string, unknown> | null | undefined): string {
   if (!value || Object.keys(value).length === 0) return ""
   return JSON.stringify(value, null, 2)
 }
 
-export function parseOptionalJsonObject(
+function parseOptionalJsonObject(
   raw: string,
   fieldLabel: string,
 ): { ok: true; value: Record<string, unknown> | null } | { ok: false; error: string } {
@@ -274,7 +274,7 @@ export function applySelectedModelToPresetDraft(
   return next
 }
 
-export function validatePresetDraft(
+function validatePresetDraft(
   draft: PresetDraft,
   existingPresetNames: string[],
 ): string | null {

@@ -237,3 +237,21 @@ export function parseAnsiSegments(value: string, theme: AnsiTheme): AnsiSegment[
 
   return segments.filter((segment) => segment.text.length > 0);
 }
+
+/** Parse ANSI SGR state continuously across newlines before splitting into per-line segments. */
+export function parseAnsiLines(value: string, theme: AnsiTheme): AnsiSegment[][] {
+  const lines: AnsiSegment[][] = [[]];
+  for (const segment of parseAnsiSegments(value, theme)) {
+    const parts = segment.text.split("\n");
+    for (let index = 0; index < parts.length; index += 1) {
+      if (index > 0) lines.push([]);
+      if (parts[index].length > 0) {
+        lines[lines.length - 1].push({
+          text: parts[index],
+          ...(segment.style ? { style: segment.style } : {}),
+        });
+      }
+    }
+  }
+  return lines;
+}

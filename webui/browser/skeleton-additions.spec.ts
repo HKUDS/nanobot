@@ -63,7 +63,7 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
 
       // Where both route and data loading have placeholders, compare them to the same live layout.
       for (const [surface, firstCard, startupCard] of [
-        ["notifications"], ["sandbox"],
+        ["sandbox"],
         ["capabilities", ".settings-row", ".startup-capabilities .startup-setting"],
         ["runtime", ".settings-row", ".startup-runtime .startup-setting"],
         ["advanced", ".settings-row", ".startup-advanced .startup-setting"],
@@ -72,47 +72,60 @@ for (const width of [390, 1440]) for (const locale of ["en", "zh-CN"]) {
         ["about", "img[src$='nanobot_mark.svg']", ".startup-about-brand > :first-child"],
       ]) {
         const section = surface === "sandbox" ? "advanced" : surface;
-        const extra = `&section=${section}${section === "notifications" ? "&notificationPermission=granted" : ""}${surface === "sandbox" ? "&sandboxSettings" : ""}`;
+        const extra = `&section=${section}${surface === "sandbox" ? "&sandboxSettings" : ""}`;
         await page.goto(fixture("settings", "loaded", extra));
         const target = page.locator("[data-settings-section]");
-        if (section === "notifications") {
-          await page.context().grantPermissions(["notifications"]);
-          await page.evaluate(async () => {
-            await navigator.serviceWorker.register("/sw.js", { scope: "/browser/" });
-            await navigator.serviceWorker.ready;
-            window.dispatchEvent(new Event("focus"));
-          });
-          await expect(target.getByRole("status")).toBeEmpty();
-          await expect(target.getByRole("switch")).toHaveCount(2);
-          await expect(target.getByRole("switch").first()).toBeEnabled();
-        }
         if (section === "runtime") await expect(target.getByText("Langfuse", { exact: true })).toBeVisible();
         await settle(page);
         const firstBounds = firstCard ? await boxes(target.locator(firstCard).first()) : null;
         // Collapsed options remain mounted for drafts but do not occupy the visible layout.
         const selector = section === "overview" ? "section button.group" : section === "models" ? '[data-testid^="model-call-order-row"], .settings-footer' : section === "about" ? ".settings-list-row" : ".settings-row:not([inert] *)";
-        const notificationDetails = section === "notifications" ? ", .settings-list-inset > .border-t" : "";
         const proxyForm = section === "advanced" ? ", [data-shared-proxy-editor]" : "";
-        const loaded = await boxes(target.locator(selector + notificationDetails + proxyForm));
+        const loaded = await boxes(target.locator(selector + proxyForm));
         const proxyAddress = section === "advanced" ? await boxes(target.locator('[data-shared-proxy-editor] input')) : null;
-        const loadedControls = section === "notifications" ? await boxes(target.getByRole("switch")) : null;
         await page.goto(fixture("settings", "loading", extra));
         await settle(page);
         const skeletonSelector = section === "overview" ? "[data-overview-skeleton-row]" : section === "models" ? "[data-model-preset-skeleton], .settings-footer" : section === "about" ? ".settings-list-row" : "[data-settings-skeleton-row]";
         const proxySkeleton = section === "advanced" ? ", [data-shared-proxy-skeleton]" : "";
-        const skeleton = await boxes(target.locator(skeletonSelector + notificationDetails + proxySkeleton));
+        const skeleton = await boxes(target.locator(skeletonSelector + proxySkeleton));
         sameBoxes(skeleton, loaded, section);
         if (proxyAddress) sameBoxes(await boxes(target.locator("[data-proxy-address-skeleton]")), proxyAddress, "shared proxy address");
-        if (loadedControls) {
-          const skeletonControls = await boxes(target.locator("[data-skeleton-switch]"));
-          sameBoxes(skeletonControls, loadedControls);
-          await testInfo.attach("notifications-layout", { body: JSON.stringify({ loaded, skeleton, loadedControls, skeletonControls }, null, 2), contentType: "application/json" });
-        }
         await accessibleSkeleton(page);
         if (firstBounds) {
           await page.goto(fixture("settings", "startup", extra));
           sameBoxes(await boxes(page.locator(startupCard).first()), firstBounds, section);
         }
+      }
+
+      // Notifications is a browser-local section like Appearance and stays interactive during gateway load/error.
+      {
+        const extra = "&section=notifications&notificationPermission=granted";
+        await page.context().grantPermissions(["notifications"]);
+        await page.goto(fixture("settings", "loaded", extra));
+        const target = page.locator('[data-settings-section="notifications"]');
+        await page.evaluate(async () => {
+          await navigator.serviceWorker.register("/sw.js", { scope: "/browser/" });
+          await navigator.serviceWorker.ready;
+          window.dispatchEvent(new Event("focus"));
+        });
+        await expect(target.getByRole("status")).toBeEmpty();
+        await expect(target.getByRole("switch")).toHaveCount(2);
+        await expect(target.getByRole("switch").first()).toBeEnabled();
+        await settle(page);
+        const layout = ".settings-row, .settings-list-inset > .border-t";
+        const loaded = await boxes(target.locator(layout));
+        const loadedControls = await boxes(target.getByRole("switch"));
+        for (const state of ["loading", "error"]) {
+          await page.goto(fixture("settings", state, extra));
+          await expect(target.getByRole("status")).toBeEmpty();
+          await expect(target.getByRole("switch")).toHaveCount(2);
+          await expect(target.getByRole("switch").first()).toBeEnabled();
+          await settle(page);
+          sameBoxes(await boxes(target.locator(layout)), loaded, `notifications ${state}`);
+          sameBoxes(await boxes(target.getByRole("switch")), loadedControls, `notifications ${state} switches`);
+          await expect(status(page)).toHaveCount(0);
+        }
+        await testInfo.attach("notifications-layout", { body: JSON.stringify({ loaded, loadedControls }, null, 2), contentType: "application/json" });
       }
 
       const appearancePage = await context.newPage();

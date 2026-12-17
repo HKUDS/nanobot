@@ -1,12 +1,17 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { isLocalAttachment } from "../../../../packages/client-events/attachments";
+import { WaitingPromptStore, restorePrompt, pausePrompt, type WaitingPrompt, type WaitingRun } from "../../../../packages/client-core/waiting-prompt";
 import { attachmentCaption, readAnchors, type AttachmentAnchor } from "@/lib/inline-attachments";
 import type { AttachedImage, RestoredReadyImage } from "@/hooks/useAttachedImages";
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { isDraftQuotes, mergeDraftQuotes, quoteText, type DraftQuotes } from "@/lib/composer-draft";
 import { isSessionKey } from "@/lib/session-identity";
-import type { SessionMention } from "@/lib/types";
+import type {
+  OutboundCliAppMention,
+  OutboundMcpPresetMention,
+  SessionMention,
+} from "@/lib/types";
 import { QueuedGuidanceContext, type QueuedGuidance } from "@/lib/queued-guidance-presence";
 
 const EMPTY_COMPLETED_TURN_IDS: readonly string[] = [];
@@ -20,41 +25,46 @@ export interface QueuedPromptContent {
   images?: QueuedPromptImage[];
   quotedContext?: DraftQuotes;
   sessionMentions?: SessionMention[];
+  cliApps?: OutboundCliAppMention[];
+  mcpPresets?: OutboundMcpPresetMention[];
 }
 
-interface QueuedPrompt extends QueuedPromptContent {
+interface QueuedPrompt extends QueuedPromptContent, WaitingPrompt {
   id: string;
-  autoAfterTurnId?: string;
-  autoPaused?: boolean;
-  autoSendPageId?: string;
 }
 
-let queuedPromptPageId: string | undefined;
+let pageIds = new WeakMap<QueuedGuidance, string>();
 
-function getQueuedPromptPageId(): string {
-  return queuedPromptPageId ??= crypto.randomUUID();
-}
-
-function canAutoSendQueuedPrompt(prompt: QueuedPrompt): boolean {
-  return !prompt.autoPaused && prompt.autoSendPageId === getQueuedPromptPageId();
-}
-
-function pauseQueuedPrompt(prompt: QueuedPrompt): QueuedPrompt {
-  return { ...prompt, autoAfterTurnId: undefined, autoSendPageId: undefined, autoPaused: true };
+function pageId(owner: QueuedGuidance): string {
+  const current = pageIds.get(owner);
+  if (current) return current;
+  const id = crypto.randomUUID();
+  pageIds.set(owner, id);
+  return id;
 }
 
 function mergeQueuedPrompt(first: QueuedPrompt, next: QueuedPrompt): QueuedPrompt {
   const prompts = [first, next];
   const mentions = new Map<string, SessionMention>();
+  const cliApps = new Map<string, OutboundCliAppMention>();
+  const mcpPresets = new Map<string, OutboundMcpPresetMention>();
   for (const prompt of prompts) {
     for (const mention of prompt.sessionMentions ?? []) {
       if (!mentions.has(mention.session_key)) mentions.set(mention.session_key, mention);
+    }
+    for (const app of prompt.cliApps ?? []) {
+      if (!cliApps.has(app.name)) cliApps.set(app.name, app);
+    }
+    for (const preset of prompt.mcpPresets ?? []) {
+      if (!mcpPresets.has(preset.name)) mcpPresets.set(preset.name, preset);
     }
   }
   const shift = first.text ? first.text.length + 1 : 0;
   const anchors = [...(first.anchors ?? []), ...(next.anchors ?? []).map(r => ({ ...r, start: r.start + shift, end: r.end + shift }))];
   const images = prompts.flatMap(prompt => prompt.images ?? []).filter((image, i, all) =>
     !image.local || all.findIndex(other => other.local?.path === image.local!.path) === i);
+  const mergedCliApps = [...cliApps.values()];
+  const mergedMcpPresets = [...mcpPresets.values()];
   return {
     id: first.id,
     text: prompts.map((prompt) => prompt.text).filter(Boolean).join("\n"),
@@ -62,6 +72,8 @@ function mergeQueuedPrompt(first: QueuedPrompt, next: QueuedPrompt): QueuedPromp
     images,
     quotedContext: mergeDraftQuotes(first.quotedContext ?? null, next.quotedContext ?? null),
     sessionMentions: [...mentions.values()],
+    ...(mergedCliApps.length > 0 ? { cliApps: mergedCliApps } : {}),
+    ...(mergedMcpPresets.length > 0 ? { mcpPresets: mergedMcpPresets } : {}),
     autoAfterTurnId: first.autoAfterTurnId,
     autoPaused: prompts.some((prompt) => prompt.autoPaused),
     autoSendPageId: first.autoSendPageId,
@@ -87,6 +99,48 @@ function normalizeQueuedSessionMentions(value: unknown): SessionMention[] {
       name,
       session_key: sessionKey,
       title: typeof candidate.title === "string" ? candidate.title.trim().slice(0, 160) : "",
+    }];
+  });
+}
+
+function normalizeQueuedCliApps(value: unknown): OutboundCliAppMention[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.flatMap((item): OutboundCliAppMention[] => {
+    if (!item || typeof item !== "object") return [];
+    const candidate = item as Partial<OutboundCliAppMention>;
+    const name = typeof candidate.name === "string" ? candidate.name.trim().slice(0, 80) : "";
+    if (!name || seen.has(name)) return [];
+    seen.add(name);
+    return [{
+      name,
+      ...(typeof candidate.display_name === "string" ? { display_name: candidate.display_name.trim().slice(0, 160) } : {}),
+      ...(typeof candidate.category === "string" ? { category: candidate.category.trim().slice(0, 80) } : {}),
+      ...(typeof candidate.entry_point === "string" ? { entry_point: candidate.entry_point.trim().slice(0, 160) } : {}),
+      ...(candidate.logo_url === null || typeof candidate.logo_url === "string" ? { logo_url: candidate.logo_url } : {}),
+      ...(candidate.brand_color === null || typeof candidate.brand_color === "string" ? { brand_color: candidate.brand_color } : {}),
+    }];
+  });
+}
+
+function normalizeQueuedMcpPresets(value: unknown): OutboundMcpPresetMention[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.flatMap((item): OutboundMcpPresetMention[] => {
+    if (!item || typeof item !== "object") return [];
+    const candidate = item as Partial<OutboundMcpPresetMention>;
+    const name = typeof candidate.name === "string" ? candidate.name.trim().slice(0, 80) : "";
+    if (!name || seen.has(name)) return [];
+    seen.add(name);
+    return [{
+      name,
+      ...(typeof candidate.display_name === "string" ? { display_name: candidate.display_name.trim().slice(0, 160) } : {}),
+      ...(typeof candidate.category === "string" ? { category: candidate.category.trim().slice(0, 80) } : {}),
+      ...(typeof candidate.transport === "string" ? { transport: candidate.transport.trim().slice(0, 80) } : {}),
+      ...(typeof candidate.status === "string" ? { status: candidate.status.trim().slice(0, 80) } : {}),
+      ...(typeof candidate.configured === "boolean" ? { configured: candidate.configured } : {}),
+      ...(candidate.logo_url === null || typeof candidate.logo_url === "string" ? { logo_url: candidate.logo_url } : {}),
+      ...(candidate.brand_color === null || typeof candidate.brand_color === "string" ? { brand_color: candidate.brand_color } : {}),
     }];
   });
 }
@@ -123,6 +177,8 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
     : [];
   const quotedContext = isDraftQuotes(record.quotedContext) ? record.quotedContext : null;
   const sessionMentions = normalizeQueuedSessionMentions(record.sessionMentions);
+  const cliApps = normalizeQueuedCliApps(record.cliApps);
+  const mcpPresets = normalizeQueuedMcpPresets(record.mcpPresets);
   if (!text && images.length === 0) return null;
   const id = typeof record.id === "string" && record.id.trim()
     ? record.id
@@ -134,16 +190,18 @@ function normalizeQueuedPrompt(item: unknown, index: number): QueuedPrompt | nul
     ...(images.length > 0 ? { images } : {}),
     ...(quotedContext ? { quotedContext } : {}),
     ...(sessionMentions.length > 0 ? { sessionMentions } : {}),
+    ...(cliApps.length > 0 ? { cliApps } : {}),
+    ...(mcpPresets.length > 0 ? { mcpPresets } : {}),
     ...(typeof record.autoAfterTurnId === "string" && record.autoAfterTurnId.trim()
       ? { autoAfterTurnId: record.autoAfterTurnId.trim() }
       : {}),
     ...(record.autoPaused === true ? { autoPaused: true } : {}),
     ...(typeof record.autoSendPageId === "string" ? { autoSendPageId: record.autoSendPageId } : {}),
   };
-  return canAutoSendQueuedPrompt(prompt) ? prompt : pauseQueuedPrompt(prompt);
+  return prompt;
 }
 
-function readQueuedPrompt(storageKey: string): QueuedPrompt | null {
+function readQueuedPrompt(storageKey: string, owner: QueuedGuidance): QueuedPrompt | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(storageKey);
@@ -152,6 +210,7 @@ function readQueuedPrompt(storageKey: string): QueuedPrompt | null {
     return parsed.slice(0, QUEUED_PROMPTS_LIMIT)
       .map((item, index) => normalizeQueuedPrompt(item, index))
       .filter((item): item is QueuedPrompt => item != null)
+      .map((item) => restorePrompt(item, pageId(owner)))
       .reduce<QueuedPrompt | null>((pending, prompt) => (
         pending ? mergeQueuedPrompt(pending, prompt) : prompt
       ), null);
@@ -174,92 +233,45 @@ function storeQueuedPrompt(storageKey: string, prompt: QueuedPrompt | null): voi
   }
 }
 
-interface QueuedPromptSnapshot {
-  prompt: QueuedPrompt | null;
-  sending: boolean;
-  error: string | null;
-}
+// Delivery can outlive the composer while attachments upload. Only mounted or
+// sending topics need a live store. The browser owns persistence and page expiry.
+const queuedPromptStores = new Map<string, { owner: QueuedGuidance; store: WaitingPromptStore<QueuedPrompt> }>();
 
-// Delivery can outlive the composer during attachment upload or topic navigation.
-// Keep one owner per mounted/sending topic; idle, unmounted owners are reloaded from storage.
-const queuedPromptStores = new Map<string, QueuedPromptStore>();
-
-class QueuedPromptStore {
-  private snapshot: QueuedPromptSnapshot;
-  private listeners = new Set<() => void>();
-
-  constructor(private storageKey: string | null, readonly owner: QueuedGuidance) {
-    this.snapshot = { prompt: storageKey ? readQueuedPrompt(storageKey) : null, sending: false, error: null };
-  }
-
-  getSnapshot = () => this.snapshot;
-
-  subscribe = (listener: () => void) => {
-    if (this.storageKey) queuedPromptStores.set(this.storageKey, this);
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-      this.release();
-    };
-  };
-
-  private release() {
-    if (this.storageKey && !this.snapshot.sending && this.listeners.size === 0
-      && queuedPromptStores.get(this.storageKey) === this) queuedPromptStores.delete(this.storageKey);
-  }
-
-  private publish(next: QueuedPromptSnapshot) {
-    if (this.storageKey && !this.owner.retired && next.prompt !== this.snapshot.prompt) {
-      storeQueuedPrompt(this.storageKey, next.prompt);
-      if (Boolean(next.prompt) !== Boolean(this.snapshot.prompt)) this.owner.publishStored(this.storageKey, !!next.prompt);
-    }
-    this.snapshot = next;
-    for (const listener of this.listeners) listener();
-    this.release();
-  }
-
-  set = (next: QueuedPrompt | null | ((current: QueuedPrompt | null) => QueuedPrompt | null)) => {
-    const prompt = typeof next === "function" ? next(this.snapshot.prompt) : next;
-    if (prompt !== this.snapshot.prompt) this.publish({ ...this.snapshot, prompt, error: null });
-  };
-
-  send(prompt: QueuedPrompt, send: () => void | boolean | Promise<void | boolean>) {
-    if (this.snapshot.sending) return;
-    const retained = pauseQueuedPrompt(prompt);
-    this.publish({ prompt: retained, sending: true, error: null });
-    const finish = (accepted: void | boolean, error?: unknown) => {
-      const failed = accepted === false || error !== undefined;
-      this.publish({
-        prompt: failed ? retained : null,
-        sending: false,
-        error: failed ? error instanceof Error ? error.message : "Message not sent; queued draft retained" : null,
-      });
-    };
-    try {
-      const result = send();
-      if (result instanceof Promise) void result.then((accepted) => finish(accepted), (error: unknown) => finish(false, error));
-      else finish(result);
-    } catch (error) {
-      finish(false, error);
-    }
-  }
-}
-
-function queuedPromptStoreFor(storageKey: string | null, owner: QueuedGuidance): QueuedPromptStore {
-  if (!storageKey) return new QueuedPromptStore(null, owner);
-  let store = queuedPromptStores.get(storageKey);
-  if (store?.owner !== owner) {
-    store = new QueuedPromptStore(storageKey, owner);
-    queuedPromptStores.set(storageKey, store);
-  }
+function queuedPromptStoreFor(
+  storageKey: string | null,
+  temporaryChatId: string | undefined,
+  owner: QueuedGuidance,
+): WaitingPromptStore<QueuedPrompt> {
+  const cleanTempId = !storageKey ? temporaryChatId?.trim() || undefined : undefined;
+  const memoryKey = storageKey ?? (cleanTempId ? `temporary:${cleanTempId}` : null);
+  const current = memoryKey ? queuedPromptStores.get(memoryKey) : undefined;
+  if (current?.owner === owner) return current.store;
+  const store: WaitingPromptStore<QueuedPrompt> = new WaitingPromptStore<QueuedPrompt>(
+    storageKey ? readQueuedPrompt(storageKey, owner) : null,
+    {
+      persistent: !!storageKey,
+      retainInMemory: !!cleanTempId,
+      pageId: () => pageId(owner),
+      retired: () => owner.retired,
+      persist: (prompt, previous) => {
+        if (storageKey) {
+          storeQueuedPrompt(storageKey, prompt);
+          if (!!previous !== !!prompt) owner.publishStored(storageKey, !!prompt);
+        } else if (cleanTempId && !!previous !== !!prompt) {
+          owner.publishTemporary(cleanTempId, !!prompt);
+        }
+      },
+      retain: () => { if (memoryKey && !owner.retired) queuedPromptStores.set(memoryKey, { owner, store }); },
+      release: () => { if (memoryKey && queuedPromptStores.get(memoryKey)?.store === store) queuedPromptStores.delete(memoryKey); },
+    },
+  );
+  if (memoryKey && !owner.retired) queuedPromptStores.set(memoryKey, { owner, store });
   return store;
 }
 
 function expireQueuedPromptAuthorization(): void {
-  queuedPromptPageId = undefined;
-  for (const store of queuedPromptStores.values()) {
-    store.set((prompt) => prompt && !prompt.autoPaused ? pauseQueuedPrompt(prompt) : prompt);
-  }
+  pageIds = new WeakMap();
+  for (const { store } of queuedPromptStores.values()) store.pause();
 }
 
 // Saved content survives a page's lifetime; permission to execute it does not.
@@ -305,12 +317,6 @@ export function queuedImagesToSendImages(images?: QueuedPromptImage[]): SendAtta
   });
 }
 
-interface QueuedPromptRun {
-  isStreaming: boolean;
-  activeTurnId: string | null;
-  completedTurnIds?: readonly string[];
-}
-
 interface QueuedPromptDelivery {
   disabled: boolean;
   onSend: (
@@ -325,34 +331,28 @@ interface QueuedPromptDelivery {
 // Composer supplies draft content and UI feedback, not persistence or execution permission.
 export function useQueuedPrompt(
   pendingQueueKey: string | null,
-  { isStreaming, activeTurnId, completedTurnIds = EMPTY_COMPLETED_TURN_IDS }: QueuedPromptRun,
+  { isStreaming, activeTurnId, completedTurnIds = EMPTY_COMPLETED_TURN_IDS }: WaitingRun,
   { disabled, onSend, validate, onSendAttempt }: QueuedPromptDelivery,
   temporaryChatId?: string,
 ) {
   const queue = useContext(QueuedGuidanceContext);
   const storageKey = queue.storageKey(pendingQueueKey);
-  const store = useMemo(() => queuedPromptStoreFor(storageKey, queue), [queue, storageKey, temporaryChatId]);
+  const store = useMemo(
+    () => queuedPromptStoreFor(storageKey, temporaryChatId, queue),
+    [queue, storageKey, temporaryChatId],
+  );
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const queuedPrompt = snapshot.prompt;
   const hasPrompt = !!queuedPrompt;
   useEffect(() => {
     if (!temporaryChatId) return;
     queue.publishTemporary(temporaryChatId, hasPrompt);
-    return () => queue.publishTemporary(temporaryChatId, false);
   }, [queue, hasPrompt, temporaryChatId]);
   const setQueuedPrompt = store.set;
   const interactionDisabled = disabled || snapshot.sending;
   const queuedPromptCounterRef = useRef(0);
-  const previousQueueRunRef = useRef({ key: pendingQueueKey, isStreaming });
-
-  useEffect(() => {
-    if (!isStreaming || !activeTurnId) return;
-    setQueuedPrompt((prompt) => (
-      !prompt || prompt.autoPaused || prompt.autoAfterTurnId === activeTurnId
-        ? prompt
-        : { ...prompt, autoAfterTurnId: activeTurnId }
-    ));
-  }, [activeTurnId, isStreaming, pendingQueueKey, setQueuedPrompt]);
+  const queueIdentity = pendingQueueKey ?? (temporaryChatId ? `temporary:${temporaryChatId}` : null);
+  const previousKey = useRef(queueIdentity);
 
   // Prepare the complete message without publishing it, for validation or return to the editor.
   const collect = useCallback((content: QueuedPromptContent): QueuedPrompt => {
@@ -361,14 +361,16 @@ export function useQueuedPrompt(
       id: `queued-prompt-${Date.now()}-${queuedPromptCounterRef.current}`,
       text: content.anchors?.length ? content.text : content.text.trim(),
       anchors: content.anchors,
-      autoSendPageId: getQueuedPromptPageId(),
+      autoSendPageId: pageId(queue),
       images: content.images,
       ...(activeTurnId ? { autoAfterTurnId: activeTurnId } : {}),
       ...(content.quotedContext ? { quotedContext: content.quotedContext } : {}),
       sessionMentions: content.sessionMentions,
+      ...(content.cliApps?.length ? { cliApps: content.cliApps } : {}),
+      ...(content.mcpPresets?.length ? { mcpPresets: content.mcpPresets } : {}),
     };
     return queuedPrompt ? mergeQueuedPrompt(queuedPrompt, prompt) : prompt;
-  }, [activeTurnId, queuedPrompt]);
+  }, [activeTurnId, queuedPrompt, queue]);
 
   const enqueue = useCallback((prompt: QueuedPrompt): boolean => {
     if (!validate(prompt)) return false;
@@ -380,52 +382,51 @@ export function useQueuedPrompt(
     setQueuedPrompt(null);
   }, [setQueuedPrompt]);
 
-  const pause = useCallback(() => {
-    setQueuedPrompt((prompt) => prompt ? pauseQueuedPrompt(prompt) : null);
-  }, [setQueuedPrompt]);
+  const pause = store.pause;
 
   const send = useCallback(
     (prompt: QueuedPrompt, extraOptions?: SendOptions) => {
       if (interactionDisabled) return;
       if (!validate(prompt)) {
-        setQueuedPrompt(pauseQueuedPrompt(prompt));
+        setQueuedPrompt(pausePrompt(prompt));
         return;
       }
       const text = attachmentCaption(prompt.text, prompt.anchors, prompt.images).trim();
       const queuedImages = queuedImagesToSendImages(prompt.images);
       const quotedContext = quoteText(prompt.quotedContext ?? null);
       const options: SendOptions | undefined = (
-        extraOptions || quotedContext || prompt.sessionMentions?.length || isStreaming
+        extraOptions
+        || quotedContext
+        || prompt.sessionMentions?.length
+        || prompt.cliApps?.length
+        || prompt.mcpPresets?.length
+        || isStreaming
       )
         ? {
             ...extraOptions,
             ...(quotedContext ? { quotedContext } : {}),
             ...(prompt.sessionMentions?.length ? { sessionMentions: prompt.sessionMentions } : {}),
+            ...(prompt.cliApps?.length ? { cliApps: prompt.cliApps } : {}),
+            ...(prompt.mcpPresets?.length ? { mcpPresets: prompt.mcpPresets } : {}),
             ...(isStreaming ? { continueActiveTurn: true } : {}),
           }
         : undefined;
-      store.send(prompt, () => (
+      const attempted = store.send(queuedPrompt, prompt, () => (
         options ? onSend(text, queuedImages, options)
           : queuedImages?.length ? onSend(text, queuedImages)
           : onSend(text)
       ));
-      onSendAttempt();
+      if (attempted) onSendAttempt();
     },
-    [interactionDisabled, isStreaming, onSend, onSendAttempt, store, validate, setQueuedPrompt],
+    [interactionDisabled, isStreaming, onSend, onSendAttempt, store, validate, setQueuedPrompt, queuedPrompt],
   );
 
   useEffect(() => {
-    const previous = previousQueueRunRef.current;
-    previousQueueRunRef.current = { key: pendingQueueKey, isStreaming };
-    // Switching to an idle session is not completion of the previous session's run.
-    if (previous.key !== pendingQueueKey) return;
-    if (isStreaming || interactionDisabled || !queuedPrompt || !canAutoSendQueuedPrompt(queuedPrompt)) return;
-    const waitingTurnCompleted = storageKey !== null && queuedPrompt.autoAfterTurnId !== undefined
-      ? completedTurnIds.includes(queuedPrompt.autoAfterTurnId)
-      : previous.isStreaming;
-    if (!waitingTurnCompleted) return;
-    send(queuedPrompt);
-  }, [completedTurnIds, interactionDisabled, send, isStreaming, pendingQueueKey, queuedPrompt, storageKey]);
+    const switched = previousKey.current !== queueIdentity;
+    previousKey.current = queueIdentity;
+    const ready = store.observe({ isStreaming, activeTurnId, completedTurnIds }, interactionDisabled || switched);
+    if (ready && ready === queuedPrompt) send(ready);
+  }, [activeTurnId, completedTurnIds, interactionDisabled, send, isStreaming, queueIdentity, queuedPrompt, store]);
 
   return { snapshot, collect, enqueue, clear, pause, send };
 }

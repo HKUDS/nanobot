@@ -111,20 +111,6 @@
     "he": "כבר קיים קובץ הנחיות לארגון הזיכרון של Dream בנתיב `{path}`.\n\nאפשר לערוך אותו. כדי לחזור לברירת המחדל של nanobot, יש למחוק את הקובץ או לרוקן אותו.",
     "ru": "Инструкции по памяти Dream уже существуют по пути `{path}`.\n\nИзмените этот файл или удалите либо очистите его, чтобы восстановить настройки nanobot по умолчанию."
   },
-  "evaluator.prompt.exists": {
-    "en": "Heartbeat evaluator prompt already exists at `{path}`.\n\nEdit that file, or delete/empty it to return to nanobot's default.",
-    "zh-CN": "`{path}` 中已有心跳通知评估提示词。\n\n可以编辑此文件，也可以删除或清空文件以恢复 nanobot 默认设置。",
-    "zh-TW": "`{path}` 中已有心跳通知評估提示詞。\n\n可以編輯此檔案，也可以刪除或清空檔案以還原 nanobot 預設值。",
-    "fr": "Une consigne d’évaluation des notifications périodiques existe déjà dans `{path}`.\n\nModifiez ce fichier, ou supprimez-le ou videz-le pour revenir aux réglages par défaut de nanobot.",
-    "ja": "`{path}` にハートビート通知の評価プロンプトが既にあります。\n\nこのファイルを編集できます。削除するか空にすると nanobot の既定の設定に戻ります。",
-    "ko": "`{path}`에 하트비트 알림 평가 프롬프트가 이미 있습니다.\n\n파일을 편집하세요. 삭제하거나 비우면 nanobot 기본값으로 돌아갑니다.",
-    "es": "Ya existe una instrucción para evaluar las notificaciones periódicas en `{path}`.\n\nEdita ese archivo, o elimínalo o vacíalo para volver a la configuración predeterminada de nanobot.",
-    "pt-BR": "Já existe um prompt de avaliação das notificações periódicas em `{path}`.\n\nEdite esse arquivo, ou exclua-o ou esvazie-o para voltar ao padrão do nanobot.",
-    "vi": "Đã có lời nhắc đánh giá thông báo định kỳ tại `{path}`.\n\nSửa tệp đó, hoặc xóa tệp hay xóa hết nội dung để khôi phục mặc định của nanobot.",
-    "id": "Prompt evaluasi notifikasi berkala sudah ada di `{path}`.\n\nEdit berkas tersebut, atau hapus berkas atau isinya untuk kembali ke pengaturan bawaan nanobot.",
-    "he": "כבר קיים קובץ הנחיות להערכת התראות Heartbeat בנתיב `{path}`.\n\nאפשר לערוך אותו. כדי לחזור לברירת המחדל של nanobot, יש למחוק את הקובץ או לרוקן אותו.",
-    "ru": "Промпт оценщика heartbeat-проверки уже существует по пути `{path}`.\n\nИзмените этот файл или удалите либо очистите его, чтобы восстановить настройки nanobot по умолчанию."
-  },
   "dream.prompt.created": {
     "en": "Created Dream memory instructions at `{path}`.\n\nEdit that file to teach Dream how to organize memory. This fully replaces nanobot's default Dream guide for this workspace. Delete or empty it to return to nanobot's default.",
     "zh-CN": "已在 `{path}` 创建 Dream 记忆整理说明。\n\n编辑此文件可以指导 Dream 整理记忆。它会完全替换此工作区的 nanobot 默认 Dream 指南。删除或清空文件即可恢复默认指南。",
@@ -138,20 +124,6 @@
     "id": "Petunjuk memori Dream dibuat di `{path}`.\n\nEdit berkas tersebut untuk menentukan cara Dream menata memori. Berkas ini sepenuhnya menggantikan panduan Dream bawaan nanobot untuk ruang kerja ini. Hapus berkas atau isinya untuk kembali ke panduan bawaan.",
     "he": "נוצר קובץ הנחיות לארגון הזיכרון של Dream בנתיב `{path}`.\n\nעריכת הקובץ קובעת איך Dream יארגן את הזיכרון. ההנחיות בו מחליפות במלואן את הנחיות ברירת המחדל של nanobot בסביבת העבודה הזו. כדי לחזור לברירת המחדל, יש למחוק את הקובץ או לרוקן אותו.",
     "ru": "Созданы инструкции по памяти Dream по пути `{path}`.\n\nИзмените этот файл, чтобы настроить организацию памяти Dream. Он полностью заменяет стандартное руководство Dream для nanobot в этой рабочей области. Удалите или очистите его, чтобы восстановить настройки nanobot по умолчанию."
-  },
-  "evaluator.prompt.created": {
-    "en": "Created heartbeat evaluator prompt at `{path}`.\n\nEdit that file to control when the heartbeat notification gate speaks. It must still instruct the model to call the `evaluate_notification` tool, otherwise the gate fails closed and stays silent. Delete or empty it to return to nanobot's default.",
-    "zh-CN": "已在 `{path}` 创建心跳通知评估提示词。\n\n编辑此文件可控制何时发送心跳通知。提示词必须要求模型调用 `evaluate_notification` 工具，否则不会发送通知。删除或清空文件即可恢复 nanobot 的默认设置。",
-    "zh-TW": "已在 `{path}` 建立心跳通知評估提示詞。\n\n編輯此檔案可控制何時傳送心跳通知。提示詞必須要求模型呼叫 `evaluate_notification` 工具，否則不會傳送通知。刪除或清空檔案即可還原 nanobot 的預設值。",
-    "fr": "Consigne d’évaluation des notifications périodiques créée dans `{path}`.\n\nModifiez ce fichier pour définir quand envoyer une notification. La consigne doit toujours demander au modèle d’appeler l’outil `evaluate_notification` ; sinon, aucune notification ne sera envoyée. Supprimez ou videz le fichier pour rétablir les réglages par défaut de nanobot.",
-    "ja": "`{path}` にハートビート通知の評価プロンプトを作成しました。\n\nこのファイルを編集して通知のタイミングを指定できます。モデルに `evaluate_notification` ツールを呼び出すよう必ず指示してください。指示がないと通知は送られません。ファイルを削除するか空にすると nanobot の既定の設定に戻ります。",
-    "ko": "`{path}`에 하트비트 알림 평가 프롬프트를 만들었습니다.\n\n파일을 편집해 알림을 보낼 시점을 정하세요. 모델에 `evaluate_notification` 도구를 호출하라고 지시해야 합니다. 그렇지 않으면 알림이 전송되지 않습니다. 파일을 삭제하거나 비우면 nanobot 기본값으로 돌아갑니다.",
-    "es": "Se creó la instrucción para evaluar las notificaciones periódicas en `{path}`.\n\nEdita el archivo para controlar cuándo se envían las notificaciones. Debe seguir indicando al modelo que llame a la herramienta `evaluate_notification`; de lo contrario no se enviará ninguna notificación. Elimínalo o vacíalo para volver a la configuración predeterminada de nanobot.",
-    "pt-BR": "Prompt de avaliação das notificações periódicas criado em `{path}`.\n\nEdite o arquivo para controlar quando enviar uma notificação. Ele deve continuar instruindo o modelo a chamar a ferramenta `evaluate_notification`; caso contrário, nenhuma notificação será enviada. Exclua-o ou esvazie-o para voltar ao padrão do nanobot.",
-    "vi": "Đã tạo lời nhắc đánh giá thông báo định kỳ tại `{path}`.\n\nSửa tệp để quyết định khi nào gửi thông báo. Lời nhắc vẫn phải yêu cầu mô hình gọi công cụ `evaluate_notification`; nếu không, hệ thống sẽ không gửi thông báo. Xóa tệp hoặc xóa hết nội dung để khôi phục mặc định của nanobot.",
-    "id": "Prompt evaluasi notifikasi berkala dibuat di `{path}`.\n\nEdit berkas ini untuk mengatur kapan notifikasi dikirim. Prompt harus tetap menginstruksikan model untuk memanggil alat `evaluate_notification`; jika tidak, notifikasi tidak akan dikirim. Hapus berkas atau isinya untuk kembali ke pengaturan bawaan nanobot.",
-    "he": "נוצר קובץ הנחיות להערכת התראות Heartbeat בנתיב `{path}`.\n\nעריכת הקובץ קובעת מתי Heartbeat ישלח התראה. ההנחיות חייבות להורות למודל לקרוא לכלי `evaluate_notification`; אחרת לא תישלח התראה. כדי לחזור לברירת המחדל של nanobot, יש למחוק את הקובץ או לרוקן אותו.",
-    "ru": "Создан промпт оценщика heartbeat-проверки по пути `{path}`.\n\nИзмените этот файл, чтобы контролировать, когда шлюз уведомлений heartbeat-проверки срабатывает. В нём всё равно должно быть указание вызвать инструмент `evaluate_notification`, иначе шлюз перейдёт в аварийный режим и останется безмолвным. Удалите или очистите его, чтобы восстановить настройки nanobot по умолчанию."
   },
   "dream.prompt.custom": {
     "en": "Dream memory instructions: custom for this workspace\n\n- Path: `{path}`\n- Delete or empty this file to return to nanobot's default.",
@@ -167,20 +139,6 @@
     "he": "הנחיות Dream לארגון הזיכרון: מותאמות לסביבת העבודה הזו\n\n- נתיב: `{path}`\n- כדי לחזור לברירת המחדל של nanobot, יש למחוק את הקובץ או לרוקן אותו.",
     "ru": "Инструкции по памяти Dream: пользовательские для этой рабочей области\n\n- Путь: `{path}`\n- Удалите или очистите этот файл, чтобы восстановить настройки nanobot по умолчанию."
   },
-  "evaluator.prompt.custom": {
-    "en": "Heartbeat evaluator prompt: custom for this workspace\n\n- Path: `{path}`\n- Delete or empty this file to return to nanobot's default.",
-    "zh-CN": "心跳通知评估提示词：此工作区的自定义提示词\n\n- 路径：`{path}`\n- 删除或清空此文件即可恢复 nanobot 的默认设置。",
-    "zh-TW": "心跳通知評估提示詞：此工作區的自訂提示詞\n\n- 路徑：`{path}`\n- 刪除或清空此檔案即可還原 nanobot 的預設值。",
-    "fr": "Consigne d’évaluation des notifications périodiques : propre à cet espace de travail\n\n- Chemin : `{path}`\n- Supprimez ou videz ce fichier pour rétablir les réglages par défaut de nanobot.",
-    "ja": "ハートビート通知の評価プロンプト：このワークスペースのカスタム設定\n\n- パス：`{path}`\n- このファイルを削除するか空にすると nanobot の既定の設定に戻ります。",
-    "ko": "하트비트 알림 평가 프롬프트: 이 작업 공간의 사용자 지정 프롬프트\n\n- 경로: `{path}`\n- 파일을 삭제하거나 비우면 nanobot 기본값으로 돌아갑니다.",
-    "es": "Instrucción de evaluación de notificaciones periódicas: personalizada para este espacio de trabajo\n\n- Ruta: `{path}`\n- Elimina o vacía este archivo para volver a la configuración predeterminada de nanobot.",
-    "pt-BR": "Prompt de avaliação das notificações periódicas: personalizado para este espaço de trabalho\n\n- Caminho: `{path}`\n- Exclua ou esvazie este arquivo para voltar ao padrão do nanobot.",
-    "vi": "Lời nhắc đánh giá thông báo định kỳ: tùy chỉnh cho không gian làm việc này\n\n- Đường dẫn: `{path}`\n- Xóa tệp hoặc xóa hết nội dung để khôi phục mặc định của nanobot.",
-    "id": "Prompt evaluasi notifikasi berkala: khusus untuk ruang kerja ini\n\n- Jalur: `{path}`\n- Hapus berkas ini atau isinya untuk kembali ke pengaturan bawaan nanobot.",
-    "he": "הנחיות להערכת התראות Heartbeat: מותאמות לסביבת העבודה הזו\n\n- נתיב: `{path}`\n- כדי לחזור לברירת המחדל של nanobot, יש למחוק את הקובץ או לרוקן אותו.",
-    "ru": "Промпт оценщика heartbeat-проверки: настроенный для этой рабочей области\n\n- Путь: `{path}`\n- Удалите этот файл или очистите его, чтобы вернуться к промпту nanobot по умолчанию."
-  },
   "dream.prompt.default": {
     "en": "Dream memory instructions: nanobot default\n\n- Editable file: `{path}`\n- Run `/dream-prompt init` to create an editable copy.",
     "zh-CN": "Dream 记忆整理说明：nanobot 默认说明\n\n- 可编辑文件：`{path}`\n- 运行 `/dream-prompt init` 创建可编辑的副本。",
@@ -194,20 +152,6 @@
     "id": "Petunjuk memori Dream: bawaan nanobot\n\n- Berkas yang dapat diedit: `{path}`\n- Jalankan `/dream-prompt init` untuk membuat salinan yang dapat diedit.",
     "he": "הנחיות Dream לארגון הזיכרון: ברירת המחדל של nanobot\n\n- קובץ לעריכה: `{path}`\n- ליצירת עותק שאפשר לערוך: `/dream-prompt init`.",
     "ru": "Инструкции по работе с памятью Dream: стандартные для nanobot\n\n- Редактируемый файл: `{path}`\n- Выполните `/dream-prompt init`, чтобы создать редактируемую копию."
-  },
-  "evaluator.prompt.default": {
-    "en": "Heartbeat evaluator prompt: nanobot default\n\n- Editable file: `{path}`\n- Run `/evaluator-prompt init` to create an editable copy.",
-    "zh-CN": "心跳通知评估提示词：nanobot 默认提示词\n\n- 可编辑文件：`{path}`\n- 运行 `/evaluator-prompt init` 创建可编辑的副本。",
-    "zh-TW": "心跳通知評估提示詞：nanobot 預設提示詞\n\n- 可編輯檔案：`{path}`\n- 執行 `/evaluator-prompt init` 建立可編輯的副本。",
-    "fr": "Consigne d’évaluation des notifications périodiques : réglages par défaut de nanobot\n\n- Fichier modifiable : `{path}`\n- Exécutez `/evaluator-prompt init` pour créer une copie modifiable.",
-    "ja": "ハートビート通知の評価プロンプト：nanobot の既定値\n\n- 編集用ファイル：`{path}`\n- `/evaluator-prompt init` で編集用のコピーを作成できます。",
-    "ko": "하트비트 알림 평가 프롬프트: nanobot 기본값\n\n- 편집 가능한 파일: `{path}`\n- `/evaluator-prompt init`을 실행해 편집할 사본을 만드세요.",
-    "es": "Instrucción de evaluación de notificaciones periódicas: predeterminada de nanobot\n\n- Archivo editable: `{path}`\n- Ejecuta `/evaluator-prompt init` para crear una copia editable.",
-    "pt-BR": "Prompt de avaliação das notificações periódicas: padrão do nanobot\n\n- Arquivo editável: `{path}`\n- Execute `/evaluator-prompt init` para criar uma cópia editável.",
-    "vi": "Lời nhắc đánh giá thông báo định kỳ: mặc định của nanobot\n\n- Tệp có thể chỉnh sửa: `{path}`\n- Chạy `/evaluator-prompt init` để tạo bản sao có thể chỉnh sửa.",
-    "id": "Prompt evaluasi notifikasi berkala: bawaan nanobot\n\n- Berkas yang dapat diedit: `{path}`\n- Jalankan `/evaluator-prompt init` untuk membuat salinan yang dapat diedit.",
-    "he": "הנחיות להערכת התראות Heartbeat: ברירת המחדל של nanobot\n\n- קובץ לעריכה: `{path}`\n- ליצירת עותק שאפשר לערוך: `/evaluator-prompt init`.",
-    "ru": "Промпт оценщика heartbeat-проверки: стандартный для nanobot\n\n- Редактируемый файл: `{path}`\n- Выполните `/evaluator-prompt init`, чтобы создать редактируемую копию."
   },
   "dream.history_unavailable": {
     "en": "Dream history is not available because memory versioning is not initialized.",

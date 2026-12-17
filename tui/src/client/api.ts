@@ -763,7 +763,7 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
             const rawCred = typeof item.credential === "string" ? item.credential : ""
             const credential = rawCred === "api_key" || rawCred === "optional_api_key" || rawCred === "base_url" || rawCred === "none"
               ? rawCred
-              : (item.requires_api_key === true ? "api_key" : "none")
+              : "none"
             return [{
               name: item.name,
               label: asString(item.label, item.name),
@@ -899,10 +899,9 @@ async function fetchSetupData(
   apiToken: string,
   path: string,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<unknown> {
   if (!apiUrl || !apiToken) throw new Error("gateway API is not ready")
-  const response = await fetchApi(apiUrl, apiToken, path, reauthenticate, signal)
+  const response = await fetchApi(apiUrl, apiToken, path, reauthenticate)
   if (!response.ok) throw new Error(await readErrorMessage(response, `request failed for ${path}`))
   return response.json() as Promise<unknown>
 }
@@ -911,9 +910,8 @@ export async function fetchSettingsSnapshot(
   apiUrl: string,
   apiToken: string,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<SettingsPayloadSnapshot> {
-  const payload = await fetchSetupData(apiUrl, apiToken, "/api/settings", reauthenticate, signal)
+  const payload = await fetchSetupData(apiUrl, apiToken, "/api/settings", reauthenticate)
   return decodeSettingsPayload(payload)
 }
 
@@ -923,7 +921,6 @@ export async function fetchProviderModels(
   provider: string,
   refresh = false,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<ProviderModelsResult> {
   const params = new URLSearchParams({ provider })
   if (refresh) params.set("refresh", "1")
@@ -932,7 +929,6 @@ export async function fetchProviderModels(
     apiToken,
     `/api/settings/provider-models?${params}`,
     reauthenticate,
-    signal,
   )
   return decodeProviderModelsPayload(payload)
 }
@@ -941,14 +937,12 @@ export async function fetchChannelFeatures(
   apiUrl: string,
   apiToken: string,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<ChannelFeatureInfo[]> {
   const payload = await fetchSetupData(
     apiUrl,
     apiToken,
     "/api/settings/nanobot-features",
     reauthenticate,
-    signal,
   )
   return decodeChannelFeaturesPayload(payload)
 }

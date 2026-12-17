@@ -19,10 +19,12 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { MOTION_EASE, MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useToast, type ToastController } from "@/components/ui/toast";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { floatingPanelRowClassName } from "@/components/ui/floating-surface";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import type { ConnectionStatus } from "@/lib/types";
 import type { HostAnchor } from "./host-bridge";
 import type { HostPicker, EmbeddedPicker } from "./host-navigation";
@@ -140,7 +142,8 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
       <SearchSummary query={filter.query} pending={filter.pending} count={profiles.length + Number(showLocal)} />
     </div> : !isSheet ? <DropdownMenuLabel className="shrink-0">{t("remote.switchHost")}</DropdownMenuLabel> : null}
     <div ref={list} role="group" aria-label={t("remote.switchHost")}
-      className="min-h-0 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-track-transparent">
+      className="min-h-0 overflow-y-auto overscroll-contain">
+    <Scrollbar compact />
     {showLocal && renderEntry("local", () => picker.select(null), <>
       <Laptop className="h-4 w-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1"><span className="block"><SearchMark text={t("remote.local")} query={needle} /></span><span className="block truncate text-xs text-muted-foreground"><SearchMark text={picker.localName} query={needle} /></span></span>
@@ -203,10 +206,74 @@ export function HostSwitcherView({ picker, status, collapsed = false, className,
 }) {
   const { t } = useTranslation();
   const allowed = useMotionAllowed();
+  const showToast = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const lastToastedErrorRef = useRef<string | null>(null);
+  const switchErrorToastRef = useRef<ToastController | null>(null);
+  const shell = picker?.kind === "shell" ? picker : null;
+  const switchErrorSig = shell && shell.error && !shell.offline && !shell.managing
+    ? (shell.switchFailure
+      ? `${shell.switchFailure.id}:${shell.switchFailure.attempt}:${shell.error}`
+      : shell.switchFailure === undefined
+        ? `${shell.errorId ?? ""}:${shell.error}`
+        : null)
+    : null;
+  const shellRef = useRef(shell);
+  shellRef.current = shell;
+
+  useEffect(() => {
+    if (!switchErrorSig || !showToast) {
+      lastToastedErrorRef.current = null;
+      switchErrorToastRef.current?.dismiss();
+      switchErrorToastRef.current = null;
+      return;
+    }
+    if (switchErrorSig === lastToastedErrorRef.current) return;
+    const currentShell = shellRef.current;
+    if (!currentShell) return;
+    lastToastedErrorRef.current = switchErrorSig;
+    const failedProfile = currentShell.errorId
+      ? currentShell.profiles.find((profile) => profile.id === currentShell.errorId)
+      : undefined;
+    switchErrorToastRef.current = showToast({
+      tone: "error",
+      dedupeKey: "remote-host-switch-error",
+      message: currentShell.error,
+      detail: failedProfile?.name,
+      action: failedProfile
+        ? {
+          label: t("common.retry"),
+          run: () => {
+            lastToastedErrorRef.current = null;
+            shellRef.current?.select(failedProfile.id);
+          },
+        }
+        : {
+          label: t("remote.manageConnections"),
+          run: () => {
+            shellRef.current?.clearError();
+            shellRef.current?.manage();
+          },
+        },
+      secondaryAction: failedProfile
+        ? {
+          label: t("remote.manageConnections"),
+          run: () => {
+            shellRef.current?.clearError();
+            shellRef.current?.manage();
+          },
+        }
+        : {
+          label: t("common.dismiss"),
+          run: () => {
+            shellRef.current?.clearError();
+          },
+        },
+    });
+  }, [showToast, switchErrorSig, t]);
+
   if (!picker) return <ConnectionBadge status={status} className={className} />;
-  const shell = picker.kind === "shell" ? picker : null;
   const remote = picker.kind === "embedded" || !!shell?.currentId;
   const pendingName = picker.kind === "shell" ? picker.pending?.name : picker.pendingName;
   const currentStatus = shell?.currentId

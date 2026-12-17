@@ -14,6 +14,10 @@
         "label": "允許使用者",
         "placeholder": "* 或 Telegram 使用者 ID"
       },
+      "language": {
+        "label": "指令語言",
+        "placeholder": "跟隨 Telegram"
+      },
       "groupPolicy": {
         "label": "群聊規則",
         "choices": {

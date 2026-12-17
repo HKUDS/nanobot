@@ -1,0 +1,82 @@
+/* Share the actual artwork with the Appearance swatches. Only painted backgrounds load images. */
+:root {
+  --style-paper:
+    radial-gradient(circle at 50% 50%, #50320a14 0.65px, transparent 0.9px) 0 0 / 12px 12px,
+    linear-gradient(122deg, transparent 50%, #8d796813 57%, #fff5dc9c 65%, #89766610 70%, #fff4d9ba 78%, transparent 86%),
+    radial-gradient(ellipse at 96% 5%, #f7d19d75, transparent 60%),
+    radial-gradient(ellipse at 5% 75%, #b9c8cb40, transparent 55%),
+    linear-gradient(#f6f4ef, #fbfaf6, #f0eee9);
+  --style-sunset: url("../assets/sunset-light.webp") 78% 70% / cover no-repeat;
+  --style-custom: var(--art-light, none) center / cover no-repeat;
+}
+
+.dark {
+  --style-paper:
+    radial-gradient(circle at 50% 50%, #ffffff13 0.65px, transparent 0.9px) 0 0 / 12px 12px,
+    linear-gradient(122deg, transparent 50%, #10121714 57%, #ffbe7212 65%, #10121710 70%, #ffbe7218 78%, transparent 86%),
+    radial-gradient(ellipse at 96% 5%, #c4804a23, transparent 60%),
+    radial-gradient(ellipse at 5% 75%, #83a0c118, transparent 55%),
+    linear-gradient(#24252a, #1e2024, #1c1d1e);
+  --style-sunset: url("../assets/sunset-dark.webp") 78% 70% / cover no-repeat;
+  --style-custom: var(--art-dark, none) center / cover no-repeat;
+}
+
+@media (forced-colors: none) {
+  html[data-theme-style="paper"] { --style-art: var(--style-paper); }
+  html[data-theme-style="sunset"] { --style-art: var(--style-sunset); }
+  html[data-theme-style="custom"] { --style-art: var(--style-custom); }
+
+  html[data-theme-style] {
+    --background: 36 33% 98%;
+    --foreground: 26 9% 15%;
+    --liquid-glass-surface-bg: rgb(255 255 255 / 0.8);
+    --style-message: #f8ede0;
+    --style-accent: #c85214;
+  }
+
+  html[data-theme-style]:not(.dark) { --settings-surface: 35 20% 94%; }
+
+  html.dark[data-theme-style] {
+    --background: 220 6% 12%;
+    --foreground: 33 16% 92%;
+    --card: 220 4% 17%;
+    --liquid-glass-surface-bg: rgb(49 49 51 / 0.83);
+    --style-message: #39332f;
+    --style-accent: #ef9847;
+  }
+
+  /* Each pane has its own reading column. Keep artwork in the margins once messages arrive. */
+  html[data-theme-style] :is(.thread-viewport, [data-workspace-stage]:has([data-mission-header]))::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--style-art);
+    opacity: 0.3;
+    --art-margin: max(0px, (100% - var(--content-column-width)) / 2);
+    mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
+  }
+
+  html[data-theme-style] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+    mask-image: none;
+    opacity: 1;
+  }
+
+  /* The mobile workspace and permission controls sit below the glass composer. */
+  @media (max-width: 639px) {
+    html:is([data-theme-style="sunset"], [data-theme-style="custom"]) .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+      mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
+    }
+  }
+
+  html[data-theme-style] [data-testid="mission-control-view"] { background: transparent; }
+  html[data-theme-style] .user-message-surface { background-color: var(--style-message); }
+  html[data-theme-style] .thread-composer-surface { caret-color: var(--style-accent); }
+  html[data-theme-style] .composer-primary-action[data-accent]:enabled {
+    background-color: var(--style-accent);
+    color: hsl(var(--background));
+  }
+  html[data-theme-style] .composer-primary-action[data-accent]:enabled:hover {
+    background-color: color-mix(in srgb, var(--style-accent) 90%, black);
+  }
+}

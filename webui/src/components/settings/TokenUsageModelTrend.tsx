@@ -82,14 +82,18 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
   const peakIndex = columns.findIndex(column => column.total === peak);
   const peakCenter = usagePeakCenter(columns.length, peakIndex);
   const ticks = usageAxisTicks(peak, average);
+  const throughputUnit = t("settings.usage.throughputUnit", { defaultValue: "tok/s" });
+  const secondsUnit = t("settings.usage.secondsUnit", { defaultValue: "s" });
+  const ttftShort = t("settings.usage.ttftShort", { defaultValue: "TTFT" });
+  const tokensUnit = t("settings.usage.tokensUnit", { defaultValue: "tokens" });
   // Missing telemetry reads as `—`; 0 tok/s would look like a stall. Value and
   // unit stay in separate columns so both line up down the tooltip.
   const speed = (value: number | null): [string, string] =>
-    value == null ? ["-", ""] : [display(Math.round(value)), "tok/s"];
+    value == null ? ["-", ""] : [display(Math.round(value)), throughputUnit];
   const firstToken = (value: number | null): [string, string] =>
-    value == null ? ["-", ""] : [seconds(value), "s"];
+    value == null ? ["-", ""] : [seconds(value), secondsUnit];
   const spoken = (stats: { speed: number | null; ttft: number | null; hit: number | null }) =>
-    `${stats.speed == null ? "" : `, ${Math.round(stats.speed)} tok/s`}${stats.ttft == null ? "" : `, ${seconds(stats.ttft)}s to first token`}${stats.hit == null ? "" : `, ${percent(stats.hit)} cache hit`}`;
+    `${stats.speed == null ? "" : `, ${t("settings.usage.throughputValue", { defaultValue: "{{value}} tok/s", value: Math.round(stats.speed) })}`}${stats.ttft == null ? "" : `, ${t("settings.usage.ttftSpoken", { defaultValue: "{{seconds}}s to first token", seconds: seconds(stats.ttft) })}`}${stats.hit == null ? "" : `, ${t("settings.usage.cacheHitSpoken", { defaultValue: "{{percent}} cache hit", percent: percent(stats.hit) })}`}`;
   return <section className="mt-2 select-none">
     <div className="relative pl-10">
       <div className="relative h-[clamp(144px,22vh,200px)]" data-model-usage-plot>
@@ -103,7 +107,11 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
         <TooltipProvider delayDuration={0} disableHoverableContent>
           {columns.map((column, colIndex) => {
             if (column.total === 0) {
-              return <span key={column.date} role="img" aria-label={`${column.date}: ${exact(0)} tokens`} className="flex h-full items-end after:block after:h-[2px] after:w-full after:rounded-full after:bg-foreground/[0.06]" />;
+              return <span key={column.date} role="img" aria-label={t("settings.usage.modelDayLabel", {
+                defaultValue: "{{date}}: {{tokens}} tokens",
+                date: column.date,
+                tokens: exact(0),
+              })} className="flex h-full items-end after:block after:h-[2px] after:w-full after:rounded-full after:bg-foreground/[0.06]" />;
             }
             const isHovered = hoveredDayIndex === colIndex;
             const isDimmed = hoveredDayIndex !== null && !isHovered;
@@ -112,7 +120,11 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
               <span
                 role="img"
                 tabIndex={0}
-                aria-label={`${column.date}: ${exact(column.total)} tokens; ${column.values.map((value, index) => `${labels[index]}: ${exact(value)}${spoken(column.stats[index])}`).join(", ")}`}
+                aria-label={`${t("settings.usage.modelDayLabel", {
+                  defaultValue: "{{date}}: {{tokens}} tokens",
+                  date: column.date,
+                  tokens: exact(column.total),
+                })}; ${column.values.map((value, index) => `${labels[index]}: ${exact(value)}${spoken(column.stats[index])}`).join(", ")}`}
                 onPointerEnter={() => setHoveredDayIndex(colIndex)}
                 onFocus={() => setHoveredDayIndex(colIndex)}
                 onBlur={() => setHoveredDayIndex((current) => (current === colIndex ? null : current))}
@@ -152,17 +164,17 @@ export function TokenUsageModelTrend({ days, modelDays, models }: {
               <dl className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto_auto_auto_auto] items-baseline gap-x-2 gap-y-2 text-xs">
                 <dt className="whitespace-nowrap text-xs font-medium">{column.date}</dt>
                 <dd />
-                <dd className="text-[11px] text-muted-foreground">tok/s</dd>
-                <dd className="text-right text-[11px] text-muted-foreground">TTFT</dd>
-                <dd className="text-[11px] text-muted-foreground">s</dd>
+                <dd className="whitespace-nowrap text-[11px] text-muted-foreground">{throughputUnit}</dd>
+                <dd className="whitespace-nowrap text-right text-[11px] text-muted-foreground">{ttftShort}</dd>
+                <dd className="whitespace-nowrap text-[11px] text-muted-foreground">{secondsUnit}</dd>
                 <dd className="text-right text-[11px] text-muted-foreground">{t("settings.usage.cacheHitRate")}</dd>
-                <dd className="text-right text-[11px] text-muted-foreground">tokens</dd>
+                <dd className="whitespace-nowrap text-right text-[11px] text-muted-foreground">{tokensUnit}</dd>
                 {column.values.map((value, index) => ({ value, index })).filter(item => item.value > 0).sort((a, b) => b.value - a.value).map(({ value, index }) => {
                   const [speedValue, speedUnit] = speed(column.stats[index].speed);
                   const [ttftValue, ttftUnit] = firstToken(column.stats[index].ttft);
                   const hit = column.stats[index].hit;
                   return <Fragment key={index}>
-                    <dt className="flex min-w-0 items-start gap-2"><span aria-hidden className={cn("mt-0.5 h-3 w-1 shrink-0 rounded-full", color(index))} /><span className="break-words">{labels[index]}</span></dt><dd className="text-right tabular-nums">{speedValue}</dd><dd className="w-8 tabular-nums">{speedUnit}</dd><dd className="text-right tabular-nums">{ttftValue}</dd><dd className="w-2 tabular-nums">{ttftUnit}</dd><dd className="text-right tabular-nums">{hit == null ? "-" : percent(hit)}</dd><dd className="text-right tabular-nums">{display(value)}</dd>
+                    <dt className="flex min-w-0 items-start gap-2"><span aria-hidden className={cn("mt-0.5 h-3 w-1 shrink-0 rounded-full", color(index))} /><span className="break-words">{labels[index]}</span></dt><dd className="text-right tabular-nums">{speedValue}</dd><dd className="min-w-8 whitespace-nowrap tabular-nums">{speedUnit}</dd><dd className="text-right tabular-nums">{ttftValue}</dd><dd className="min-w-2 whitespace-nowrap tabular-nums">{ttftUnit}</dd><dd className="text-right tabular-nums">{hit == null ? "-" : percent(hit)}</dd><dd className="text-right tabular-nums">{display(value)}</dd>
                   </Fragment>;
                 })}
                 <dt className="col-span-6 border-t border-border/50 pt-2 font-medium">{t("settings.usage.totalTokens", { defaultValue: "Total tokens" })}</dt><dd className="border-t border-border/50 pt-2 text-right font-medium tabular-nums">{display(column.total)}</dd>

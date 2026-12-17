@@ -1,14 +1,58 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AttachmentTile } from "@/components/AttachmentTile";
 import { MessageBubble } from "@/components/MessageBubble";
 import { preloadMarkdownText } from "@/components/MarkdownText";
+import { toMediaAttachment } from "@/lib/media";
 
 beforeAll(preloadMarkdownText);
 
 describe("attachment download cards", () => {
+  it("keeps a download-only card in an unrelated WebView2 host", async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal("chrome", { webview: { postMessage } });
+    try {
+      render(<AttachmentTile attachment={{ kind: "file", name: "report.pdf", url: "/api/media/signed/report", document: "ticket" }} />);
+      await userEvent.setup().click(screen.getByRole("button", { name: "report.pdf" }));
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(screen.getByRole("link", { name: "Download report.pdf" })).toHaveAttribute("download", "report.pdf");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(["WebKit", "WebView2"])("hands a local ticket to %s while keeping Save As separate", async (engine) => {
+    const postMessage = vi.fn().mockResolvedValue(true);
+    if (engine === "WebKit") {
+      vi.stubGlobal("webkit", { messageHandlers: { nanobotDocument: { postMessage } } });
+    } else {
+      vi.stubGlobal("chrome", { webview: { postMessage } });
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Edge nanobot-documents/1");
+    }
+    try {
+      const user = userEvent.setup();
+      const file = { kind: "file" as const, name: "花城 广州.pptx", url: "/api/media/signed/deck", document: "ticket" };
+      const { rerender } = render(<AttachmentTile attachment={toMediaAttachment(file)} />);
+      await user.click(screen.getByRole("button", { name: file.name }));
+      expect(postMessage).toHaveBeenCalledWith(engine === "WebKit" ? "ticket" : { nanobotDocument: "ticket" });
+      const save = screen.getByRole("link", { name: "Download 花城 广州.pptx" });
+      expect(save).toHaveAttribute("download", file.name);
+      await user.pointer({ target: save, keys: "[MouseRight]" });
+      expect(postMessage).toHaveBeenCalledTimes(2);
+      rerender(<AttachmentTile attachment={{ ...file, url: "/api/media/local/remote" }} />);
+      await user.click(screen.getByRole("button", { name: file.name }));
+      expect(postMessage).toHaveBeenCalledTimes(2);
+      rerender(<AttachmentTile attachment={{ ...file, document: undefined }} />);
+      await user.click(screen.getByRole("button", { name: file.name }));
+      expect(postMessage).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps named download actions distinct and shows the file extension", () => {
     render(<>
       <AttachmentTile attachment={{ kind: "file", name: "猫咪图鉴完整包.ZiP", url: "/api/media/signed/archive" }} />

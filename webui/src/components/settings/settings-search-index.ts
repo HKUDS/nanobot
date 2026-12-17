@@ -55,6 +55,14 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     helpKeys: ["settings.appearance.system", "settings.values.light", "settings.values.dark"],
   },
   {
+    id: "appearance:style",
+    section: "appearance",
+    labelKey: "settings.appearance.style",
+    helpKeys: ["settings.appearance.paper", "settings.appearance.sunset", "settings.appearance.customStyle",
+      "settings.appearance.texture", "settings.appearance.wallpaper", "settings.appearance.background",
+      "settings.appearance.backgroundBlur", "settings.appearance.backgroundFade"],
+  },
+  {
     id: "appearance:reading-size",
     section: "appearance",
     labelKey: "settings.rows.readingTextSize",
@@ -81,12 +89,6 @@ const STATIC_SETTING_ENTRIES: readonly StaticSettingEntry[] = [
     section: "appearance",
     labelKey: "settings.rows.language",
     helpKeys: ["sidebar.language.ariaLabel"],
-  },
-  {
-    id: "appearance:background",
-    section: "appearance",
-    labelKey: "settings.appearance.background",
-    helpKeys: ["settings.appearance.backgroundBlur", "settings.appearance.backgroundFade"],
   },
   {
     id: "appearance:brand-logos",

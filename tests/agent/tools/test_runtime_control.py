@@ -475,7 +475,6 @@ async def test_workspace_context_compaction_reuses_serialized_prefix(tmp_path: P
             )
         else:
             loop.set_runtime_context_window(1_624)
-            loop.consolidator._SAFETY_BUFFER = 0
 
             def estimate(messages, _tools, _model):
                 if "SNIP" in str(messages[-1].get("content")):

@@ -27,7 +27,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
-import { inferProviderFromModelName, providerBrand } from "@/lib/provider-brand";
+import { inferProviderFromModelName, providerBrand, providerLogoSurface } from "@/lib/provider-brand";
 import { cn } from "@/lib/utils";
 
 const pickerWidthClassName = "w-[min(18rem,calc(100vw-2rem))]";
@@ -143,6 +143,7 @@ export function ModelPresetBadge({
   const [motionWidth, setMotionWidth] = useState<number | null>(null);
   const gestureRef = useRef<PresetGesture | null>(null);
   const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const escapeFocus = useOverlayEscapeFocus();
   const pickerRef = useRef<HTMLDivElement>(null);
   const listEnd = useFloatingListEnd();
@@ -186,9 +187,12 @@ export function ModelPresetBadge({
     defaultValue: "Switch model for this chat",
   });
 
-  const selectPreset = (name: string) => {
-    if (open) focusAfterClose.current = "composer";
-    else requestAnimationFrame(() => onRequestComposerFocus?.());
+  const selectPreset = (name: string, restoreComposerFocus = true) => {
+    if (open) {
+      if (restoreComposerFocus) focusAfterClose.current = "composer";
+    } else if (restoreComposerFocus) {
+      requestAnimationFrame(() => onRequestComposerFocus?.());
+    }
     setOpen(false);
     if (name !== activeName) onPresetChange?.(name);
   };
@@ -197,6 +201,25 @@ export function ModelPresetBadge({
     focusAfterClose.current = "management";
     setOpen(false);
     onManageModels?.();
+  };
+
+  const clearSuppressClick = () => {
+    if (suppressClickTimerRef.current !== null) {
+      clearTimeout(suppressClickTimerRef.current);
+      suppressClickTimerRef.current = null;
+    }
+    suppressClickRef.current = false;
+  };
+
+  const suppressNextClick = () => {
+    clearSuppressClick();
+    suppressClickRef.current = true;
+    // A synthesized click following pointerup fires before the next macrotask;
+    // reset the latch if the browser omits click after dragging off the pill.
+    suppressClickTimerRef.current = setTimeout(() => {
+      suppressClickTimerRef.current = null;
+      suppressClickRef.current = false;
+    }, 0);
   };
 
   const clearGesture = () => {
@@ -216,7 +239,10 @@ export function ModelPresetBadge({
       clearGesture();
       clearMotion();
     }
-    return clearGesture;
+    return () => {
+      clearGesture();
+      clearSuppressClick();
+    };
   }, [canSwitch]);
 
   useEffect(() => {
@@ -236,6 +262,7 @@ export function ModelPresetBadge({
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+    clearSuppressClick();
     if (!canSwitch || gestureRef.current || motion) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const gesture: PresetGesture = {
@@ -286,14 +313,15 @@ export function ModelPresetBadge({
       clearMotion();
       return;
     }
-    suppressClickRef.current = true;
+    suppressNextClick();
     const selected = presets[wrapIndex(gesture.baseIndex + gesture.step, presets.length)];
     setMotion((current) => current && { ...current, remainder: 0, settling: true });
     if (selected && selected.name !== activeName) selectPreset(selected.name);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (!canSwitch) return;
+    clearSuppressClick();
+    if (!canSwitch || open) return;
     const targetByKey: Record<string, number> = {
       ArrowUp: currentIndex - 1,
       ArrowDown: currentIndex + 1,
@@ -304,7 +332,7 @@ export function ModelPresetBadge({
     if (target === undefined) return;
     event.preventDefault();
     const next = presets[wrapIndex(target, presets.length)];
-    if (next?.name !== activeName) selectPreset(next.name);
+    if (next?.name !== activeName) selectPreset(next.name, false);
   };
 
   const pill = (
@@ -372,7 +400,7 @@ export function ModelPresetBadge({
             onKeyDown={handleKeyDown}
             onClickCapture={(event) => {
               if (!suppressClickRef.current) return;
-              suppressClickRef.current = false;
+              clearSuppressClick();
               event.preventDefault();
               event.stopPropagation();
             }}
@@ -465,7 +493,7 @@ export function ModelPresetBadge({
         onOpenAutoFocus={(event) => event.preventDefault()}
         className={cn(
           effort || showsSpeedControl ? optionsWidthClassName : pickerWidthClassName,
-          "inset-scrollbar flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
+          "flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto",
         )}
       >
         <LayoutGroup id={thinkingId}>
@@ -493,12 +521,34 @@ export function ModelPresetBadge({
                 const selected = preset.name === activeName;
                 return <PresetOption key={preset.name} preset={preset} label={preset.name || label}
                   selected={selected} effort={selected ? effort : null}
-                  onSelect={selected && effort?.editable ? () => setThinkingOpen(true) : selectPreset} />;
+                  onSelect={selected && effort?.editable
+                    ? () => setThinkingOpen(true)
+                    : selected && effort?.pending
+                      ? () => {}
+                      : selected && effort?.failed && effort.retry
+                        ? () => effort.retry?.()
+                        : selectPreset} />;
               })}
               <div ref={listEnd} aria-hidden="true" className="h-1" />
             </div>
           )}
         </LayoutGroup>
+        {!showThinking && effort?.failed && effort.retry && (
+          <div className="mt-1 flex shrink-0 items-center justify-between gap-2 border-t border-border/55 px-2.5 pt-1.5 text-xs text-destructive">
+            <span role="alert" className="min-w-0 truncate">{t("settings.models.catalogUnavailable")}</span>
+            <button
+              type="button"
+              onClick={effort.retry}
+              className={cn(
+                floatingItemClassName,
+                floatingItemFocusClassName,
+                "shrink-0 rounded-md px-2 py-1 text-xs font-medium text-foreground hover:bg-muted/70",
+              )}
+            >
+              {t("common.retry")}
+            </button>
+          </div>
+        )}
         {!showThinking && (onManageModels || showsSpeedControl) && (
           <div className="model-options-row mt-1 flex shrink-0 items-center border-t border-border/55 pt-1">
             {onManageModels && (
@@ -563,6 +613,7 @@ function PresetOption({
       role="option"
       aria-label={label}
       aria-selected={selected}
+      aria-busy={effort?.pending || undefined}
       aria-haspopup={effort?.editable ? "menu" : undefined}
       aria-describedby={effort ? summaryId : undefined}
       onKeyDown={(event) => {
@@ -576,7 +627,7 @@ function PresetOption({
       className={cn(
         floatingItemClassName,
         floatingItemFocusClassName,
-        "flex min-h-9 w-full cursor-pointer gap-2.5 px-2.5 py-1.5 text-left hover:bg-muted/55 max-sm:min-h-11",
+        "group flex min-h-9 w-full cursor-pointer gap-2.5 px-2.5 py-1.5 text-left hover:bg-muted/55 max-sm:min-h-11",
         selected && "bg-muted/55 text-foreground",
       )}
     >
@@ -663,14 +714,14 @@ function PresetPill({
         "transition-[color,background-color,border-color,transform] duration-150 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring/45",
         compactMeta
           ? cn(
-              "border border-transparent bg-transparent text-[12px] hover:bg-foreground/[0.04]",
-              iconOnly && !needsSetup ? "justify-center px-1.5" : needsSetup ? "px-2.5" : "gap-1.5 px-[0.5625rem]",
+              "border border-transparent bg-transparent bg-clip-padding text-[12px] hover:bg-foreground/[0.04]",
+              iconOnly && !needsSetup ? "justify-center px-1.5" : needsSetup ? "px-2.5" : "gap-1.5 ps-[5px] pe-[9px]",
             )
           : cn(
-              "glass-control border",
+              "glass-control border bg-clip-padding",
               isHero
-                ? cn("gap-1.5 text-[12px]", needsSetup ? "px-3.5" : "px-3")
-                : cn("gap-2 text-[12.5px]", needsSetup ? "px-4" : "px-3.5"),
+                ? cn("gap-1.5 text-[12px]", needsSetup ? "px-3.5" : "ps-[7px] pe-[11px]")
+                : cn("gap-1.5 text-[12.5px]", needsSetup ? "px-4" : "ps-[9px] pe-[13px]"),
             ),
         needsSetup && "composer-model-pill-setup",
         offset !== undefined && "composer-model-pill-dock",
@@ -693,10 +744,8 @@ function PresetPill({
       {showLabel ? (
         <span
           ref={labelRef}
-          className={cn(
-            "thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center leading-[1.25]",
-            !needsSetup && "-translate-y-[0.5px]",
-          )}
+          data-optical-center={!needsSetup ? "true" : undefined}
+          className="thread-composer-model-label min-w-0 overflow-hidden whitespace-nowrap text-center leading-[1.25]"
         >
           {needsSetup ? <SetupPromptLabel label={label} /> : label}
         </span>
@@ -740,21 +789,28 @@ export function PresetProviderIcon({
   const inferredProvider = provider || inferProviderFromModelName(modelDetail || label);
   const brand = providerBrand(inferredProvider);
   const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(brand?.logoUrls);
-  const isLogoTile = brand?.logoLayout === "tile" && logoUrl === brand.logoUrl;
+  const surface = providerLogoSurface(brand, logoUrl);
+  const isDirectGlyph = surface === "monochrome" || surface === "mark";
   return (
     <span
       data-testid={testId}
+      data-logo-surface={logoUrl ? surface : undefined}
       className={cn(
-        "grid shrink-0 place-items-center overflow-hidden rounded-[5px]",
-        isHero ? "h-4 w-4" : "h-[18px] w-[18px]",
-        logoUrl && (logoLoaded ? (isLogoTile ? "bg-transparent" : "bg-white") : "bg-muted"),
+        "grid h-4 w-4 shrink-0 place-items-center overflow-hidden",
+        (!logoUrl || !logoLoaded || !isDirectGlyph) && "rounded-full",
+        logoUrl && (logoLoaded
+          ? surface === "plate"
+            ? "bg-white/95 ring-1 ring-inset ring-foreground/[0.10] dark:bg-white/90 dark:ring-white/20"
+            : surface === "tile"
+              ? "bg-transparent ring-1 ring-inset ring-foreground/[0.12] dark:ring-white/[0.16]"
+              : "bg-transparent"
+          : "bg-muted"),
       )}
       aria-hidden
     >
       <span
         className={cn(
-          "col-start-1 row-start-1 grid h-full w-full place-items-center rounded-[5px] text-white transition-opacity duration-150",
-          isHero ? "text-[7.5px]" : "text-[8px]",
+          "col-start-1 row-start-1 grid h-full w-full place-items-center rounded-full text-[7.5px] text-white transition-opacity duration-150",
           logoLoaded ? "opacity-0" : "opacity-100",
         )}
         style={brand ? { backgroundColor: brand.color } : undefined}
@@ -770,9 +826,17 @@ export function PresetProviderIcon({
           loading="lazy"
           referrerPolicy="no-referrer"
           className={cn(
-            "col-start-1 row-start-1 object-contain transition-opacity duration-150",
-            isLogoTile ? "h-full w-full" : "h-3.5 w-3.5",
-            logoLoaded ? "opacity-100" : "opacity-0",
+            "col-start-1 row-start-1 transition-[opacity,filter] duration-150",
+            surface === "tile"
+              ? "h-full w-full object-cover"
+              : isDirectGlyph
+                ? cn("object-contain", isHero ? "h-3.5 w-3.5" : "h-[15px] w-[15px]")
+                : "h-3 w-3 rounded-full object-contain",
+            logoLoaded
+              ? surface === "monochrome"
+                ? "opacity-[0.72] group-hover:opacity-90 group-aria-expanded:opacity-90 group-aria-selected:opacity-90 dark:invert dark:opacity-[0.82] dark:group-hover:opacity-95 dark:group-aria-expanded:opacity-95 dark:group-aria-selected:opacity-95"
+                : "opacity-100"
+              : "opacity-0",
           )}
           onLoad={onLogoLoad}
           onError={onLogoError}

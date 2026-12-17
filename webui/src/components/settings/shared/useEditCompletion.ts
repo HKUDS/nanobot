@@ -85,6 +85,16 @@ export function useEditCompletion(value: unknown, dirty: boolean, onSave: Draft[
     identity,
     commit,
     complete: () => { completed.current = true; },
+    hold: () => {
+      focused.current = true;
+      completed.current = false;
+    },
+    reset: () => {
+      focused.current = false;
+      completed.current = false;
+      attempts.current.clear();
+      latest.current = { ...latest.current, dirty: false };
+    },
     onChangeCapture: (event: FormEvent<HTMLElement>) => {
       if (isDraftInput(event.target)) {
         focused.current = true;

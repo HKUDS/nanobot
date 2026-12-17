@@ -120,6 +120,7 @@
       "postAction": {
         "label": "処理後",
         "choices": {
+          "": "受信箱に残す",
           "delete": "削除",
           "move": "移動"
         }
@@ -158,7 +159,8 @@
       },
       "trustedAuthservIds": {
         "label": "信頼する認証サービス",
-        "placeholder": "mx.google.com（カンマ区切り）"
+        "placeholder": "mx.google.com（カンマ区切り）",
+        "description": "DKIM または SPF の検証が有効な間は必須です（例: mx.google.com）。プロバイダーが Authentication-Results を付与しない場合は、詳細設定で DKIM 検証と SPF 検証をオフにしてください。"
       }
     }
   }

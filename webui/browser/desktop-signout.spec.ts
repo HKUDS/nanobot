@@ -17,6 +17,7 @@ for (const token of ["", "nanobot-window/overlay-left", "nanobot-window/standard
         return route.fulfill({ json: { token: "fixture", api_token: "fixture", ws_path: "/archive-events", runtime_surface: "native" } });
       });
       await page.goto(settings + "&bootstrapSecret=fixture");
+      await page.locator("[data-settings-scrollport]").waitFor();
       await expect(page.getByRole("navigation", sections)).toBeVisible();
       if (token) {
         await expect(page.getByRole("button", signOut)).toHaveCount(0);

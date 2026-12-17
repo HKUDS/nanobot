@@ -1,9 +1,9 @@
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from nanobot.agent.tools.registry import ToolRegistry
-from nanobot.bus.events import InboundMessage, OutboundMessage
+from nanobot.agent.subagent import ScheduledTaskResult
 from nanobot.cron.bound_runner import run_bound_cron_job
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronPayload, CronRunRecord, CronRunResult, CronSchedule
@@ -96,14 +96,11 @@ def test_local_trigger_uses_exact_delivery_time_and_session(tmp_path: Path) -> N
 
 
 async def test_new_cron_run_identity_survives_reload(tmp_path: Path) -> None:
-    class Agent:
-        tools = ToolRegistry()
-
-        async def submit_automation_turn(self, msg: InboundMessage) -> OutboundMessage:
-            return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="reply")
+    agent = MagicMock()
+    agent.subagents.run_scheduled_task = AsyncMock(return_value=ScheduledTaskResult("child", "reply"))
 
     async def execute(job: CronJob) -> CronRunResult:
-        return await run_bound_cron_job(job, agent=Agent(), cron=service)
+        return await run_bound_cron_job(job, agent=agent, cron=service)
 
     service = CronService(tmp_path / "jobs.json", on_job=execute)
     job = service.add_job(name="Reminder", schedule=CronSchedule(kind="every", every_ms=60000),

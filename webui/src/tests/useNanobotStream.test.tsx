@@ -97,6 +97,7 @@ function fakeClient() {
       restorePendingRun: lifecycle.restorePendingRun.bind(lifecycle),
       getRunTurnId: lifecycle.getRunTurnId.bind(lifecycle),
       runStore: lifecycle.runStore,
+      stops: lifecycle.stops,
       clearGoalState: lifecycle.clearGoalState.bind(lifecycle),
       hasUnsettledRun: lifecycle.hasUnsettledRun.bind(lifecycle),
       onTranscript: lifecycle.onTranscript.bind(lifecycle),

@@ -2,6 +2,7 @@ import { useId, useRef, type RefObject } from "react";
 import { motion } from "motion/react";
 import { Check, RefreshCw, Server } from "@/icons";
 import { useTranslation } from "react-i18next";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
@@ -66,6 +67,7 @@ export function SSHHostPickerView({ disabled, value, imported, suggestions = tru
           </Button>
         </div>
         <div ref={list} className="max-h-36 overflow-y-auto" aria-label={t("remote.sshHosts")}>
+          <Scrollbar compact />
           {hosts.map((host, index) => <button key={host.host} type="button" disabled={disabled || busy}
             title={host.source} aria-label={t("remote.useHost", { host: host.host })}
             className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-2 text-left text-[13px] transition-colors hover:bg-foreground/5 focus-visible:bg-foreground/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"

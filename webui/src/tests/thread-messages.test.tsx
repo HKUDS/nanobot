@@ -122,6 +122,15 @@ describe("ThreadMessages", () => {
 
     expect(onQuoteSelection).toHaveBeenCalledWith("selected answer", { unit: "a1", start: 4, end: 19 }, true);
     expect(removeAllRanges).toHaveBeenCalled();
+
+    // Pointer drag selections wait until pointerup before showing the floating quote capsule.
+    fireEvent.pointerDown(screen.getByText("The selected answer excerpt"), { button: 0, pointerType: "mouse" });
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(screen.queryByRole("button", { name: "Ask about selection" })).not.toBeInTheDocument();
+
+    fireEvent.pointerUp(window, { button: 0, pointerType: "mouse" });
+    expect(await screen.findByRole("button", { name: "Ask about selection" })).toBeInTheDocument();
   });
 
   it("preserves mounted markdown trees across completion, next prompt, and late tool activity", async () => {
@@ -232,7 +241,7 @@ describe("ThreadMessages", () => {
     }
   });
 
-  it("keeps tail answers mounted on new turns and recycles historical content via intersection batches", () => {
+  it("keeps tail answers mounted on new turns and recycles historical content via intersection batches", async () => {
     {
       const completed: UIMessage[] = [
         { id: "u1", role: "user", content: "question", createdAt: 1 },
@@ -285,6 +294,57 @@ describe("ThreadMessages", () => {
       expect(screen.getByText("historical answer")).toBeVisible();
       expect(unit.style.height).toBe("");
       expect(view.container).toHaveTextContent("old question");
+    }
+
+    resetScenario();
+
+    {
+      let notifyIntersection: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
+      const resizeCallbacks: Array<ResizeObserverCallback> = [];
+      vi.stubGlobal("IntersectionObserver", class {
+        constructor(callback: typeof notifyIntersection) { notifyIntersection = callback; }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      });
+      vi.stubGlobal("ResizeObserver", class {
+        constructor(callback: ResizeObserverCallback) { resizeCallbacks.push(callback); }
+        observe() {}
+        disconnect() {}
+      });
+      const rootStyle = document.documentElement.style;
+      const previousSize = rootStyle.getPropertyValue("--text-reading-size");
+      rootStyle.setProperty("--text-reading-size", "16px");
+      try {
+        const view = render(<ThreadMessages messages={[
+          { id: "u1", role: "user", content: "old question", createdAt: 1 },
+          { id: "a1", role: "assistant", content: "historical answer", createdAt: 2 },
+          { id: "u2", role: "user", content: "latest question", createdAt: 3 },
+        ]} isStreaming={false} />);
+        const list = view.container.firstElementChild as HTMLElement;
+        const triggerResize = (width: number) => {
+          const entry = { target: list, contentRect: { width, height: 600 } } as unknown as ResizeObserverEntry;
+          for (const callback of resizeCallbacks) callback([entry], {} as ResizeObserver);
+        };
+        act(() => triggerResize(800));
+
+        const unit = screen.getByText("historical answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+        vi.spyOn(unit, "getBoundingClientRect").mockReturnValue({ height: 240, width: 800 } as DOMRect);
+
+        act(() => notifyIntersection([{ isIntersecting: false }]));
+        expect(unit.style.height).toBe("240px");
+
+        act(() => triggerResize(400));
+        expect(unit.style.height).toBe("480px");
+
+        act(() => {
+          rootStyle.setProperty("--text-reading-size", "24px");
+        });
+        await waitFor(() => expect(unit.style.height).toBe("720px"));
+      } finally {
+        if (previousSize) rootStyle.setProperty("--text-reading-size", previousSize);
+        else rootStyle.removeProperty("--text-reading-size");
+      }
     }
   });
 

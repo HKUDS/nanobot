@@ -275,4 +275,40 @@ describe("CodeBlock", () => {
       Reflect.deleteProperty(document, "execCommand");
     }
   });
+
+  it("preserves ANSI SGR styles across line breaks, respects wrapLongLines, and backs the Copy button with an opaque surface", () => {
+    render(
+      <ThemeProvider theme="dark">
+        <CodeBlock
+          language="ansi"
+          code={"\x1b[32mline one\nline two still green\n\x1b[0mline three plain"}
+          showLineNumbers
+          wrapLongLines
+        />
+      </ThemeProvider>,
+    );
+
+    const pre = screen.getByTestId("ansi-code");
+    expect(pre).toHaveClass("whitespace-pre-wrap");
+    expect(screen.getByText("line one")).toHaveStyle({ color: "#86efac" });
+    expect(screen.getByText("line two still green")).toHaveStyle({ color: "#86efac" });
+    expect(screen.getByText("line three plain")).not.toHaveAttribute("style");
+
+    const copyButton = screen.getByRole("button", { name: "Copy code" });
+    expect(copyButton.parentElement).toHaveClass("bg-secondary/95", "backdrop-blur-sm");
+    cleanup();
+
+    render(
+      <ThemeProvider theme="dark">
+        <CodeBlock
+          language="ansi"
+          code={"\x1b[31mvery long red line\nsecond red line\x1b[0m"}
+          showLineNumbers
+          wrapLongLines={false}
+        />
+      </ThemeProvider>,
+    );
+    expect(screen.getByTestId("ansi-code")).toHaveClass("whitespace-pre");
+    expect(screen.getByText("second red line")).toHaveStyle({ color: "#fca5a5" });
+  });
 });

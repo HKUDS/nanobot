@@ -34,6 +34,7 @@ export type ChannelPluginConnectFlowProps = {
   feature: NanobotFeatureInfo;
   idleLabel?: string;
   connectRequestId?: number;
+  manualOpen?: boolean;
   onOpenAdvanced?: () => void;
   onFeaturesUpdate: (payload: NanobotFeaturesPayload) => void;
 };

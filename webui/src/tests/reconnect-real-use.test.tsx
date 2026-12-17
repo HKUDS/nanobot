@@ -109,6 +109,37 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("reconnect across chat selection and transport generations", () => {
+  it.each([false, true])("keeps only the current socket's prefix when switching during recovery (second outage: %s)", async (secondOutage) => {
+    const h = harness();
+    const selected = h.mount("alpha");
+    await act(async () => { h.reads[0].resolve(history("alpha", [], "old")); });
+    const prefix = (turn: string) => act(() => h.socket().receive({
+      event: "delta", chat_id: "alpha", turn_id: turn, stream_id: `${turn}-stream`,
+      turn_seq: 3, text_from_seq: 3, text: `${turn} prefix`,
+    }));
+    const contents = () => selected.result.current.messages.map((row) => row.content);
+    prefix("old");
+    await h.reopen();
+    prefix("new");
+    expect(contents()).toContain("new prefix");
+    selected.rerender({ chat: "beta" });
+    if (secondOutage) await h.reopen();
+    selected.rerender({ chat: "alpha" });
+
+    // The replacement page can arrive before the remount's cumulative attach frame.
+    const turn = secondOutage ? "latest" : "new";
+    const page = history("alpha", [], turn);
+    page.page!.history_generation = "replacement";
+    const read = h.reads.filter((item) => item.chat === "alpha" && !item.signal.aborted).at(-1)!;
+    await act(async () => { read.resolve(page); });
+    const question = `alpha question ${turn}`;
+    expect(contents()).toEqual(secondOutage ? [question] : [question, "new prefix"]);
+    prefix(turn);
+    expect(contents()).toEqual([question, `${turn} prefix`]);
+    selected.unmount();
+    h.close();
+  });
+
   it("settles mounted turns and anonymous recovery across shared reconnect handoffs", async () => {
     const h1 = harness();
     act(() => h1.running("alpha", "turn-1", 100));
@@ -428,9 +459,21 @@ describe("reconnect across chat selection and transport generations", () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
     });
     expect(bannerSockets.length).toBe(socketsBeforeRetry + 1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Reconnecting");
+
+    // If the manual retry fails, switch back from connecting status to the offline error toast.
+    act(() => bannerSockets.at(-1)!.close());
     expect(screen.getByRole("alert")).toHaveTextContent("Local gateway disconnected. Reconnecting…");
 
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    });
+    expect(bannerSockets.length).toBe(socketsBeforeRetry + 2);
+    expect(screen.getByRole("status")).toHaveTextContent("Reconnecting");
+
     act(() => bannerSockets.at(-1)!.open());
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // Browser offline events (e.g., network drop or DevTools Offline) also surface the toast after 2s.

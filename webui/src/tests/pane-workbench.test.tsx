@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { type ReactNode, useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PaneWorkbench } from "@/components/workbench/PaneWorkbench";
@@ -371,5 +372,94 @@ describe("PaneWorkbench", () => {
     expect(screen.getByTestId("workbench-pane-delta")).toBeInTheDocument();
     expect(within(screen.getByTestId("workbench-composer-host")).getByRole("textbox", { name: "Composer delta" })).toBeVisible();
     expect(screen.queryByTestId("workbench-pane-gamma")).not.toBeInTheDocument();
+  });
+
+  it("keeps detach out of vertical ArrowDown in target switcher, restores focus on Escape, reflects forced-grid fallback, and lists >12 attachable topics", async () => {
+    const user = userEvent.setup();
+    const onActivatePane = vi.fn();
+    const onDetachPane = vi.fn();
+    const onAddPane = vi.fn();
+    const onAttachPane = vi.fn();
+    const onLayoutChange = vi.fn();
+    const attachableTopics = Array.from({ length: 16 }, (_, index) => ({
+      key: `topic-${index + 1}`,
+      title: `Existing topic ${index + 1}`,
+      projectName: "Demo",
+    }));
+
+    const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const originalResizeObserver = globalThis.ResizeObserver;
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 900 });
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    try {
+      render(
+        <PaneWorkbench
+          panes={[
+            { key: "p1", title: "Pane 1" },
+            { key: "p2", title: "Pane 2" },
+            { key: "p3", title: "Pane 3" },
+          ]}
+          activePaneKey="p1"
+          layout="columns"
+          showLayoutControl
+          attachableTopics={attachableTopics}
+          onActivatePane={onActivatePane}
+          onDetachPane={onDetachPane}
+          onAddPane={onAddPane}
+          onAttachPane={onAttachPane}
+          onLayoutChange={onLayoutChange}
+          onPaneOrderChange={vi.fn()}
+          renderPane={(pane, ctx) => (
+            <>
+              {ctx.active ? ctx.headerActions : null}
+              <span>{pane.title}</span>
+              {ctx.active && ctx.composerPortalTarget && ctx.composerTargetControl
+                ? createPortal(ctx.composerTargetControl, ctx.composerPortalTarget)
+                : null}
+            </>
+          )}
+        />,
+      );
+
+      // NAN-840: 3 columns at 900px forces Grid fallback; Layout menu reflects Grid and annotates Columns.
+      expect(screen.getByTestId("pane-grid")).toHaveAttribute("data-effective-layout", "grid");
+      const layoutTrigger = screen.getByRole("button", { name: "Layout" });
+      await user.click(layoutTrigger);
+      expect(screen.getByRole("menuitemradio", { name: "Grid" })).toHaveAttribute("aria-checked", "true");
+      const columnsItem = screen.getByRole("menuitemradio", { name: /Columns/ });
+      expect(columnsItem).toHaveAttribute("aria-disabled", "true");
+      expect(columnsItem).toHaveTextContent("Needs wider window");
+      // Escape restores focus to Layout trigger button.
+      await user.keyboard("{Escape}");
+      expect(layoutTrigger).toHaveFocus();
+
+      // NAN-840: + Add pane renders all 16 topics (>12) and restores focus on Escape.
+      const addTrigger = screen.getByTestId("workbench-add-pane-trigger");
+      await user.click(addTrigger);
+      expect(screen.getByTestId("workbench-attach-topic-topic-16")).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      expect(addTrigger).toHaveFocus();
+
+      // NAN-836: Split-pane target switcher ArrowDown moves between panes without hitting Remove; ArrowRight accesses Remove.
+      const targetTrigger = screen.getByTestId("workbench-composer-target");
+      targetTrigger.focus();
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getByRole("menuitem", { name: "Pane 1" })).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getByRole("menuitem", { name: "Pane 2" })).toHaveFocus();
+      await user.keyboard("{ArrowRight}");
+      expect(screen.getByRole("button", { name: "Remove Pane 2 from split" })).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(onDetachPane).toHaveBeenCalledWith("p2");
+      expect(onActivatePane).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal("ResizeObserver", originalResizeObserver);
+      if (originalClientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
+      else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+    }
   });
 });

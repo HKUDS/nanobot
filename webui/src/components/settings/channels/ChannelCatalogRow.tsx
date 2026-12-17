@@ -54,7 +54,13 @@ export function ChannelCatalogRow({
   const restartRequired = installationPending || channelPending;
   // A failed live reload can be repaired in setup; only a pending installation blocks editing.
   const actionsDisabled = installationPending || isRestarting;
-  const showInstallRestartHint = feature.install_supported && actionsDisabled;
+  const showInstallHint = !feature.install_supported || actionsDisabled;
+  const installHint = !feature.install_supported
+    ? tx(
+      "settings.channels.manualInstallShort",
+      "Automatic installation is not available in this environment. Open channel settings for required packages.",
+    )
+    : t(isRestarting ? "app.system.restarting" : "settings.channels.restartBeforeInstall");
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const statusId = useId();
   const failed = feature.runtime_status === "failed";
@@ -102,11 +108,10 @@ export function ChannelCatalogRow({
       )}
       <div className="flex min-w-11 shrink-0 items-center justify-center gap-3">
         {!feature.installed ? (
-          <HoverHint enabled={showInstallRestartHint}
-            content={t(isRestarting ? "app.system.restarting" : "settings.channels.restartBeforeInstall")}>
-            <span role={showInstallRestartHint ? "group" : undefined}
-              tabIndex={showInstallRestartHint ? 0 : undefined}
-              aria-label={showInstallRestartHint ? t("settings.channels.installChannel", { name: displayName }) : undefined}
+          <HoverHint enabled={showInstallHint} content={installHint}>
+            <span role={showInstallHint ? "group" : undefined}
+              tabIndex={showInstallHint ? 0 : undefined}
+              aria-label={showInstallHint ? t("settings.channels.installChannel", { name: displayName }) : undefined}
               className="inline-flex rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
               <Button type="button" variant="outline" size="icon"
                 className={CHANNEL_ACTION_CLASS}

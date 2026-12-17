@@ -187,7 +187,7 @@ describe("remote instance UX", () => {
     expect(mocks.request).toHaveBeenCalledTimes(1);
   });
 
-  it("reports an attempt to open the local gateway across toast, fallback, and pairing popup surfaces", async () => {
+  it("reports an attempt to open the local gateway via toast across provider, standalone, and pairing popup surfaces", async () => {
     for (const surface of ["toast", "no provider", "pairing popup"] as const) {
       await resetScenario();
       mocks.read.mockResolvedValue({ available: true, profiles: [{ ...profile, paired: true }] });
@@ -205,13 +205,11 @@ describe("remote instance UX", () => {
       fireEvent.click(server);
       const alert = await screen.findByRole("alert");
       expect(alert, surface).toHaveTextContent(i18n.t("remote.errors.same_instance"));
-      if (surface === "toast") {
-        expect(alert.closest("[data-toast-tone]"), surface).toHaveAttribute("data-toast-tone", "error");
-        expect(screen.queryByRole("button", { name: "Retry" }), surface).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-        expect(screen.queryByRole("alert"), surface).not.toBeInTheDocument();
-        expect(mocks.request, surface).toHaveBeenCalledTimes(1);
-      } else expect(within(directory).getByRole("alert"), surface).toBe(alert);
+      expect(alert.closest("[data-toast-tone]"), surface).toHaveAttribute("data-toast-tone", "error");
+      expect(screen.queryByRole("button", { name: "Retry" }), surface).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByRole("alert"), surface).not.toBeInTheDocument();
+      expect(mocks.request, surface).toHaveBeenCalledTimes(1);
       expect(server, surface).toBeEnabled();
       expect(readSelectedRemote(), surface).toBeNull();
     }
@@ -1476,9 +1474,26 @@ describe("remote instance UX", () => {
       expect(screen.queryByRole("button", { name: "Reconnect" }), code).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Manage connections" }));
       expect(readSelectedRemote()?.id, code).toBe(profile.id);
-      expect(screen.getByRole("region", { name: "Remote connections" }), code).toBeVisible();
+      const region = screen.getByRole("region", { name: "Remote connections" });
+      expect(region, code).toBeVisible();
+      const backButton = within(region).getByRole("button", { name: i18n.t("remote.back") });
+      expect(backButton, code).toBeVisible();
+      fireEvent.click(backButton);
+      expect(screen.getByRole("region", { name: i18n.t("remote.offline") }), code).toBeVisible();
       expect(mocks.request.mock.calls.filter(([action]) => action === "remote.disconnect"), code).toHaveLength(0);
     }
+  });
+
+  it("surfaces a Toast with Retry and Manage connections when a background host switch fails", async () => {
+    mocks.request.mockRejectedValueOnce(new Error("ssh_unreachable"));
+    render(<RemoteInstances><ToastProvider><LocalShell /></ToastProvider></RemoteInstances>);
+    await chooseHost("Team server ubuntu@example.test");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(i18n.t("remote.errors.ssh_unreachable"));
+    expect(alert.closest("[data-toast-tone]")).toHaveAttribute("data-toast-tone", "error");
+    expect(screen.getByRole("button", { name: i18n.t("common.retry") })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("remote.manageConnections") }));
+    expect(await screen.findByRole("region", { name: i18n.t("remote.title") })).toBeVisible();
   });
 });
 

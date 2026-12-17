@@ -29,13 +29,12 @@ import { SubagentTaskDock } from "@/components/thread/SubagentTaskDock";
 import { latestSubagentInputKey, resolveParentSession } from "@/lib/subagent-tasks";
 import { SessionInfoPopover } from "@/components/thread/SessionInfoPopover";
 import { ComposerDraftStore, mergeDraftQuotes, type ComposerDraft, type DraftQuote, type DraftQuotes } from "@/lib/composer-draft";
-import type { QuoteSelection } from "./AssistantSelectionAction";
+import { SelectionToolbarContext, type QuoteSelection } from "./AssistantSelectionAction";
 import { QuoteHighlights, revealQuote } from "./quote-ranges";
 import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { ShakeBox } from "@/components/ui/motion-primitives";
 import { useGatewayOfflineState } from "@/hooks/useGatewayOfflineState";
 import { ChatCreationCancelledError } from "@/lib/nanobot-client";
-import { ThreadWelcomeMark } from "@/components/thread/ThreadWelcomeMark";
 import {
   ComposerUsagePopover,
   type ComposerContextUsage,
@@ -532,6 +531,7 @@ function ThreadShellContent({
   const previewOpen = Boolean(activePreview);
   const sidebarOpen = previewOpen || contextSidebarOpen || subagentSidebarOpen;
   const [localComposerHost, setLocalComposerHost] = useState<HTMLDivElement | null>(null);
+  const [selectionToolbar, setSelectionToolbar] = useState<HTMLDivElement | null>(null);
   const [composerMount] = useState(() => document.createElement("div"));
   const inlineComposer = composerPortalTarget === undefined || (!multiplePanes && sidebarOpen && composerActive);
   const composerDestination = inlineComposer ? localComposerHost : composerPortalTarget;
@@ -881,7 +881,8 @@ function ThreadShellContent({
   const landingChat = !!chatId && chatId === landingChatId;
   const firstPrompt = opening || landingChat ? openingMessage?.prompt : undefined;
   const viewportMessages = useMemo(() => firstPrompt ? [firstPrompt] : displayMessages, [firstPrompt, displayMessages]);
-  const showHeroComposer = viewportMessages.length === 0 && !initialHistoryLoading;
+  const initialHistoryFailed = Boolean((session || openingHistoryKey) && historyError && viewportMessages.length === 0 && !initialHistoryLoading);
+  const showHeroComposer = viewportMessages.length === 0 && !initialHistoryLoading && !initialHistoryFailed;
   const composerVariant = showHeroComposer ? emptyComposerVariant : "thread";
   // Hide the picker through the first-send handoff, before the saved session row arrives.
   const projectLocked = !session ? booting : session.projectLocked !== false
@@ -1598,7 +1599,7 @@ function ThreadShellContent({
         onModelBadgeClick={modelBadge.needsSetup ? onOpenModelSettings : undefined}
         onManageModels={onOpenModelSettings}
         renderContextUsage={renderContextUsage}
-        variant={session || firstPrompt ? composerVariant : "hero"}
+        variant={session || openingHistoryKey || firstPrompt ? composerVariant : "hero"}
         surfaceRef={setComposerSurface}
         slashCommands={availableSlashCommands}
         onMentionSearch={requestMentionCatalogs}
@@ -1611,6 +1612,7 @@ function ThreadShellContent({
         onTranscribeAudio={transcribeAudio}
         goalState={currentGoalState}
         footerGoal={footerGoalElement}
+        selectionToolbarRef={setSelectionToolbar}
         onFavoriteWorkspaceProject={favoriteWorkspaceProject}
         onResolveWorkspaceProject={resolveWorkspaceProject}
         onLoadWorkspaceProjects={loadWorkspaceProjects}
@@ -1651,12 +1653,13 @@ function ThreadShellContent({
     <span role="status" className="text-xs text-muted-foreground">{t("thread.composer.placeholderOpening")}</span>
   ) : initialHistoryLoading ? (
     <ThreadLoadingSkeleton />
+  ) : initialHistoryFailed ? (
+    <h1 className="sr-only">{title}</h1>
   ) : (
     <>
       <h1 className="sr-only">{session ? title : t(temporary || temporaryChatEnabled ? "temporaryChat.title" : "sidebar.newChat")}</h1>
-      <ThreadWelcomeMark />
       {temporary || temporaryChatEnabled ? (
-        <div className="relative max-w-md px-5 text-center text-sm text-muted-foreground">
+        <div className="max-w-md px-5 text-center text-sm text-muted-foreground">
           <p className="mb-1 font-medium text-foreground">{t("temporaryChat.title")}</p>
           <p>{t("temporaryChat.retention")} {t("temporaryChat.expiration")}</p>
           <p>{t("temporaryChat.externalEffects")}</p>
@@ -1668,9 +1671,26 @@ function ThreadShellContent({
     <SessionInfoPopover client={client} sessionKey={historyKey} token={token} />
   ) : undefined;
   const touchPromptSearch = useMediaQuery("(any-pointer: coarse)");
+  const [narrowPromptRail, setNarrowPromptRail] = useState(false);
+  useLayoutEffect(() => {
+    if (!conversationElement) {
+      setNarrowPromptRail(false);
+      return;
+    }
+    const measure = (width: number) => {
+      if (width <= 0) return;
+      const remPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setNarrowPromptRail(width <= 59 * remPx);
+    };
+    measure(conversationElement.getBoundingClientRect().width);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
+    observer.observe(conversationElement);
+    return () => observer.disconnect();
+  }, [conversationElement]);
   const promptNavigatorAction = session && historyKey ? (
     <PromptNavigator
-      hideTrigger={!touchPromptSearch}
+      hideTrigger={!touchPromptSearch && !narrowPromptRail}
       shortcutEnabled={composerActive}
       messages={displayMessages}
       prompts={promptNavigation.prompts}
@@ -1740,6 +1760,9 @@ function ThreadShellContent({
       sidebarHost={contextSidebarHost}
       forceDrawer={multiplePanes}
       dismissToken={subagentDismissToken}
+      cliApps={cliApps}
+      mcpPresets={mcpPresets}
+      onOpenFilePreview={previewSessionKey ? openFilePreview : undefined}
       onDetailOpenChange={handleSubagentSidebarOpenChange}
       onOpenPromotedChat={!temporary ? onOpenSubagentChat : undefined}
       renderComposer={!temporary ? renderSubagentComposer : undefined}
@@ -1789,11 +1812,20 @@ function ThreadShellContent({
             enabled={!!chatId && !temporary && messagesReady && historyKey === `websocket:${chatId}`}>
           <ExecSessionCommandsContext.Provider value={sessionCommands}>
           <LinkPreviewProvider token={webuiCapabilities.includes("webui.link-preview.v1") ? token : undefined}>
+          <SelectionToolbarContext.Provider value={selectionToolbar}>
           <ThreadViewport
             ref={viewportRef}
             toastViewport={<ThreadToastViewport>
               {opening && connectionOffline && (
                 <PersistentToast tone="info" message={t("thread.composer.waitingForConnection")} />
+              )}
+              {initialHistoryFailed && (
+                <PersistentToast
+                  tone="error"
+                  message={t("thread.history.loadFailed")}
+                  detail={historyError ?? undefined}
+                  action={{ label: t("common.retry"), run: refreshHistory }}
+                />
               )}
               {promptNavigation.operation === "search" && promptNavigation.error && (
                 <PersistentToast tone="error" message={promptNavigation.error}
@@ -1827,7 +1859,7 @@ function ThreadShellContent({
                   onDismiss={() => setModelFallback((current) => current && { ...current, dismissed: true })}
                 />
               ) : null}
-              {sandboxNotice.issue && onOpenSandboxSettings && !streamError && !recoveryState ? (
+              {sandboxNotice.issue && onOpenSandboxSettings && !streamError && !recoveryNeedsDecision ? (
                 <SandboxNotice issue={sandboxNotice.issue} onDismiss={sandboxNotice.dismiss}
                   backend={settingsSnapshot?.advanced.exec_sandbox_status?.supported_backend}
                   onOpenSettings={() => onOpenSandboxSettings(
@@ -1871,6 +1903,7 @@ function ThreadShellContent({
             quotedUnits={quotedUnits}
             onQuoteSelection={session ? handleQuoteSelection : undefined}
           />
+          </SelectionToolbarContext.Provider>
           </LinkPreviewProvider>
           </ExecSessionCommandsContext.Provider>
             </MessageEditingProvider>

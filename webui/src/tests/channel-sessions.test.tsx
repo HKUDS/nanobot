@@ -303,7 +303,7 @@ it("selects channel and native topics together for archiving, without deleting t
   const cats = await overview.findByRole("button", { name: "Cat topic prompt" });
   const catRow = cats.closest("li")!;
   await user.click(within(catRow).getByRole("button", { name: "Topic actions for Cat topic prompt" }));
-  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Pin", "Archive"]);
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Select", "Pin", "Archive"]);
   await user.keyboard("{Escape}");
   const nativeSelection = overview.getByRole("button", { name: "Select: Native topic" });
   await user.click(nativeSelection);

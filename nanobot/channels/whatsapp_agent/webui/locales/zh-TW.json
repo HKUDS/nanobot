@@ -6,7 +6,8 @@
     "fields": {
       "token": {
         "label": "API 權杖",
-        "placeholder": "在 WhatsApp 中開啟 設定 → 代理，建立代理，然後從代理聊天 → 聊天資訊 → API 金鑰 複製金鑰。"
+        "placeholder": "貼上代理程式 API 金鑰",
+        "description": "在 WhatsApp 中開啟 設定 → 代理，建立代理，然後從代理聊天 → 聊天資訊 → API 金鑰 複製金鑰。"
       },
       "allowFrom": {
         "label": "允許的寄件者",

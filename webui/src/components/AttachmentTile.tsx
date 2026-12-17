@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Download } from "@/icons";
+import { useToastAttempt } from "@/hooks/useToastAttempt";
+import { localDocumentOpener } from "@/lib/runtime";
 
 import { cn } from "@/lib/utils";
 import type { LinkedAttachment } from "@/lib/inline-attachments";
@@ -23,6 +25,7 @@ interface AttachmentTileProps {
 
 export function AttachmentTile({ attachment, className, inline = false, variant = "default", pending = false, edgeState = "solid", onSealEnd }: AttachmentTileProps) {
   const { t } = useTranslation();
+  const beginOpen = useToastAttempt(attachment.document);
   const videoUrl = attachment.url;
   const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
   const failed = !!videoUrl && failedUrl === videoUrl;
@@ -73,6 +76,16 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
   const name = attachment.name || label;
   const isCompact = attachment.kind === "file";
   const available = hasUrl && !failed;
+  const ticket = attachment.document;
+  const openDocument = ticket && localDocumentOpener();
+  const onOpen = openDocument && isCompact && available && !pending
+    && attachment.url?.startsWith("/api/media/") && !attachment.url.startsWith("/api/media/local/")
+    ? async () => {
+      const attempt = beginOpen();
+      if (!await openDocument(ticket).catch(() => false)) {
+        attempt.show?.({ tone: "error", message: t("message.attachmentUnavailable") });
+      }
+    } : undefined;
   const status = available ? undefined : pending ? t("message.delivery.sending") : t("message.attachmentUnavailable");
   const download = available ? <a href={attachment.url} download={name} title={name}
     aria-label={t("message.downloadAttachment", { name })}
@@ -80,8 +93,9 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
     <Download aria-hidden className="size-4" />
   </a> : undefined;
 
-  return <span data-file-attachment className={cn("not-prose inline-flex max-w-full shrink-0 flex-col gap-1 align-top", isCompact ? "w-44" : "w-24", className)}>
-    <AttachmentCard buttonId={attachment.referenceId} name={name} description={status} action={download} edgeState={edgeState} layout={isCompact ? "compact" : "square"} onSealEnd={onSealEnd}>
+  return <span data-file-attachment className={cn("not-prose inline-flex max-w-full shrink-0 flex-col gap-1 align-top", isCompact ? "w-44" : "w-24", className)}
+    onContextMenu={onOpen && (event => { event.preventDefault(); void onOpen(); })}>
+    <AttachmentCard buttonId={attachment.referenceId} name={name} description={status} action={download} onOpen={onOpen} edgeState={edgeState} layout={isCompact ? "compact" : "square"} onSealEnd={onSealEnd}>
       <AttachmentTypeFace name={filePath} kind={attachment.kind} layout={isCompact ? "compact" : "square"} displayName={name} />
     </AttachmentCard>
     {status ? <span className="break-words text-center text-[11px] leading-4 text-muted-foreground">{status}</span> : null}

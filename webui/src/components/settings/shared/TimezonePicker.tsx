@@ -4,6 +4,7 @@ import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { describeTimezones, type TimezoneRequest } from "./timezone-options";
@@ -108,6 +109,7 @@ function TimezoneChoices({ read, value, label, open, onSelect, onClose }: {
         containerClassName="mb-1.5" className="h-9 rounded-full" />
       <SearchSummary query={search.query} pending={search.pending} count={filtered.length} />
       <div ref={list} {...navigation.listProps} aria-label={label} className="max-h-64 overflow-y-auto">
+        <Scrollbar compact />
         {Windowed && values.length > 32 ? <Windowed list={list} values={values} activeIndex={navigation.activeIndex}>{renderRow}</Windowed>
           : filtered.map((_, index) => renderRow(index))}
       </div>

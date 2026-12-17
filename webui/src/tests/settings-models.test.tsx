@@ -671,13 +671,30 @@ describe("Settings models", () => {
     expect(await screen.findByTestId("model-call-order-row-Codex")).toBeInTheDocument();
     expect(requestMutationMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("model-call-order-row-primary")).not.toBeInTheDocument();
-    await act(async () => { rejectRename({ status: 409 }); });
+    await act(async () => { rejectRename(new ApiError(409, "configuration already exists")); });
     expect(await screen.findByRole("alert")).toHaveTextContent("A preset with this name already exists.");
     expect(screen.getByTestId("model-call-order-row-primary")).toBeInTheDocument();
     expect(nameInput).toHaveValue("Codex");
     expect(nameInput).toHaveAttribute("aria-invalid", "true");
     expect(screen.queryByRole("button", { name: "Preset saved" })).not.toBeInTheDocument();
     expect(nameInput).toHaveFocus();
+  });
+
+  it("keeps the draft and reports a migration conflict without blaming the preset name", async () => {
+    const message = "convert the existing model configuration to presets first";
+    requestMutationMock.mockRejectedValueOnce(new ApiError(409, message));
+    renderSettingsView({ initialSection: "models", initialSettings: settingsPayloadWithBackup().payload });
+    fireEvent.click(screen.getByRole("button", { name: "New preset" }));
+    const name = screen.getByRole("textbox", { name: "Preset name" });
+    fireEvent.change(name, { target: { value: "Writer" } });
+    const model = await openModelPicker();
+    fireEvent.change(model, { target: { value: "openai/gpt-4o-mini" } });
+    fireEvent.keyDown(model, { key: "Enter" });
+    fireEvent.click(presetSaveButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Convert primary and fallback models to presets.");
+    expect(name).toBeInTheDocument();
+    expect(name).toHaveValue("Writer");
+    expect(name).not.toHaveAttribute("aria-invalid", "true");
   });
 
   it("opens preset editor and advanced options dialogs, protects primary deletion, and preserves advanced drafts", async () => {

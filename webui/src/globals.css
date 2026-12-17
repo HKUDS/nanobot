@@ -27,6 +27,7 @@
 @import "./components/settings/token-usage-glass.css";
 @import "./components/settings/system/automations-page.css";
 @import "./styles/custom-background.css";
+@import "./styles/theme-styles.css";
 
 @font-face {
   font-family: "Open Sans";
@@ -50,7 +51,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid hsl(var(--ring) / 0.55);
+    outline: 2px solid hsl(var(--ring) / 0.85);
     outline-offset: 2px;
   }
 
@@ -124,6 +125,51 @@
     min-width: 2.75rem;
     min-height: 2.75rem;
   }
+
+  .touch-target-hit,
+  [data-testid="file-edit-diff-toggle"],
+  [role="tab"],
+  .settings-control > button.settings-hover {
+    position: relative;
+  }
+
+  .touch-target-hit::before,
+  [data-testid="file-edit-diff-toggle"]::before,
+  [role="tab"]::before,
+  .settings-control > button.settings-hover::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 2.75rem);
+    height: max(100%, 2.75rem);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* Restore visible keyboard focus indicators where local rows or composite inputs clear native outlines. */
+:root:not([data-focus-modality="pointer"]) .settings-list-row:focus-visible {
+  outline: 2px solid hsl(var(--ring) / 0.85);
+  outline-offset: -2px;
+}
+
+:where(div):not(.session-search-input):has(> input.touch-text-input:not(.glass-field, .appearance-size-input):focus-visible) {
+  box-shadow: inset 0 0 0 2px hsl(var(--ring) / 0.75);
+}
+
+:root:not([data-focus-modality="pointer"]) .focus-visible\:ring-border\/80:focus-visible {
+  --tw-ring-color: hsl(var(--ring));
+}
+
+/* Keep translucent muted-foreground metadata text at WCAG AA (>= 4.5:1) in light and dark themes. */
+.text-muted-foreground\/50,
+.text-muted-foreground\/55,
+.text-muted-foreground\/60,
+.text-muted-foreground\/65,
+.text-muted-foreground\/70,
+.text-muted-foreground\/75,
+.text-muted-foreground\/80 {
+  color: hsl(var(--muted-foreground) / 0.9);
 }
 
 :root[data-focus-modality="pointer"] :focus-visible:not(

@@ -213,6 +213,8 @@ test("reduced motion fades shared-composer chat surfaces together across widths 
         await page.goto("/browser/fixture.html?case=theme-toggle&split");
         const input = page.getByRole("textbox");
         await input.fill("Keep this draft while changing theme");
+        // On narrow screens the draft can wrap when Open Sans replaces the fallback font.
+        await page.evaluate(() => document.fonts.ready);
         const inputBox = await input.boundingBox();
         await expect(page.locator("[data-user-text-bubble]").first()).toBeInViewport();
         const selectors = [

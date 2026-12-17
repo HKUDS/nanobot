@@ -416,7 +416,8 @@ describe("Settings system domains", () => {
     expect(toggle).toBeDisabled();
     expect(within(detail).queryByRole("status", { name: "Loading skill details" })).not.toBeInTheDocument();
     await act(async () => fail(new Error("Read failed")));
-    expect(within(detail).getByRole("alert")).toHaveTextContent("Could not load skill details.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load skill details.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
     expect(within(detail).getByText("Skill instructions")).toBeVisible();
     expect(toggle).toBeEnabled();
     resetScenario();
@@ -503,7 +504,7 @@ describe("Settings system domains", () => {
         return jsonResponse({
           jobs: [
             {
-              id: "heartbeat", name: "heartbeat", enabled: true, protected: true,
+              id: "dream", name: "dream", enabled: true, protected: true,
               schedule: { kind: "every", every_ms: 1_800_000 },
               payload: { message: "System-managed automation" }, state: { next_run_at_ms: Date.now() + 60_000 },
             },
@@ -529,7 +530,7 @@ describe("Settings system domains", () => {
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Disabled 1" }));
     expect(screen.getByRole("button", { name: "Filter: Disabled" })).toBeVisible();
     expect(screen.getByRole("button", { name: /Paused reminder/ })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /heartbeat/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /dream/ })).not.toBeInTheDocument();
     resetScenario();
 
     let resolveAutomations!: (response: Response) => void;

@@ -29,6 +29,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
+import { DiffViewportContext } from "@/components/thread/activity/DiffViewportContext";
 import { TaskElapsed } from "@/components/thread/SubagentTaskElapsed";
 import {
   SubagentTasksContext,
@@ -48,7 +49,7 @@ import { hasKeyboardFocusIntent } from "@/lib/focus-modality";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
-import type { SubagentTaskSnapshot, WebuiThreadPersistedPayload } from "@/lib/types";
+import type { CliAppInfo, McpPresetInfo, SubagentTaskSnapshot, WebuiThreadPersistedPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export { useSubagentTasks };
@@ -83,6 +84,9 @@ interface SubagentTasksProviderProps {
   sidebarHost?: HTMLElement | null;
   forceDrawer?: boolean;
   dismissToken?: number;
+  cliApps?: CliAppInfo[];
+  mcpPresets?: McpPresetInfo[];
+  onOpenFilePreview?: (path: string) => void;
   onDetailOpenChange?: (open: boolean) => void;
   onOpenPromotedChat?: (
     sessionKey: string,
@@ -104,6 +108,9 @@ export function SubagentTasksProvider({
   sidebarHost,
   forceDrawer = false,
   dismissToken = 0,
+  cliApps,
+  mcpPresets,
+  onOpenFilePreview,
   onDetailOpenChange,
   onOpenPromotedChat,
   renderComposer,
@@ -131,6 +138,17 @@ export function SubagentTasksProvider({
   const latestThreadRef = useRef<{ taskId: string; payload: WebuiThreadPersistedPayload } | null>(null);
   const lastSelectedRef = useRef<ObservedSubagentTask | undefined>(undefined);
   const interactedOutsideDrawer = useRef(false);
+  const [panelScrollNode, setPanelScrollNode] = useState<HTMLDivElement | null>(null);
+  const panelScrollRef = useRef<HTMLDivElement | null>(null);
+  const panelContentRef = useRef<HTMLDivElement | null>(null);
+  const setPanelScrollContainer = useCallback((node: HTMLDivElement | null) => {
+    panelScrollRef.current = node;
+    setPanelScrollNode(node);
+  }, []);
+  const panelDiffViewport = useMemo(
+    () => (panelScrollNode ? { scroller: panelScrollRef, content: panelContentRef } : null),
+    [panelScrollNode],
+  );
 
   useEffect(() => {
     const measure = () => setNarrow((sidebarHost?.clientWidth ?? window.innerWidth) < SUBAGENT_DRAWER_BREAKPOINT);
@@ -202,12 +220,33 @@ export function SubagentTasksProvider({
 
   const restoreTriggerFocus = useCallback(() => {
     if (!active || !paneVisible) return;
-    const target = trigger.current?.isConnected ? trigger.current
-      : buttons.current.get(`${trigger.current?.dataset.subagentSurface}:${trigger.current?.dataset.subagentId}`);
-    const focusTarget = target?.closest("[hidden], [inert]")
-      ? target.closest("[data-subagent-results]")?.querySelector<HTMLButtonElement>("[aria-expanded]") : target;
-    focusTarget?.focus({ preventScroll: true });
-  }, [active, paneVisible]);
+    const saved = trigger.current;
+    const surface = saved?.dataset.subagentSurface;
+    const id = saved?.dataset.subagentId;
+    const target = saved?.isConnected
+      ? saved
+      : (surface && id ? buttons.current.get(`${surface}:${id}`) : undefined)
+        ?? (id
+          ? buttons.current.get(`trajectory:${id}`)
+            ?? buttons.current.get(`activity:${id}`)
+          : undefined);
+    const isHiddenOrInert = (el: HTMLElement | null | undefined) =>
+      !el || !el.isConnected || Boolean(el.closest("[hidden], [inert]"));
+    let focusTarget: HTMLElement | null | undefined = target;
+    if (isHiddenOrInert(focusTarget)) {
+      const scope = sidebarHost ?? document;
+      focusTarget = target?.closest(".subagent-task-dock")?.querySelector<HTMLButtonElement>("[data-testid='subagent-task-dock-trigger']")
+        ?? target?.closest(".activity-shell")?.querySelector<HTMLButtonElement>(".activity-shell-trigger, [data-thread-disclosure]")
+        ?? (surface === "activity"
+          ? scope.querySelector<HTMLButtonElement>("[data-testid='subagent-task-dock-trigger']")
+          : surface === "trajectory"
+            ? scope.querySelector<HTMLButtonElement>(".activity-shell-trigger")
+            : null);
+    }
+    if (!isHiddenOrInert(focusTarget)) {
+      focusTarget?.focus({ preventScroll: true });
+    }
+  }, [active, paneVisible, sidebarHost]);
 
   const openTask = useCallback((task: SubagentTaskSnapshot, target: HTMLButtonElement | null) => {
     trigger.current = target;
@@ -217,11 +256,14 @@ export function SubagentTasksProvider({
     notifyDetailOpen(true);
   }, [notifyDetailOpen]);
 
-  const closeDetail = useCallback((restoreFocus = false) => {
+  const closeDetail = useCallback((restoreFocus: boolean | "always" = false) => {
+    const shouldRestore = restoreFocus === "always"
+      || (restoreFocus === true
+        && (hasKeyboardFocusIntent(document) || Boolean(document.activeElement?.closest("[data-subagent-sheet]"))));
     setSuppressCloseAnimation(false);
     setSelectedId(null);
     notifyDetailOpen(false);
-    if (restoreFocus && hasKeyboardFocusIntent(document)) {
+    if (shouldRestore) {
       requestAnimationFrame(() => restoreTriggerFocus());
     }
   }, [notifyDetailOpen, restoreTriggerFocus]);
@@ -243,7 +285,7 @@ export function SubagentTasksProvider({
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
       if (hasAnyOverlayMounted()) return;
       event.preventDefault();
-      closeDetail(true);
+      closeDetail("always");
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -321,7 +363,7 @@ export function SubagentTasksProvider({
   const onPanelKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape" && !event.defaultPrevented && !hasAnyOverlayMounted()) {
       event.preventDefault();
-      closeDetail(true);
+      closeDetail("always");
     }
   }, [closeDetail]);
 
@@ -350,21 +392,31 @@ export function SubagentTasksProvider({
         onOpenAsChat={() => void openTaskAsChat(displayTask)}
         onClose={() => closeDetail(true)}
       />
-      <div className="subagent-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pt-[52px] pb-3">
-        {displayTask.error ? (
-          <p role="alert" className="whitespace-pre-wrap break-words px-4 pb-3 text-sm text-destructive">
-            {displayTask.error}
-          </p>
-        ) : null}
-        <SubagentThread
-          key={`${sessionKey}:${displayTask.task_id}`}
-          token={token}
-          sessionKey={sessionKey}
-          task={displayTask}
-          historyEnabled={historyEnabled}
-          isStreaming={isActiveSubagentTask(displayTask)}
-          onThreadPayload={handleThreadPayload}
-        />
+      <div
+        ref={setPanelScrollContainer}
+        className="subagent-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pt-[52px] pb-3"
+      >
+        <div ref={panelContentRef}>
+          <DiffViewportContext.Provider value={panelDiffViewport}>
+            {displayTask.error ? (
+              <p role="alert" className="whitespace-pre-wrap break-words px-4 pb-3 text-sm text-destructive">
+                {displayTask.error}
+              </p>
+            ) : null}
+            <SubagentThread
+              key={`${sessionKey}:${displayTask.task_id}`}
+              token={token}
+              sessionKey={sessionKey}
+              task={displayTask}
+              historyEnabled={historyEnabled}
+              isStreaming={isActiveSubagentTask(displayTask)}
+              cliApps={cliApps}
+              mcpPresets={mcpPresets}
+              onOpenFilePreview={onOpenFilePreview}
+              onThreadPayload={handleThreadPayload}
+            />
+          </DiffViewportContext.Provider>
+        </div>
       </div>
       {onOpenPromotedChat ? (
         <div className="shrink-0 px-3 pb-2.5 pt-1">
@@ -582,23 +634,20 @@ function TaskStateIcon({ task }: { task: SubagentTaskSnapshot }) {
   );
 }
 
-export function SubagentTaskButton({ task, surface = "archive" }: { task: ObservedSubagentTask; surface?: "activity" | "archive" }) {
+export function SubagentTaskButton({ task }: { task: ObservedSubagentTask }) {
   const context = useSubagentTasks();
   const { t } = useTranslation("common");
   const button = useRef<HTMLButtonElement | null>(null);
-  const activity = surface === "activity";
   const completed = task.state === "done";
-  return <button type="button" data-subagent-id={task.task_id} data-subagent-surface={surface} ref={node => {
-    context?.register(`${surface}:${task.task_id}`, node, button.current);
+  return <button type="button" data-subagent-id={task.task_id} data-subagent-surface="activity" ref={node => {
+    context?.register(`activity:${task.task_id}`, node, button.current);
     button.current = node;
   }}
     onClick={(event) => context?.open(task, event.currentTarget)}
-    className={activity
-      ? "grid min-h-11 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2 py-2 text-left text-[13px] leading-5 transition-colors duration-150 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-9 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:py-1.5"
-      : "col-span-full grid min-h-11 min-w-0 grid-cols-subgrid items-center gap-y-0.5 rounded-control py-2 text-left text-[13px] leading-5 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:py-1.5"}>
+    className="grid min-h-11 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2 py-2 text-left text-[13px] leading-5 transition-colors duration-150 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-9 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:py-1.5">
     <span className="col-start-1 row-start-1 self-center"><TaskStateIcon task={task} /></span>
-    <span className={`col-start-2 row-start-1 min-w-0 line-clamp-2 break-words font-medium sm:line-clamp-none sm:truncate ${activity ? "" : "col-span-2 sm:col-span-1"}`}>{task.title}</span>
-    <span className={completed ? "sr-only" : `col-start-2 row-start-2 text-xs leading-4 text-muted-foreground sm:col-start-3 sm:row-start-1 ${activity ? "" : "col-span-2 sm:col-span-1"}`}>{t(`thread.subagents.states.${task.state}`)}</span>
-    <span className={`${activity ? "col-start-3 sm:col-start-4" : "col-start-4"} text-right text-xs tabular-nums text-muted-foreground sm:row-start-1 sm:min-w-[5ch] ${completed ? "row-start-1" : "row-start-2"}`}><TaskElapsed task={task} /></span>
+    <span className="col-start-2 row-start-1 min-w-0 line-clamp-2 break-words font-medium sm:line-clamp-none sm:truncate">{task.title}</span>
+    <span className={completed ? "sr-only" : `col-start-2 row-start-2 text-xs leading-4 ${task.state === "error" || task.state === "incomplete" || task.state === "interrupted" ? "text-destructive" : "text-muted-foreground"} sm:col-start-3 sm:row-start-1`}>{t(`thread.subagents.states.${task.state}`)}</span>
+    <span className={`col-start-3 sm:col-start-4 text-right text-xs tabular-nums text-muted-foreground sm:row-start-1 sm:min-w-[5ch] ${completed ? "row-start-1" : "row-start-2"}`}><TaskElapsed task={task} /></span>
   </button>;
 }

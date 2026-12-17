@@ -116,8 +116,6 @@ class ModelSettingsPayload(TypedDict):
     model_call_order_editable: bool
     image_fallback_configured: bool
     model_configuration_migratable: bool
-    model_api_resolution_supported: bool
-    provider_api_configuration_supported: bool
     model_request_overrides_supported: bool
     providers: list[dict[str, Any]]
 
@@ -1081,13 +1079,7 @@ def _legacy_model_configuration_migratable(
     config: Config,
     oauth_status: OAuthStatusReader,
 ) -> bool:
-    """Return whether the implicit default represents usable legacy configuration.
-
-    A pristine config still carries schema defaults for backwards compatibility.
-    Those defaults are not user configuration and must not be materialized as a
-    preset. Inline fallbacks, or a default whose matching provider is configured,
-    are evidence that there is real legacy state to preserve.
-    """
+    """Preserve fallback chains and configured, non-default model settings."""
     _, editable = _model_call_order_state(config)
     if editable:
         return False
@@ -1095,6 +1087,9 @@ def _legacy_model_configuration_migratable(
     defaults = config.agents.defaults
     if defaults.fallback_models:
         return True
+    # Adding a provider key alone does not make the built-in model a user choice.
+    if not defaults.model_dump(include=set(ModelPresetConfig.model_fields), exclude_defaults=True):
+        return False
 
     provider_name = defaults.provider
     if provider_name == "auto":
@@ -1323,8 +1318,6 @@ def model_settings_payload(
 
     model_call_order, model_call_order_editable = _model_call_order_state(config)
     return {
-        "model_api_resolution_supported": True,
-        "provider_api_configuration_supported": True,
         "agent": {
             **_generation_fields(effective_preset),
             "provider": selected_provider,
@@ -1460,7 +1453,6 @@ def create_model_configuration(
     oauth_status: OAuthStatusReader,
 ) -> str:
     raw_name = query_first(query, "name")
-    legacy_label = query_first_alias(query, "label", "displayName")
     model = (query_first(query, "model") or "").strip()
     provider = (query_first(query, "provider") or "").strip()
 
@@ -1469,13 +1461,7 @@ def create_model_configuration(
     if not provider:
         raise WebUISettingsError("provider is required")
 
-    # Old clients only sent `label`; preserve their slugging behaviour while
-    # new clients provide the one canonical, user-visible name directly.
-    name = (
-        _model_configuration_name(raw_name)
-        if raw_name is not None
-        else _model_configuration_slug(legacy_label or "")
-    )
+    name = _model_configuration_name(raw_name or "")
     if _model_configuration_name_exists(config, name):
         raise WebUISettingsError("configuration already exists", status=409)
     _validate_configured_provider(config, provider, oauth_status)

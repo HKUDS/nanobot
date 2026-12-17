@@ -222,7 +222,7 @@ const DialogContent = React.forwardRef<
             // Keep portaled menus relative to the dialog even after its entrance transform clears.
             "relative grid w-full max-w-lg contain-layout gap-4 p-6 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none",
             placement === "bottom"
-              ? "mt-auto max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-modal pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=open]:slide-in-from-bottom-full data-[state=closed]:slide-out-to-bottom-full [animation-timing-function:cubic-bezier(0.2,0,0,1)] duration-300"
+              ? "mt-auto max-h-[min(85dvh,100%,var(--app-viewport-height,100dvh))] overflow-y-auto overscroll-contain rounded-t-modal pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=open]:slide-in-from-bottom-full data-[state=closed]:slide-out-to-bottom-full [animation-timing-function:cubic-bezier(0.2,0,0,1)] duration-300"
               : placement === "top"
                 ? "mb-auto mt-[min(11vh,5.5rem)] origin-center rounded-modal data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
                 : "my-auto origin-center rounded-modal data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
@@ -276,7 +276,7 @@ const DialogContent = React.forwardRef<
                 "absolute grid place-items-center rounded-full text-muted-foreground outline-none transition-[color,scale] duration-150 motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none",
                 placement === "bottom"
                   ? "group/handle left-1/2 top-0 h-8 w-16 -translate-x-1/2 touch-none cursor-grab active:cursor-grabbing"
-                  : "icon-action right-2.5 top-2.5 h-7 w-7",
+                  : "icon-action end-2.5 top-2.5 h-7 w-7",
               )}>
               {placement === "bottom" ? (
                 <span
@@ -301,7 +301,7 @@ const DialogHeader = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex flex-col space-y-1.5 text-center sm:text-left",
+      "flex flex-col space-y-1.5 text-center sm:text-start",
       className,
     )}
     {...props}

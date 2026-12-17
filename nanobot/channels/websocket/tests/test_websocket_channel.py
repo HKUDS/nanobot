@@ -4037,28 +4037,28 @@ async def test_settings_api_returns_safe_subset_and_updates_whitelist(
             webui_client,
             "settings.model_configuration.create",
             {
-                "label": "Fast writing",
+                "name": "Fast writing",
                 "provider": "openai",
                 "model": "openai/gpt-4.1-mini",
             },
         )
         assert created_preset.status_code == 200
         created_body = created_preset.json()
-        assert created_body["created_model_preset"] == "fast-writing"
+        assert created_body["created_model_preset"] == "Fast writing"
         assert created_body["agent"]["model_preset"] == "deep"
         assert created_body["agent"]["model"] == "anthropic/claude-opus-4-5"
         assert created_body["model_call_order"] == ["deep"]
         created_presets = {
             preset["name"]: preset for preset in created_body["model_presets"]
         }
-        assert created_presets["fast-writing"]["label"] == "fast-writing"
-        assert created_presets["fast-writing"]["provider"] == "openai"
+        assert created_presets["Fast writing"]["label"] == "Fast writing"
+        assert created_presets["Fast writing"]["provider"] == "openai"
 
         updated_preset = await _webui_mutate(
             webui_client,
             "settings.model_configuration.update",
             {
-                "name": "fast-writing",
+                "name": "Fast writing",
                 "new_name": "Codex",
                 "provider": "openai",
                 "model": "openai/gpt-5.5",
@@ -5402,8 +5402,7 @@ async def test_webui_thread_legacy_backfill_visibility_rules(
 
     from websockets.http11 import Request
 
-    from nanobot.cron.session_turns import CRON_HISTORY_META
-    from nanobot.session.automation_turns import AUTOMATION_HISTORY_META
+    from nanobot.session.automation_turns import AUTOMATION_HISTORY_META, CRON_HISTORY_META
     from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)

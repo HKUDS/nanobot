@@ -469,4 +469,122 @@ describe("SkillsMarketplace", () => {
       expect(searchMarketplaceSkills).toHaveBeenLastCalledWith("tok-new", "Vue");
     }
   });
+
+  it("supports 1-char CJK marketplace queries and keeps trending results mounted while refreshing after install", async () => {
+    const skill = originSkill("vercel-labs/agent-browser", "available");
+    let resolveRefresh!: (value: Awaited<ReturnType<typeof fetchTrendingMarketplaceSkills>>) => void;
+    vi.mocked(fetchTrendingMarketplaceSkills)
+      .mockResolvedValueOnce({ period: "mixed", provider: "all", install_supported: true, skills: [skill] })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve; }));
+    vi.mocked(installMarketplaceSkill).mockResolvedValue({
+      skills: [],
+      last_action: { name: "agent-browser", installed: true, already_installed: false },
+    });
+
+    render(marketplace("tok"));
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Install agent-browser" })).toBeInTheDocument();
+
+    // 1-char ASCII query does not search; 1-char CJK query does.
+    const input = screen.getByRole("textbox", { name: "Search skills" });
+    fireEvent.change(input, { target: { value: "a" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(searchMarketplaceSkills).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "猫" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(searchMarketplaceSkills).toHaveBeenCalledWith("tok", "猫");
+
+    // Returning to trending and installing refreshes in place without flashing full-page skeleton.
+    fireEvent.change(input, { target: { value: "" } });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Install agent-browser" }));
+    fireEvent.click(screen.getByRole("button", { name: "Install skill" }));
+    await act(async () => {});
+    expect(screen.queryByRole("status", { name: "Loading skills" })).not.toBeInTheDocument();
+    expect(screen.getByText("agent-browser")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveRefresh({
+        period: "mixed",
+        provider: "all",
+        install_supported: true,
+        skills: [originSkill("vercel-labs/agent-browser", "installed")],
+      });
+    });
+    expect(screen.getByRole("button", { name: "Installed agent-browser" })).toBeInTheDocument();
+  });
+
+  it("keeps Needs setup visible on mobile, retries failed detail loads, reports clipboard errors, and preserves errors when closing detail drawer", async () => {
+    const skill = {
+      name: "gh-helper",
+      description: "GitHub helper",
+      source: "workspace",
+      available: false,
+      enabled: true,
+    };
+    const detailPayload = {
+      ...skill,
+      raw_markdown: "Use gh CLI.",
+      requirements: { bins: ["gh"], env: [], missing_bins: ["gh"], missing_env: [] },
+      install_options: [{ id: "brew", label: "Homebrew", command: "brew install gh" }],
+    };
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => detailPayload } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    let rejectToggle!: (reason: Error) => void;
+    const toggleClient = {
+      requestMutation: vi.fn(() => new Promise((_resolve, reject) => { rejectToggle = reject; })),
+    } as unknown as NanobotClient;
+
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+
+    try {
+      render(
+        <ClientProvider client={toggleClient} token="tok">
+          <SkillsCatalogSettings skills={[skill]} />
+        </ClientProvider>,
+      );
+
+      // Needs setup badge stays visible on mobile (not hidden below sm:).
+      const badge = screen.getByText("Needs setup");
+      expect(badge.className).not.toContain("hidden");
+
+      // Initial detail load failure offers Retry toast and recovers cleanly.
+      fireEvent.click(screen.getByRole("button", { name: "Open details for gh-helper" }));
+      await act(async () => {});
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not load skill details.");
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await act(async () => {});
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByText("Skill instructions")).toBeInTheDocument();
+
+      // Copy setup command resets after 2s and surfaces an error toast when clipboard rejects.
+      const copyButton = screen.getByRole("button", { name: "Copy command" });
+      fireEvent.click(copyButton);
+      await act(async () => {});
+      expect(writeText).toHaveBeenCalledWith("brew install gh");
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      fireEvent.click(copyButton);
+      await act(async () => {});
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not copy command.");
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+      // Closing the drawer while a toggle mutation is in flight does not swallow its failure.
+      fireEvent.click(screen.getByRole("switch", { name: "Disable gh-helper" }));
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      await act(async () => { rejectToggle(new Error("Toggle failed")); });
+      expect(screen.getByRole("alert")).toHaveTextContent("Toggle failed");
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+      vi.unstubAllGlobals();
+    }
+  });
 });

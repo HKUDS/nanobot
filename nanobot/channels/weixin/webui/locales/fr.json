@@ -70,6 +70,7 @@
     "expired": "La connexion WeChat a expiré. Scannez à nouveau pour vous reconnecter.",
     "failed": "Impossible de connecter WeChat. Réessayez.",
     "verifyPlaceholder": "Code",
-    "verifySubmit": "Vérifier"
+    "verifySubmit": "Vérifier",
+    "switchAccount": "Changer / Reconnecter"
   }
 }

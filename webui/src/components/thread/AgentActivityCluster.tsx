@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactElement,
   type ReactNode,
@@ -11,6 +12,8 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { ActivityStep } from "@/components/thread/activity/ActivityStep";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { useToast, type ToastController } from "@/components/ui/toast";
 import { useSubagentTasks } from "@/components/thread/subagent-tasks-context";
 import { coalesceActivityMessages } from "@/components/thread/activity/activity-message-model";
 import {
@@ -27,6 +30,7 @@ import {
   isCancelledNoNetEdit,
   type FileEditSummary,
 } from "@/components/thread/activity/FileEditRow";
+import { describeGenericToolRun } from "@/components/thread/activity/generic-tool-model";
 import { GenericToolRun } from "@/components/thread/activity/GenericToolRun";
 import { LatestActivityWheel } from "@/components/thread/activity/LatestActivityWheel";
 import { McpActivityIcon } from "@/components/thread/activity/McpActivityIcon";
@@ -54,8 +58,10 @@ import {
   type TrajectoryGraph,
   type TrajectoryRow,
 } from "@/components/thread/activity/trajectory-graph-model";
+import type { MeasuredTrajectoryGeometry } from "@/components/thread/activity/TrajectoryGraphRail";
 import type { TrajectoryMinimapMarker } from "@/components/thread/activity/TrajectoryScrollRail";
 import {
+  matchTrajectorySubagentTask,
   PinnedFileCommitsRail,
   TrajectoryTimeline,
 } from "@/components/thread/activity/TrajectoryTimeline";
@@ -178,8 +184,12 @@ function FoldedAgentActivity({
     return servers;
   }, [activityPresets, brandLogos, pluginIcons]);
 
+  const showToast = useToast();
   const [outerOpenLocal, setOuterOpenLocal] = useState<boolean>();
-  const [failedTraceDetailKey, setFailedTraceDetailKey] = useState<string | null>(null);
+  const [loadingTraceDetailKey, setLoadingTraceDetailKey] = useState<string | null>(null);
+  const [trajectoryGeometry, setTrajectoryGeometry] = useState<MeasuredTrajectoryGeometry>({ height: 0, rowY: [] });
+  const traceToastRef = useRef<ToastController | null>(null);
+  const traceRequestGenRef = useRef(0);
   const outerExpanded = expanded ?? outerOpenLocal ?? (activityMode === "expanded");
   useEffect(() => {
     setOuterOpenLocal(undefined);
@@ -196,16 +206,50 @@ function FoldedAgentActivity({
     () => `${traceDetailScope ?? ""}\u0000${deferredTraceRefs.join("\u0000")}`,
     [deferredTraceRefs, traceDetailScope],
   );
-  const traceDetailLoadFailed = failedTraceDetailKey === traceDetailKey;
+  const loadingTraceDetails = loadingTraceDetailKey === traceDetailKey && deferredTraceRefs.length > 0;
+
+  useEffect(() => () => {
+    traceRequestGenRef.current += 1;
+    traceToastRef.current?.dismiss();
+    traceToastRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (deferredTraceRefs.length === 0) {
+      traceToastRef.current?.dismiss();
+      traceToastRef.current = null;
+      setLoadingTraceDetailKey(null);
+    }
+  }, [deferredTraceRefs.length]);
+
   const requestTraceDetails = useCallback(async (refs: string[]) => {
-    if (!onLoadTraceDetails) return;
-    setFailedTraceDetailKey(null);
+    if (!onLoadTraceDetails || !refs.length) return;
+    const key = `${traceDetailScope ?? ""}\u0000${refs.join("\u0000")}`;
+    const generation = ++traceRequestGenRef.current;
+    traceToastRef.current?.dismiss();
+    traceToastRef.current = null;
+    setLoadingTraceDetailKey(key);
     try {
       await onLoadTraceDetails(refs);
     } catch {
-      setFailedTraceDetailKey(`${traceDetailScope ?? ""}\u0000${refs.join("\u0000")}`);
+      if (generation !== traceRequestGenRef.current) return;
+      traceToastRef.current = showToast?.({
+        tone: "error",
+        dedupeKey: `trace-details:${key}`,
+        message: t("message.traceDetailsLoadFailed", { defaultValue: "Could not load details" }),
+        action: {
+          label: t("message.retryTraceDetails", { defaultValue: "Retry" }),
+          run: () => {
+            void requestTraceDetails(refs);
+          },
+        },
+      }) ?? null;
+    } finally {
+      if (generation === traceRequestGenRef.current) {
+        setLoadingTraceDetailKey((current) => (current === key ? null : current));
+      }
     }
-  }, [onLoadTraceDetails, traceDetailScope]);
+  }, [onLoadTraceDetails, showToast, t, traceDetailScope]);
 
   const hasDeferredTraces = useMemo(
     () => activityMessages.some((m) => m.kind === "trace" && (m.traceDetail?.traceCount ?? 0) > 0),
@@ -225,22 +269,105 @@ function FoldedAgentActivity({
     return row ? <LatestActivityWheel row={row} visible={pageVisible && threadVisible} /> : null;
   }, [showActivityPreview, trajectoryGraph.rows, mcpPresetsByName, pinFileCommitsBelow, pageVisible, threadVisible]);
   const minimapMarkers = useMemo<TrajectoryMinimapMarker[]>(
-    () => trajectoryGraph.rows.map((row) => {
-      if (row.status === "error") return { id: row.id, tone: "error", prominent: true };
-      if (row.kind === "file-edit") return { id: row.id, tone: "edit", prominent: true };
+    () => trajectoryGraph.rows.map((row, idx) => {
+      const measuredY = trajectoryGeometry.rowY[idx];
+      const ratio = trajectoryGeometry.height > 0 && Number.isFinite(measuredY)
+        ? Math.min(1, Math.max(0, measuredY / trajectoryGeometry.height))
+        : undefined;
+      if (row.status === "error") return { id: row.id, tone: "error", prominent: true, ratio };
+      if (row.kind === "file-edit") return { id: row.id, tone: "edit", prominent: true, ratio };
       const color = row.mergeColor ?? row.branchColor;
-      if (color) return { id: row.id, tone: color, prominent: true };
-      return { id: row.id, tone: "trunk" };
+      if (color) return { id: row.id, tone: color, prominent: true, ratio };
+      return { id: row.id, tone: "trunk", ratio };
     }),
-    [trajectoryGraph.rows],
+    [trajectoryGeometry, trajectoryGraph.rows],
   );
+  const subagentStatus = useMemo(() => {
+    const tasks = subagents?.tasks ?? [];
+    const attentionIds = new Set<string>();
+    const cancelledIds = new Set<string>();
+    const turnTaskIds = new Set<string>();
+    let unmatchedErrors = 0;
+    let unmatchedCancelled = 0;
+    let hasSubagentRow = false;
+
+    for (const row of trajectoryGraph.rows) {
+      if (row.payload.type !== "generic-group") continue;
+      const first = row.payload.items[0]?.trace;
+      const isSubagentRow = Boolean(
+        first
+        && (
+          row.kind === "subagent-fork"
+          || row.kind === "subagent-send"
+          || row.kind === "subagent-wait"
+          || row.kind === "subagent-merge"
+          || first.name === "spawn"
+          || first.name === "subagent"
+        ),
+      );
+      if (!isSubagentRow) continue;
+      hasSubagentRow = true;
+      const presentation = describeGenericToolRun(row.payload.items, t);
+      const matched = matchTrajectorySubagentTask(
+        row,
+        row.payload.items,
+        tasks,
+        presentation.status,
+        presentation.detail,
+      );
+      if (matched) {
+        if (matched.state === "error" || matched.state === "incomplete" || matched.state === "interrupted") {
+          attentionIds.add(matched.task_id);
+        } else if (matched.state === "cancelled") {
+          cancelledIds.add(matched.task_id);
+        }
+      } else if (presentation.status === "error" || row.status === "error") {
+        unmatchedErrors += 1;
+      } else if (row.status === "stopped") {
+        unmatchedCancelled += 1;
+      }
+    }
+
+    if ((hasSubagentRow || hasDeferredTraces) && tasks.length > 0) {
+      const turnIds = new Set(
+        activityMessages
+          .map((message) => message.turnId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0),
+      );
+      if (turnIds.size > 0) {
+        for (const task of tasks) {
+          if (!task.origin_turn_id || !turnIds.has(task.origin_turn_id)) continue;
+          turnTaskIds.add(task.task_id);
+          if (task.state === "error" || task.state === "incomplete" || task.state === "interrupted") {
+            attentionIds.add(task.task_id);
+          } else if (task.state === "cancelled") {
+            cancelledIds.add(task.task_id);
+          }
+        }
+      }
+    }
+
+    const attentionCount = attentionIds.size + unmatchedErrors;
+    const cancelledCount = cancelledIds.size + unmatchedCancelled;
+    const subagentCount = Math.max(
+      trajectoryGraph.stats.subagents,
+      hasDeferredTraces ? turnTaskIds.size : 0,
+      hasSubagentRow && (attentionCount > 0 || cancelledCount > 0) ? 1 : 0,
+    );
+
+    return {
+      subagentCount,
+      attentionCount,
+      cancelledCount,
+    };
+  }, [activityMessages, hasDeferredTraces, subagents?.tasks, t, trajectoryGraph.rows, trajectoryGraph.stats.subagents]);
   const liveActivityVerb = useMemo(
     () => (isTurnStreaming ? describeLiveTrajectoryActivity(trajectoryGraph, mcpPresetsByName, t) : ""),
     [isTurnStreaming, trajectoryGraph, mcpPresetsByName, t],
   );
   const collapsedSummary = useMemo(
-    () => buildTrajectorySummary(trajectoryGraph, pinFileCommitsBelow, t),
-    [trajectoryGraph, pinFileCommitsBelow, t],
+    () => buildTrajectorySummary(trajectoryGraph, pinFileCommitsBelow, subagentStatus, t),
+    [trajectoryGraph, pinFileCommitsBelow, subagentStatus, t],
   );
   const retryError = retryStatus?.error_kind === "connection"
     ? t("message.retryConnection", { defaultValue: "Connection failed" })
@@ -257,7 +384,11 @@ function FoldedAgentActivity({
       ? "active"
       : outcome === "stopped"
         ? "stopped"
-        : "done";
+        : subagentStatus.attentionCount > 0
+          ? "error"
+          : subagentStatus.cancelledCount > 0
+            ? "stopped"
+            : "done";
   const resolveHeader = useCallback((nowMs: number): ThinkingReasoningHeaderSnapshot => {
     if (retryStatus) {
       const retrySeconds = retryStatus.next_retry_at === undefined
@@ -268,9 +399,15 @@ function FoldedAgentActivity({
         : retryStatus.state === "waiting" && retrySeconds > 0
           ? t("message.retryWaiting", { seconds: retrySeconds, defaultValue: "Retry in {{seconds}}s" })
           : t("message.retrying", { defaultValue: "Retrying" });
+      const retryAnnouncement = retryStatus.state === "exhausted"
+        ? `${retryError} ${t("message.retryExhausted", { defaultValue: "Ending turn" })}`
+        : retryStatus.state === "waiting"
+          ? retryError
+          : `${retryError} ${t("message.retrying", { defaultValue: "Retrying" })}`;
       return {
         label: retryError,
         accessibleLabel: `${retryError} ${retryActionText}`,
+        announcement: retryAnnouncement,
         summary: <span>{retryActionText}</span>,
       };
     }
@@ -301,6 +438,7 @@ function FoldedAgentActivity({
 
     return {
       label: activityLabel,
+      announcement: activityLabel,
       elapsed: isTurnStreaming && !mobile && durationMs > 0
         ? { text: activityDuration, ms: durationMs }
         : undefined,
@@ -351,6 +489,7 @@ function FoldedAgentActivity({
         fileEditDisplayMode={fileEditDisplayMode}
         mcpPresetsByName={mcpPresetsByName}
         onOpenFilePreview={onOpenFilePreview}
+        onGeometryChange={setTrajectoryGeometry}
       />
     ),
     [
@@ -367,22 +506,20 @@ function FoldedAgentActivity({
   const shellChildren = useMemo(
     () => (
       <>
-        {traceDetailLoadFailed ? (
-          <div role="alert" className="flex items-center gap-2 px-2 py-1 text-[12px] text-destructive">
-            <span>{t("message.traceDetailsLoadFailed", { defaultValue: "Full activity details could not be loaded." })}</span>
-            <button
-              type="button"
-              className="shrink-0 rounded-sm font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => void requestTraceDetails(deferredTraceRefs)}
-            >
-              {t("message.retryTraceDetails", { defaultValue: "Retry" })}
-            </button>
+        {loadingTraceDetails ? (
+          <div
+            role="status"
+            data-testid="trajectory-trace-loading"
+            className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-muted-foreground"
+          >
+            <LoadingRing className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span>{t("chat.loading", { defaultValue: "Loading" })}</span>
           </div>
         ) : null}
         {timelineElement}
       </>
     ),
-    [deferredTraceRefs, requestTraceDetails, t, timelineElement, traceDetailLoadFailed],
+    [loadingTraceDetails, t, timelineElement],
   );
 
   useEffect(() => {
@@ -412,7 +549,7 @@ function FoldedAgentActivity({
       <ThinkingReasoningShell
         active={isTurnStreaming}
         status={shellStatus}
-        hasBranches={trajectoryGraph.hasBranches}
+        hasBranches={trajectoryGraph.hasBranches || (hasDeferredTraces && subagentStatus.subagentCount > 0)}
         hasEdits={fileEdits.length > 0}
         expanded={outerExpanded}
         collapseLabel={t("message.collapseActivity")}
@@ -594,9 +731,11 @@ function latestTrajectoryPreview(
 function buildTrajectorySummary(
   graph: TrajectoryGraph,
   hasPinnedEditsBelow: boolean,
+  subagentStatus: { subagentCount: number; attentionCount: number; cancelledCount: number },
   t: ReturnType<typeof useTranslation>["t"],
 ): ReactNode {
-  const { commands, inspects, subagents, edits, totalAdded, totalDeleted, other } = graph.stats;
+  const { commands, inspects, edits, totalAdded, totalDeleted, other } = graph.stats;
+  const subagents = subagentStatus.subagentCount;
   const parts: ReactNode[] = [];
   if (commands > 0) {
     parts.push(
@@ -613,16 +752,43 @@ function buildTrajectorySummary(
     );
   }
   if (subagents > 0) {
+    const issueLabel = subagentStatus.attentionCount > 0
+      ? t("thread.subagents.needsReview", { count: subagentStatus.attentionCount })
+      : subagentStatus.cancelledCount > 0
+        ? t("thread.subagents.states.cancelled")
+        : "";
     parts.push(
       <span
         key="subagents"
         className="inline-flex items-baseline gap-1 tabular-nums"
       >
-        <NanoSubagentIcon className="h-3.5 w-3.5 self-center text-muted-foreground/80" />
+        <NanoSubagentIcon
+          className={cn(
+            "h-3.5 w-3.5 self-center",
+            subagentStatus.attentionCount > 0
+              ? "text-destructive/85"
+              : subagentStatus.cancelledCount > 0
+                ? "text-[var(--traj-stopped)]"
+                : "text-muted-foreground/80",
+          )}
+        />
         <span aria-hidden="true">{subagents}</span>
         <span className="sr-only">
           {t("message.activitySummarySubagents", { count: subagents, defaultValue: "{{count}} subtasks" })}
         </span>
+        {issueLabel ? (
+          <span
+            data-testid="activity-subagent-status"
+            className={cn(
+              "ms-0.5 rounded-full px-1.5 py-px text-[11px] font-medium leading-4",
+              subagentStatus.attentionCount > 0
+                ? "bg-destructive/10 text-destructive"
+                : "bg-foreground/[0.06] text-[var(--traj-stopped)]",
+            )}
+          >
+            {issueLabel}
+          </span>
+        ) : null}
       </span>,
     );
   }

@@ -203,10 +203,6 @@ function baseSettingsPayload() {
       workspace_path: "/tmp/workspace",
       gateway_host: "127.0.0.1",
       gateway_port: 18790,
-      heartbeat: {
-        enabled: true,
-        interval_s: 1800,
-      },
       dream: {
         schedule: "every 2h",
       },
@@ -373,6 +369,7 @@ vi.mock("@/lib/nanobot-client", async (importOriginal) => {
       return () => sidebarStateUpdateHandlers.delete(handler);
     };
     get subagentTasks() { return this.identities.subagentTasks; }
+    get stops() { return this.identities.stops; }
     runStore = runs;
     onRunStatus = () => () => {};
     onRunCompletion = () => () => {};
@@ -520,6 +517,68 @@ describe("App layout", () => {
       expect(screen.getByRole("main")).toHaveAttribute("aria-busy", "true");
       expect(screen.getByRole("main")).toHaveAttribute("data-startup-surface", surface);
       expect(screen.getByRole("status")).toHaveTextContent("Loading nanobot");
+    }
+
+    // Bare `/` keeps an embedded overview skeleton while initial sessions load instead of flashing blank.
+    await resetAppScenario();
+    {
+      vi.mocked(useSessions).mockReturnValue({
+        sessions: [],
+        archivedKeys: [],
+        archivesLoaded: false,
+        loading: true,
+        initialLoading: true,
+        error: null,
+        refresh: vi.fn().mockResolvedValue(undefined),
+        createChat: vi.fn(),
+        forkChat: vi.fn(),
+        deleteChat: vi.fn(),
+        forgetOptimisticChats: vi.fn(() => new Set<string>()),
+      });
+      render(<App />);
+      await screen.findByTestId("workspace-top-bar");
+      const main = screen.getByRole("main");
+      expect(main.querySelector('[data-startup-surface="overview"][aria-busy="true"]')).not.toBeNull();
+    }
+
+    // Bootstrap HTTP 500 exposes Retry, Reload page, and Sign in recovery actions.
+    await resetAppScenario();
+    {
+      vi.mocked(loadSavedSecret).mockReturnValue("saved-secret");
+      vi.mocked(fetchBootstrap)
+        .mockRejectedValueOnce(new Error("bootstrap failed: HTTP 500"))
+        .mockResolvedValueOnce({
+          token: "tok",
+          api_token: "api-tok",
+          ws_path: "/",
+          expires_in: 300,
+        });
+      const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+      try {
+        render(<App />);
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent("Couldn't reach nanobot");
+        expect(alert).toHaveTextContent("bootstrap failed: HTTP 500");
+
+        fireEvent.click(screen.getByRole("button", { name: "Reload page" }));
+        expect(reload).toHaveBeenCalledOnce();
+
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+        await waitFor(() => expect(fetchBootstrap).toHaveBeenCalledTimes(2));
+        expect(fetchBootstrap).toHaveBeenLastCalledWith("", "saved-secret");
+        await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      } finally {
+        reload.mockRestore();
+      }
+    }
+
+    await resetAppScenario();
+    {
+      vi.mocked(fetchBootstrap).mockRejectedValueOnce(new Error("bootstrap failed: HTTP 500"));
+      render(<App />);
+      await screen.findByRole("alert");
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      expect(await screen.findByRole("heading", { level: 1, name: "Connect to nanobot" })).toBeInTheDocument();
     }
   });
 
@@ -832,7 +891,7 @@ describe("App layout", () => {
       const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === "/api/settings");
       expect(reads()).toHaveLength(1);
       fireEvent.click(within(getTopBar()).getByTestId("topbar-back-to-chat"));
-      await screen.findByTestId("thread-welcome-mark");
+      await screen.findByRole("heading", { level: 1, name: "New topic" });
       expect(reads()).toHaveLength(1);
     }
 
@@ -1201,18 +1260,26 @@ describe("App layout", () => {
           expect(window.location.hash).toBe(firstHash);
           expect(captures).toHaveLength(1);
         }
-        fireEvent.click(within(topBar).getByRole("button", {
-          name: "Close temporary chat: first private message",
-        }));
-        await completeCaptures();
-        await waitFor(() => expect(window.location.hash).toBe(secondHash));
-        expect(within(topBar).getAllByText("second private message").length).toBeGreaterThan(0);
-        expect(within(topBar).queryByRole("button", { name: "Switch session" })).not.toBeInTheDocument();
-        expect(within(topBar).getByRole("button", { name: "Close temporary chat: second private message" })).toBeInTheDocument();
-        expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(1);
+        vi.useFakeTimers();
+        try {
+          fireEvent.click(within(topBar).getByRole("button", {
+            name: "Close temporary chat: first private message",
+          }));
+          await completeCaptures();
+          expect(window.location.hash).toBe(secondHash);
+          expect(within(topBar).getAllByText("second private message").length).toBeGreaterThan(0);
+          expect(within(topBar).queryByRole("button", { name: "Switch session" })).not.toBeInTheDocument();
+          expect(within(topBar).getByRole("button", { name: "Close temporary chat: second private message" })).toBeInTheDocument();
+          expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
+          expect(discardTemporaryChatSpy).not.toHaveBeenCalled();
+          await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+          expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(1);
 
-        unmount();
-        await waitFor(() => expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(2));
+          unmount();
+          expect(discardTemporaryChatSpy).toHaveBeenCalledTimes(2);
+        } finally {
+          vi.useRealTimers();
+        }
         const discardedChatIds = discardTemporaryChatSpy.mock.calls.map(([chatId]) => chatId);
         expect(new Set(discardedChatIds).size).toBe(2);
         expect(discardedChatIds).toEqual([
@@ -1665,6 +1732,43 @@ describe("App layout", () => {
       expect(createChatSpy).not.toHaveBeenCalled();
     }
 
+    // Rejected /restart resets isRestarting, clears restart storage keys, and toasts with Retry.
+    await resetAppScenario();
+    {
+      mockDefaultChatId = "restart-fixture";
+      sendSystemCommandSpy
+        .mockRejectedValueOnce(new Error("Restart rejected"))
+        .mockResolvedValueOnce(undefined);
+      window.history.replaceState(null, "", "/#/settings?section=runtime");
+      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Restart" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not restart nanobot.");
+      expect(alert).toHaveTextContent("Restart rejected");
+      expect(screen.getByRole("button", { name: "Restart" })).toBeEnabled();
+      expect(localStorage.getItem("nanobot-webui.restartStartedAt")).toBeNull();
+      expect(localStorage.getItem("nanobot-webui.restartRoute")).toBeNull();
+
+      fireEvent.click(within(alert.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(sendSystemCommandSpy).toHaveBeenCalledTimes(2));
+    }
+
+    // Missing chatId or disconnected socket fails fast without spinning forever.
+    await resetAppScenario();
+    {
+      mockDefaultChatId = null;
+      window.history.replaceState(null, "", "/#/settings?section=runtime");
+      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Restart" }));
+
+      expect(sendSystemCommandSpy).not.toHaveBeenCalled();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Could not restart nanobot.");
+      expect(screen.getByRole("button", { name: "Restart" })).toBeEnabled();
+    }
+
     await resetAppScenario();
     {
       let restartCompleted = false;
@@ -1713,7 +1817,7 @@ describe("App layout", () => {
       });
       fireEvent.click(within(getTopBar()).getByTestId("topbar-back-to-chat"));
       await waitFor(() => expect(window.location.hash).toBe("#/new"));
-      expect(await screen.findByTestId("thread-welcome-mark", {}, { timeout: 10_000 })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "New topic" }, { timeout: 10_000 })).toBeInTheDocument();
     }
   }, 30_000);
 
@@ -1832,7 +1936,7 @@ describe("App layout", () => {
       expect(document.title).toBe("Apps");
 
       fireEvent.click(within(topBar).getByTestId("topbar-back-to-chat"));
-      expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "New topic" })).toBeInTheDocument();
 
       await clickTopBarMenuItem(/^Skills/, topBar);
       expect(await screen.findByRole("button", { name: "Skills" })).toHaveAttribute("aria-pressed", "true");
@@ -2191,8 +2295,8 @@ describe("App layout", () => {
               },
             },
             {
-              id: "heartbeat",
-              name: "heartbeat",
+              id: "dream",
+              name: "dream",
               enabled: true,
               protected: true,
               schedule: { kind: "every", every_ms: 60_000 },
@@ -2244,9 +2348,9 @@ describe("App layout", () => {
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       expect(screen.queryByText("weixin:wx-chat")).not.toBeInTheDocument();
       expect(screen.queryByText("memory with dream state")).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /heartbeat/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /dream/ })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "System tasks 1" })).not.toBeInTheDocument();
-      expect(screen.queryByText("heartbeat")).not.toBeInTheDocument();
+      expect(screen.queryByText("dream")).not.toBeInTheDocument();
       expect(within(topBar).getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Automations");
       expect(document.title).toBe("Automations");
     }
@@ -2691,7 +2795,8 @@ describe("App layout", () => {
       expect(screen.getByText("Topic archived")).toBeVisible();
       fireEvent.click(undo);
       expect(archiveSessionsSpy).toHaveBeenCalledTimes(1);
-      expect(await screen.findByText("Topic a")).toBeVisible();
+      await waitFor(() => expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(topicKey("a"))}`));
+      expect(await within(getTopBar()).findByText("Topic a")).toBeVisible();
       await act(async () => accept());
       await waitFor(() => expect(archiveSessionsSpy.mock.calls).toEqual([[[topicKey("a")], true], [[topicKey("a")], false]]));
       expect(setSidebarStateSpy).toHaveBeenCalledWith(expect.objectContaining({ pinned_keys: [topicKey("b")] }));
@@ -3526,6 +3631,69 @@ describe("App layout", () => {
       }));
       expect(JSON.parse(localStorage.getItem(markersKey)!)).toEqual([]);
     }
+
+    // Bare `/` and Overview suppress false empty states and toast Retry when /api/sessions fails.
+    await resetAppScenario();
+    {
+      const actual = await vi.importActual<typeof import("@/hooks/useSessions")>("@/hooks/useSessions");
+      vi.mocked(useSessions).mockImplementation(actual.useSessions);
+      let failSessions = true;
+      const recoveredSession: ChatSummary = {
+        key: "websocket:recovered-1",
+        channel: "websocket",
+        chatId: "recovered-1",
+        createdAt: "2026-04-16T10:00:00Z",
+        updatedAt: "2026-04-16T10:00:00Z",
+        title: "Recovered topic",
+        preview: "Recovered topic",
+      };
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).split("?")[0] === "/api/sessions") {
+          return failSessions
+            ? Response.json({}, { status: 500 })
+            : jsonResponse({ sessions: [recoveredSession] });
+        }
+        if (String(input) === "/api/webui/sidebar-state") {
+          return jsonResponse({});
+        }
+        return Response.json({}, { status: 404 });
+      }));
+
+      render(<App />);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load topics.");
+      expect(screen.queryByRole("heading", { level: 1, name: "New topic" })).not.toBeInTheDocument();
+
+      failSessions = false;
+      fireEvent.click(within(alert.closest("[data-toast-tone]") as HTMLElement).getByRole("button", { name: "Retry" }));
+      expect(await screen.findByTestId("mission-control-view")).toBeVisible();
+      expect(await screen.findByText("Recovered topic")).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    }
+
+    await resetAppScenario();
+    {
+      const actual = await vi.importActual<typeof import("@/hooks/useSessions")>("@/hooks/useSessions");
+      vi.mocked(useSessions).mockImplementation(actual.useSessions);
+      window.history.replaceState(null, "", "#/overview");
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).split("?")[0] === "/api/sessions") {
+          return Response.json({}, { status: 500 });
+        }
+        if (String(input) === "/api/webui/sidebar-state") {
+          return jsonResponse({});
+        }
+        return Response.json({}, { status: 404 });
+      }));
+
+      render(<App />);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load topics.");
+      await waitFor(() => {
+        const overview = screen.getByTestId("mission-control-view");
+        expect(overview.closest('[aria-hidden="true"]')).not.toBeNull();
+      });
+    }
   }, 30_000);
 
   it("tracks session activity indicators, Active topics panel pinning, lifecycle replay, and hash restore", async () => {
@@ -4049,10 +4217,6 @@ describe("App layout", () => {
                   workspace_path: "/tmp/workspace",
                   gateway_host: "127.0.0.1",
                   gateway_port: 18790,
-                  heartbeat: {
-                    enabled: true,
-                    interval_s: 1800,
-                  },
                   dream: {
                     schedule: "every 2h",
                   },
@@ -4196,6 +4360,114 @@ describe("App layout", () => {
         expect(window.location.hash).toBe("#/apps?section=channels");
         expect(host).toHaveValue("imap.changed.test");
         expect(await screen.findByText("Save failed")).toBeVisible();
+      }
+    }
+
+    // Duplicate popstate + hashchange for one navigation runs transitionSession once without cancelling it.
+    await resetAppScenario();
+    {
+      await import("@/components/session/MissionControlView");
+      mockSessions = [{
+        key: "websocket:chat-a",
+        channel: "websocket",
+        chatId: "chat-a",
+        createdAt: "2026-04-16T10:00:00Z",
+        updatedAt: "2026-04-16T10:00:00Z",
+        preview: "Chat A",
+      }];
+      window.history.replaceState(null, "", "#/chat/websocket%3Achat-a");
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+
+      const descriptor = Object.getOwnPropertyDescriptor(document, "startViewTransition");
+      const skipSpies: ReturnType<typeof vi.fn>[] = [];
+      const captures: (() => void)[] = [];
+      const startTransition = vi.fn((update: () => void) => {
+        const skipTransition = vi.fn();
+        skipSpies.push(skipTransition);
+        const finished = new Promise<void>((resolve) => {
+          captures.push(() => { update(); resolve(); });
+        });
+        return { ready: finished, finished, skipTransition };
+      });
+      Object.defineProperty(document, "startViewTransition", { configurable: true, value: startTransition });
+      try {
+        act(() => {
+          window.history.replaceState(null, "", "#/overview");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        });
+        expect(startTransition).toHaveBeenCalledTimes(1);
+        expect(skipSpies[0]).not.toHaveBeenCalled();
+        while (captures.length) await act(async () => { captures.shift()!(); });
+        expect(await screen.findByTestId("mission-control-view")).toBeInTheDocument();
+
+        updateActiveDialogueSpy.mockClear();
+        startTransition.mockClear();
+        act(() => {
+          window.history.replaceState(null, "", "#/chat/websocket%3Achat-a");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        });
+        expect(startTransition).toHaveBeenCalledTimes(1);
+        while (captures.length) await act(async () => { captures.shift()!(); });
+        expect(updateActiveDialogueSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        while (captures.length) await act(async () => { captures.shift()!(); });
+        if (descriptor) Object.defineProperty(document, "startViewTransition", descriptor);
+        else Reflect.deleteProperty(document, "startViewTransition");
+      }
+    }
+
+    // Cancelling a guarded Back navigation from Settings restores the URL via pushState rather than clobbering prior history.
+    await resetAppScenario();
+    {
+      mockSessions = [{
+        key: "websocket:chat-a",
+        channel: "websocket",
+        chatId: "chat-a",
+        createdAt: "2026-04-16T10:00:00Z",
+        updatedAt: "2026-04-16T10:00:00Z",
+        preview: "Chat A",
+      }];
+      mockFetchRoutes({
+        "/api/settings": {
+          ...baseSettingsPayload(),
+          runtime_config: {
+            "gateway.host": "127.0.0.1",
+            "gateway.port": 18790,
+          },
+        },
+      });
+      window.history.replaceState(null, "", "#/settings?section=advanced");
+      render(<App />);
+      await act(async () => { await import("@/components/settings/SettingsView"); });
+      const portInput = await screen.findByRole("spinbutton", { name: "Gateway port" });
+      fireEvent.change(portInput, { target: { value: "18799" } });
+
+      const pushSpy = vi.spyOn(window.history, "pushState");
+      const replaceSpy = vi.spyOn(window.history, "replaceState");
+      try {
+        window.history.replaceState(null, "", "#/chat/websocket%3Achat-a");
+        pushSpy.mockClear();
+        replaceSpy.mockClear();
+
+        act(() => {
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        });
+
+        const dialog = await screen.findByRole("dialog", { name: "Unsaved changes" });
+        expect(window.location.hash).toBe("#/settings?section=advanced");
+        expect(pushSpy).toHaveBeenCalledTimes(1);
+        expect(replaceSpy).not.toHaveBeenCalled();
+
+        fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).not.toBeInTheDocument());
+        expect(window.location.hash).toBe("#/settings?section=advanced");
+      } finally {
+        pushSpy.mockRestore();
+        replaceSpy.mockRestore();
       }
     }
   }, 25_000);
@@ -4852,14 +5124,71 @@ describe("App layout", () => {
       );
       expect(createChatSpy).not.toHaveBeenCalled();
 
-      // Closes search when starting a new chat via keyboard shortcut
+      // Blocks navigation shortcuts while Search dialog is open; Cmd/Ctrl+K toggles Search closed.
       fireEvent.keyDown(window, { key: "k", metaKey: true });
       expect(await screen.findByRole("dialog", { name: "Search" })).toBeInTheDocument();
+      const hashBeforeShortcut = window.location.hash;
       fireEvent.keyDown(window, { key: "O", shiftKey: true, metaKey: true });
+      expect(screen.getByRole("dialog", { name: "Search" })).toBeInTheDocument();
+      expect(window.location.hash).toBe(hashBeforeShortcut);
+
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
       await waitFor(() =>
         expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument(),
       );
-      expect(window.location.hash).toBe("#/new");
+    }
+
+    // Blocks global shortcuts through open modal dialogs and Remote Connections management surface.
+    await resetAppScenario();
+    {
+      requestMutationSpy.mockResolvedValue({ hosts: [], files: [], incomplete: false });
+      mockFetchRoutes({
+        "/api/settings": baseSettingsPayload(),
+        "/api/remote-instances": { available: true, profiles: [] },
+      });
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      const topBar = getTopBar();
+      fireEvent.pointerDown(await within(topBar).findByRole("button", { name: "Switch host" }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Manage connections" }));
+      expect(await screen.findByRole("region", { name: "Remote connections" })).toBeVisible();
+
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "O", shiftKey: true, ctrlKey: true });
+      fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+      expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
+      expect(screen.getByRole("region", { name: "Remote connections" })).toBeVisible();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Connect to remote nanobot" }));
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Other ways" }), { button: 0, ctrlKey: false });
+      fireEvent.click(screen.getByRole("menuitem", { name: "SSH connection" }));
+      const host = await screen.findByRole("textbox", { name: "SSH address" });
+      fireEvent.change(host, { target: { value: "dev@example.test" } });
+
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "O", shiftKey: true, ctrlKey: true });
+      expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: "Add connection" })).toBeVisible();
+      expect(host).toHaveValue("dev@example.test");
+    }
+
+    await resetAppScenario();
+    {
+      mockFetchRoutes({ "/api/settings": baseSettingsPayload() });
+      window.history.replaceState(null, "", "#/settings?section=models");
+      render(<App />);
+      await act(async () => { await import("@/components/settings/SettingsView"); });
+      fireEvent.click(await screen.findByRole("button", { name: "Manage providers" }));
+      expect(await screen.findByRole("dialog", { name: "Manage providers" })).toBeVisible();
+
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      fireEvent.keyDown(window, { key: "O", shiftKey: true, ctrlKey: true });
+      fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
+      expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: "Manage providers" })).toBeVisible();
+      expect(window.location.hash).toBe("#/settings?section=models");
     }
 
     for (const [name, hash, key, code, ariaShortcut] of [
@@ -4999,7 +5328,7 @@ describe("App layout", () => {
 
       fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
       expect(createChatSpy).not.toHaveBeenCalled();
-      expect(await screen.findByTestId("thread-welcome-mark")).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "New topic" })).toBeInTheDocument();
       expect(within(topBar).getByTestId("topbar-global-menu")).toBeInTheDocument();
 
       const drawer = await openOverview();
@@ -5104,6 +5433,97 @@ describe("App layout", () => {
 
         expect(fetchBootstrap).toHaveBeenCalledTimes(2);
         expect(updateUrlSpy).toHaveBeenCalledWith("ws://test?token=tok-2");
+        unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    // Transient token-refresh failures reschedule with bounded exponential backoff.
+    await resetAppScenario();
+    {
+      vi.useFakeTimers();
+      try {
+        vi.mocked(fetchBootstrap)
+          .mockResolvedValueOnce({
+            token: "tok-1",
+            api_token: "api-tok-1",
+            ws_path: "/",
+            expires_in: 30,
+          })
+          .mockRejectedValueOnce(new Error("Network error"))
+          .mockRejectedValueOnce(new Error("Network error"))
+          .mockResolvedValueOnce({
+            token: "tok-recovered",
+            api_token: "api-tok-recovered",
+            ws_path: "/",
+            expires_in: 300,
+          });
+        vi.mocked(deriveWsUrl).mockImplementation(
+          (_wsPath, token) => `ws://test?token=${token}`,
+        );
+
+        const { unmount } = render(<App />);
+        await act(async () => {});
+        expect(fetchBootstrap).toHaveBeenCalledTimes(1);
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(fetchBootstrap).toHaveBeenCalledTimes(2);
+        expect(updateUrlSpy).not.toHaveBeenCalled();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+        expect(fetchBootstrap).toHaveBeenCalledTimes(3);
+        expect(updateUrlSpy).not.toHaveBeenCalled();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+        expect(fetchBootstrap).toHaveBeenCalledTimes(4);
+        expect(updateUrlSpy).toHaveBeenCalledWith("ws://test?token=tok-recovered");
+        unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    // Involuntary 401 token expiry preserves local composer drafts and shows a session-expired notice.
+    await resetAppScenario();
+    {
+      await import("@/components/thread/ThreadShell");
+      vi.useFakeTimers();
+      try {
+        vi.mocked(fetchBootstrap)
+          .mockResolvedValueOnce({
+            token: "tok-1",
+            api_token: "api-tok-1",
+            ws_path: "/",
+            expires_in: 30,
+          })
+          .mockRejectedValueOnce(new BootstrapAuthRequiredError("bootstrap failed: HTTP 401"))
+          .mockResolvedValueOnce({
+            token: "tok-2",
+            api_token: "api-tok-2",
+            ws_path: "/",
+            expires_in: 300,
+          });
+        vi.mocked(deriveWsUrl).mockReturnValue("ws://test");
+
+        const { unmount } = render(<App />);
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        await act(async () => {});
+        const composer = screen.getByRole("textbox", { name: "Message input" });
+        fireEvent.change(composer, { target: { value: "keep this unsent draft" } });
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(screen.getByRole("heading", { level: 1, name: "Connect to nanobot" })).toBeInTheDocument();
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Your session expired. Sign in again to continue.",
+        );
+
+        fireEvent.change(screen.getByLabelText("WebUI password"), { target: { value: "fresh-secret" } });
+        fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        await act(async () => {});
+
+        expect(screen.getByRole("textbox", { name: "Message input" })).toHaveValue("keep this unsent draft");
         unmount();
       } finally {
         vi.useRealTimers();
@@ -5346,6 +5766,8 @@ describe("App layout", () => {
       const reopened = await screen.findByRole("dialog", { name: "Pair account" });
       expect(within(reopened).getByText("Feishu: alice-42")).toBeVisible();
       fireEvent.click(within(reopened).getByRole("button", { name: "Deny" }));
+      expect(requestMutationSpy).not.toHaveBeenCalled();
+      fireEvent.click(within(reopened).getByRole("button", { name: "Confirm deny" }));
 
       await waitFor(() => expect(requestMutationSpy).toHaveBeenCalledWith(
         "settings.pairing.deny",
@@ -5466,6 +5888,153 @@ describe("App layout", () => {
         } else {
           Reflect.deleteProperty(document, "visibilityState");
         }
+      }
+    }
+  }, 30_000);
+
+  it("handles mixed sent+unsent batch archive, batch automation aggregation, empty project rename reset, and pairing queue/Escape isolation", async () => {
+    // 1. NAN-813: Archiving mixed unsent + sent sessions keeps sent session visible in Archived and restores active route on Undo.
+    {
+      mockSessions = [
+        {
+          key: "websocket:chat-unsent", channel: "websocket", chatId: "chat-unsent",
+          title: "Unsent topic", preview: "", createdAt: null, updatedAt: null, projectLocked: false,
+        },
+        {
+          key: "websocket:chat-sent", channel: "websocket", chatId: "chat-sent",
+          title: "Sent topic", preview: "Hello", createdAt: null, updatedAt: null, projectLocked: true,
+        },
+      ];
+      render(<App />);
+      await screen.findByTestId("workspace-top-bar");
+      const drawer = await openOverview();
+      fireEvent.click(await within(drawer).findByRole("button", { name: "Select: Unsent topic" }));
+      fireEvent.click(within(drawer).getByRole("button", { name: "Select: Sent topic" }));
+      const bar = within(screen.getByTestId("mission-control-batch-bar"));
+      fireEvent.click(bar.getByRole("button", { name: "Archive" }));
+      expect(queryDrawerButton(drawer, "Unsent topic")).not.toBeInTheDocument();
+      expect(queryDrawerButton(drawer, "Sent topic")).not.toBeInTheDocument();
+      // Open Archived tab — Sent topic must appear, Unsent topic must stay hidden.
+      fireEvent.pointerDown(within(drawer).getByTestId("mission-control-more-menu"), { button: 0 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Archived" }));
+      expect(await within(drawer).findByText("Sent topic")).toBeVisible();
+      expect(within(drawer).queryByText("Unsent topic")).not.toBeInTheDocument();
+      // Undo restores both back into Open.
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      fireEvent.click(within(drawer).getByRole("button", { name: "Back" }));
+      expect(getDrawerButton(drawer, "Unsent topic")).toBeVisible();
+      expect(getDrawerButton(drawer, "Sent topic")).toBeVisible();
+    }
+
+    // 2. NAN-813: Batch deleting multiple sessions blocked by automations aggregates into ONE persistent Toast.
+    await resetAppScenario();
+    {
+      mockSessions = ["a", "b"].map((id) => ({
+        key: `websocket:chat-${id}`, channel: "websocket", chatId: `chat-${id}`,
+        title: `Topic ${id}`, preview: "", createdAt: null, updatedAt: null,
+      }));
+      deleteChatSpy.mockImplementation(async (key: string) => ({
+        deleted: false,
+        blocked_by_automations: true,
+        automations: [{
+          id: `job-${key}`, name: `Job for ${key}`, enabled: true,
+          schedule: { kind: "every", every_ms: 86_400_000 }, payload: { message: "Ping" }, state: {},
+        }],
+      }));
+      render(<App />);
+      await screen.findByTestId("workspace-top-bar");
+      const drawer = await openOverview();
+      fireEvent.click(await within(drawer).findByRole("button", { name: "Select: Topic a" }));
+      fireEvent.click(within(drawer).getByRole("button", { name: "Select: Topic b" }));
+      const bar = within(screen.getByTestId("mission-control-batch-bar"));
+      vi.useFakeTimers();
+      try {
+        fireEvent.click(bar.getByRole("button", { name: "Delete" }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_ACTION_MS); });
+        expect(document.querySelectorAll("[data-toast-tone]")).toHaveLength(1);
+        expect(screen.getByText("Delete 2 topics and linked automations?")).toBeVisible();
+        expect(screen.getByRole("button", { name: "2 automations" })).toBeVisible();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    // 3. NAN-823: Project rename dialog auto-selects, restores focus on Escape, and allows clearing custom name to reset override.
+    await resetAppScenario();
+    {
+      const user = userEvent.setup();
+      const persisted: { state?: SidebarStatePayload } = {
+        state: { project_name_overrides: { "/code/demo": "Custom Demo" } } as unknown as SidebarStatePayload,
+      };
+      mockFetchRoutes({ "/api/webui/sidebar-state": () => persisted.state ?? {} });
+      setSidebarStateSpy.mockImplementation(async (state: SidebarStatePayload) => {
+        persisted.state = state;
+        return state;
+      });
+      mockSessions = [{
+        key: "websocket:chat-demo", channel: "websocket", chatId: "chat-demo",
+        title: "Demo topic", preview: "", createdAt: null, updatedAt: null,
+        workspaceScope: { project_path: "/code/demo", project_name: "demo", access_mode: "restricted" },
+      }];
+      render(<App />);
+      await waitFor(() => expect(connectSpy).toHaveBeenCalled());
+      act(() => statusHandlers.forEach((handler) => handler("open")));
+      await screen.findByTestId("workspace-top-bar");
+      const drawer = await openOverview();
+      const projectSection = within(drawer).getByRole("region", { name: "Custom Demo" });
+      const actionsButton = within(projectSection).getByRole("button", { name: "Topic actions for Custom Demo" });
+      fireEvent.pointerDown(actionsButton, { button: 0 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      const dialog = await screen.findByRole("dialog", { name: "Rename project" });
+      const field = within(dialog).getByRole("textbox", { name: "Project name" }) as HTMLInputElement;
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(field.selectionStart).toBe(0);
+      expect(field.selectionEnd).toBe("Custom Demo".length);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Rename project" })).not.toBeInTheDocument());
+      await waitFor(() => expect(actionsButton).toHaveFocus());
+      fireEvent.pointerDown(actionsButton, { button: 0 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      const reopenedDialog = await screen.findByRole("dialog", { name: "Rename project" });
+      const reopenedField = within(reopenedDialog).getByRole("textbox", { name: "Project name" });
+      fireEvent.change(reopenedField, { target: { value: "" } });
+      fireEvent.click(within(reopenedDialog).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(persisted.state?.project_name_overrides["/code/demo"]).toBeUndefined());
+    }
+
+    // 4. NAN-828: Pairing popup supports multi-request prev/next, clears errors on snooze, localizes expiry, and does not block unfocused Escape.
+    await resetAppScenario();
+    {
+      await i18n.changeLanguage("zh-CN");
+      try {
+        mockFetchRoutes({
+          "/api/settings/pairing": {
+            requests: [
+              { code: "ABCD-EFGH", channel: "feishu", sender_id: "alice", delivery_status: "sent", expires_in_seconds: 240 },
+              { code: "IJKL-MNOP", channel: "telegram", sender_id: "bob", delivery_status: "sent", expires_in_seconds: 30 },
+            ],
+          },
+        });
+        requestMutationSpy.mockRejectedValueOnce(new Error("Approval unavailable"));
+        render(<App />);
+        const popup = await screen.findByRole("dialog", { name: "账号配对" });
+        expect(popup).toHaveTextContent("4 分钟后");
+        expect(within(popup).getByText("1 / 2")).toBeVisible();
+        fireEvent.click(within(popup).getByRole("button", { name: "下一条配对请求" }));
+        expect(within(popup).getByText("2 / 2")).toBeVisible();
+        expect(popup).toHaveTextContent("30 秒后");
+        fireEvent.click(within(popup).getByRole("button", { name: "上一条配对请求" }));
+        expect(within(popup).getByText("1 / 2")).toBeVisible();
+        // Trigger an error, snooze request 1 — request 2 stays visible with error cleared.
+        fireEvent.change(within(popup).getByRole("textbox", { name: "配对码" }), { target: { value: "ABCD-EFGH" } });
+        expect(await within(popup).findByRole("alert")).toHaveTextContent("Approval unavailable");
+        fireEvent.click(within(popup).getByRole("button", { name: "稍后处理" }));
+        expect(within(popup).queryByRole("alert")).not.toBeInTheDocument();
+        expect(popup).toHaveTextContent("30 秒后");
+        fireEvent.click(within(popup).getByRole("button", { name: "稍后处理" }));
+        expect(screen.queryByRole("dialog", { name: "账号配对" })).not.toBeInTheDocument();
+      } finally {
+        await i18n.changeLanguage("en");
       }
     }
   }, 30_000);
