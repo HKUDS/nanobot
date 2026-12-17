@@ -1,5 +1,7 @@
 import asyncio
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -19,7 +21,7 @@ def master_child(monkeypatch):
 
     async def spawn(*args, **kwargs):
         commands.append(args)
-        path = next(arg.split("=", 1)[1] for arg in args if arg.startswith("ControlPath="))
+        path = args[args.index("-S") + 1]
         script = ("import sys;sys.stderr.write('Permission denied');sys.exit(255)" if state["fail"] else
                   "import socket,sys,time;s=socket.socket(socket.AF_UNIX);s.bind(sys.argv[1]);s.listen();time.sleep(120)")
         child = await real_spawn(sys.executable, "-u", "-c", script, path, **kwargs)
@@ -33,18 +35,42 @@ def master_child(monkeypatch):
     return state, children, commands
 
 
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("ssh"), reason="requires Unix OpenSSH")
+def test_openssh_reads_one_pinned_file_in_application_support(tmp_path):
+    # An unquoted # starts a comment. Plain spaces alone look identical in ssh -G output.
+    known = tmp_path / "Application Support" / 'Team #1 "测试"' / "remote-hosts" / "id"
+    known.parent.mkdir(parents=True)
+    known.touch()
+    profile = remote_ssh.RemoteProfile(name="Test", host="example.test")
+    args = remote_ssh.ssh_arguments(profile, known)
+    config = subprocess.check_output([*args, "-F", os.devnull, "-G", profile.host], text=True)
+    assert f"userknownhostsfile {known}" in config.splitlines()
+
+
 @pytest.mark.skipif(os.name == "nt", reason="OpenSSH control sockets require Unix")
-async def test_parallel_channels_share_only_owned_master_and_close_cleans_it(master_child):
+@pytest.mark.parametrize("pinned", [False, True])
+async def test_parallel_channels_share_only_owned_master_and_close_cleans_it(
+    master_child, monkeypatch, tmp_path, pinned,
+):
     _, children, commands = master_child
-    master = SSHMaster(["ssh", "-o", "ControlMaster=no", "-o", "ControlPath=none"], "pinned-host")
-    channel = ["ssh", "-o", "ControlPath=none", "-W", "127.0.0.1:8765", "pinned-host"]
+    monkeypatch.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
+    known = tmp_path / "known_hosts"
+    if pinned:
+        known.touch()
+    profile = remote_ssh.RemoteProfile(name="Test", host="ssh-alias")
+    tunnel = await remote_ssh.open_tunnel(profile, 8765, known)
     try:
+        master = tunnel._master
+        assert master is not None
+        channel = tunnel.args
         results = await asyncio.gather(*(master.arguments(channel) for _ in range(8)))
         assert len(children) == 1
         paths = [Path(result[2]) for result in results]
         assert len(set(paths)) == 1 and paths[0].exists()
         assert paths[0].parent.stat().st_mode & 0o777 == 0o700
-        assert commands[0][-2:] == ("-N", "pinned-host")
+        assert commands[0][-2:] == ("-N", "ssh-alias")
+        assert "StrictHostKeyChecking=yes" in commands[0]
+        assert ("HostKeyAlias=nanobot-remote" in commands[0]) == pinned
         assert "ControlPersist=no" in commands[0]
         assert all(result[3:] == channel[1:] for result in results)
         await master.close()
@@ -53,7 +79,7 @@ async def test_parallel_channels_share_only_owned_master_and_close_cleans_it(mas
         renewed = await master.arguments(channel)
         assert renewed[2] != str(paths[0]) and len(children) == 2
     finally:
-        await master.close()
+        await tunnel.close()
     assert all(child.returncode is not None for child in children)
 
 
