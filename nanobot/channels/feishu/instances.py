@@ -240,7 +240,11 @@ def remove_feishu_instance(
     if len(remaining) == len(instances):
         raise ValueError(f"unknown Feishu instance id '{instance_id}'")
     if not remaining:
-        return {"instances": [_base_feishu_instance_config(defaults)]}
+        reset_default = _normalize_feishu_instance(
+            _base_feishu_instance_config(defaults),
+            defaults,
+        )
+        return {"instances": [reset_default]}
     return {"instances": remaining}
 
 

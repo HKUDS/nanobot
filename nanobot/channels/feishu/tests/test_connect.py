@@ -135,10 +135,10 @@ async def test_feishu_remove_assistant_updates_config_and_clears_pairing(
 ) -> None:
     from types import SimpleNamespace
 
+    from nanobot import pairing
     from nanobot.channels.feishu.config import feishu_default_config
     from nanobot.channels.feishu.instances import remove_feishu_instance
     from nanobot.config import loader as config_loader
-    from nanobot import pairing
 
     defaults = feishu_default_config()
     two_instances = {
@@ -171,4 +171,4 @@ async def test_feishu_remove_assistant_updates_config_and_clears_pairing(
     assert removed["status"] == "removed"
     assert removed["instance_id"] == "support"
     assert [item["id"] for item in saved_configs[-1]["instances"]] == ["default"]
-    assert cleared_channels == ["feishu:support"]
+    assert cleared_channels == ["feishu.support"]
