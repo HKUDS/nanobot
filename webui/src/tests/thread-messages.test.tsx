@@ -334,8 +334,21 @@ describe("ThreadMessages", () => {
         act(() => notifyIntersection([{ isIntersecting: false }]));
         expect(unit.style.height).toBe("240px");
 
-        act(() => triggerResize(400));
-        expect(unit.style.height).toBe("480px");
+        const getComputedStyleSpy = vi.spyOn(window, "getComputedStyle");
+        // Leading discrete resize applies immediately (avoiding delayed scroll shifts),
+        // while subsequent rapid drag ticks coalesce into a single settled update without getComputedStyle.
+        act(() => {
+          triggerResize(600);
+          triggerResize(500);
+          triggerResize(400);
+        });
+        const readingStyleCalls = () => getComputedStyleSpy.mock.calls.filter(
+          ([target]) => target === list || target === document.documentElement,
+        );
+        expect(readingStyleCalls()).toHaveLength(0);
+        expect(unit.style.height).toBe("320px");
+        await waitFor(() => expect(unit.style.height).toBe("480px"));
+        expect(readingStyleCalls()).toHaveLength(0);
 
         act(() => {
           rootStyle.setProperty("--text-reading-size", "24px");

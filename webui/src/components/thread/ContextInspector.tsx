@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
+import { AnimatePresence, LayoutGroup, m, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
@@ -11,9 +11,14 @@ import { formatTurnLatency } from "@/lib/format-time";
 import type { ContextGraph, ContextSnapshot } from "@/lib/types";
 import type { ComposerContextUsage, ComposerRoundUsage } from "./ComposerUsagePopover";
 
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { ContextReplayButton } from "./ContextReplayButton";
 
-const ContextGraphScene = lazy(() => import("./ContextGraphScene").then(module => ({ default: module.ContextGraphScene })));
+const ContextGraphScene = lazyWithPreload(() => import("./ContextGraphScene").then(module => ({ default: module.ContextGraphScene })));
+
+export function preloadContextGraphScene(): Promise<void> {
+  return ContextGraphScene.preload();
+}
 
 const EMPTY_GRAPH: ContextGraph = { nodes: [], edges: [] };
 const surface = "context-inspector-surface select-none rounded-[20px] bg-card";
@@ -84,7 +89,7 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
         <dd className="text-right tabular-nums text-muted-foreground">{replay.index + 1}/{replay.frames.length}</dd></>}
     </dl>
   );
-  const content = (large: boolean) => <motion.div layoutId={layoutId} transition={{ duration: reducedMotion ? 0 : 0.25, ease: [0.2, 0, 0, 1] }} className={cn("flex flex-col gap-3", sidebar && !large && "h-full min-h-0")}>
+  const content = (large: boolean) => <m.div layoutId={layoutId} transition={{ duration: reducedMotion ? 0 : 0.25, ease: [0.2, 0, 0, 1] }} className={cn("flex flex-col gap-3", sidebar && !large && "h-full min-h-0")}>
     <Suspense fallback={<div aria-busy="true" className={cn(surface, "min-h-[300px]", sidebar && !large && "min-h-0 flex-1")} />}>
       <ContextGraphScene graph={snapshot?.graph ?? EMPTY_GRAPH} epoch={epoch} onReady={setReadyGraph} expanded={large} sidebar={sidebar && !large} onExpand={expandable ? toggleExpanded : undefined} onClose={large ? undefined : onClose} onOpenFile={onOpenFile ? openFile : undefined} />
     </Suspense>
@@ -143,7 +148,7 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
           </span>
           <AnimatePresence>
             {!meterOpen && breakdownVisible ? (
-              <motion.div
+              <m.div
                 key="context-meter-breakdown"
                 initial={motionAllowed ? { opacity: 0, y: 6, scale: 0.96 } : false}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -152,7 +157,7 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
                 className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 min-w-48 origin-bottom-right rounded-xl bg-popover px-3 py-2.5 font-sans text-xs font-normal leading-5 shadow-lg"
               >
                 {breakdownDl}
-              </motion.div>
+              </m.div>
             ) : null}
           </AnimatePresence>
         </div>
@@ -182,7 +187,7 @@ export function ContextInspector({ context, rounds, snapshots, onOpenFile, sideb
         setReplay({ frames: [...snapshots], index: 0, startedAt: performance.now(), interval: 1000 / stepsPerSecond });
       }} />
     </div>
-  </motion.div>;
+  </m.div>;
   return <LayoutGroup>
     {!expanded && content(false)}
     <Dialog open={expanded} onOpenChange={setExpanded}>

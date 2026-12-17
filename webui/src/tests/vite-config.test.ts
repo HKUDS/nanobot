@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 import { rollup } from "rollup";
 
 import webuiConfig, {
+  entryForbiddenModules,
   entryLazyFeatureImports,
   gzipWebuiAssets,
+  threadShellForbiddenModules,
   webuiManualChunk,
 } from "../../vite.config";
 
@@ -28,6 +30,11 @@ describe("vite config", () => {
       "assets/PierreFileDiff-jkl.js",
       "assets/katex-mno.js",
       "assets/MermaidBlock-pqr.js",
+      "assets/motion-features-stu.js",
+      "assets/PairingCodePopup-vwx.js",
+      "assets/HostSwitcherView-yz0.js",
+      "assets/ThreadConversationViewport-123.js",
+      "assets/UpdateFlowDialog-456.js",
     ])).toEqual([
       "assets/markdown-vendor-abc.js",
       "assets/HighlightedCode-def.js",
@@ -35,6 +42,41 @@ describe("vite config", () => {
       "assets/PierreFileDiff-jkl.js",
       "assets/katex-mno.js",
       "assets/MermaidBlock-pqr.js",
+      "assets/motion-features-stu.js",
+      "assets/PairingCodePopup-vwx.js",
+      "assets/HostSwitcherView-yz0.js",
+      "assets/ThreadConversationViewport-123.js",
+      "assets/UpdateFlowDialog-456.js",
+    ]);
+
+    expect(entryForbiddenModules([
+      "/repo/webui/src/App.tsx",
+      "/repo/webui/src/channel-plugins/metadata.ts",
+      "/repo/webui/src/channel-plugins/registry.ts",
+      "/repo/nanobot/channels/telegram/webui/index.tsx",
+      "/repo/webui/node_modules/motion-dom/dist/es/projection/node/create-projection-node.mjs",
+      "/repo/webui/src/components/pairing/PairingCodePopup.tsx",
+      "/repo/webui/src/providers/UpdateFlowDialog.tsx",
+    ])).toEqual([
+      "/repo/webui/src/channel-plugins/registry.ts",
+      "/repo/nanobot/channels/telegram/webui/index.tsx",
+      "/repo/webui/node_modules/motion-dom/dist/es/projection/node/create-projection-node.mjs",
+      "/repo/webui/src/components/pairing/PairingCodePopup.tsx",
+      "/repo/webui/src/providers/UpdateFlowDialog.tsx",
+    ]);
+
+    expect(threadShellForbiddenModules([
+      "/repo/webui/src/components/thread/ThreadShell.tsx",
+      "/repo/webui/src/components/thread/WelcomeThreadViewport.tsx",
+      "/repo/webui/src/components/thread/ThreadConversationViewport.tsx",
+      "/repo/webui/src/components/thread/activity/TrajectoryTimeline.tsx",
+      "/repo/webui/src/components/PreviewPane.tsx",
+      "/repo/webui/src/components/thread/ContextInspector.tsx",
+    ])).toEqual([
+      "/repo/webui/src/components/thread/ThreadConversationViewport.tsx",
+      "/repo/webui/src/components/thread/activity/TrajectoryTimeline.tsx",
+      "/repo/webui/src/components/PreviewPane.tsx",
+      "/repo/webui/src/components/thread/ContextInspector.tsx",
     ]);
   });
 
@@ -76,6 +118,10 @@ describe("vite config", () => {
     expect(webuiManualChunk("/repo/webui/src/i18n/locales/en/common.json")).toBe("locale-en");
     expect(webuiManualChunk("/repo/nanobot/channels/slack/webui/locales/en.json")).toBe("locale-en");
     expect(webuiManualChunk("/repo/nanobot/channels/slack/webui/locales/zh-CN.json")).toBe("locale-zh-CN");
+    expect(webuiManualChunk("\0virtual:nanobot-channel-locales/en")).toBe("locale-en");
+    expect(webuiManualChunk("\0virtual:nanobot-channel-locales/zh-CN")).toBe("locale-zh-CN");
+    expect(webuiManualChunk("\0virtual:nanobot-command-palette/en")).toBe("locale-en");
+    expect(webuiManualChunk("\0virtual:nanobot-command-palette/ru")).toBe("locale-ru");
     expect(webuiManualChunk("/repo/node_modules/rehype-katex/index.js")).toBe("markdown-math");
     expect(webuiManualChunk("/repo/webui/src/lib/markdown-math.ts")).toBe("markdown-math");
     expect(webuiManualChunk("/repo/node_modules/micromark-extension-math/lib/html.js")).toBe("markdown-math");

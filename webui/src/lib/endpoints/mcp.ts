@@ -15,7 +15,7 @@ function compactMcpValues(values: Record<string, unknown>): Record<string, unkno
   return payload;
 }
 
-export const fetchMcpPresets = readEndpoint<McpPresetsPayload>("/api/settings/mcp-presets");
+export const fetchMcpPresets = /*#__PURE__*/ readEndpoint<McpPresetsPayload>("/api/settings/mcp-presets");
 
 export async function startMcpOAuth(
   transport: WebUIMutationTransport,

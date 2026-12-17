@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import {
   ChevronDown,
   ChevronRight,
@@ -474,14 +474,14 @@ export function MessageBubble({
       </>
     );
     return launchedLive && motionAllowed ? (
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 14, scale: 0.965 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={MOTION_SPRINGS.smooth}
         className={userStackClassName}
       >
         {userStackChildren}
-      </motion.div>
+      </m.div>
     ) : (
       <div className={userStackClassName}>
         {userStackChildren}

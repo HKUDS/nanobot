@@ -1,12 +1,12 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { useRef, type CSSProperties, type ReactNode } from "react";
+import { m } from "motion/react";
 import type { IconComponent } from "@/icons";
 
 import { MOTION_EASE } from "@/components/ui/motion-presets";
 import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { formControlFocusClassName } from "@/components/ui/form-control";
-import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { HoverHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 export type ActivityStepTone = "neutral" | "active" | "success" | "error";
@@ -59,7 +59,6 @@ export function ActivityStep({
   style,
 }: ActivityStepProps) {
   const lineRef = useRef<HTMLDivElement>(null);
-  const [hintOpen, setHintOpen] = useState(false);
   const motionAllowed = useMotionAllowed();
   const hasSecondary = target !== undefined && target !== null && target !== ""
     || Boolean(detail);
@@ -186,18 +185,15 @@ export function ActivityStep({
       ) : activityMarker : null}
       <div className={cn("min-w-0", contentClassName)}>
         {typeof label === "string" ? (
-          <TooltipProvider>
-            <Tooltip open={hintOpen} onOpenChange={(open) => {
-              const truncated = Array.from(lineRef.current?.querySelectorAll<HTMLElement>(".truncate") ?? [])
-                .some((element) => element.scrollWidth > element.clientWidth);
-              setHintOpen(open && (truncated || (tooltipContent !== undefined && tooltipContent !== textLabel)));
-            }}>
-              <TooltipTrigger asChild>{line}</TooltipTrigger>
-              <TooltipContent side="top" className="max-w-[min(34rem,calc(100vw-2rem))] whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed">
-                {tooltipContent ?? textLabel}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+          <HoverHint
+            content={tooltipContent ?? textLabel}
+            contentClassName="max-w-[min(34rem,calc(100vw-2rem))] whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed"
+            shouldOpen={() => (tooltipContent !== undefined && tooltipContent !== textLabel)
+              || Array.from(lineRef.current?.querySelectorAll<HTMLElement>(".truncate") ?? [])
+                .some((element) => element.scrollWidth > element.clientWidth)}
+          >
+            {line}
+          </HoverHint>
         ) : line}
       </div>
     </>
@@ -205,7 +201,7 @@ export function ActivityStep({
 
   if (animateEnter && motionAllowed) {
     return (
-      <motion.div
+      <m.div
         data-testid="activity-step"
         aria-label={ariaLabel}
         initial={{ opacity: 0, y: 4, filter: "blur(2px)" }}
@@ -215,7 +211,7 @@ export function ActivityStep({
         style={style}
       >
         {content}
-      </motion.div>
+      </m.div>
     );
   }
 

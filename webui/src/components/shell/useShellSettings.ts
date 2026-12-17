@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type ShellView } from "@/shell-route";
 import type { SettingsPayload } from "@/lib/types";
-import { fetchSettings } from "@/lib/api";
+import { fetchSettings } from "@/lib/endpoints/settings";
 import type { NanobotClient } from "@/lib/nanobot-client";
 
 interface ShellSettingsOptions {

@@ -100,7 +100,7 @@ export function TypographyFixture() {
           key: "typography", path: "size.ts", added: 1, deleted: 1, approximate: false, binary: false, status: "done", pending: false,
           diff: { format: "unified", text: "--- a/size.ts\n+++ b/size.ts\n@@ -1 +1 @@\n-const size = 16;\n+const size = preferences.readingTextSize;\n" },
         }} />
-        <ThreadComposer compactWhenIdle sessions={[session]} modelLabel="Fixture" persistDraft={false} onSend={(text) => {
+        <ThreadComposer autoFocus={false} sessions={[session]} modelLabel="Fixture" persistDraft={false} onSend={(text) => {
           setSent((current) => [...current, { id: `sent-${current.length}`, role: "user", content: text, createdAt: 3 + current.length }]);
         }} />
       </section>

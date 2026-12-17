@@ -1,7 +1,5 @@
-import json
 import os
 import re
-import shutil
 from collections.abc import Collection, Generator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -18,7 +16,14 @@ from nanobot.agent.skill_metadata import (
 from nanobot.agent.skill_metadata import (
     parse_skill_metadata as parse_skill_metadata,
 )
-from nanobot.agent.skill_sources import SkillSource, ordered_sources
+from nanobot.agent.skill_sources import (
+    SkillSource,
+    binary_available,
+    clear_caches,
+    nanobot_metadata,
+    ordered_sources,
+    read_document,
+)
 from nanobot.config import paths
 from nanobot.context_sources import record_source
 from nanobot.runtime_context import RuntimeContextBlock
@@ -43,6 +48,8 @@ class SkillsLoader:
     Skills are markdown files (SKILL.md) that teach the agent how to use
     specific tools or perform certain tasks.
     """
+
+    clear_caches = staticmethod(clear_caches)
 
     def __init__(
         self, workspace: Path, builtin_skills_dir: Path | None = None, disabled_skills: set[str] | None = None,
@@ -167,9 +174,10 @@ class SkillsLoader:
         if snapshot is not None and resolved in snapshot.documents:
             content = snapshot.documents[resolved]
         else:
-            content = Path(entry["path"]).read_text(encoding="utf-8")
+            content, metadata = read_document(Path(entry["path"]))
             if snapshot is not None:
                 snapshot.documents[resolved] = content
+                snapshot.metadata[resolved] = metadata
         if for_context:
             content = self._strip_frontmatter(content)
             path = Path(entry["path"])
@@ -332,22 +340,6 @@ class SkillsLoader:
             return content[match.end():].strip()
         return content
 
-    def _parse_nanobot_metadata(self, raw: object) -> dict[str, Any]:
-        if isinstance(raw, dict):
-            data = cast(dict[str, Any], raw)
-        elif isinstance(raw, str):
-            try:
-                data = json.loads(raw)
-            except (json.JSONDecodeError, TypeError):
-                return {}
-        else:
-            return {}
-        if not isinstance(data, dict):
-            return {}
-        data_object = cast(dict[str, Any], data)
-        payload = data_object.get("nanobot", data_object.get("openclaw", {}))
-        return cast(dict[str, Any], payload) if isinstance(payload, dict) else {}
-
     def _check_requirements(self, skill_meta: dict[str, Any]) -> bool:
         required_bins, required_env_vars = self._requirement_lists(skill_meta)
         return all(self._binary_available(cmd) for cmd in required_bins) and all(
@@ -358,14 +350,14 @@ class SkillsLoader:
         snapshot = self._snapshot.get()
         if snapshot is not None and command in snapshot.binaries:
             return snapshot.binaries[command]
-        available = shutil.which(command) is not None
+        available = binary_available(command)
         if snapshot is not None:
             snapshot.binaries[command] = available
         return available
 
     def _get_skill_meta(self, name: str) -> dict[str, Any]:
         raw_meta = self.get_skill_metadata(name) or {}
-        return self._parse_nanobot_metadata(raw_meta.get("metadata"))
+        return nanobot_metadata(raw_meta.get("metadata"))
 
     def get_always_skills(self, *, exclude: Collection[str] = ()) -> list[str]:
         """Get skills marked as always=true that meet requirements."""
@@ -378,7 +370,7 @@ class SkillsLoader:
             for entry in self.list_skills(filter_unavailable=True, exclude=exclude)
             if (meta := self.get_skill_metadata(entry["name"]) or {})
             and (
-                self._parse_nanobot_metadata(meta.get("metadata")).get("always")
+                nanobot_metadata(meta.get("metadata")).get("always")
                 or meta.get("always")
             )
         ]
@@ -393,10 +385,11 @@ class SkillsLoader:
         Returns:
             Metadata dict or None.
         """
-        snapshot = self._snapshot.get()
-        if snapshot is not None and name in snapshot.metadata:
-            return snapshot.metadata[name]
-        metadata = parse_skill_metadata(self.load_skill(name) or "")
-        if snapshot is not None:
-            snapshot.metadata[name] = metadata
-        return metadata
+        with self.snapshot():
+            snapshot = self._snapshot.get()
+            assert snapshot is not None
+            if name not in snapshot.metadata:
+                self._load_skill(name)
+                if name not in snapshot.metadata:
+                    name = self._skill_aliases().get(name, name)
+            return snapshot.metadata.get(name)

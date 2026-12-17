@@ -1,5 +1,6 @@
 import asyncio
 import json
+import threading
 import time
 import uuid
 from copy import deepcopy
@@ -25,6 +26,8 @@ from nanobot.cron.types import (
 )
 from nanobot.runtime_admission import RuntimeAdmission
 from nanobot.runtime_context import RUNTIME_CONTEXT_INPUT_META
+from nanobot.utils.atomic_file import read_atomic_bytes
+from nanobot.utils.cancellation import shield_and_drain
 from nanobot.utils.helpers import atomic_write_text
 from nanobot.utils.run_records import (
     write_run_record as write_automation_run_record,
@@ -190,6 +193,8 @@ class CronService:
     """Service for managing and executing scheduled jobs."""
 
     _MAX_RUN_HISTORY = 20
+    _DEFAULT_MAX_CONCURRENT_CHECKS = 8
+    _SAVE_COALESCE_SECONDS = 0.5
     _UNBOUND_AGENT_JOB_REASON = (
         "agent cron payload is missing bound session delivery context; "
         "recreate it from a chat session"
@@ -202,12 +207,16 @@ class CronService:
         max_sleep_ms: int = 300_000,
         *,
         admission: RuntimeAdmission | None = None,
+        max_concurrent_checks: int = _DEFAULT_MAX_CONCURRENT_CHECKS,
     ):
+        if max_concurrent_checks < 1:
+            raise ValueError("max_concurrent_checks must be positive")
         self.admission = admission if admission is not None else RuntimeAdmission()
         self.store_path = store_path
         self._action_path = store_path.parent / "action.jsonl"
         self._run_records_dir = store_path.parent / "runs"
         self._lock = FileLock(str(self._action_path.parent) + ".lock")
+        self._io_lock = threading.Lock()
         self.on_job = on_job
         self._store: CronStore | None = None
         self._timer_task: asyncio.Task[None] | None = None
@@ -215,7 +224,11 @@ class CronService:
         self._serial_executions = 0
         self._checks: dict[str, asyncio.Task[None]] = {}
         self._inline_jobs: set[str] = set()
-        self._store_dirty = False
+        self._check_slots = asyncio.Semaphore(max_concurrent_checks)
+        self._checks_executing: set[str] = set()
+        self._flush_now_event = asyncio.Event()
+        self._save_lock = asyncio.Lock()
+        self._revision = self._written = 0
         self._suspended_system_jobs: set[str] = set()
         self.max_sleep_ms = max_sleep_ms
 
@@ -266,7 +279,7 @@ class CronService:
         store = CronStore()
         if self.store_path.exists():
             try:
-                data = json.loads(self.store_path.read_text(encoding="utf-8"))
+                data = json.loads(read_atomic_bytes(self.store_path).decode("utf-8"))
                 store.version = data.get("version", 1)
                 imports: object = data.get("completedImports", [])
                 if not isinstance(imports, list):
@@ -279,6 +292,11 @@ class CronService:
                     job = CronJob.from_store_dict(j)
                     _normalize_agent_turn_job(job)
                     store.jobs.append(job)
+            except OSError as read_error:
+                # A sharing violation during replacement is not evidence of corrupt data.
+                raise _UnreadableStoreError(
+                    f"Could not read cron store at {self.store_path}: {read_error}"
+                ) from read_error
             except Exception as load_error:
                 backup = self.store_path.with_suffix(
                     self.store_path.suffix + f".corrupt-{int(time.time())}"
@@ -362,26 +380,65 @@ class CronService:
 
         return self._store
 
+    @property
+    def _store_dirty(self) -> bool:
+        return self._revision > self._written
+
     def _save_store(self) -> None:
         if not self._store:
             return
 
         # Set this before serialization/write so every exceptional exit keeps
         # the in-memory snapshot authoritative until a later save succeeds.
-        self._store_dirty = True
-        self._write_store(self._store)
-        self._store_dirty = False
+        self._revision += 1
+        self._write_serialized(self._serialize_store(self._store), generation=self._revision)
+        self._flush_now_event.set()
+
+    async def _save_store_async(self, *, coalesce: bool = True) -> None:
+        if self._store is None:
+            return
+        self._revision += 1
+        requested = self._revision
+        if not coalesce:
+            self._flush_now_event.set()
+        async with self._save_lock:
+            if requested <= self._written:
+                return
+            if coalesce and self._checks_executing:
+                self._flush_now_event.clear()
+                try:
+                    await asyncio.wait_for(self._flush_now_event.wait(), self._SAVE_COALESCE_SECONDS)
+                except asyncio.TimeoutError:
+                    pass
+            if self._store_dirty:
+                # Freeze the latest snapshot on the loop. Later edits belong to the next batch.
+                await shield_and_drain(asyncio.to_thread(
+                    self._write_serialized, self._serialize_store(self._store), generation=self._revision,
+                ))
+
+    def _write_serialized(self, content: str, *, generation: int | None = None) -> bool:
+        with self._io_lock:
+            # A synchronous edit may have overtaken a queued background write.
+            if generation is not None and generation <= self._written:
+                return False
+            self.store_path.parent.mkdir(parents=True, exist_ok=True)
+            self._atomic_write(self.store_path, content)
+            if generation is not None:
+                self._written = generation
+            return True
 
     def _write_store(self, store: CronStore) -> None:
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
+        self._write_serialized(self._serialize_store(store))
 
+    @staticmethod
+    def _serialize_store(store: CronStore) -> str:
         data = {
             "version": store.version,
             "completedImports": store.completed_imports,
             "jobs": [job.to_store_dict() for job in store.jobs],
         }
 
-        self._atomic_write(self.store_path, json.dumps(data, indent=2, ensure_ascii=False))
+        return json.dumps(data, indent=2, ensure_ascii=False)
 
     @staticmethod
     def _atomic_write(path: Path, content: str) -> None:
@@ -401,13 +458,19 @@ class CronService:
             self._running = False
             raise
         self._recompute_next_runs()
-        self._save_store()
+        await self._save_store_async(coalesce=False)
         self._arm_timer()
         logger.info("Cron service started with {} jobs", len(self._store.jobs if self._store else []))
 
     def stop(self) -> None:
-        """Stop the cron service."""
+        """Stop the cron service and persist completed checks."""
+        self._stop_tasks()
+        if self._store_dirty:
+            self._save_store()
+
+    def _stop_tasks(self) -> None:
         self._running = False
+        self._flush_now_event.set()
         if self._timer_task:
             self._timer_task.cancel()
             self._timer_task = None
@@ -419,11 +482,13 @@ class CronService:
         tasks = list(self._checks.values())
         if self._timer_task is not None:
             tasks.append(self._timer_task)
-        self.stop()
+        self._stop_tasks()
         if tasks:
             _, pending = await asyncio.wait(tasks, timeout=5)
             if pending:
                 logger.warning("Cron: {} tasks still stopping at shutdown", len(pending))
+        if self._store_dirty:
+            await self._save_store_async(coalesce=False)
 
     def suspend_system_job(self, job_id: str) -> None:
         """Keep a retired system job on disk but inert for this gateway instance."""
@@ -505,21 +570,31 @@ class CronService:
 
     def _start_check(self, job: CronJob, *, immediate: bool = False) -> None:
         async def run() -> None:
-            # An edit can land between admission and the first task step.
-            if self.get_job(job.id) is not job or not job.enabled:
-                return
-            if not immediate and (not job.state.next_run_at_ms or job.state.next_run_at_ms > _now_ms()):
-                return
-            await self._execute_job(job)
-            self._save_store()
+            try:
+                async with self._check_slots:
+                    # An edit can land between admission and acquiring a run slot.
+                    if self.get_job(job.id) is not job or not job.enabled:
+                        return
+                    if not immediate and (not job.state.next_run_at_ms or job.state.next_run_at_ms > _now_ms()):
+                        return
+                    await self._execute_job(job)
+            finally:
+                self._checks_executing.discard(job.id)
+                if not self._checks_executing:
+                    self._flush_now_event.set()
+            await self._save_store_async()
 
         def finished(task: asyncio.Task[None]) -> None:
             unregister()
+            self._checks_executing.discard(job.id)
+            if not self._checks_executing:
+                self._flush_now_event.set()
             del self._checks[job.id]
             if not task.cancelled() and (error := task.exception()) is not None:
                 logger.opt(exception=error).error("Cron: failed to finish check {}", job.id)
             self._arm_timer()
 
+        self._checks_executing.add(job.id)
         task = asyncio.create_task(run(), name=f"cron-check:{job.id}")
         self._checks[job.id] = task
         unregister = self.admission.register_pending_work(lambda: job.id in self._checks)
@@ -534,7 +609,7 @@ class CronService:
             # before reloading or executing anything else; otherwise the older
             # disk state can replay the same job.
             if self._store_dirty:
-                self._save_store()
+                await self._save_store_async(coalesce=False)
                 return
 
             store = self._load_store(reload_during_execution=reload_store)
@@ -566,7 +641,7 @@ class CronService:
                     self._inline_jobs.remove(job.id)
 
             if due_jobs:
-                self._save_store()
+                await self._save_store_async(coalesce=False)
         except Exception:
             logger.exception(
                 "Cron: tick failed ({}); "

@@ -2555,4 +2555,188 @@ describe("ThreadViewport", () => {
     fireEvent.scroll(rail);
     await waitFor(() => expect(screen.queryByTestId("prompt-rail-preview")).not.toBeInTheDocument());
   });
+
+  it("avoids PromptRail re-queries and ThreadViewport sync layout reads during streaming tail growth", async () => {
+    const resizeObserver = stubResizeObserver();
+    try {
+      const baseMessages = makePromptExchangeMessages(5);
+      const streamingMessage: UIMessage = {
+        id: "a-stream",
+        role: "assistant",
+        content: "chunk-0",
+        turnId: "turn-stream",
+        isStreaming: true,
+        createdAt: 100,
+      };
+      const initialMessages: UIMessage[] = [
+        ...baseMessages,
+        { id: "u-stream", role: "user", content: "stream prompt", turnId: "turn-stream", createdAt: 99 },
+        streamingMessage,
+      ];
+      const { container, rerender } = render(
+        <ThreadViewport
+          messages={initialMessages}
+          isStreaming
+          activeTurnId="turn-stream"
+          composer={<div />}
+        />,
+      );
+      const scroller = getScroller(container);
+      const content = scroller.firstElementChild as HTMLElement;
+      mockScrollGeometry(scroller, 2400, 600, 0);
+      Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 800 });
+      Object.defineProperty(content, "clientWidth", { configurable: true, value: 800 });
+
+      const promptEls = Array.from(container.querySelectorAll<HTMLElement>("[data-user-prompt-id]"));
+      const promptTops = promptEls.map((_, index) => index * 360);
+      scroller.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 800, height: 600 });
+      promptEls.forEach((el, index) => {
+        el.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: promptTops[index] - scroller.scrollTop, width: 800, height: 48 });
+      });
+
+      const notifyContentResize = (width: number, height: number) => {
+        act(() => {
+          const entry = { target: content, contentRect: { width, height } } as unknown as ResizeObserverEntry;
+          for (const observer of resizeObserver.observers) {
+            if (observer.elements.includes(content)) observer.callback([entry], observer);
+          }
+        });
+      };
+
+      // Seed initial layout + PromptRail anchor positions.
+      notifyContentResize(800, 2400);
+      await flushAnimationFrame();
+
+      const querySpy = vi.spyOn(scroller, "querySelectorAll");
+      const rows = scroller.querySelectorAll<HTMLElement>(".thread-message-row");
+      const lastRow = rows[rows.length - 1];
+      const lastRowRectSpy = vi.spyOn(lastRow, "getBoundingClientRect").mockReturnValue(
+        DOMRect.fromRect({ x: 0, y: 500, width: 800, height: 80 }),
+      );
+      querySpy.mockClear();
+      lastRowRectSpy.mockClear();
+
+      // Emit 12 streaming tail chunks + pure vertical content growth below the last prompt.
+      for (let step = 1; step <= 12; step += 1) {
+        lastRowRectSpy.mockClear();
+        rerender(
+          <ThreadViewport
+            messages={[
+              ...initialMessages.slice(0, -1),
+              { ...streamingMessage, content: `${streamingMessage.content}\nline ${step}` },
+            ]}
+            isStreaming
+            activeTurnId="turn-stream"
+            composer={<div />}
+          />,
+        );
+        // Zero synchronous getBoundingClientRect calls on streaming delta commit.
+        expect(lastRowRectSpy).not.toHaveBeenCalled();
+
+        notifyContentResize(800, 2400 + step * 40);
+      }
+      await flushAnimationFrame();
+
+      const promptRailQueries = querySpy.mock.calls.filter(([selector]) => selector === "[data-user-prompt-id]");
+      expect(promptRailQueries).toHaveLength(0);
+
+      // Upstream height change (e.g. expanding an older folded message) shifts the last prompt -> re-measures!
+      promptTops[promptTops.length - 1] += 180;
+      notifyContentResize(800, 3100);
+      await flushAnimationFrame();
+      expect(querySpy.mock.calls.filter(([selector]) => selector === "[data-user-prompt-id]").length).toBeGreaterThanOrEqual(1);
+
+      // Width resize also refreshes all PromptRail anchors.
+      querySpy.mockClear();
+      notifyContentResize(640, 3400);
+      await flushAnimationFrame();
+      expect(querySpy.mock.calls.filter(([selector]) => selector === "[data-user-prompt-id]").length).toBeGreaterThanOrEqual(1);
+    } finally {
+      resizeObserver.restore();
+    }
+  });
+
+  it("evaluates contentBelowViewport after follow-latest jumps on observed and rAF growth", async () => {
+    const resizeObserver = stubResizeObserver();
+    try {
+      const openingMessages: UIMessage[] = [
+        { id: "u1", role: "user", content: "question", turnId: "turn-open", createdAt: 1 },
+        { id: "a1", role: "assistant", content: "opening answer", turnId: "turn-open", isStreaming: true, createdAt: 2 },
+      ];
+      const { container, rerender } = render(
+        <ThreadViewport
+          conversationKey="chat-open"
+          conversationReady
+          messages={openingMessages}
+          isStreaming
+          activeTurnId="turn-open"
+          composer={<div />}
+        />,
+      );
+      const scroller = getScroller(container);
+      const content = scroller.firstElementChild as HTMLElement;
+      const rows = scroller.querySelectorAll<HTMLElement>(".thread-message-row");
+      const lastRow = rows[rows.length - 1];
+
+      let scrollHeight = 1400;
+      Object.defineProperties(scroller, {
+        scrollHeight: { configurable: true, get: () => scrollHeight },
+        clientHeight: { configurable: true, value: 600 },
+        scrollTop: { configurable: true, writable: true, value: 0 },
+      });
+      scroller.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 800, height: 600 });
+      const readScrollTops: number[] = [];
+      lastRow.getBoundingClientRect = () => {
+        readScrollTops.push(scroller.scrollTop);
+        return DOMRect.fromRect({ x: 0, y: scrollHeight - scroller.scrollTop - 100, width: 800, height: 100 });
+      };
+
+      const notifyContentResize = () => {
+        act(() => {
+          const entry = { target: content, contentRect: { width: 800, height: scrollHeight } } as unknown as ResizeObserverEntry;
+          for (const observer of resizeObserver.observers) {
+            if (observer.elements.includes(content)) observer.callback([entry], observer);
+          }
+        });
+      };
+
+      // Seed initial settled tail via follow-latest (camera owns the jump to 800).
+      notifyContentResize();
+      await flushAnimationFrame();
+      expect(scroller.scrollTop).toBe(800);
+      expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
+
+      // Observed content growth while in follow-latest mode jumps to 1200 BEFORE visibility check.
+      readScrollTops.length = 0;
+      scrollHeight = 1800;
+      notifyContentResize();
+      expect(scroller.scrollTop).toBe(1200);
+      expect(readScrollTops).not.toContain(800);
+      expect(readScrollTops).toContain(1200);
+      expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
+
+      // rAF-scheduled follow-latest jump (via invalidateGeometry on composer change, without RO)
+      // also checks visibility strictly post-jump without flashing Scroll to bottom.
+      readScrollTops.length = 0;
+      scrollHeight = 2200;
+      rerender(
+        <ThreadViewport
+          conversationKey="chat-open"
+          conversationReady
+          messages={openingMessages}
+          isStreaming
+          activeTurnId="turn-open"
+          composer={<div data-updated />}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
+      await flushAnimationFrame();
+      expect(scroller.scrollTop).toBe(1600);
+      expect(readScrollTops).not.toContain(1200);
+      expect(readScrollTops).toContain(1600);
+      expect(screen.queryByRole("button", { name: "Scroll to bottom" })).not.toBeInTheDocument();
+    } finally {
+      resizeObserver.restore();
+    }
+  });
 });

@@ -1,4 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { cancelLayout, observeSize as observeTimelineElement, scheduleLayout, type LayoutRead as BatchedReadTask } from "@/lib/layout-batch";
 import { useTranslation } from "react-i18next";
 
 import { splitFilePath } from "@/components/FileReferenceChip";
@@ -44,6 +46,24 @@ import {
 import type { TrajectoryGraph, TrajectoryRow } from "./trajectory-graph-model";
 import { presentWebSearchAction } from "./web-search-model";
 
+// Live rails must update before paint to keep the animated tip attached to its row.
+const liveReads = new Set<BatchedReadTask>();
+function scheduleTimelineMeasure(read: BatchedReadTask, urgent = false) {
+  if (!urgent) return scheduleLayout(read);
+  cancelLayout(read);
+  if (!liveReads.size) queueMicrotask(() => {
+    const writes = Array.from(liveReads, task => task());
+    liveReads.clear();
+    flushSync(() => { for (const write of writes) write?.(); });
+  });
+  liveReads.add(read);
+}
+
+function cancelTimelineMeasure(read: BatchedReadTask) {
+  liveReads.delete(read);
+  cancelLayout(read);
+}
+
 const TRAJECTORY_ROW_CLASS = "trajectory-row-line flex min-h-[26px] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] leading-5";
 
 interface TrajectoryTimelineProps {
@@ -56,6 +76,46 @@ interface TrajectoryTimelineProps {
   onOpenFilePreview?: (path: string) => void;
   onGeometryChange?: (geometry: MeasuredTrajectoryGeometry) => void;
 }
+
+interface MeasuredTrajectoryRailProps {
+  graph: TrajectoryGraph;
+  active: boolean;
+  stopped: boolean;
+  hasBodyBelow: boolean;
+  applyGeometryRef: React.MutableRefObject<((next: MeasuredTrajectoryGeometry) => void) | null>;
+}
+
+/** Isolates measured geometry state so updating rail alignment never re-renders row items. */
+const MeasuredTrajectoryRail = memo(function MeasuredTrajectoryRail({
+  graph,
+  active,
+  stopped,
+  hasBodyBelow,
+  applyGeometryRef,
+}: MeasuredTrajectoryRailProps) {
+  const [geometry, setGeometry] = useState<MeasuredTrajectoryGeometry>({ height: 0, rowY: [] });
+
+  useLayoutEffect(() => {
+    applyGeometryRef.current = setGeometry;
+    return () => {
+      if (applyGeometryRef.current === setGeometry) {
+        applyGeometryRef.current = null;
+      }
+    };
+  }, [applyGeometryRef]);
+
+  return (
+    <TrajectoryGraphRail
+      rows={graph.rows}
+      branches={graph.branches}
+      maxLane={graph.maxLane}
+      geometry={geometry}
+      active={active}
+      stopped={stopped}
+      hasBodyBelow={hasBodyBelow}
+    />
+  );
+});
 
 export const TrajectoryTimeline = memo(function TrajectoryTimeline({
   graph,
@@ -70,11 +130,15 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
   const containerRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const geometryRef = useRef<MeasuredTrajectoryGeometry>({ height: 0, rowY: [] });
+  const applyGeometryRef = useRef<((next: MeasuredTrajectoryGeometry) => void) | null>(null);
+  const onGeometryChangeRef = useRef(onGeometryChange);
+  onGeometryChangeRef.current = onGeometryChange;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const rowEntranceRef = useRef<{ mounted: boolean; delays: Map<string, number> }>({
     mounted: false,
     delays: new Map(),
   });
-  const [geometry, setGeometry] = useState<MeasuredTrajectoryGeometry>({ height: 0, rowY: [] });
 
   const prevEntrance = rowEntranceRef.current;
   const nextRowDelays = new Map<string, number>();
@@ -98,9 +162,9 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
     rowEntranceRef.current = { mounted: true, delays: nextRowDelays };
   });
 
-  const measure = useCallback(() => {
+  const readGeometry = useCallback((): (() => void) | null => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || !container.isConnected) return null;
     const anchors = container.querySelectorAll<HTMLElement>("[data-trajectory-anchor]");
     const rowY: number[] = [];
     anchors.forEach((anchor) => {
@@ -110,27 +174,59 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
     });
     const height = rowsRef.current?.offsetHeight ?? container.offsetHeight;
     const prev = geometryRef.current;
+    if (height <= 0 && prev.height <= 0) {
+      return null;
+    }
     if (
       prev.height === height
       && prev.rowY.length === rowY.length
       && prev.rowY.every((val, i) => Math.abs(val - (rowY[i] ?? 0)) < 0.5)
     ) {
-      return;
+      return null;
     }
     const next = { height, rowY };
-    geometryRef.current = next;
-    setGeometry(next);
-    onGeometryChange?.(next);
-  }, [onGeometryChange]);
+    return () => {
+      geometryRef.current = next;
+      applyGeometryRef.current?.(next);
+      onGeometryChangeRef.current?.(next);
+    };
+  }, []);
+
+  const measure = useCallback(() => {
+    if (!containerRef.current?.isConnected) return;
+    scheduleTimelineMeasure(readGeometry, activeRef.current);
+  }, [readGeometry]);
+
+  const handleResize = useCallback((entry?: ResizeObserverEntry) => {
+    if (!containerRef.current?.isConnected) return;
+    const prev = geometryRef.current;
+    const blockSize = entry?.borderBoxSize?.[0]?.blockSize;
+    if (
+      prev.height > 0
+      && typeof blockSize === "number"
+      && Math.abs(blockSize - prev.height) < 0.5
+    ) {
+      return;
+    }
+    scheduleTimelineMeasure(readGeometry, activeRef.current);
+  }, [readGeometry]);
+
+  const hasRows = graph.rows.length > 0;
+  useLayoutEffect(() => {
+    if (!hasRows) return;
+    const target = rowsRef.current ?? containerRef.current;
+    const stopObserving = target ? observeTimelineElement(target, handleResize) : undefined;
+    return () => {
+      stopObserving?.();
+      cancelTimelineMeasure(readGeometry);
+      geometryRef.current = { height: 0, rowY: [] };
+    };
+  }, [hasRows, handleResize, readGeometry]);
 
   useLayoutEffect(() => {
+    if (!hasRows) return;
     measure();
-    const target = rowsRef.current ?? containerRef.current;
-    if (!target || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [graph.rows, measure]);
+  }, [graph.rows, hasRows, measure]);
 
   if (!graph.rows.length) return null;
 
@@ -143,14 +239,12 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
         className="trajectory-rail-layer pointer-events-none absolute inset-y-0 start-0"
         style={{ width: `${railWidth}px` }}
       >
-        <TrajectoryGraphRail
-          rows={graph.rows}
-          branches={graph.branches}
-          maxLane={graph.maxLane}
-          geometry={geometry}
+        <MeasuredTrajectoryRail
+          graph={graph}
           active={active}
           stopped={stopped}
           hasBodyBelow={hasBodyBelow}
+          applyGeometryRef={applyGeometryRef}
         />
       </div>
       <div
@@ -675,12 +769,18 @@ function TrajectoryReasoningRow({
     if (intrinsicallyExpandable || inlineMounted) return;
     const el = previewRef.current;
     if (!el) return;
-    const check = () => setPreviewClipped(el.scrollWidth > el.clientWidth + 1);
-    check();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(check);
-    observer.observe(el);
-    return () => observer.disconnect();
+    const readClipped: BatchedReadTask = () => {
+      if (!el.isConnected) return null;
+      const clipped = el.scrollWidth > el.clientWidth + 1;
+      return () => setPreviewClipped((prev) => (prev === clipped ? prev : clipped));
+    };
+    const scheduleCheck = () => scheduleTimelineMeasure(readClipped);
+    scheduleCheck();
+    const stopObserving = observeTimelineElement(el, scheduleCheck);
+    return () => {
+      stopObserving();
+      cancelTimelineMeasure(readClipped);
+    };
   }, [inlineMounted, intrinsicallyExpandable, preview]);
 
   const release = useCallback(() => {
@@ -932,24 +1032,6 @@ function TrajectoryFileReadRow({
   const popoverOpen = hoverOpen || pinnedOpen;
   const closeTimerRef = useRef<number | null>(null);
 
-  useLayoutEffect(() => {
-    const el = rowRef.current;
-    if (!el) return;
-    const measure = () => {
-      const w = el.getBoundingClientRect().width;
-      if (w > 0) setRowWidth(w);
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const obs = new ResizeObserver(measure);
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-
-  useEffect(() => () => {
-    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
-  }, []);
-
   const presentation = describeGenericToolRun(items, t);
   const files = useMemo(() => {
     const seen = new Set<string>();
@@ -964,6 +1046,30 @@ function TrajectoryFileReadRow({
     }
     return out;
   }, [items]);
+
+  const needsRowWidth = files.length > 1;
+  useLayoutEffect(() => {
+    if (!needsRowWidth) return;
+    const el = rowRef.current;
+    if (!el) return;
+    const readWidth: BatchedReadTask = () => {
+      if (!el.isConnected) return null;
+      const w = el.getBoundingClientRect().width;
+      if (w <= 0) return null;
+      return () => setRowWidth((prev) => (prev === w ? prev : w));
+    };
+    const scheduleWidth = () => scheduleTimelineMeasure(readWidth);
+    scheduleWidth();
+    const stopObserving = observeTimelineElement(el, scheduleWidth);
+    return () => {
+      stopObserving();
+      cancelTimelineMeasure(readWidth);
+    };
+  }, [needsRowWidth]);
+
+  useEffect(() => () => {
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+  }, []);
 
   const isRunning = active && presentation.status === "running";
   const isError = presentation.status === "error";
@@ -1228,15 +1334,22 @@ function TrajectoryMiniTerminalRow({
   const showCommandInDrawer = isTruncatedCommand || commandClipped || !hasOutput;
 
   useLayoutEffect(() => {
+    if (hasOutput || isTruncatedCommand) return;
     const el = commandRef.current;
     if (!el) return;
-    const check = () => setCommandClipped(el.scrollWidth > el.clientWidth + 1);
-    check();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(check);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [command]);
+    const readClipped: BatchedReadTask = () => {
+      if (!el.isConnected) return null;
+      const clipped = el.scrollWidth > el.clientWidth + 1;
+      return () => setCommandClipped((prev) => (prev === clipped ? prev : clipped));
+    };
+    const scheduleCheck = () => scheduleTimelineMeasure(readClipped);
+    scheduleCheck();
+    const stopObserving = observeTimelineElement(el, scheduleCheck);
+    return () => {
+      stopObserving();
+      cancelTimelineMeasure(readClipped);
+    };
+  }, [command, hasOutput, isTruncatedCommand]);
 
   const release = useCallback(() => {
     setClosing(false);

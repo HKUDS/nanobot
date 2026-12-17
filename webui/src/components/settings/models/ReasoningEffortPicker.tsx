@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { Check } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -127,14 +127,14 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
               className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]">
               <span>{effort === DEFAULT_VALUE ? t("settings.values.default") : effort}</span>
               {effort === (value || DEFAULT_VALUE) ? (
-                <motion.span
+                <m.span
                   initial={motionAllowed ? { scale: 0.45, opacity: 0 } : false}
                   animate={{ scale: 1, opacity: 1 }}
                   transition={MOTION_SPRINGS.bouncy}
                   className="inline-flex shrink-0"
                 >
                   <Check className="h-4 w-4" aria-hidden />
-                </motion.span>
+                </m.span>
               ) : null}
             </ComboboxOption>
           ))}

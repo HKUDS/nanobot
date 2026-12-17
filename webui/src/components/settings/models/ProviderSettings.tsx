@@ -1,6 +1,6 @@
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import {
@@ -227,7 +227,7 @@ function ProviderApiKeyInput({
       {motionAllowed ? (
         <AnimatePresence mode="popLayout" initial={false}>
           {onEdit ? (
-            <motion.div
+            <m.div
               key="masked"
               initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
@@ -236,9 +236,9 @@ function ProviderApiKeyInput({
               className={maskedClass}
             >
               {maskedText}
-            </motion.div>
+            </m.div>
           ) : (
-            <motion.div
+            <m.div
               key="editing"
               initial={{ opacity: 0, scale: 0.96, filter: "blur(3px)" }}
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
@@ -246,7 +246,7 @@ function ProviderApiKeyInput({
               transition={BLUR_MORPH_TRANSITION}
             >
               {inputField}
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       ) : onEdit ? (

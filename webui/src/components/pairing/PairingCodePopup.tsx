@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ShieldCheck, X } from "@/icons";
-import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { channelTranslator } from "@/channel-plugins/i18n";
@@ -424,7 +424,7 @@ function PairingDetailsDisclosure({
       </summary>
       {allowed ? (
         mounted ? (
-          <motion.div
+          <m.div
             initial={{ height: 0, opacity: 0, y: -4 }}
             animate={open ? { height: "auto", opacity: 1, y: 0 } : { height: 0, opacity: 0, y: -4 }}
             transition={{ duration: 0.22, ease: MOTION_EASE }}
@@ -434,7 +434,7 @@ function PairingDetailsDisclosure({
             className="overflow-hidden"
           >
             {children}
-          </motion.div>
+          </m.div>
         ) : null
       ) : (
         children
@@ -498,7 +498,7 @@ function PairingCodeSlots({
         {allowed ? (
           <AnimatePresence mode="popLayout" initial={false}>
             {char ? (
-              <motion.span
+              <m.span
                 key={`char-${char}`}
                 initial={{ opacity: 0, scale: 0.65, y: 3, filter: "blur(2px)" }}
                 animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
@@ -506,9 +506,9 @@ function PairingCodeSlots({
                 transition={MOTION_SPRINGS.snappy}
               >
                 {char}
-              </motion.span>
+              </m.span>
             ) : highlighted ? (
-              <motion.span
+              <m.span
                 key="caret"
                 aria-hidden
                 initial={{ opacity: 0 }}
@@ -523,9 +523,9 @@ function PairingCodeSlots({
                 className="pointer-events-none h-4 w-[1.5px] rounded-full bg-foreground/75"
               />
             ) : (
-              <motion.span key="empty" className="select-none">
+              <m.span key="empty" className="select-none">
                 {" "}
-              </motion.span>
+              </m.span>
             )}
           </AnimatePresence>
         ) : (
@@ -545,7 +545,7 @@ function PairingCodeSlots({
     }
 
     return (
-      <motion.div
+      <m.div
         key={index}
         className={slotClassName}
         animate={celebrating
@@ -562,7 +562,7 @@ function PairingCodeSlots({
           : MOTION_SPRINGS.snappy}
       >
         {content}
-      </motion.div>
+      </m.div>
     );
   };
 

@@ -2,7 +2,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-import App from "@/App";
+import App, { MissionControlView } from "@/App";
+import { LazyThreadShell } from "@/components/thread/lazy-thread-shell";
+import { preloadThreadShellSubtrees } from "@/components/thread/ThreadShell";
 import i18n from "@/i18n";
 import { normalizeSessionHandle } from "@/lib/session-handle";
 import { ThreadTranscript } from "@/lib/thread-transcript";
@@ -88,7 +90,13 @@ let catalog: ReturnType<typeof makeCatalog>;
 let recorded: Map<string, ThreadProjectionEvent[]>;
 let historyReads: string[];
 
-beforeAll(async () => { await import("@/components/thread/ThreadShell"); });
+beforeAll(async () => {
+  await Promise.all([
+    LazyThreadShell.preload(),
+    preloadThreadShellSubtrees(),
+    MissionControlView.preload(),
+  ]);
+});
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   localStorage.clear();

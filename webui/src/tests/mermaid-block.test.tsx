@@ -6,6 +6,7 @@ import MarkdownTextRenderer from "@/components/MarkdownTextRenderer";
 import { DiagramScope } from "@/components/markdown-diagrams/context";
 import type { DiagramInput } from "@/components/markdown-diagrams/types";
 import type { DiagramState } from "@/components/markdown-diagrams/runtime";
+import { resetFontsReadyForTests } from "@/lib/fonts-ready";
 
 const runtime = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/components/markdown-diagrams/runtime", () => ({ requestDiagram: runtime.request }));
@@ -29,6 +30,7 @@ class SizeObserver {
   disconnect() {}
 }
 beforeEach(() => {
+  resetFontsReadyForTests();
   jobs.length = 0;
   runtime.request.mockImplementation((input: DiagramInput, signal: AbortSignal, publish: (state: DiagramState) => void) => {
     const demand = vi.fn();
@@ -40,7 +42,7 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", SizeObserver);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(640);
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { resetFontsReadyForTests(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("Mermaid message fences", () => {
   it.each(["```", "~~~~"])("renders when the %s fence closes and keeps the image as prose streams", async (delimiter) => {
@@ -140,5 +142,37 @@ describe("Mermaid message fences", () => {
     expect(jobs[0].signal.aborted).toBe(true);
     expect(screen.getByRole("button", { name: "Source" })).toHaveAttribute("aria-pressed", "true");
     expect(jobs[1].demand).toHaveBeenLastCalledWith("none");
+  });
+
+  it("reads document.fonts.ready at most once across multiple mounted diagrams", async () => {
+    const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+    const readyGetter = vi.fn(() => Promise.resolve());
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: {
+        status: "loading",
+        get ready() {
+          return readyGetter();
+        },
+      },
+    });
+    try {
+      const first = render(
+        <div>
+          <MarkdownTextRenderer>{markdown}</MarkdownTextRenderer>
+          <MarkdownTextRenderer>{markdown}</MarkdownTextRenderer>
+        </div>,
+      );
+      await waitFor(() => expect(jobs).toHaveLength(2));
+      expect(readyGetter).toHaveBeenCalledTimes(1);
+      first.unmount();
+
+      const second = render(<MarkdownTextRenderer>{markdown}</MarkdownTextRenderer>);
+      await waitFor(() => expect(jobs).toHaveLength(3));
+      expect(readyGetter).toHaveBeenCalledTimes(1);
+      second.unmount();
+    } finally {
+      if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
+    }
   });
 });

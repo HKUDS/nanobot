@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { ArrowDown } from "@/icons";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
@@ -119,7 +119,8 @@ function findNavigationElement(scroller: HTMLElement, id: string): HTMLElement |
 }
 
 function promptTopInset(scroller: HTMLElement): number {
-  const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop);
+  const raw = scroller.style.scrollPaddingTop || getComputedStyle(scroller).scrollPaddingTop;
+  const padding = Number.parseFloat(raw);
   return Number.isFinite(padding) ? padding : 0;
 }
 
@@ -383,10 +384,14 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const composerDockHeightRef = useRef(0);
   const [contentBelowViewport, setContentBelowViewport] = useState(false);
   const [navigatingToBottom, setNavigatingToBottom] = useState(false);
+  const reconcilingObservedGeometryRef = useRef(false);
+  const pendingVisibilityAfterJumpRef = useRef(false);
   const lastMessageRowRef = useRef<HTMLElement | null>(null);
+  const lastMessageRowDirtyRef = useRef(true);
   const refreshLastMessageRow = useCallback(() => {
     const container = messageContentRef.current;
     lastMessageRowRef.current = null;
+    lastMessageRowDirtyRef.current = false;
     if (!container) return;
     // Walk backwards through children first to avoid scanning the full DOM subtree on every tick.
     const walkBack = (parent: Element): HTMLElement | null => {
@@ -402,13 +407,20 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     };
     lastMessageRowRef.current = walkBack(container);
   }, []);
+  const ensureLastMessageRow = useCallback(() => {
+    const current = lastMessageRowRef.current;
+    if (lastMessageRowDirtyRef.current || !current?.isConnected || current.nextElementSibling !== null) {
+      refreshLastMessageRow();
+    }
+  }, [refreshLastMessageRow]);
   const updateContentVisibility = useCallback(() => {
     const viewport = messageRegionRef.current;
+    ensureLastMessageRow();
     const lastRow = lastMessageRowRef.current;
     setContentBelowViewport(Boolean(viewport && lastRow
       && lastRow.getBoundingClientRect().bottom > viewport.getBoundingClientRect().bottom
         - (endGapRef.current?.getBoundingClientRect().height ?? 0)));
-  }, []);
+  }, [ensureLastMessageRow]);
   const [atHistoryTop, setAtHistoryTop] = useState(false);
   const [historyPhase, setHistoryPhase] = useState<HistoryRevealPhase>("hidden");
   const historyPhaseRef = useRef(historyPhase);
@@ -468,6 +480,14 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const camera = new ThreadCameraController(() => scrollRef.current, {
       onSettled: () => threadMotionRef.current?.cameraSettled(),
     });
+    const baseJumpTo = camera.jumpTo.bind(camera);
+    camera.jumpTo = (top: number) => {
+      baseJumpTo(top);
+      if (pendingVisibilityAfterJumpRef.current) {
+        pendingVisibilityAfterJumpRef.current = false;
+        updateContentVisibility();
+      }
+    };
     threadMotionRef.current = new ThreadMotionCoordinator({
       camera,
       measure: (promptId, submitted = false) => {
@@ -483,7 +503,10 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         const latest = latestPromptRef.current;
         const latestTop = latest ? Math.floor(Math.max(0, promptTop(scrollEl, latest) - inset)) : null;
         if (promptSpaceRef.current) {
-          promptSpaceRef.current.style.height = latestTop === null ? "" : `calc(100% + ${latestTop}px)`;
+          const nextPromptSpaceHeight = latestTop === null ? "" : `calc(100% + ${latestTop}px)`;
+          if (promptSpaceRef.current.style.height !== nextPromptSpaceHeight) {
+            promptSpaceRef.current.style.height = nextPromptSpaceHeight;
+          }
         }
         const target = promptId && (submitted ? findPromptElement(scrollEl, promptId) : findNavigationElement(scrollEl, promptId));
         const targetTop = target === latest ? latestTop : target ? promptTop(scrollEl, target) - inset : null;
@@ -506,6 +529,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         updateContentVisibility();
       },
       onGeometry: (geometry: ThreadMotionGeometry) => {
+        pendingVisibilityAfterJumpRef.current = false;
         const frameHeight = viewportFrameRef.current?.clientHeight ?? 0;
         if (finishOpeningAfterLayoutRef.current && geometry.clientHeight > 0
           && frameHeight > 0 && geometry.clientHeight <= frameHeight) {
@@ -514,6 +538,19 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           if (motion?.snapshot().mode === "follow-latest") {
             motion.jumpTo(geometry.contentEndTop);
             motion.finishOpeningLayout();
+          }
+        }
+        if (!reconcilingObservedGeometryRef.current) {
+          const mode = threadMotionRef.current?.snapshot().mode;
+          const willJumpAfterGeometry = (
+            (mode === "follow-latest" && geometry.contentEndTop - geometry.scrollTop > 0.5)
+            || (mode === "reading-prompt" && geometry.promptTop !== null
+              && Math.abs(geometry.promptTop - geometry.scrollTop) > 0.5)
+          );
+          if (willJumpAfterGeometry) {
+            pendingVisibilityAfterJumpRef.current = true;
+          } else {
+            updateContentVisibility();
           }
         }
         composerLayoutChangeRef.current?.();
@@ -894,18 +931,31 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     );
   }, [clearHistoryTouchTarget, conversationIdentity, fromWelcome, hasMessages, resetHistoryHeader]);
 
-  useLayoutEffect(() => {
-    latestPromptRef.current = null;
+  const latestPromptId = useMemo(() => {
     // A detached search/history window is not the end of the conversation.
-    if (!conversationReady || historyWindow || !messageRegionRef.current) return;
-    for (let i = visibleMessages.length - 1; i >= 0; i--) {
+    if (!conversationReady || historyWindow) return null;
+    for (let i = visibleMessages.length - 1; i >= 0; i -= 1) {
       const message = visibleMessages[i];
       if (message.role === "user" && message.deliveryStatus !== "failed") {
-        latestPromptRef.current = findPromptElement(messageRegionRef.current, message.id);
-        break;
+        return message.id;
       }
     }
-  }, [conversationReady, historyWindow, visibleMessages, conversationIdentity]);
+    return null;
+  }, [conversationReady, historyWindow, visibleMessages]);
+
+  useLayoutEffect(() => {
+    if (!latestPromptId || !messageRegionRef.current) {
+      latestPromptRef.current = null;
+      return;
+    }
+    if (
+      latestPromptRef.current?.isConnected
+      && latestPromptRef.current.dataset.userPromptId === latestPromptId
+    ) {
+      return;
+    }
+    latestPromptRef.current = findPromptElement(messageRegionRef.current, latestPromptId);
+  }, [latestPromptId, conversationIdentity, hasMessages]);
 
   useLayoutEffect(() => {
     if (!conversationReady) {
@@ -953,11 +1003,30 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     resetHistoryHeader();
   }, [loadingOlder, olderError, historySlotKey, historyExhausted, resetHistoryHeader]);
 
+  const lastVisibleBoundaryRef = useRef<{ firstId: string | null; length: number; lastId: string | null } | null>(null);
   useLayoutEffect(() => {
+    const firstId = visibleMessages[0]?.id ?? null;
+    const lastMessage = visibleMessages[visibleMessages.length - 1];
+    const lastId = lastMessage?.id ?? null;
+    const previousBoundary = lastVisibleBoundaryRef.current;
+    lastVisibleBoundaryRef.current = { firstId, length: visibleMessages.length, lastId };
     const pending = restoreScrollAfterPrependRef.current;
     const el = scrollRef.current;
     restoreScrollAfterPrependRef.current = null;
     if (!el) return;
+    // Streaming text deltas appended to the active tail message cannot shift
+    // an earlier history anchor; ResizeObserver reconciles any actual upstream reflow.
+    if (
+      !pending
+      && isStreaming
+      && Boolean(lastMessage?.isStreaming)
+      && previousBoundary !== null
+      && previousBoundary.firstId === firstId
+      && previousBoundary.length === visibleMessages.length
+      && previousBoundary.lastId === lastId
+    ) {
+      return;
+    }
     if (reconcileHistoryScrollAnchor()) return;
     if (!pending) return;
     const delta = el.scrollHeight - pending.height;
@@ -966,7 +1035,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       Math.max(0, pending.top + delta),
     );
     threadMotionRef.current?.jumpTo(nextTop);
-  }, [reconcileHistoryScrollAnchor, visibleMessages.length, messages, loadingOlder]);
+  }, [isStreaming, reconcileHistoryScrollAnchor, visibleMessages, messages, loadingOlder]);
 
   useLayoutEffect(() => {
     const promptId = pendingPromptJumpRef.current;
@@ -1041,11 +1110,35 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     animation.oncancel = clearAnimation;
   }, [conversationReady, hasMessages]);
 
+  const lastLayoutMessagesRef = useRef<{
+    composer: ReactNode;
+    firstId: string | null;
+    length: number;
+    lastId: string | null;
+  } | null>(null);
   useLayoutEffect(() => {
-    refreshLastMessageRow();
-    updateContentVisibility();
+    const firstId = visibleMessages[0]?.id ?? null;
+    const lastMessage = visibleMessages[visibleMessages.length - 1];
+    const lastId = lastMessage?.id ?? null;
+    const previous = lastLayoutMessagesRef.current;
+    lastLayoutMessagesRef.current = { composer, firstId, length: visibleMessages.length, lastId };
+    lastMessageRowDirtyRef.current = true;
+    // During streaming tail updates, ResizeObserver reconciles any height growth
+    // after natural layout without scheduling a premature rAF measure before layout.
+    const pureStreamingTailUpdate = (
+      typeof ResizeObserver !== "undefined"
+      && hasMessages
+      && isStreaming
+      && Boolean(lastMessage?.isStreaming)
+      && previous !== null
+      && previous.composer === composer
+      && previous.firstId === firstId
+      && previous.length === visibleMessages.length
+      && previous.lastId === lastId
+    );
+    if (pureStreamingTailUpdate) return;
     threadMotionRef.current?.invalidateGeometry();
-  }, [composer, hasMessages, visibleMessages, refreshLastMessageRow, updateContentVisibility]);
+  }, [composer, hasMessages, isStreaming, visibleMessages]);
 
   useEffect(() => () => {
     conversationHandoffAnimationRef.current?.cancel();
@@ -1068,21 +1161,30 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       updateContentVisibility();
     };
     const reconcileObservedGeometry = () => {
-      refreshLastMessageRow();
-      reconcileHistoryScrollAnchor();
-      threadMotionRef.current?.reconcileObservedGeometry();
+      pendingVisibilityAfterJumpRef.current = false;
+      reconcilingObservedGeometryRef.current = true;
+      try {
+        reconcileHistoryScrollAnchor();
+        threadMotionRef.current?.reconcileObservedGeometry();
+      } finally {
+        reconcilingObservedGeometryRef.current = false;
+      }
       updateContentVisibility();
     };
-    reconcileObservedGeometry();
     const observer = typeof ResizeObserver === "undefined"
       ? null
       : new ResizeObserver(reconcileObservedGeometry);
-    observer?.observe(el);
-    if (content) observer?.observe(content);
-    if (contentRegion) observer?.observe(contentRegion);
-    if (messageContent) observer?.observe(messageContent);
-    if (endGapRef.current) observer?.observe(endGapRef.current);
-    if (composerDock) observer?.observe(composerDock);
+    if (observer) {
+      observer.observe(el);
+      if (content) observer.observe(content);
+      if (contentRegion) observer.observe(contentRegion);
+      if (messageContent) observer.observe(messageContent);
+      if (endGapRef.current) observer.observe(endGapRef.current);
+      if (composerDock) observer.observe(composerDock);
+      threadMotionRef.current?.invalidateGeometry();
+    } else {
+      reconcileObservedGeometry();
+    }
     window.addEventListener("resize", invalidateGeometry);
     return () => {
       observer?.disconnect();
@@ -1168,6 +1270,10 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           && !deps.navigation?.loading && !deps.navigation?.error && !pendingPromptJumpRef.current) {
           deps.reattachToLatest();
         }
+      } else if (owner === "navigation" && deps.navigation?.target?.search
+        && threadMotionRef.current?.isBrowsingHistory()) {
+        // The camera has landed, but offscreen rows above the hit can still resize.
+        deps.captureHistoryScrollAnchor(findNavigationElement(el, deps.navigation.target.id));
       } else if (near) {
         historyScrollAnchorRef.current = null;
       }
@@ -1658,14 +1764,14 @@ function ScrollToBottomGlassButton({
       style={{ bottom }}
     >
       {motionAllowed ? (
-        <motion.div
+        <m.div
           initial={{ scale: 0.85, y: 8, opacity: 0 }}
           animate={{ scale: 1, y: 0, opacity: 1 }}
           exit={{ scale: 0.85, y: 8, opacity: 0 }}
           transition={MOTION_SPRINGS.snappy}
         >
           {button}
-        </motion.div>
+        </m.div>
       ) : button}
     </div>
   );

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
@@ -101,7 +101,7 @@ export function TokenUsageDailyComposition({ days }: { days: DailySlot[] }) {
                           isDimmed && "opacity-40",
                         )}
                       >
-                        <motion.span
+                        <m.span
                           initial={motionAllowed ? { scaleY: 0, opacity: 0.4 } : false}
                           animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
                           transition={{
@@ -125,7 +125,7 @@ export function TokenUsageDailyComposition({ days }: { days: DailySlot[] }) {
                               style={{ height: `${(value / tokens) * 100}%` }}
                             />
                           ))}
-                        </motion.span>
+                        </m.span>
                       </span>
                     </TooltipTrigger>
                     <TooltipContent className="min-w-56 select-none p-3">

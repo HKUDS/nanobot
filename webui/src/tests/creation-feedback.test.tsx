@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
+import { LazyThreadShell } from "@/components/thread/lazy-thread-shell";
+import { preloadThreadShellSubtrees } from "@/components/thread/ThreadShell";
 import type { InboundEvent, Outbound } from "@/lib/types";
 import { canonicalThreadPayload } from "./thread-test-payload";
 
@@ -49,7 +51,12 @@ async function creationRequest(socket: Socket, type: "new_chat" | "new_temporary
 }
 
 describe("creation feedback before the gateway assigns a topic", () => {
-  beforeAll(async () => { await import("@/components/thread/ThreadShell"); });
+  beforeAll(async () => {
+    await Promise.all([
+      LazyThreadShell.preload(),
+      preloadThreadShellSubtrees(),
+    ]);
+  });
   beforeEach(() => {
     localStorage.clear(); sessionStorage.clear();
     vi.stubGlobal("WebSocket", Socket);

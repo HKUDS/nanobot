@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { AlertCircle, Check } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
@@ -46,7 +46,7 @@ export function PairRouteSettingsView({
       {allowed ? (
         <AnimatePresence initial={false}>
           {saved ? (
-            <motion.p
+            <m.p
               key="saved"
               role="status"
               initial={{ opacity: 0, x: -4, filter: "blur(2px)" }}
@@ -55,16 +55,16 @@ export function PairRouteSettingsView({
               transition={{ duration: 0.16, ease: MOTION_EASE }}
               className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground"
             >
-              <motion.span
+              <m.span
                 initial={{ scale: 0.55 }}
                 animate={{ scale: 1 }}
                 transition={MOTION_SPRINGS.bouncy}
                 className="inline-flex text-emerald-600 dark:text-emerald-400"
               >
                 <Check aria-hidden className="h-3.5 w-3.5" />
-              </motion.span>
+              </m.span>
               {t("remote.saved")}
-            </motion.p>
+            </m.p>
           ) : null}
         </AnimatePresence>
       ) : saved ? (

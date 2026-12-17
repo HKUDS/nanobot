@@ -20,8 +20,8 @@ from nanobot.session.types import (
 
 # Expressions and field order are persisted in the indexes. Replace the index
 # when changing its definition; an IF NOT EXISTS alone would leave old data.
-_WEBUI_INDEX = "sessions_catalog_exact_v2"
-_HANDLE_INDEX = "sessions_handle_catalog_exact"
+_WEBUI_INDEX = "sessions_catalog_exact_v3"
+_HANDLE_INDEX = "sessions_handle_catalog_exact_v2"
 _WEBUI_FIELDS = (
     SESSION_TYPE_KEY, PARENT_SESSION_KEY, PRESET_DRAFT_METADATA_KEY, *SESSION_MODEL_KEYS,
     RECOVERY_METADATA_KEY, WORKSPACE_SCOPE_METADATA_KEY,
@@ -55,6 +55,8 @@ def _string_field(field: str, *, missing: str | None = None) -> str:
 
 _HANDLE = _indexed_text(_string_field(SESSION_HANDLE_METADATA_KEY))
 _KIND = _indexed_text(_string_field(SESSION_TYPE_KEY, missing=CONVERSATION.name))
+# Subagents are never listed in public catalogs or allocated handles; keep NUL-escaped rows in the fallback path.
+_NOT_SUBAGENT = f"{_KIND} IS NOT ':subagent'"
 _HANDLE_SOURCE = f"FROM sessions INDEXED BY {_HANDLE_INDEX}"
 
 
@@ -67,12 +69,14 @@ def ensure_indexes(db: sqlite3.Connection) -> None:
     # also maintain the indexes, with no backfill transaction on later opens.
     db.execute(f"""CREATE INDEX IF NOT EXISTS {_WEBUI_INDEX} ON sessions (
         key, updated_at, created_at, generation, title, preview, visible_updated_at, {_WEBUI_METADATA}
-    )""")
+    ) WHERE {_NOT_SUBAGENT}""")
     db.execute("DROP INDEX IF EXISTS sessions_webui_catalog_exact")
     db.execute("DROP INDEX IF EXISTS sessions_catalog_exact")
+    db.execute("DROP INDEX IF EXISTS sessions_catalog_exact_v2")
     db.execute(f"""CREATE INDEX IF NOT EXISTS {_HANDLE_INDEX} ON sessions (
         key, {_KIND}, created_at, {_HANDLE}
-    )""")
+    ) WHERE {_NOT_SUBAGENT}""")
+    db.execute("DROP INDEX IF EXISTS sessions_handle_catalog_exact")
 
 
 def _decode_string(encoded: str, field: str, *, missing: str | None = None) -> str | None:
@@ -87,7 +91,9 @@ def _decode_string(encoded: str, field: str, *, missing: str | None = None) -> s
 def list_handle_metadata(db: sqlite3.Connection) -> list[dict[str, Any]]:
     # Select index values directly: nesting them in a JSON aggregate can make
     # SQLite recompute the expressions from the underlying session instead.
-    rows = db.execute(f"SELECT key, created_at, {_exact_or(_HANDLE)}, {_exact_or(_KIND)} {_HANDLE_SOURCE}")
+    rows = db.execute(
+        f"SELECT key, created_at, {_exact_or(_HANDLE)}, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE {_NOT_SUBAGENT}",
+    )
     return [{"key": key, "created_at": created, "metadata": {
         SESSION_HANDLE_METADATA_KEY: _decode_string(name, SESSION_HANDLE_METADATA_KEY),
         SESSION_TYPE_KEY: _decode_string(kind, SESSION_TYPE_KEY, missing=CONVERSATION.name),
@@ -98,7 +104,7 @@ def list_webui_key_types(db: sqlite3.Connection, key_prefix: str) -> list[tuple[
     # Key-first index: one namespace range, no sidebar data or joins. A missing
     # legacy kind resolves to conversation, an explicit non-string to no kind.
     rows = db.execute(
-        f"SELECT key, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE key GLOB ?",
+        f"SELECT key, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE key GLOB ? AND {_NOT_SUBAGENT}",
         (f"{key_prefix}*",),
     )
     return [(key, {SESSION_TYPE_KEY: _decode_string(kind, SESSION_TYPE_KEY, missing=CONVERSATION.name)})
@@ -124,11 +130,15 @@ def list_metadata(
     metadata = "CASE WHEN json_valid(metadata) AND json_type(metadata)='object' THEN metadata ELSE '{}' END"
     if key_patterns is not None:
         source += f" INDEXED BY {_WEBUI_INDEX}"
-        # Resolve namespace ranges using the key index, then read each compact
-        # row from the projection index (multi-index OR can re-read raw metadata).
+        # Resolve namespace ranges from the partial catalog index (which excludes
+        # private subagents), then read each compact row without touching raw metadata.
         field = "key" if keys is None else "value"
         namespaces = " OR ".join(f"{field} GLOB ?" for _ in key_patterns)
-        candidates += f" WHERE {namespaces}"
+        if keys is None:
+            candidates = f"SELECT key FROM sessions INDEXED BY {_WEBUI_INDEX} WHERE ({namespaces}) AND {_NOT_SUBAGENT}"
+        else:
+            candidates += f" WHERE {namespaces}"
+        filters.append(_NOT_SUBAGENT)
         parameters.extend(key_patterns)
         metadata = _exact_or(_WEBUI_METADATA)
     if projected or keys is not None:

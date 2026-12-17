@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Check, ExternalLink, Info, PackagePlus, ShieldAlert } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -255,18 +255,7 @@ export function SkillsMarketplace({
         </p>
       ) : null}
 
-      <BlurMorph
-        contentKey={
-          !searchableQuery
-            ? `trending:${trendingLoading && !trending.length ? "loading" : "ready"}`
-            : !loading && visibleResults.length === 0 && !error
-              ? "empty"
-              : loading && !visibleResults.length
-                ? "search-loading"
-                : "results"
-        }
-        variant="block"
-      >
+      <BlurMorph contentKey={searchableQuery ? "search" : "trending"} variant="block">
         {!searchableQuery ? (
           <section className="overflow-hidden rounded-panel bg-settings-surface">
             <div className="flex flex-col items-start gap-2 px-4 pb-2 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -698,14 +687,14 @@ function TrendSparkline({ values }: { values?: number[] }) {
       aria-label={trendLabel}
     >
       <title>{trendLabel}</title>
-      <motion.path
+      <m.path
         d={area}
         fill="currentColor"
         initial={motionAllowed ? { opacity: 0 } : false}
         animate={{ opacity: 0.06 }}
         transition={{ duration: 0.5, delay: 0.15, ease: MOTION_EASE }}
       />
-      <motion.path
+      <m.path
         d={line}
         fill="none"
         stroke="currentColor"

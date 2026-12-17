@@ -1,5 +1,5 @@
 import { IconSearchField, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
 import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
 import "./workspace-controls.css";
@@ -57,7 +57,7 @@ function WorkspaceFavoriteButton({ path, pinned, busy, onToggle }: {
         onClick={() => { interacted.current = true; onToggle(); }}
         className="workspace-picker-favorite touch-target absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-control text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 hover:bg-foreground/[0.055] hover:text-foreground motion-safe:active:scale-90 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none">
         {motionAllowed ? (
-          <motion.span
+          <m.span
             key={pinned ? "pinned" : "unpinned"}
             initial={interacted.current ? { scale: pinned ? 0.65 : 0.85 } : false}
             animate={{ scale: 1 }}
@@ -65,7 +65,7 @@ function WorkspaceFavoriteButton({ path, pinned, busy, onToggle }: {
             className="inline-flex items-center justify-center"
           >
             {icon}
-          </motion.span>
+          </m.span>
         ) : icon}
       </button>
     </HoverHint>

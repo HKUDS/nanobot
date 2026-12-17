@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { HoverHint } from "@/components/ui/hover-hint";
+import { onFontsReady } from "@/lib/fonts-ready";
 
 function getTruncatableLabels(trigger: HTMLElement | null): HTMLElement[] {
   if (!trigger) return [];
@@ -40,12 +41,9 @@ function TruncatedLabelsContent({
     const labels = getTruncatableLabels(trigger);
     const observer = new ResizeObserver(measure);
     labels.forEach((label) => observer.observe(label));
-    let mounted = true;
-    void document.fonts?.ready?.then(() => {
-      if (mounted) measure();
-    });
+    const stopFonts = onFontsReady(measure);
     return () => {
-      mounted = false;
+      stopFonts();
       observer.disconnect();
     };
   }, [triggerRef, source, onEmpty]);

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "@/icons";
 
@@ -362,7 +362,7 @@ function WeeklyPulseStage({
                         isDimmed && "opacity-40",
                       )}
                     >
-                      <motion.span
+                      <m.span
                         initial={motionAllowed ? { scaleY: 0, opacity: 0.4 } : false}
                         animate={motionAllowed ? { scaleY: 1, opacity: 1 } : undefined}
                         transition={{ ...MOTION_SPRINGS.gentle, delay: Math.min(index * 0.012, 0.25) }}

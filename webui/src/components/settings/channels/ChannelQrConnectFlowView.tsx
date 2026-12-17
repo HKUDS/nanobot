@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Check, CircleAlert, Clock, RefreshCw, RotateCcw, X } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -266,14 +266,14 @@ export function ChannelQrConnectFlowView({
           ) : stageKey === "succeeded" ? (
             <div role="status" className="flex items-center gap-2 text-caption text-emerald-700 dark:text-emerald-200">
               {allowed ? (
-                <motion.span
+                <m.span
                   initial={{ scale: 0.45, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
                   transition={MOTION_SPRINGS.bouncy}
                   className="inline-flex shrink-0"
                 >
                   <Check className="h-3.5 w-3.5" aria-hidden />
-                </motion.span>
+                </m.span>
               ) : (
                 <Check className="h-3.5 w-3.5" aria-hidden />
               )}

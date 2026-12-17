@@ -6,7 +6,7 @@ import {
   readEndpoint, request, type WebUIMutationTransport, mutation, PACKAGE_MUTATION_TIMEOUT_MS,
 } from "./transport";
 
-export const fetchSkills = readEndpoint<SkillsPayload>("/api/webui/skills");
+export const fetchSkills = /*#__PURE__*/ readEndpoint<SkillsPayload>("/api/webui/skills");
 
 export async function fetchSkillDetail(
   token: string,

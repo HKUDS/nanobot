@@ -1,10 +1,18 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { usePageVisibility } from "@/hooks/usePageVisibility";
-import { fetchPairingRequests, runPairingAction } from "@/lib/api";
+import { fetchPairingRequests, runPairingAction } from "@/lib/endpoints/channels";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import type { PairingRequestInfo } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
-import { PairingCodePopup } from "./PairingCodePopup";
+
+const PairingCodePopup = lazyWithPreload(() =>
+  import("./PairingCodePopup").then(({ PairingCodePopup: component }) => ({ default: component })),
+);
+
+export function preloadPairingCodePopup(): Promise<void> {
+  return PairingCodePopup.preload();
+}
 
 const PAIRING_POLL_INTERVAL_MS = 5_000;
 const PAIRING_IDLE_POLL_INTERVAL_MS = 15_000;
@@ -174,17 +182,19 @@ export function ChannelPairingProvider({ children }: { children?: ReactNode }) {
     <ChannelPairingContext.Provider value={contextValue}>
       {children}
       {visiblePairingRequests.length > 0 ? (
-        <PairingCodePopup
-          requests={visiblePairingRequests}
-          total={visiblePairingRequests.length}
-          busyCode={pairingBusyCode}
-          error={pairingError?.message ?? null}
-          onRetry={pairingError ? () => void onPairingAction(pairingError.action, pairingError.code) : undefined}
-          onClearError={() => setPairingError(null)}
-          onApprove={(code) => void onPairingAction("approve", code)}
-          onDeny={(code) => void onPairingAction("deny", code)}
-          onDismiss={onDismissPairingRequest}
-        />
+        <Suspense fallback={null}>
+          <PairingCodePopup
+            requests={visiblePairingRequests}
+            total={visiblePairingRequests.length}
+            busyCode={pairingBusyCode}
+            error={pairingError?.message ?? null}
+            onRetry={pairingError ? () => void onPairingAction(pairingError.action, pairingError.code) : undefined}
+            onClearError={() => setPairingError(null)}
+            onApprove={(code) => void onPairingAction("approve", code)}
+            onDeny={(code) => void onPairingAction("deny", code)}
+            onDismiss={onDismissPairingRequest}
+          />
+        </Suspense>
       ) : null}
     </ChannelPairingContext.Provider>
   );

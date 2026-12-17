@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 import { ChannelPairingProvider } from "@/components/pairing/ChannelPairing";
@@ -13,7 +13,7 @@ import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
 import { StartupShell } from "@/components/StartupShell";
 import type { ComposerDraftStore } from "@/lib/composer-draft";
 import { QueuedGuidanceContext } from "@/lib/queued-guidance-presence";
-import { LazyThreadShell as ThreadShell, preloadThreadShell } from "@/components/thread/lazy-thread-shell";
+import { LazyThreadShell as ThreadShell, preloadThreadShell, preloadThreadViewport } from "@/components/thread/lazy-thread-shell";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { defaultShellRoute, overviewShellRoute, readShellRoute, type ShellRoute } from "@/shell-route";
 import { PaneWorkbench } from "@/components/workbench/PaneWorkbench";
@@ -40,7 +40,7 @@ import { useAppViewport } from "@/hooks/useAppViewport";
 import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { cn } from "@/lib/utils";
-import { channelPlatformLabel } from "@/channel-plugins/registry";
+import { channelPlatformLabel } from "@/channel-plugins/metadata";
 import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
 import { deriveTitle } from "@/lib/format";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
@@ -50,7 +50,8 @@ import { useVersionCheck } from "@/providers/VersionCheckProvider";
 import { useUpdateFlow } from "@/providers/UpdateFlowProvider";
 import type { ChatSummary, RuntimeSurface, WorkspaceScopePayload, WorkspacesPayload } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { fetchWorkbenchKeys, fetchWorkspaces, type SearchMessageTarget } from "@/lib/api";
+import { fetchWorkbenchKeys, fetchWorkspaces } from "@/lib/endpoints/sessions";
+import type { SearchMessageTarget } from "@/lib/history-search";
 import { isManagedDesktopWindow, isNativeRuntime } from "@/lib/runtime";
 import { normalizeWorkspaceScope, scopeWithAccessMode } from "@/lib/workspace";
 import { deriveTemporaryChatTitle } from "@/lib/temporary-chat";
@@ -63,23 +64,24 @@ import { useGatewayRestart } from "@/components/shell/useGatewayRestart";
 import { useSessionDeletion } from "@/components/shell/useSessionDeletion";
 import { useVisiblePanes } from "@/components/shell/useVisiblePanes";
 import { useShellShortcuts } from "@/components/shell/useShellShortcuts";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { useChatCreation } from "@/components/shell/useChatCreation";
-import { AuthForm } from "@/components/shell/AuthForm";
 import {
   useTemporaryChatState, useTemporaryChatActions, useTemporaryChatDisconnect,
 } from "@/components/shell/useTemporaryChats";
 
 const SESSION_UPDATES_STORAGE_KEY = "nanobot-webui.sidebar.session-updates.v1";
 
-const loadMissionControlView = () => import("@/components/session/MissionControlView");
-const MissionControlView = lazy(async () => {
-  const module = await loadMissionControlView();
-  return { default: module.MissionControlView };
-});
-const SessionSearchDialog = lazy(async () => {
-  const module = await import("@/components/SessionSearchDialog");
-  return { default: module.SessionSearchDialog };
-});
+const AuthForm = lazyWithPreload(() =>
+  import("@/components/shell/AuthForm").then(({ AuthForm: component }) => ({ default: component })),
+);
+export const preloadAuthForm = () => AuthForm.preload();
+export const MissionControlView = lazyWithPreload(() =>
+  import("@/components/session/MissionControlView").then(({ MissionControlView: component }) => ({ default: component })),
+);
+const SessionSearchDialog = lazyWithPreload(() =>
+  import("@/components/SessionSearchDialog").then(({ SessionSearchDialog: component }) => ({ default: component })),
+);
 function readSessionUpdateChatIds(): Set<string> {
   if (typeof window === "undefined") return new Set();
   try {
@@ -108,10 +110,11 @@ function prefetchChat() {
   if (route.view === "chat" && !route.landing) {
     preloadThreadShell();
     if (route.activeKey) {
+      preloadThreadViewport();
       void import("@/components/MarkdownTextRenderer");
     }
   } else if (route.view === "overview" || route.landing) {
-    void loadMissionControlView();
+    void MissionControlView.preload();
   }
 }
 
@@ -126,7 +129,11 @@ export default function App() {
     return <StartupShell />;
   }
   if (state.status === "auth") {
-    return <AuthForm onSecret={bootstrapWithSecret} sessionExpired={state.reason === "expired"} />;
+    return (
+      <Suspense fallback={<StartupShell />}>
+        <AuthForm onSecret={bootstrapWithSecret} sessionExpired={state.reason === "expired"} />
+      </Suspense>
+    );
   }
   if (state.status === "error") {
     return (

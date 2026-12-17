@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Check, CircleAlert, ExternalLink, X } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -70,7 +70,7 @@ function AnimatedCheckIcon({ className = "h-3.5 w-3.5" }: { className?: string }
       className={className}
       aria-hidden="true"
     >
-      <motion.path
+      <m.path
         d="M5 13l4 4L19 7"
         initial={{ pathLength: 0, opacity: 0.4 }}
         animate={{ pathLength: 1, opacity: 1 }}
@@ -136,7 +136,7 @@ function ValidationProgressRing({
               <>
                 <circle cx={14} cy={14} r={10} className="text-border" stroke="currentColor" opacity={0.55} />
                 {allowed ? (
-                  <motion.circle
+                  <m.circle
                     cx={14}
                     cy={14}
                     r={10}
@@ -173,7 +173,7 @@ function ValidationProgressRing({
                     <path d={d} stroke="currentColor" className="text-border" opacity={0.55} />
                     {settled || active ? (
                       allowed ? (
-                        <motion.path
+                        <m.path
                           d={d}
                           stroke="currentColor"
                           className={settled ? segmentColorClass(check.status) : "text-muted-foreground"}
@@ -341,7 +341,7 @@ export function ChannelValidationProgress({
           }
 
           return (
-            <motion.div
+            <m.div
               key={check.id}
               layout="position"
               initial={{ opacity: 0, y: -4, filter: "blur(2px)" }}
@@ -350,7 +350,7 @@ export function ChannelValidationProgress({
               className="flex gap-2 ps-2.5 pe-9 text-[12px] leading-5"
             >
               {rowInner}
-            </motion.div>
+            </m.div>
           );
         }) : null}
         <AnimatedPresencePanel open={finished}>
@@ -381,12 +381,12 @@ export function ChannelValidationProgress({
   }
 
   return (
-    <motion.div
+    <m.div
       layout
       transition={MOTION_SPRINGS.gentle}
       className="relative rounded-control border border-border/60 bg-muted/25 px-3 py-3"
     >
       {cardContent}
-    </motion.div>
+    </m.div>
   );
 }
