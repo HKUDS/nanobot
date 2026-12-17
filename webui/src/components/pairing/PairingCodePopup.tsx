@@ -84,8 +84,13 @@ export function PairingCodePopup({
       setSelectedCode(null);
       setConfirmingDeny(false);
       attemptedCode.current = null;
+      return;
     }
-  }, [requests.length]);
+    if (attemptedCode.current && !requests.some((request) => request.code === attemptedCode.current)) {
+      setValue("");
+      attemptedCode.current = null;
+    }
+  }, [requests]);
 
   useEffect(() => {
     setConfirmingDeny(false);
@@ -99,11 +104,20 @@ export function PairingCodePopup({
   const describedBy = [showNoMatch ? noMatchId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
   const retryHandler = onRetry ?? (matchedRequest ? () => onApprove(matchedRequest.code) : undefined);
 
+  const dismissRequest = (request: PairingRequestInfo) => {
+    setValue("");
+    setConfirmingDeny(false);
+    attemptedCode.current = null;
+    onDismiss(request);
+  };
+
   const stepRequest = (delta: number) => {
     if (requests.length <= 1) return;
     const nextIndex = (displayIndex + delta + requests.length) % requests.length;
     setSelectedCode(requests[nextIndex].code);
+    setValue("");
     setConfirmingDeny(false);
+    attemptedCode.current = null;
     onClearError?.();
   };
 
@@ -135,7 +149,7 @@ export function PairingCodePopup({
           if (confirmingDeny) {
             setConfirmingDeny(false);
           } else {
-            onDismiss(displayRequest);
+            dismissRequest(displayRequest);
           }
         }
       }}
@@ -177,7 +191,7 @@ export function PairingCodePopup({
               <button
                 type="button"
                 aria-label={snoozeLabel}
-                onClick={() => onDismiss(displayRequest)}
+                onClick={() => dismissRequest(displayRequest)}
                 className="rounded-full p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
               >
                 <X className="h-4 w-4" aria-hidden />
@@ -277,7 +291,9 @@ export function PairingCodePopup({
                       type="button"
                       disabled={Boolean(busyCode)}
                       onClick={() => {
+                        setValue("");
                         setConfirmingDeny(false);
+                        attemptedCode.current = null;
                         onDeny(displayRequest.code);
                       }}
                       className="rounded bg-destructive/12 px-2 py-0.5 text-[12px] font-medium text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"

@@ -644,14 +644,14 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     expect(screen.queryByTestId("mission-control-batch-bar")).toBeNull();
 
     // NAN-823: F2 opens inline rename, outside click dismisses, Escape restores row focus.
-    const row = screen.getByRole("button", { name: /One-off DNS lookup/ });
+    const row = screen.getByRole("button", { name: /^One-off DNS lookup/ });
     row.focus();
     await user.keyboard("{F2}");
     const renameInput = screen.getByRole("textbox", { name: "Topic name" });
     expect(renameInput).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("textbox", { name: "Topic name" })).toBeNull();
-    expect(screen.getByRole("button", { name: /One-off DNS lookup/ })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /^One-off DNS lookup/ })).toHaveFocus();
 
     await user.keyboard("{F2}");
     const secondInput = screen.getByRole("textbox", { name: "Topic name" });
