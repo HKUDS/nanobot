@@ -586,6 +586,7 @@ describe("webui i18n", () => {
       );
 
       const allowedMultiWordSame = new Set([
+        "app.pairing.queuePosition",
         "settings.apps.cliLabel",
         "settings.apps.filterCli",
         "settings.providers.hk",
@@ -593,17 +594,32 @@ describe("webui i18n", () => {
         "message.agentActivity.actionTarget",
       ]);
       const localeMultiWordAllowlist: Record<string, Set<string>> = {
-        es: new Set(["settings.models.contextWindowHint"]),
+        es: new Set([
+          "settings.models.contextWindowHint",
+          "settings.usage.weeklyBarLabel",
+          "settings.usage.tokensCount",
+          "settings.usage.throughputValue",
+          "settings.usage.modelDayLabel",
+        ]),
         fr: new Set([
           "settings.models.contextWindowHint",
           "settings.usage.requestsShort",
+          "settings.usage.tokensCount",
+          "settings.usage.throughputValue",
           "message.agentActivity.actions_one",
           "message.agentActivity.actions_other",
         ]),
         id: new Set(["message.agentActivity.files_one", "message.activitySummaryEdits_one"]),
         ja: new Set(["settings.byok.apiBase"]),
         ko: new Set(["settings.byok.apiBase"]),
-        "pt-BR": new Set(["settings.models.contextWindowHint", "settings.usage.requestsShort"]),
+        "pt-BR": new Set([
+          "settings.models.contextWindowHint",
+          "settings.usage.requestsShort",
+          "settings.usage.weeklyBarLabel",
+          "settings.usage.tokensCount",
+          "settings.usage.throughputValue",
+          "settings.usage.modelDayLabel",
+        ]),
         ru: new Set(["settings.providers.capabilityXSearch"]),
       };
       const leakedRemote = Array.from(english.keys()).filter((key) => {
