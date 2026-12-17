@@ -1532,7 +1532,8 @@ describe("Settings providers", () => {
     expect(screen.getByRole("button", { name: "Test connection" })).toBeEnabled();
 
     // Trigger provider save failure -> alert renders inside modal-visible toast viewport.
-    fireEvent.change(screen.getByLabelText("API URL"), { target: { value: "https://gateway.example/v1" } });
+    await user.click(screen.getByRole("button", { name: "Edit API key" }));
+    await user.type(screen.getByPlaceholderText("Leave blank to keep the current key"), "sk-updated-key");
     await user.click(screen.getByRole("button", { name: "Save provider" }));
     const toastAlert = await screen.findByRole("alert");
     expect(toastAlert).toHaveTextContent("Gateway rejected provider save");

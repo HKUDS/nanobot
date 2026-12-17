@@ -13,7 +13,7 @@ import { RemoveActionButton } from "@/components/settings/shared/RemoveActionBut
 import { CodexSpeedControl } from "@/components/ui/codex-speed-control";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { EditCompletion } from "@/components/settings/shared/useEditCompletion";
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ChevronRight, GripVertical, ListOrdered, Pencil, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
@@ -279,7 +279,8 @@ export function ModelsSettings({
   const editorTriggerRef = useRef<HTMLElement | null>(null);
   const presetNameInputRef = useRef<HTMLInputElement>(null);
   const modelPickerWrapRef = useRef<HTMLDivElement>(null);
-  const pendingReorderFocusKeyRef = useRef<string | null>(null);
+  const reorderHandleRefs = useRef(new Map<string, HTMLButtonElement>());
+  const pendingReorderFocusRef = useRef<{ key: string; targetOrder: string; sawBusy: boolean } | null>(null);
   const imageInputRef = useRef<HTMLButtonElement>(null);
   const openedImagePreset = useRef<string>();
   const focusImageInput = useRef(false);
@@ -519,15 +520,38 @@ export function ModelsSettings({
     openPreset(row.preset, row.key);
   });
 
+  const callOrderSignature = visibleOrder.join("\0");
+  const restoreReorderFocus = useCallback((clearWhenIdle: boolean) => {
+    const pending = pendingReorderFocusRef.current;
+    if (!pending) return;
+    if (callOrderBusy) pending.sawBusy = true;
+    if (callOrderSignature !== pending.targetOrder) {
+      if (clearWhenIdle && !callOrderBusy && pending.sawBusy) {
+        pendingReorderFocusRef.current = null;
+      }
+      return;
+    }
+    const handle = reorderHandleRefs.current.get(pending.key);
+    if (
+      handle
+      && (document.activeElement === null
+        || document.activeElement === document.body
+        || document.activeElement === handle)
+    ) {
+      handle.focus({ preventScroll: true });
+    }
+    if (clearWhenIdle && !callOrderBusy) {
+      pendingReorderFocusRef.current = null;
+    }
+  }, [callOrderBusy, callOrderSignature]);
+
   useLayoutEffect(() => {
-    const focusKey = pendingReorderFocusKeyRef.current;
-    if (!focusKey) return;
-    pendingReorderFocusKeyRef.current = null;
-    const handle = Array.from(
-      presetDrag.listRef.current?.querySelectorAll<HTMLElement>("[data-preset-reorder-handle]") ?? [],
-    ).find((element) => element.dataset.presetReorderHandle === focusKey);
-    handle?.focus({ preventScroll: true });
-  }, [callOrder, presetDrag.listRef]);
+    restoreReorderFocus(false);
+  }, [restoreReorderFocus]);
+
+  useEffect(() => {
+    restoreReorderFocus(true);
+  }, [restoreReorderFocus]);
 
   const moveCallOrderItem = (index: number, offset: -1 | 1, rowKey?: string) => {
     if (callOrderBusy) return;
@@ -536,7 +560,13 @@ export function ModelsSettings({
     const movedName = callOrder[index];
     const next = [...callOrder];
     [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
-    if (rowKey) pendingReorderFocusKeyRef.current = rowKey;
+    if (rowKey) {
+      pendingReorderFocusRef.current = {
+        key: rowKey,
+        targetOrder: next.join("\0"),
+        sawBusy: false,
+      };
+    }
     setReorderAnnouncement(
       t("settings.models.reorderedAnnouncement", {
         name: movedName,
@@ -958,7 +988,7 @@ export function ModelsSettings({
           </SettingsGroup>
         ) : presetRows.length ? (
           <>
-          <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          <div aria-live="polite" aria-atomic="true" className="sr-only">
             {reorderAnnouncement}
           </div>
           <div ref={presetDrag.listRef} {...presetDrag.listProps} className="flex flex-col"
@@ -1069,23 +1099,27 @@ export function ModelsSettings({
                           </button>
                           </TruncatedLabelsHint>
                           <Button type="button" variant="link" size="sm"
-                            className="relative h-7 w-5 px-0 text-[13px] font-normal text-muted-foreground hover:text-foreground hover:no-underline sm:h-auto sm:w-auto [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:h-11 [@media(pointer:coarse)]:after:w-7 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']"
+                            className="relative h-7 w-5 px-0 text-[13px] font-normal text-muted-foreground hover:text-foreground hover:no-underline [@media(pointer:coarse)]:w-9 sm:h-auto sm:w-auto sm:[@media(pointer:coarse)]:w-auto [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:size-12 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']"
                             disabled={!preset}
                             onClick={() => preset && selectPreset(preset, key)}>
                             <span className="sr-only sm:not-sr-only">{t("settings.configure")}</span>
                             <Pencil className="h-4 w-4 sm:hidden" aria-hidden />
                           </Button>
-                          {ordered ? (
+                          {canKeyboardReorder ? (
                             <button
+                              ref={(node) => {
+                                if (node) reorderHandleRefs.current.set(key, node);
+                                else reorderHandleRefs.current.delete(key);
+                              }}
                               type="button"
                               data-preset-reorder-handle={key}
-                              aria-disabled={callOrderBusy || !canKeyboardReorder ? true : undefined}
+                              aria-disabled={callOrderBusy ? true : undefined}
                               aria-label={t("settings.models.reorderPreset", {
                                 name,
                                 defaultValue: "Reorder {{name}}. Use Up or Down arrow keys.",
                               })}
                               onKeyDown={(event) => {
-                                if (!canKeyboardReorder || callOrderBusy) return;
+                                if (callOrderBusy) return;
                                 if (event.key === "ArrowUp") {
                                   event.preventDefault();
                                   moveCallOrderItem(orderIndex, -1, key);
@@ -1095,14 +1129,18 @@ export function ModelsSettings({
                                 }
                               }}
                               className={cn(
-                                "relative inline-flex h-7 w-5 shrink-0 items-center justify-center rounded-full touch-none text-muted-foreground/45 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-7 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:left-1/2 [@media(pointer:coarse)]:after:top-1/2 [@media(pointer:coarse)]:after:h-11 [@media(pointer:coarse)]:after:w-7 [@media(pointer:coarse)]:after:-translate-x-1/2 [@media(pointer:coarse)]:after:-translate-y-1/2 [@media(pointer:coarse)]:after:content-['']",
-                                (!canKeyboardReorder || callOrderBusy) && "opacity-40",
+                                "inline-flex h-7 w-4 shrink-0 items-center justify-center rounded-full touch-none text-muted-foreground/45 transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-7",
+                                callOrderBusy && "opacity-40",
                               )}
                             >
                               <GripVertical className="h-4 w-4" aria-hidden />
                             </button>
+                          ) : ordered ? (
+                            <span className="inline-flex h-7 w-4 shrink-0 items-center justify-center text-muted-foreground/30 sm:w-7" aria-hidden>
+                              <GripVertical className="h-4 w-4" aria-hidden />
+                            </span>
                           ) : (
-                            <span className="h-7 w-5 shrink-0 sm:w-7" aria-hidden />
+                            <span className="h-7 w-4 shrink-0 sm:w-7" aria-hidden />
                           )}
                           <ToggleButton
                             checked={ordered}
