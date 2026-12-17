@@ -1,14 +1,39 @@
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
-export function selectionInk(range: Range, kind: "selection" | "quote", key?: number) {
-  const node = range.commonAncestorContainer;
-  const block = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
+function textBlock(node: Node) {
+  return (node instanceof Element ? node : node.parentElement)?.closest(
     "p, h1, h2, h3, h4, h5, h6, li, .whitespace-pre-wrap",
   );
-  if (!block?.closest("[data-assistant-selectable='true']") || block.closest("pre, table") ||
-      block.querySelector("pre, ul, ol, p, img, svg:not(.selection-ink), .katex")) return null;
+}
 
+export function selectionInk(range: Range, kind: "selection" | "quote", key = 0) {
+  const first = textBlock(range.startContainer);
+  const last = textBlock(range.endContainer);
+  if (!first?.closest("[data-assistant-selectable='true']") || first.closest("pre, table") ||
+      !last || first.parentElement !== last.parentElement) return null;
+
+  const ink = [];
+  for (let block: Element | null = first; block; block = block.nextElementSibling) {
+    if ((first !== last && !block.matches("p")) ||
+        block.querySelector("pre, ul, ol, p, img, svg:not(.selection-ink), .katex")) return null;
+
+    // Measure the text, not a whole paragraph box or its previous SVG overlay.
+    const part = first === last ? range : range.cloneRange();
+    if (block !== first) part.setStart(block, 0);
+    if (block !== last) {
+      const overlay = block.querySelector(".selection-ink");
+      if (overlay) part.setEndBefore(overlay);
+      else part.setEnd(block, block.childNodes.length);
+    }
+    const layer = blockInk(block, part, kind, key + ink.length);
+    if (layer) ink.push(layer);
+    if (block === last) break;
+  }
+  return ink.length ? ink : null;
+}
+
+function blockInk(block: Element, range: Range, kind: "selection" | "quote", key: number) {
   const bounds = block.getBoundingClientRect();
   const fragments = Array.from(range.getClientRects()).filter(r => r.width && r.height)
     .sort((a, b) => a.top - b.top || a.left - b.left);

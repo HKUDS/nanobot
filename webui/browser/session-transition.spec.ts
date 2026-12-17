@@ -21,6 +21,32 @@ async function select(page: Page, topic: string) {
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
 }
 
+test("rounds the selection during a drag but waits for release to offer quoting", async ({ page }) => {
+  await installPreview(page);
+  await page.goto("/browser/fixture.html?case=session-transition");
+  const paragraphs = page.locator("[data-assistant-selectable] p");
+  const start = paragraphs.nth(20);
+  const end = paragraphs.nth(22);
+  const add = page.getByRole("button", { name: "Add quote and keep reading" });
+  await expect(start).toBeInViewport();
+  await start.hover({ position: { x: 24, y: 10 } });
+  await page.mouse.down();
+  await start.hover({ position: { x: 120, y: 10 } });
+  await expect(start.locator('[data-ink="selection"] rect')).toHaveAttribute("rx", "4");
+  await expect(add).toBeHidden();
+  await end.hover({ position: { x: 120, y: 10 } });
+  const ink = page.locator('[data-ink="selection"] rect');
+  await expect(ink).toHaveCount(3);
+  await expect(add).toBeHidden();
+  await page.mouse.up();
+  await expect(add).toBeVisible();
+  await expect(ink).toHaveCount(3);
+  const middle = paragraphs.nth(21);
+  expect((await ink.nth(1).boundingBox())!.width).toBeLessThan((await middle.boundingBox())!.width);
+  await add.click();
+  await expect(page.locator('[data-ink="quote"] rect')).toHaveCount(3);
+});
+
 test("collects passages in reading order without losing the draft or the source position", async ({ page }) => {
   await installPreview(page);
   await page.goto("/browser/fixture.html?case=session-transition");
