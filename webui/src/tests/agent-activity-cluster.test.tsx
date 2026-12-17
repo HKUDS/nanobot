@@ -3350,6 +3350,7 @@ describe("AgentActivityCluster", () => {
       result: null,
       stop_reason: null,
       error: "Connection refused",
+      observedAtMs: 112_000,
     };
     const cancelledTask: ObservedSubagentTask = {
       ...failedTask,
