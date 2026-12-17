@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from typing import Any
+from typing import Any, cast
 
 from nanobot.agent.tools.base import ToolResult
 from nanobot.agent.tools.context import ToolContext
@@ -32,6 +32,23 @@ class RgTool(ExecTool):
             "Search file contents and discover files with ripgrep. "
             "Accepts native rg arguments as an array of strings."
         )
+
+    def can_run_concurrently(self, params: dict[str, Any]) -> bool:
+        args = params.get("args")
+        if not isinstance(args, list) or not args:
+            return False
+        # Config files can supply the same external helpers as explicit flags.
+        if any(key.upper() == "RIPGREP_CONFIG_PATH" for key in self.allowed_env_keys):
+            return False
+        for arg in cast(list[object], args):
+            if not isinstance(arg, str):
+                return False
+            if arg.startswith("--"):
+                if arg.partition("=")[0] in ("--pre", "--hostname-bin", "--search-zip"):
+                    return False
+            elif arg.startswith("-") and "z" in arg:  # Includes clustered flags like -inz.
+                return False
+        return True
 
     @property
     def parameters(self) -> dict[str, Any]:

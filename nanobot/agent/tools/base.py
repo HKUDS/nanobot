@@ -103,6 +103,10 @@ class Tool(ABC):
         """Whether this tool can run alongside other concurrency-safe tools."""
         return self.read_only and not self.exclusive
 
+    def can_run_concurrently(self, params: dict[str, Any]) -> bool:
+        """Classify one call before validation. Mixed-use tools can opt in per operation."""
+        return self.concurrency_safe
+
     @property
     def exclusive(self) -> bool:
         """Whether this tool should run alone even if concurrency is enabled."""

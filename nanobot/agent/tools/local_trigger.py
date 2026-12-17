@@ -23,6 +23,9 @@ class LocalTriggerTool(Tool):
     def description(self) -> str:
         return "Manage triggers that let local scripts send messages to this chat. Create returns the delivery command."
 
+    def can_run_concurrently(self, params: dict[str, Any]) -> bool:
+        return params.get("action") == "list"
+
     def __init__(self, store: LocalTriggerStore):
         self._store = store
 

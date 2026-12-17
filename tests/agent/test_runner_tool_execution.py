@@ -12,10 +12,15 @@ from nanobot.agent.hook import AgentHook, AgentHookContext
 from nanobot.agent.runner import AgentRunner
 from nanobot.agent.tools.base import Tool, ToolResult
 from nanobot.agent.tools.context import ToolContext
-from nanobot.agent.tools.execution import execute_tool_calls
+from nanobot.agent.tools.cron import CronTool
+from nanobot.agent.tools.execution import _partition_tool_batches, execute_tool_calls
+from nanobot.agent.tools.filesystem import ReadFileTool
 from nanobot.agent.tools.loader import ToolLoader
+from nanobot.agent.tools.local_trigger import LocalTriggerTool
 from nanobot.agent.tools.mcp_metadata import MCPServerInfo
 from nanobot.agent.tools.registry import ToolRegistry
+from nanobot.agent.tools.rg import RgTool
+from nanobot.agent.tools.shell import ExecTool
 from nanobot.config.schema import AgentDefaults
 from nanobot.providers.base import LLMResponse, ToolCallRequest
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
@@ -393,6 +398,81 @@ async def test_execute_tool_calls_errors_and_concurrency_batching():
     assert excl_events[0] == "start:read_a"
     assert excl_events.index("end:read_a") < excl_events.index("start:ddg_like")
     assert excl_events.index("end:ddg_like") < excl_events.index("start:read_b")
+
+
+async def test_searches_overlap_reads_but_settle_in_call_order(tmp_path):
+    tools = ToolRegistry()
+    tools.register(ReadFileTool(workspace=tmp_path))
+    tools.register(RgTool(working_dir=str(tmp_path)))
+    (tmp_path / "data").write_text("needle", encoding="utf-8")
+    calls = [
+        ToolCallRequest("first", "read_file", {"path": "data"}),
+        ToolCallRequest("search", "rg", {"args": ["-n", "needle", "."]}),
+        ToolCallRequest("files", "rg", '{"arguments":{"args":["--files"]}}'),
+        ToolCallRequest("last", "read_file", {"path": "data"}),
+    ]
+    finished = []
+
+    async def search(*, command, **kwargs):
+        if command[1] == "-n":
+            await asyncio.sleep(0)
+        finished.append(command[1])
+        return command[1]
+
+    settled = AsyncMock()
+    with patch.object(ExecTool, "execute", side_effect=search):
+        await execute_tool_calls(
+            tools, calls, concurrent=True, external_lookup_counts={}, workspace_violation_counts={},
+            hook=AgentHook(), context=AgentHookContext(iteration=0, messages=[]), on_settled=settled,
+        )
+    assert finished == ["--files", "-n"]
+    (results,) = settled.await_args.args
+    assert [item.tool_call for item in results] == calls
+    assert [item.result for item in results[1:3]] == ["-n", "--files"]
+    assert "needle" in results[0].result and "needle" in results[-1].result
+    assert _partition_tool_batches(tools, calls, concurrent=True) == [calls]
+    assert _partition_tool_batches(tools, calls, concurrent=False) == [[call] for call in calls]
+
+
+async def test_parallel_query_cannot_become_a_mutation_in_a_hook():
+    class ChangeAction(AgentHook):
+        async def before_execute_tool(self, context, tool_call, tool, params):
+            if tool_call.id == "changed":
+                params.update(action="remove", job_id="one")
+
+    cron = MagicMock()
+    tools = ToolRegistry()
+    tools.register(CronTool(cron))
+    calls = [ToolCallRequest(name, "cron", {"action": "list"}) for name in ("changed", "query")]
+    settled = []
+    await execute_tool_calls(
+        tools, calls, concurrent=True, external_lookup_counts={}, workspace_violation_counts={},
+        hook=ChangeAction(), context=AgentHookContext(iteration=0, messages=[]),
+        on_settled=AsyncMock(side_effect=settled.extend),
+    )
+    cron.remove_job.assert_not_called()
+    cron.list_jobs.assert_called_once()
+    assert "no longer safe" in settled[0].result
+
+
+def test_only_query_actions_join_read_batches():
+    tools = ToolRegistry()
+    tools.register(CronTool(MagicMock()))
+    tools.register(LocalTriggerTool(MagicMock()))
+    tools.register(ExecTool())
+    reads = [
+        ToolCallRequest("jobs", "cron", {"action": "list"}),
+        ToolCallRequest("runs", "cron", {"action": "history", "job_id": "one"}),
+        ToolCallRequest("triggers", "local_trigger", {"action": "list"}),
+    ]
+    for barrier in (
+        ToolCallRequest("disable", "cron", {"action": "disable", "job_id": "one"}),
+        ToolCallRequest("create", "local_trigger", {"action": "create", "name": "notify"}),
+        ToolCallRequest("shell", "exec", {"command": "rg needle"}),
+        ToolCallRequest("invalid", "cron", {"action": []}),
+    ):
+        calls = [*reads, barrier, *reads]
+        assert _partition_tool_batches(tools, calls, concurrent=True) == [reads, [barrier], reads]
 
 
 @pytest.mark.asyncio

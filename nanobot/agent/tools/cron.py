@@ -114,6 +114,9 @@ class CronTool(Tool):
             "Updates retain the existing cron timezone when tz is omitted."
         )
 
+    def can_run_concurrently(self, params: dict[str, Any]) -> bool:
+        return params.get("action") in ("list", "history")
+
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         errors = super().validate_params(params)
         if errors:

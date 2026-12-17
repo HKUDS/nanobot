@@ -95,7 +95,7 @@ async def execute_tool_calls(
             await hook.on_tool_execution_event(call_context)
             result, event = await _execute_tool_call_inner(
                 tools, tool_call, external_lookup_counts, workspace_violation_counts,
-                hook, context, read_results,
+                hook, context, read_results, parallel=batch_id is not None,
             )
         except asyncio.CancelledError:
             cancelled = replace(call_context, tool_results=["Tool execution cancelled"], tool_events=[{
@@ -152,6 +152,8 @@ async def _execute_tool_call_inner(
     hook: AgentHook,
     context: AgentHookContext,
     read_results: Callable[[], dict[str, str]],
+    *,
+    parallel: bool,
 ) -> tuple[Any, dict[str, str]]:
     tools, tool_call = discovery_target(run_tools, wire_call)
     lookup_error = repeated_external_lookup_error(
@@ -206,6 +208,9 @@ async def _execute_tool_call_inner(
             current, _ = discovery_target(run_tools, wire_call)
             if current is not tools or (binding is not None and tools.get(tool_call.name) is not binding):
                 result = ToolResult.error("Tool availability changed before execution. Check the available tools again.")
+            elif parallel and tool is not None and not tool.can_run_concurrently(params):
+                # Hooks can change arguments, and a reconnect can replace a tool after batching.
+                result = ToolResult.error("Tool call is no longer safe to run in parallel. Retry it separately.")
             elif tool is not None:
                 result = await tool.execute(**params)
             else:
@@ -340,9 +345,7 @@ def _partition_tool_batches(
     current: list[ToolCallRequest] = []
     for tool_call in tool_calls:
         effective_tools, effective_call = discovery_target(tools, tool_call)
-        tool = effective_tools.get(effective_call.name)
-        can_batch = bool(tool and tool.concurrency_safe)
-        if can_batch:
+        if effective_tools.can_run_concurrently(effective_call.name, effective_call.arguments):
             current.append(tool_call)
             continue
         if current:
