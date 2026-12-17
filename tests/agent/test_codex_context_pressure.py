@@ -728,7 +728,8 @@ async def test_compaction_survives_stop_restore_and_sdk_ephemeral(transport, tmp
             await bot.aclose()
 
 
-async def test_persistent_budget_survives_tool_and_native_compaction(transport, tmp_path, monkeypatch):
+@pytest.fixture
+def persistent_catalog(monkeypatch):
     from nanobot.providers.oauth_catalog_cache import OAuthModelCatalogSnapshot
     from nanobot.providers.openai_codex_provider import _parse_openai_codex_models
 
@@ -746,6 +747,9 @@ async def test_persistent_budget_survives_tool_and_native_compaction(transport, 
         "nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog",
         lambda _: OAuthModelCatalogSnapshot(models, "remote", 0),
     )
+
+
+async def test_persistent_budget_survives_tool_and_native_compaction(transport, tmp_path, persistent_catalog):
     provider = OpenAICodexProvider()
     provider.generation = GenerationSettings(reasoning_effort="persistent")
     loop = make_agent_loop(
@@ -765,7 +769,9 @@ async def test_persistent_budget_survives_tool_and_native_compaction(transport, 
         assert "<persistent_mode>" not in compact["instructions"]
         assert "<persistent_mode>" not in summary["instructions"]
         assert first["instructions"] == last["instructions"]
-        assert "Finish by " in last["instructions"] and "{{ deadline }}" not in last["instructions"]
+        reminder = last["input"][-1]["content"]
+        assert "Finish by " in reminder and "{{ deadline }}" not in reminder
+        assert reminder.split("Finish by ")[1] == first["input"][-1]["content"].split("Finish by ")[1]
         assert "clock.curr_time" not in last["instructions"]
         outputs = [item["output"] for item in last["input"] if item.get("type") == "function_call_output"]
         assert len(outputs) == 1 and "UTC" in outputs[0]
@@ -796,3 +802,48 @@ async def test_turn_clock_wait_can_be_interrupted_without_consuming_input():
     wait.cancel()
     with pytest.raises(asyncio.CancelledError):
         await wait
+
+
+@pytest.mark.parametrize(("effort", "clock"), [("high", None), ("persistent", False)])
+async def test_no_clock_does_not_change_effort(transport, tmp_path, persistent_catalog, effort, clock):
+    from nanobot.config.schema import ToolsConfig
+
+    provider = OpenAICodexProvider()
+    provider.generation = GenerationSettings(reasoning_effort=effort)
+    loop = make_agent_loop(
+        bus=MessageBus(), provider=provider, workspace=tmp_path, model=provider.default_model,
+        tools_config=ToolsConfig(clock=clock),
+    )
+    bodies, _ = transport
+    try:
+        await loop.process_direct("Hello", session_key="cli:clock")
+        first = bodies[0]
+        assert not any(tool.get("name") == "clock" for tool in first["tools"])
+        assert "clock.curr_time" not in first["instructions"]
+        assert ("Finish by " in json.dumps(first["input"])) == (effort == "persistent")
+        assert first["reasoning"]["effort"] == ("disabled" if effort == "persistent" else "high")
+    finally:
+        await loop.aclose()
+
+
+async def test_high_can_opt_into_clock_without_persistent_instructions(transport, tmp_path):
+    from nanobot.config.schema import ToolsConfig
+
+    provider = OpenAICodexProvider()
+    provider.generation = GenerationSettings(reasoning_effort="high")
+    loop = make_agent_loop(
+        bus=MessageBus(), provider=provider, workspace=tmp_path, model=provider.default_model,
+        tools_config=ToolsConfig.model_validate({"clock": True}),
+    )
+    bodies, behavior = transport
+    behavior["tool_call"] = ToolCallRequest("time-1", "clock", {})
+    try:
+        await loop.process_direct("Check the time", session_key="cli:high")
+        first = bodies[0]
+        assert first["reasoning"]["effort"] == "high"
+        assert any(tool.get("name") == "clock" for tool in first["tools"])
+        assert "<persistent_mode>" not in first["instructions"]
+        assert "UTC" in next(item["output"] for body in bodies for item in body["input"]
+                             if item.get("type") == "function_call_output")
+    finally:
+        await loop.aclose()

@@ -1132,17 +1132,16 @@ class AgentLoop:
             session_metadata=_prompt_scope_metadata(session.metadata) if session is not None else None,
         )
         include_memory = session is None or session.policy.persist
-        turn_clock = None
-        if (
-            (runtime.generation.reasoning_effort or "").strip().lower() == "persistent"
+        foreground = request_ctx.channel != "subagent" and not request_metadata.get(BACKGROUND_CHECK_META)
+        persistent = (
+            foreground and (runtime.generation.reasoning_effort or "").strip().lower() == "persistent"
             and runtime.provider.provider_name == "openai_codex"
-            and request_ctx.channel != "subagent" and not request_metadata.get(BACKGROUND_CHECK_META)
-        ):
-            turn_clock = TurnClock()
-        effective_tools = tool_view(
-            self._session_tools(tools, session),
-            extra=(ClockTool(pending_queue.empty if pending_queue is not None else None),) if turn_clock else (),
         )
+        clock_enabled = self.tools_config.clock if self.tools_config.clock is not None else persistent
+        extra = ()
+        if foreground and clock_enabled:
+            extra = (ClockTool(pending_queue.empty if pending_queue is not None else None),)
+        effective_tools = tool_view(self._session_tools(tools, session), extra=extra)
         has_cron = effective_tools.has("cron")
 
         workspace = effective_scope.project_path if request_context is None else request_ctx.workspace
@@ -1257,7 +1256,7 @@ class AgentLoop:
                     ) else None
                 ),
                 tools=effective_tools,
-                turn_clock=turn_clock,
+                turn_clock=TurnClock() if persistent else None,
                 runtime=runtime,
                 max_iterations=settings.max_tool_iterations,
                 max_tool_result_chars=settings.max_tool_result_chars,

@@ -1448,7 +1448,7 @@ async def test_persistent_time_is_turn_local_and_not_a_transcript_instruction(mo
 
     first = await send(clock)
     assert first["instructions"].startswith("Existing instructions\n")
-    assert "Until 2026-01-01 00:02:00 UTC" in first["instructions"]
+    assert "Until 2026-01-01 00:02:00 UTC" in first["input"][-1]["content"]
     assert "{{" not in first["instructions"]
     assert "<persistent_mode>" not in json.dumps(first["input"])
     now += timedelta(seconds=59)
@@ -1457,10 +1457,11 @@ async def test_persistent_time_is_turn_local_and_not_a_transcript_instruction(mo
     assert first["instructions"] == followup["instructions"]
     assert "00:00:59 UTC" in followup["input"][-1]["content"]
     other = await send(codex_persistent.TurnClock())
-    assert "00:02:59 UTC" in other["instructions"]
+    assert "00:02:59 UTC" in other["input"][-1]["content"]
     now += timedelta(seconds=1)
     renewed = await send(clock)
-    assert "00:03:00 UTC" in renewed["instructions"]
+    assert "00:03:00 UTC" in renewed["input"][-1]["content"]
+    assert first["instructions"] == renewed["instructions"]
     assert await send(clock) == renewed
     for ordinary in (await send(clock, "high"), await send(None)):
         assert ordinary["instructions"] == "Existing instructions"

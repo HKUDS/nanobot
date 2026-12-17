@@ -69,8 +69,7 @@ class PersistentMode:
         if self.instructions.strip():
             sections.append(f"<persistent_mode>\n{self.instructions}\n</persistent_mode>")
         if self.budget:
-            deadline = timestamp(clock.deadline(self.budget, now))
-            sections.extend([self.budget.instructions, self.budget.template.replace("{{ deadline }}", deadline)])
+            sections.append(self.budget.instructions)
         tools: list[dict[str, Any]] = body.get("tools") or []
         names = {tool.get("name") for tool in tools}
         # Resolve catalog tool references against this request, including tool-free finalization.
@@ -85,7 +84,19 @@ class PersistentMode:
         if guidance:
             guidance += "\nStay within the user's request and existing permissions. Use only the tools available here."
             body["instructions"] = "\n\n".join(filter(None, (body.get("instructions"), guidance)))
-        # Stable instructions are request-scoped, not replayed as past policy. Only
-        # append the changing clock reading so WebSocket continuations keep their prefix.
-        reminder = f"<current_time_reminder>{timestamp(now)}</current_time_reminder>"
+        # Changing top-level instructions invalidates WebSocket continuation. Keep
+        # the policy stable and append only the latest turn's timing information.
+        reading = timestamp(now)
+        if self.budget:
+            deadline = timestamp(clock.deadline(self.budget, now))
+            reading += "\n" + self.budget.template.replace("{{ deadline }}", deadline)
+        reminder = f"<current_time_reminder>{reading}</current_time_reminder>"
         body["input"] = [*body["input"], {"role": "developer", "content": reminder}]
+
+
+def is_time_reminder(item: dict[str, Any]) -> bool:
+    content = item.get("content")
+    return (
+        item.get("role") == "developer" and isinstance(content, str)
+        and content.startswith("<current_time_reminder>") and content.endswith("</current_time_reminder>")
+    )

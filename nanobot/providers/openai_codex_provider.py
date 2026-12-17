@@ -30,7 +30,7 @@ from nanobot.providers.base import (
     ProviderConversationState,
     resolve_stream_idle_timeout_s,
 )
-from nanobot.providers.codex_persistent import PersistentMode
+from nanobot.providers.codex_persistent import PersistentMode, is_time_reminder
 from nanobot.providers.compaction import (
     NativeCompaction,
     ProviderStateCommitError,
@@ -452,6 +452,9 @@ class OpenAICodexProvider(LLMProvider):
             # Only generation needs the turn policy, not the compactor or auxiliary calls.
             if mode and provider_context and provider_context.turn_clock:
                 mode.apply(body, provider_context.turn_clock)
+            elif replayed:
+                # A fixed-effort request must not inherit the previous turn's deadline.
+                body["input"] = [item for item in body["input"] if not is_time_reminder(item)]
             if input_budget is not None:
                 estimated = await asyncio.to_thread(estimate_prompt_tokens, [{
                     "role": "user", "content": json.dumps(body, ensure_ascii=False),
