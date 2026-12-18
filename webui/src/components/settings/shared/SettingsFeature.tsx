@@ -103,7 +103,7 @@ export function SettingsFeature({
         }
       }} className="settings-grid max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none overflow-y-auto p-0">
         <DialogTitle className="sr-only">{title}</DialogTitle>
-        <div className="pb-4 pt-8">{children}</div>
+        <div className="pb-4 pt-11">{children}</div>
       </DialogContent> : null}
       </Dialog>
       {error && !open ? <p role="alert" className="settings-list-inset pt-2 text-[13px] leading-5 text-destructive">{error}</p> : null}

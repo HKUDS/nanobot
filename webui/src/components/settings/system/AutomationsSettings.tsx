@@ -38,6 +38,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  dialogHeaderIconButtonClassName,
 } from "@/components/ui/dialog";
 import { formControlFocusClassName } from "@/components/ui/form-control";
 import { Input } from "@/components/ui/input";
@@ -556,10 +557,12 @@ export function AutomationDetailDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       {job ? (
         <DialogContent
+          padding="none"
+          showCloseButton={false}
           aria-describedby={undefined}
           {...(!open ? { inert: "", "aria-hidden": true } : {})}
           className={cn(
-            "flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col gap-0 p-0 text-sm font-normal leading-normal text-foreground",
+            "flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col text-sm font-normal leading-normal text-foreground",
             job.protected && "max-w-[440px]",
           )}
           onCloseAutoFocus={onCloseAutoFocus}
@@ -634,123 +637,129 @@ function AutomationDetailPanel({
         ? tx("settings.automations.skipped", "Skipped")
         : job.state.last_status;
 
+  const infoPopover = (
+    <Popover>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className={dialogHeaderIconButtonClassName}
+                aria-label={tx("settings.automations.taskInfo", "Task information")}
+              >
+                <Info className="h-4 w-4" aria-hidden />
+              </button>
+            </PopoverTrigger>
+          </TooltipTrigger>
+          <TooltipContent>{tx("settings.automations.taskInfo", "Task information")}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <PopoverContent side="bottom" align="end" collisionPadding={16}
+        aria-label={tx("settings.automations.taskInfo", "Task information")}
+        className="w-80 max-w-[calc(100vw-2rem)] p-4 text-sm font-normal">
+        <dl>
+          <AutomationDetail label={tx("settings.automations.labels.schedule", "Schedule")}>
+            {formatAutomationSchedule(job, locale, tx)}
+          </AutomationDetail>
+          {!localTrigger ? (
+            <AutomationDetail label={tx("settings.automations.sort.next", "Next run")} title={formatAutomationNextTitle(job, locale, tx)}>
+              {formatAutomationNext(job, tx)}
+            </AutomationDetail>
+          ) : null}
+          <AutomationDetail label={tx("settings.automations.sort.last", "Last run")} title={job.state.last_run_at_ms ? fmtDateTime(job.state.last_run_at_ms, locale) : undefined}>
+            {job.state.last_run_at_ms
+              ? <span className="flex flex-wrap gap-x-3 gap-y-1">
+                  {lastStatus ? <span>{lastStatus}</span> : null}
+                  <span>{relativeTime(job.state.last_run_at_ms)}</span>
+                </span>
+              : lastStatus || tx("settings.automations.neverRun", "Not run yet")}
+          </AutomationDetail>
+          {timezone ? (
+            <AutomationDetail label={tx("settings.automations.fields.timezone", "Timezone")}>{timezone}</AutomationDetail>
+          ) : null}
+          {job.delete_after_run ? <AutomationDetail label={tx("settings.automations.oneShot", "One-time")}>{tx("settings.automations.oneShotHint", "Removed after running")}</AutomationDetail> : null}
+          {job.created_at_ms ? <AutomationDetail label={tx("settings.automations.labels.created", "Created")}>{fmtDateTime(job.created_at_ms, locale)}</AutomationDetail> : null}
+          {job.updated_at_ms ? <AutomationDetail label={tx("settings.automations.labels.updated", "Updated")}>{fmtDateTime(job.updated_at_ms, locale)}</AutomationDetail> : null}
+          <AutomationDetail label="ID"><span className="break-all font-mono">{job.id}</span></AutomationDetail>
+        </dl>
+      </PopoverContent>
+    </Popover>
+  );
+
   return (
     <>
-      <div className="absolute right-11 top-2.5">
-        <Popover>
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <PopoverTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 rounded-full text-muted-foreground"
-                    aria-label={tx("settings.automations.taskInfo", "Task information")}>
-                    <Info className="h-3.5 w-3.5" aria-hidden />
-                  </Button>
-                </PopoverTrigger>
-              </TooltipTrigger>
-              <TooltipContent>{tx("settings.automations.taskInfo", "Task information")}</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-          <PopoverContent side="bottom" align="end" collisionPadding={16}
-            aria-label={tx("settings.automations.taskInfo", "Task information")}
-            className="w-80 max-w-[calc(100vw-2rem)] p-4 text-sm font-normal">
-            <dl>
-              <AutomationDetail label={tx("settings.automations.labels.schedule", "Schedule")}>
-                {formatAutomationSchedule(job, locale, tx)}
-              </AutomationDetail>
-              {!localTrigger ? (
-                <AutomationDetail label={tx("settings.automations.sort.next", "Next run")} title={formatAutomationNextTitle(job, locale, tx)}>
-                  {formatAutomationNext(job, tx)}
-                </AutomationDetail>
-              ) : null}
-              <AutomationDetail label={tx("settings.automations.sort.last", "Last run")} title={job.state.last_run_at_ms ? fmtDateTime(job.state.last_run_at_ms, locale) : undefined}>
-                {job.state.last_run_at_ms
-                  ? <span className="flex flex-wrap gap-x-3 gap-y-1">
-                      {lastStatus ? <span>{lastStatus}</span> : null}
-                      <span>{relativeTime(job.state.last_run_at_ms)}</span>
-                    </span>
-                  : lastStatus || tx("settings.automations.neverRun", "Not run yet")}
-              </AutomationDetail>
-              {timezone ? (
-                <AutomationDetail label={tx("settings.automations.fields.timezone", "Timezone")}>{timezone}</AutomationDetail>
-              ) : null}
-              {job.delete_after_run ? <AutomationDetail label={tx("settings.automations.oneShot", "One-time")}>{tx("settings.automations.oneShotHint", "Removed after running")}</AutomationDetail> : null}
-              {job.created_at_ms ? <AutomationDetail label={tx("settings.automations.labels.created", "Created")}>{fmtDateTime(job.created_at_ms, locale)}</AutomationDetail> : null}
-              {job.updated_at_ms ? <AutomationDetail label={tx("settings.automations.labels.updated", "Updated")}>{fmtDateTime(job.updated_at_ms, locale)}</AutomationDetail> : null}
-              <AutomationDetail label="ID"><span className="break-all font-mono">{job.id}</span></AutomationDetail>
-            </dl>
-          </PopoverContent>
-        </Popover>
-      </div>
-      <DialogHeader className="shrink-0 px-6 pb-3 pr-24 pt-5 text-left">
+      <DialogHeader chrome showCloseButton actions={infoPopover}>
         <DialogTitle className="min-w-0 break-words text-lg font-medium leading-snug tracking-normal text-balance">{job.name || job.id}</DialogTitle>
         {(actionKey === `enable:${job.id}` || actionKey === `disable:${job.id}`) && <p role="status" className="text-xs text-muted-foreground">{t("settings.actions.saving")}</p>}
       </DialogHeader>
-      <div className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-3">
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-5 pt-1">
         <Scrollbar />
-        {canManage && localTrigger ? (
-          <>
-            <section data-trigger-latest-message className="pb-4">
-              <div className="mb-1.5 select-none text-ui-label text-muted-foreground">
-                {tx("settings.automations.trigger.latestMessage", "Latest message")}
-              </div>
-              {hasMessage ? (
-                <div
-                  data-trigger-message-preview
-                  className="rounded-control border border-border/60 bg-secondary/45 px-3.5 py-3"
-                >
-                  {messagePreview}
+        <div className="space-y-4">
+          {canManage && localTrigger ? (
+            <>
+              <section data-trigger-latest-message>
+                <div className="mb-2 select-none text-ui-label text-muted-foreground">
+                  {tx("settings.automations.trigger.latestMessage", "Latest message")}
                 </div>
-              ) : (
-                <p
-                  data-trigger-message-empty
-                  className="rounded-control border border-dashed border-border/70 bg-muted/25 px-3.5 py-3 text-sm leading-normal text-muted-foreground"
-                >
-                  {tx("settings.automations.trigger.noMessageYet", "No message received yet")}
-                </p>
-              )}
-            </section>
-            {command.trim() ? (
-              <section data-trigger-command className="pb-4">
-                <div className="mb-1.5 flex items-center justify-between gap-3">
-                  <span className="select-none text-ui-label text-muted-foreground">
-                    {tx("settings.automations.fields.command", "Command")}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 shrink-0 gap-1.5 px-2.5 text-ui-label font-normal text-muted-foreground hover:text-foreground"
-                    onClick={handleCopyCommand}
+                {hasMessage ? (
+                  <div
+                    data-trigger-message-preview
+                    className="rounded-control border border-border/60 bg-secondary/45 px-3.5 py-2.5"
                   >
-                    <MorphCopyIcon icon={Clipboard} copied={commandCopied} className="h-3.5 w-3.5" />
-                    <BlurMorph contentKey={commandCopied ? "copied" : "copy"} inline>
-                      {commandCopied ? tx("settings.automations.commandCopied", "Copied") : tx("settings.automations.copyCommand", "Copy")}
-                    </BlurMorph>
-                  </Button>
-                </div>
-                <pre className="m-0 overflow-x-auto rounded-control border border-border/50 bg-muted/35 px-3 py-2 font-mono text-xs leading-relaxed text-foreground/90">
-                  <code className="select-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                    {command}
-                  </code>
-                </pre>
+                    {messagePreview}
+                  </div>
+                ) : (
+                  <p
+                    data-trigger-message-empty
+                    className="rounded-control border border-dashed border-border/65 bg-muted/25 px-3.5 py-2.5 text-sm leading-normal text-muted-foreground"
+                  >
+                    {tx("settings.automations.trigger.noMessageYet", "No message received yet")}
+                  </p>
+                )}
               </section>
-            ) : null}
-          </>
-        ) : canManage && hasMessage ? <section className="pb-4">{messagePreview}</section> : null}
-        {job.state.last_error ? <AutomationError message={job.state.last_error} /> : null}
-        {chatPicker ?? <dl>
-          {!job.protected && job.origin?.channel && job.origin.channel !== "websocket" ? (
-            <AutomationDetail label={tx("settings.automations.labels.origin", "Linked chat")}>
-              {automationChannelLabel(job.origin.channel, t)}
-            </AutomationDetail>
-          ) : null}
-        </dl>}
+              {command.trim() ? (
+                <section data-trigger-command>
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <span className="select-none text-ui-label text-muted-foreground">
+                      {tx("settings.automations.fields.command", "Command")}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="-my-1.5 -me-2 h-7 shrink-0 gap-1.5 px-2 text-ui-label font-normal text-muted-foreground hover:text-foreground"
+                      onClick={handleCopyCommand}
+                    >
+                      <MorphCopyIcon icon={Clipboard} copied={commandCopied} className="h-3.5 w-3.5" />
+                      <BlurMorph contentKey={commandCopied ? "copied" : "copy"} inline>
+                        {commandCopied ? tx("settings.automations.commandCopied", "Copied") : tx("settings.automations.copyCommand", "Copy")}
+                      </BlurMorph>
+                    </Button>
+                  </div>
+                  <pre className="m-0 overflow-x-auto rounded-control border border-border/60 bg-muted/35 px-3.5 py-2.5 font-mono text-xs leading-relaxed text-foreground/90">
+                    <code className="select-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                      {command}
+                    </code>
+                  </pre>
+                </section>
+              ) : null}
+            </>
+          ) : canManage && hasMessage ? <section>{messagePreview}</section> : null}
+          {job.state.last_error ? <AutomationError message={job.state.last_error} className="mb-0" /> : null}
+          {chatPicker ?? (!job.protected && job.origin?.channel && job.origin.channel !== "websocket" ? (
+            <dl>
+              <AutomationDetail label={tx("settings.automations.labels.origin", "Linked chat")}>
+                {automationChannelLabel(job.origin.channel, t)}
+              </AutomationDetail>
+            </dl>
+          ) : null)}
+        </div>
       </div>
       {canManage ? (
-        <div className="flex shrink-0 items-center gap-2 border-t border-border/45 px-6 py-3">
+        <DialogFooter chrome className="justify-start">
           <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" disabled={busy} aria-label={tx("settings.automations.moreActions", "More actions")} className="h-11 w-11 text-muted-foreground sm:h-9 sm:w-9"><MoreHorizontal className="h-4 w-4" aria-hidden /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" disabled={busy} aria-label={tx("settings.automations.moreActions", "More actions")} className="-ms-4 h-11 w-11 rounded-full text-muted-foreground sm:-ms-3 sm:h-9 sm:w-9"><MoreHorizontal className="h-4 w-4" aria-hidden /></Button></DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="start">
               <DropdownMenuItem disabled={busy || !canToggle} onSelect={() => void onAction(job.enabled ? "disable" : "enable", job)}>{job.enabled ? tx("settings.automations.pause", "Disable") : tx("settings.automations.resume", "Enable")}</DropdownMenuItem>
               {originHref ? <DropdownMenuItem asChild><a href={originHref}>{tx("settings.automations.emptyAction", "Open a chat")}</a></DropdownMenuItem> : null}
@@ -758,20 +767,20 @@ function AutomationDetailPanel({
               <DropdownMenuItem tone="destructive" disabled={busy} onSelect={() => onRequestDelete(job)}>{tx("settings.automations.delete", "Delete")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <div className="ml-auto flex gap-2">
-            <Button variant="ghost" size="sm" className="h-11 font-normal sm:h-9" disabled={busy} onClick={() => onRequestEdit(job)}>{tx("settings.automations.edit", "Edit")}</Button>
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant={localTrigger ? "secondary" : "ghost"} size="sm" className="h-11 font-normal sm:h-9" disabled={busy} onClick={() => onRequestEdit(job)}>{tx("settings.automations.edit", "Edit")}</Button>
             {!localTrigger ? <Button variant="secondary" size="sm" className="h-11 font-normal sm:h-9" aria-busy={actionKey === `run:${job.id}`} disabled={busy || !canRun} onClick={() => void onAction("run", job)}>{actionKey === `run:${job.id}` && <LoadingRing className="mr-1.5 h-3.5 w-3.5" />}{tx("settings.automations.runNow", "Run now")}</Button> : null}
           </div>
-        </div>
+        </DialogFooter>
       ) : null}
     </>
   );
 }
 
-function AutomationError({ message }: { message: string }) {
+function AutomationError({ message, className }: { message: string; className?: string }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
-  return <p role="alert" className="mb-4 flex items-start gap-2 text-[13px] leading-5 text-destructive">
+  return <p role="alert" className={cn("mb-4 flex items-start gap-2 text-[13px] leading-5 text-destructive", className)}>
     <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
     <span className="min-w-0 break-words [overflow-wrap:anywhere]">
       {localizedAutomationError(message, tx)}

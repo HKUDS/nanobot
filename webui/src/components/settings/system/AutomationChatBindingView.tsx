@@ -144,7 +144,7 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
         {loadError ? <Button variant="link" size="sm" onClick={onReload}>{tx("retry")}</Button> : null}
         {data && data.chats.length <= (current ? 1 : 0) ? <p className="text-[12px] leading-5 text-muted-foreground">{tx("available")}</p> : null}
       </div>) : <>
-        <DialogHeader className="shrink-0 px-6 pb-4 pr-12 pt-5 text-left">
+        <DialogHeader chrome showCloseButton className="pb-4">
           <DialogTitle ref={heading} tabIndex={-1} className="break-words text-lg font-medium leading-snug tracking-normal outline-none">{tx("change")}</DialogTitle>
         </DialogHeader>
         <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-6 [text-wrap:pretty]">
@@ -162,11 +162,11 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
             <p className="text-[13px] leading-5">{tx("effect")}</p>
             <p className="text-[12px] leading-5 text-muted-foreground">{tx("history")}</p>
           </div>
-          <div className="space-y-2 rounded-2xl bg-muted/50 px-4 pb-4 pt-2">
+          <div className="space-y-2 rounded-control border border-border/60 bg-muted/35 px-3.5 py-3">
             <div className="flex items-center justify-between gap-3">
               <p className="text-[12px] text-muted-foreground">{tx("message")}</p>
               {!draft.editingMessage ? <Button variant="link" size="sm" disabled={saving}
-                className="h-11 shrink-0 p-0 text-[12px] sm:h-9"
+                className="-my-1.5 h-7 shrink-0 p-0 text-[12px]"
                 onClick={() => setDraft({ ...draft, editingMessage: true })}>{tx("editInstructions")}</Button> : null}
             </div>
             <BlurMorph contentKey={draft.editingMessage ? "edit" : "preview"} variant="block">
@@ -191,7 +191,7 @@ export function AutomationChatBindingView({ job, data, loadError, chatNames, sho
             {error || targetUnavailable ? <p role="alert" className="text-[12px] leading-5 text-destructive">{error || tx("unavailable")}</p> : null}
           </AnimatedPresencePanel>
         </div>
-        <DialogFooter className="mt-4 shrink-0 flex-row justify-end gap-2 border-t border-border/45 px-6 py-3">
+        <DialogFooter chrome className="mt-4 flex-row justify-end">
           <Button variant="ghost" size="sm" disabled={saving} className="h-auto min-h-11 min-w-0 whitespace-normal font-normal text-muted-foreground sm:min-h-9" onClick={back}>{t("settings.automations.cancel")}</Button>
           <Button size="sm" className="grid h-auto min-h-11 min-w-0 whitespace-normal sm:min-h-9" disabled={locked || targetUnavailable || !draft.message.trim()} aria-busy={saving} onClick={() => void save()}>
             <span className="col-start-1 row-start-1" aria-hidden={saving || undefined} style={saving ? { visibility: "hidden" } : undefined}>{tx(draft.editingMessage ? "saveAndChange" : "confirm")}</span>
