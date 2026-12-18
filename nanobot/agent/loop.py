@@ -1899,6 +1899,26 @@ class AgentLoop:
 
             ctx.events = EventSink(track_output, ctx.events.accepts)
 
+        try:
+            response = await self._execute_turn(ctx)
+        except Exception:
+            # A provider may raise a cleanup error while unwinding a user stop.
+            if task_is_cancelling():
+                raise asyncio.CancelledError() from None
+            if self.execution_policy is not None:
+                request = ctx.request_context or RequestContext(
+                    channel=ctx.delivery.route.channel, chat_id=ctx.delivery.route.chat_id,
+                    session_key=ctx.session_key, session_generation=ctx.session.generation,
+                    metadata=dict(ctx.msg.metadata),
+                    persist_session=ctx.session.policy.persist and not ctx.ephemeral,
+                )
+                await self.execution_policy.finish(request, "exception")
+            raise
+        if self.execution_policy is not None and ctx.request_context is not None:
+            await self.execution_policy.finish(ctx.request_context, ctx.stop_reason, ctx.failure_error_kind)
+        return response
+
+    async def _execute_turn(self, ctx: TurnContext) -> OutboundMessage | None:
         with logger.contextualize(turn_id=ctx.turn_id, session_key=ctx.session_key):
             await self._run_turn_stage(ctx, "restore", self._restore_turn)
             await self._run_turn_stage(ctx, "compact", self._compact_session)
@@ -2304,7 +2324,7 @@ class AgentLoop:
         if ctx.suppress_response or ctx.delivery.route.channel == "subagent":
             ctx.outbound = None
             return
-        if failure:
+        if failure and not ctx.final_content:
             ctx.outbound = ctx.delivery.failure_response(failure)
         elif ctx.kind is TurnKind.SYSTEM:
             ctx.outbound = ctx.delivery.background_response(

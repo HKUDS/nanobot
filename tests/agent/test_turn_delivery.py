@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
-from nanobot.bus.events import InboundMessage
+from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import ContextCompactionEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
@@ -398,3 +398,18 @@ async def test_webui_route_policy_internal_inputs_and_stale_generation(
     with pytest.raises(SessionConflictError):
         await policy.admit(cron_delivery.route, source.key, source.generation)
     await stale_sessions.state.aclose()
+
+
+@pytest.mark.parametrize("reason", ["length", "refusal", "content_filter"])
+async def test_terminal_model_responses_report_failed_turns_without_hiding_text(reason):
+    bus = MessageBus()
+    seen = []
+    bus.subscribe(seen.append, TurnCompleted)
+    msg = InboundMessage(channel="websocket", sender_id="user", chat_id="chat", content="Continue")
+    delivery = TurnDeliveryFactory(bus).create(msg, msg.session_key)
+    delivery.record_stop_reason(reason)
+    response = OutboundMessage(channel="websocket", chat_id="chat", content="Partial response or failure notice.")
+    await delivery.complete(response, publish_completion=True)
+    assert seen[0].outcome == "failed"
+    assert seen[0].failure_kind == "model"
+    assert bus.outbound.get_nowait().content == response.content
