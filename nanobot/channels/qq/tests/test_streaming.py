@@ -10,7 +10,7 @@ OK = (200, {"id": "bubble"})
 
 
 def reply(post, age=0):
-    return ReplyStream("request", 7, asyncio.get_running_loop().time() - age, post)
+    return ReplyStream("request", 7, asyncio.get_running_loop().time() - age, post, "s")
 
 
 async def test_coalesced_frames_are_cumulative_and_finish_with_canonical_text():
@@ -30,15 +30,20 @@ async def test_coalesced_frames_are_cumulative_and_finish_with_canonical_text():
                     "stream_msg_id": "bubble", "index": 1}
 
 
-@pytest.mark.parametrize("response", [TimeoutError(), (500, {}), (200, {}), (200, {"id": " "}), (408, {})])
-async def test_ambiguous_first_post_is_never_replayed(response):
-    post = AsyncMock(side_effect=[response])
+@pytest.mark.parametrize("responses", [
+    [TimeoutError()], [(500, {})], [(200, {})], [(200, {"id": " "})], [(408, {})],
+    [OK, (400, {})], [OK, (200, {"id": "other"})], [OK, TimeoutError()],
+])
+async def test_unconfirmed_first_or_closing_frame_forbids_replay(responses, monkeypatch):
+    monkeypatch.setattr(streaming, "INTERVAL", 0)
+    post = AsyncMock(side_effect=responses)
     stream = reply(post)
     await stream.append("hello")
-    await stream.append(" again")
+    if len(responses) == 1:
+        await stream.append(" again")
     with pytest.raises(UnconfirmedDeliveryError):
         await stream.finish("hello again")
-    post.assert_awaited_once()
+    assert post.await_count == len(responses)
 
 
 async def test_throttled_text_reaches_qq_even_when_provider_pauses(monkeypatch):
@@ -63,17 +68,6 @@ async def test_only_definite_initial_rejection_or_unopened_stream_allows_fallbac
         await stream.append("b")
         assert await stream.finish("ab") == "ab"
     post.assert_awaited_once()
-
-
-@pytest.mark.parametrize("response", [(400, {}), (200, {"id": "other"}), TimeoutError()])
-async def test_missing_final_receipt_forbids_replay(response, monkeypatch):
-    monkeypatch.setattr(streaming, "INTERVAL", 0)
-    post = AsyncMock(side_effect=[OK, response])
-    stream = reply(post)
-    await stream.append("a")
-    with pytest.raises(UnconfirmedDeliveryError):
-        await stream.finish("ab")
-    assert post.await_count == 2
 
 
 async def test_never_rewrite_accepted_prefix(monkeypatch):
@@ -130,6 +124,6 @@ async def test_seal_racing_final_sends_one_closing_frame(monkeypatch):
     post = AsyncMock(return_value=OK)
     stream = reply(post)
     await stream.append("a")
-    _, tail = await asyncio.gather(stream.seal(), stream.finish("abc"))
+    _, tail = await asyncio.gather(stream.finish(), stream.finish("abc"))
     assert stream.visible + tail == "abc"
     assert post.await_count == 2

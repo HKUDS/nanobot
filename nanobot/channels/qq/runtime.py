@@ -343,7 +343,7 @@ class QQChannel(BaseChannel):
         self._http: aiohttp.ClientSession | None = None
 
         self._finished: deque[tuple[str, str]] = deque(maxlen=1000)
-        self._streams: dict[tuple[str, str], tuple[str, ReplyStream]] = {}
+        self._streams: dict[tuple[str, str], ReplyStream] = {}
         self._processed_ids: deque[str] = deque(maxlen=1000)
         self._msg_seq: int = 1  # used to avoid QQ API dedup
         self._chat_type_cache: dict[str, str] = {}
@@ -426,7 +426,7 @@ class QQChannel(BaseChannel):
         """Stop bot and cleanup resources."""
         self._running = False
         pending, self._streams = self._streams, {}
-        await asyncio.gather(*(stream.seal() for _, stream in pending.values()))
+        await asyncio.gather(*(stream.finish() for stream in pending.values()))
         if self._client:
             with suppress(Exception):
                 await self._client.close()
@@ -439,7 +439,6 @@ class QQChannel(BaseChannel):
 
         self.logger.info("bot stopped")
 
-
     async def _turn_completed(self, event: TurnCompleted) -> None:
         ctx = event.context
         if ctx.channel == self.name and "_qq_received" in ctx.metadata:
@@ -449,53 +448,52 @@ class QQChannel(BaseChannel):
             )
 
     async def _post_frame(self, chat_id: str, frame: dict[str, Any]) -> tuple[int, Any] | None:
-        # botpy.request may retry a POST or discard its status. Reuse its auth
-        # and sandbox selection but attempt each frame once on our own session.
+        # botpy.request may replay a POST. None means we know no frame was submitted.
         if not self._client or not self._http:
             return None
-        http = self._client.api._http
         try:
+            http = self._client.api._http
             async with asyncio.timeout(5):
                 await http.check_session()
+            route = cast(Any, Route)("POST", "/v2/users/{openid}/stream_messages", openid=quote(chat_id, safe=""))
+            route.is_sandbox = http.is_sandbox
+            headers = http._headers
         except Exception:
-            self.logger.warning("QQ stream authentication failed before submission")
+            self.logger.warning("QQ stream unavailable before submission")
             return None
-        route = cast(Any, Route)("POST", "/v2/users/{openid}/stream_messages", openid=quote(chat_id, safe=""))
-        route.is_sandbox = http.is_sandbox
-        async with self._http.post(
-            route.url, headers=http._headers, json=frame, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=5),
-        ) as response:
-            body = None
-            with suppress(ValueError, aiohttp.ContentTypeError):
-                body = await response.json()
-            return response.status, body
+        try:
+            async with self._http.post(
+                route.url, headers=headers, json=frame, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=5),
+            ) as response:
+                return response.status, await response.json() if 200 <= response.status < 300 else None
+        except aiohttp.ClientConnectorError:
+            return None
 
     async def send_delta(
         self, chat_id: str, delta: str, metadata: dict[str, Any] | None = None, *,
         stream_id: str | None = None, stream_end: bool = False,
         resuming: bool = False, merge_next: bool = False,
     ) -> None:
-        if not self.config.streaming or not metadata or "_qq_received" not in metadata or not stream_id:
+        if not metadata or "_qq_received" not in metadata or not stream_id:
             return
-        message_id = metadata["message_id"]
-        key = (chat_id, message_id)
-        if key in self._finished:
-            return
-        active = self._streams.get(key)
-        boundary = stream_end and resuming and not merge_next
-        if not active and delta:
+        key = (chat_id, metadata["message_id"])
+        stream = self._streams.get(key)
+        if stream is None:
+            if not delta or key in self._finished:
+                return
             self._msg_seq += 1
-            active = self._streams[key] = (stream_id, ReplyStream(
-                message_id, self._msg_seq, metadata["_qq_received"], lambda frame: self._post_frame(chat_id, frame),
-            ))
-        if not active or active[0] != stream_id:
+            stream = self._streams[key] = ReplyStream(
+                metadata["message_id"], self._msg_seq, metadata["_qq_received"],
+                lambda frame: self._post_frame(chat_id, frame), stream_id,
+            )
+        if stream.stream_id != stream_id:
             return
         if delta:
-            await active[1].append(delta)
-        if boundary:
-            # A tool preamble is a separate segment, never a prefix of the answer.
+            await stream.append(delta)
+        if stream_end and resuming and not merge_next:
+            # Tool preambles end here; the next segment starts a new bubble.
             self._streams.pop(key)
-            await active[1].seal(flush=True)
+            await stream.finish(flush=True)
 
     async def prepare_reply(
         self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
@@ -513,28 +511,24 @@ class QQChannel(BaseChannel):
         return not isinstance(error, UnconfirmedDeliveryError) and super().should_retry_send_error(error)
 
     async def send(self, msg: OutboundMessage) -> None:
-        key = (msg.chat_id, msg.metadata.get("message_id", ""))
-        if isinstance(msg.event, TurnEndEvent):
-            if "_qq_received" in msg.metadata and key not in self._finished:
-                self._finished.append(key)
-            if active := self._streams.pop(key, None):
-                self._reply_images.pop((msg.chat_id, active[0]), None)
-                await active[1].seal()
-            return
-        if not msg.metadata.get("_qq_final"):
-            await self._send_regular(msg)
-            return
+        if not msg.metadata.get("_qq_final") and not isinstance(msg.event, TurnEndEvent):
+            return await self._send_regular(msg)
 
+        key = (msg.chat_id, msg.metadata.get("message_id", ""))
         if key in self._finished:
             return
         self._finished.append(key)
-        active = self._streams.pop(key, None)
-        tail = await active[1].finish(msg.content.strip()) if active else msg.content
+        stream = self._streams.pop(key, None)
+        if isinstance(msg.event, TurnEndEvent):
+            if stream:
+                self._reply_images.pop((msg.chat_id, stream.stream_id), None)
+                await stream.finish()
+            return
+        tail = await stream.finish(msg.content.strip()) if stream else msg.content
         if tail or msg.media:
             try:
                 await self._send_regular(replace(msg, content=tail))
             except Exception:
-                # A retry of the original envelope could replay the confirmed prefix.
                 raise UnconfirmedDeliveryError("QQ fallback delivery unconfirmed") from None
 
     async def _send_regular(self, msg: OutboundMessage) -> None:
@@ -867,12 +861,8 @@ class QQChannel(BaseChannel):
                 except Exception:
                     self.logger.debug("ack message failed for chat_id={}", chat_id)
 
-            http = getattr(getattr(self._client, "api", None), "_http", None)
-            stream = (
-                self.config.streaming and not is_group and not guild_dm and not attachments
-                and not is_command and bool(message_id) and chat_id not in {"", "unknown"}
-                and callable(getattr(http, "check_session", None)) and hasattr(http, "is_sandbox")
-            )
+            stream = (self.config.streaming and not is_group and not guild_dm and not attachments
+                      and not is_command and message_id and chat_id not in {"", "unknown"})
             await self._handle_message(
                 sender_id=user_id,
                 chat_id=chat_id,

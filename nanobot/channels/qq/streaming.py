@@ -1,15 +1,12 @@
-"""QQ C2C cumulative Markdown frames. One instance per reply segment."""
-
-from __future__ import annotations
+"""QQ C2C cumulative Markdown frames, one stream per reply segment."""
 
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
-# None means that the request was never submitted.
-Post = Callable[[dict[str, Any]], Awaitable[tuple[int, Any] | None]]
-# Local safety margins measured from receipt, not guaranteed platform limits.
+# Local safety margins from receipt, not guaranteed platform limits.
 OPEN_BEFORE = 285
 SEAL_AT = 290
 MAX_CHARS = 4000
@@ -17,24 +14,24 @@ INTERVAL = 0.5
 
 
 class UnconfirmedDeliveryError(RuntimeError):
-    """A write may have succeeded. Retrying the answer could duplicate it."""
+    """A write may have succeeded. Replaying the answer could duplicate it."""
 
 
+@dataclass
 class ReplyStream:
-    def __init__(self, message_id: str, sequence: int, received: float, post: Post):
-        self.message_id = message_id
-        self.sequence = sequence
-        self.received = received
-        self.post = post
-        self.buffer = ""
-        self.visible = ""
-        self._id: str | None = None
-        self._index = 0
-        self._next = 0.0
-        self._state: Literal["open", "closed", "uncertain"] = "open"
-        self._lock = asyncio.Lock()
-        self._timer: asyncio.Task[None] | None = None
-        self._wake_at = 0.0
+    message_id: str
+    sequence: int
+    received: float
+    post: Callable[[dict[str, Any]], Awaitable[tuple[int, Any] | None]]
+    stream_id: str
+    visible: str = ""
+    _buffer: str = ""
+    _id: str | None = None
+    _index: int = 0
+    _next: float = 0
+    _state: Literal["open", "closed", "uncertain"] = "open"
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    _timer: asyncio.Task[None] | None = None
 
     async def _write(self, text: str, *, done: bool) -> None:
         loop = asyncio.get_running_loop()
@@ -48,21 +45,19 @@ class ReplyStream:
         }
         if self._id:
             frame["stream_msg_id"] = self._id
-        # Set this before awaiting I/O. Cancellation can hide a successful POST.
+        # Cancellation or a lost response may hide a successful POST.
         self._state = "uncertain"
         try:
             response = await self.post(frame)
         except Exception:
             return
-        if response is None or response[0] in {400, 401, 403, 404, 405, 413, 415, 422, 429}:
-            if not self.visible:
-                self._state = "closed"
+        if response is None or (not self.visible and response[0] in {400, 401, 403, 404, 405, 413, 415, 422, 429}):
+            self._state = "closed"
             return
         status, body = response
         receipt = cast(dict[str, Any], body).get("id") if isinstance(body, dict) else None
         if (not 200 <= status < 300 or not isinstance(receipt, str)
-                or not re.fullmatch(r"\S{1,512}", receipt)
-                or self._id and receipt != self._id):
+                or not re.fullmatch(r"\S{1,512}", receipt) or self._id and receipt != self._id):
             return
         self._id = receipt
         self.visible = text
@@ -75,64 +70,42 @@ class ReplyStream:
             now = asyncio.get_running_loop().time()
             if self._state != "open" or now >= self.received + OPEN_BEFORE:
                 return
-            self.buffer = (self.buffer + delta).lstrip()[:MAX_CHARS]
-            text = self.buffer.rstrip()
-            if not text or text == self.visible:
+            pending = self._buffer.rstrip() != self.visible
+            self._buffer = (self._buffer + delta).lstrip()[:MAX_CHARS]
+            text = self._buffer.rstrip()
+            if text == self.visible or (pending and now < self._next):
                 return
+            if self._timer:
+                self._timer.cancel()
             if now >= self._next:
-                await self._flush(text)
-            else:
-                self._schedule(min(self._next, self.received + SEAL_AT))
+                await self._write(text, done=False)
+            if self._state == "open":
+                self._timer = asyncio.create_task(self._flush_and_close())
 
-    async def _flush(self, text: str) -> None:
-        self._disarm()
-        await self._write(text, done=False)
-        if self._state == "open":
-            self._schedule(self.received + SEAL_AT)
-
-    def _schedule(self, when: float) -> None:
-        # One wake-up for the trailing update or the early close, whichever comes first.
-        if self._timer and self._wake_at == when:
-            return
-        self._disarm()
-        self._wake_at = when
-        self._timer = asyncio.create_task(self._wake(when))
-
-    async def _wake(self, when: float) -> None:
+    async def _flush_and_close(self) -> None:
+        # One pending flush at most. Later deltas simply extend its buffer.
         loop = asyncio.get_running_loop()
-        await asyncio.sleep(max(0, when - loop.time()))
+        if self._buffer.rstrip() != self.visible:
+            await asyncio.sleep(max(0, self._next - loop.time()))
+            async with self._lock:
+                await self._write(self._buffer.rstrip(), done=False)
+        if self._state == "open":
+            await asyncio.sleep(max(0, self.received + SEAL_AT - loop.time()))
+            async with self._lock:
+                await self._write(self.visible, done=True)
+
+    async def finish(self, answer: str | None = None, *, flush: bool = False) -> str:
+        """Return only unsent text. On cancellation freeze the acknowledged prefix."""
         async with self._lock:
-            if loop.time() >= self.received + SEAL_AT:
-                await self._seal(self.buffer.rstrip())
-            else:
-                await self._flush(self.buffer.rstrip())
-
-    def _disarm(self) -> None:
-        if self._timer and self._timer is not asyncio.current_task():
-            self._timer.cancel()
-        self._timer = None
-
-    async def _seal(self, text: str) -> None:
-        self._disarm()
-        if self.visible and self._state == "open":
-            await self._write(text, done=True)
-
-    async def seal(self, *, flush: bool = False) -> None:
-        """Keep buffered tool text, but freeze only acknowledged text on cancellation."""
-        async with self._lock:
-            await self._seal(self.buffer.rstrip() if flush else self.visible)
-
-    async def finish(self, answer: str) -> str:
-        """Return only the text that still needs ordinary delivery."""
-        async with self._lock:
-            if self._state == "uncertain":
-                raise UnconfirmedDeliveryError("QQ stream receipt missing or invalid")
-            if not self.visible:
-                return answer
-            if not answer.startswith(self.visible):
-                await self._seal(self.visible)
-                raise UnconfirmedDeliveryError("QQ stream prefix differs from final answer")
-            await self._seal(answer[:MAX_CHARS])
-            if self._state != "closed":
-                raise UnconfirmedDeliveryError("QQ stream completion unconfirmed")
+            if self._timer:
+                self._timer.cancel()
+            text = self._buffer.rstrip() if flush else self.visible
+            if answer is not None and answer.startswith(self.visible):
+                text = answer[:MAX_CHARS]
+            if self.visible and self._state == "open":
+                await self._write(text, done=True)
+            if answer is None:
+                return ""
+            if self._state == "uncertain" or not answer.startswith(self.visible):
+                raise UnconfirmedDeliveryError("QQ stream receipt or final prefix unconfirmed")
             return answer[len(self.visible):]
