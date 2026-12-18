@@ -324,4 +324,51 @@ describe("ThreadShell", () => {
     expect(historyCalls).toBe(2);
     expect(screen.queryByText("Could not load conversation history")).not.toBeInTheDocument();
   });
+
+  it("mounts heroBelowComposer only on blank hero and hands off first submit cleanly", async () => {
+    const client = makeClient();
+    const scope = { project_path: "/srv/hero-overview", access_mode: "restricted" as const };
+    const onCreateChat = vi.fn().mockResolvedValue("chat-overview");
+    const onHandoffFirstMessage = vi.fn();
+    const { rerender } = render(wrap(client, (
+      <ThreadShell
+        session={null}
+        title="nanobot"
+        hideHeader
+        onToggleSidebar={() => {}}
+        onCreateChat={onCreateChat}
+        onHandoffFirstMessage={onHandoffFirstMessage}
+        workspaceScope={scope}
+        workspaceDefaultScope={scope}
+        heroBelowComposer={<div data-testid="embedded-overview-slot">Embedded overview</div>}
+      />
+    )));
+
+    const slot = screen.getByTestId("thread-hero-below-composer");
+    expect(slot).toContainElement(screen.getByTestId("embedded-overview-slot"));
+    expect(screen.getByTestId("thread-welcome-layout")).toHaveAttribute("data-layout", "hero");
+
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "Launch from overview" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    await waitFor(() => expect(onCreateChat).toHaveBeenCalledWith(scope, "Launch from overview", null, undefined));
+    await waitFor(() => expect(onHandoffFirstMessage).toHaveBeenCalledWith(expect.objectContaining({
+      chatId: "chat-overview",
+      content: "Launch from overview",
+      options: expect.objectContaining({ workspaceScope: scope }),
+    })));
+    expect(client.sendMessage).not.toHaveBeenCalled();
+
+    await act(async () => {
+      rerender(wrap(client, (
+        <ThreadShell
+          session={session("chat-overview")}
+          title="Existing chat"
+          onToggleSidebar={() => {}}
+          heroBelowComposer={<div data-testid="embedded-overview-slot">Embedded overview</div>}
+        />
+      )));
+    });
+    expect(screen.queryByTestId("embedded-overview-slot")).not.toBeInTheDocument();
+  });
 });

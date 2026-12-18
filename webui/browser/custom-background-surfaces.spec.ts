@@ -63,28 +63,24 @@ async function installWallpaper(page: Page, colorScheme: "light" | "dark") {
   });
 }
 
-test("custom background clears the top bar, reveals overview, and frosts the overview header on scroll", async ({ page }) => {
+test("custom background clears the top bar, reveals overview, and renders translucent embedded overview glass", async ({ page }) => {
   await installWallpaper(page, "light");
   await page.goto("/#/overview");
   const overview = page.getByTestId("mission-control-view");
+  const glassPanel = page.getByTestId("mission-control-glass-panel");
   const topBar = page.getByTestId("workspace-top-bar");
-  const missionHeader = overview.locator("[data-mission-header]");
+  const missionHeader = glassPanel.locator("header").first();
 
   await expect(overview).toBeVisible();
+  await expect(glassPanel).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-custom-background", "");
 
   await expect(topBar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(topBar).toHaveCSS("background-image", "none");
   await expect(overview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(missionHeader).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  expect(await overview.evaluate((element) => getComputedStyle(element).maskImage)).not.toBe("none");
-
-  await overview.evaluate((element) => element.scrollTo(0, 120));
-  await expect(missionHeader).toHaveAttribute("data-scrolled", "");
-  expect(await missionHeader.evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgba\(/);
-  expect(await missionHeader.evaluate((element) => getComputedStyle(element).backdropFilter)).toContain("blur(");
-  await overview.evaluate((element) => element.scrollTo(0, 0));
-  await expect(missionHeader).toHaveCSS("backdrop-filter", "none");
+  expect(await glassPanel.evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgba\(/);
+  expect(await glassPanel.evaluate((element) => getComputedStyle(element).backdropFilter)).toContain("blur(");
 
   // Switch to chat and verify the desktop message viewport gets a top edge mask fade and the pinned panel is frosted.
   await page.getByRole("button", { name: /^Background surface topic 1\b/ }).click();
@@ -131,7 +127,7 @@ test("custom background clears the top bar, reveals overview, and frosts the ove
   await expect(topBar).not.toHaveCSS("background-image", "none");
   await page.getByTestId("topbar-overview-button").click();
   await expect(overview).toBeVisible();
-  expect(await overview.evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgb\(/);
+  expect(await page.locator("[data-workspace-stage]").evaluate((element) => getComputedStyle(element).backgroundColor)).toMatch(/^rgb\(/);
 });
 
 async function openAppearance(page: Page, colorScheme: "light" | "dark") {
@@ -242,15 +238,17 @@ test("hero theme motion animates Paper and layered Sunset only in hero and respe
   await expect.poll(() => scene.evaluate((node) => getComputedStyle(node).maskImage)).toContain("linear-gradient");
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  // Active threads and Overview stay completely static without mounting the hero motion scene.
+  // Active threads stay completely static without mounting the hero motion scene.
   await page.goto("/#/chat/websocket%3Atopic-1");
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
   await expect(scene).toHaveCount(0);
 
+  // Overview hosts the Hero composer above the embedded glass panel and shares the Hero motion scene.
   await page.goto("/#/overview");
   await expect(page.getByTestId("mission-control-view")).toBeVisible();
-  await expect(scene).toBeHidden();
-  await expect.poll(animationNames).toEqual([]);
+  await expect(page.getByTestId("thread-composer-dock")).toBeVisible();
+  await expect(scene).toBeVisible();
+  await expect.poll(animationNames).toEqual(["theme-sunset-clouds-drift", "theme-sunset-clouds-drift", "theme-sunset-glow-breathe"]);
 });
 
 test("custom textures persist, switch with the theme and can be removed without losing the wallpaper", async ({ page }) => {

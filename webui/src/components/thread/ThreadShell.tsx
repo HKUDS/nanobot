@@ -158,6 +158,8 @@ interface ThreadShellProps extends FirstMessageOptions {
   multiplePanes?: boolean;
   composerInputAriaLabel?: string;
   emptyComposerVariant?: "hero" | "thread";
+  heroBelowComposer?: ReactNode;
+  heroScrollToTopSignal?: number;
   workspaceScope?: WorkspaceScopePayload | null;
   workspaceDefaultScope?: WorkspaceScopePayload | null;
   workspaceControls?: WorkspacesPayload["controls"] | null;
@@ -201,6 +203,7 @@ function ThreadShellContent({
   onTemporaryChatEnabledChange,
   onToggleSidebar,
   onCreateChat,
+  onHandoffFirstMessage,
   pendingFirstMessage = null,
   onPendingFirstMessageConsumed,
   onForkChat,
@@ -225,6 +228,8 @@ function ThreadShellContent({
   multiplePanes = false,
   composerInputAriaLabel,
   emptyComposerVariant = "hero",
+  heroBelowComposer,
+  heroScrollToTopSignal,
   workspaceScope = null,
   workspaceDefaultScope = null,
   workspaceControls = null,
@@ -351,12 +356,12 @@ function ThreadShellContent({
     handleWelcomeSend, cancelOpeningMessage, handleThreadSend,
   } = useThreadDelivery({
     channelSession, workspaceScope, notify, t,
-    onCreateChat, pendingFirstMessage, onPendingFirstMessageConsumed,
+    onCreateChat, onHandoffFirstMessage, pendingFirstMessage, onPendingFirstMessageConsumed,
   }, thread.delivery, draft.delivery, model.delivery);
   const availableSlashCommands = useThreadSlashCommands(temporary, channelSession);
 
   // Keep the preview out of history and the run ledger until the gateway assigns its chat.
-  const opening = !session && !openingHistoryKey && openingMessage?.draftKey === draftKey;
+  const opening = !onHandoffFirstMessage && !session && !openingHistoryKey && openingMessage?.draftKey === draftKey;
   const landingChat = !!chatId && chatId === landingChatId;
   const firstPrompt = opening || landingChat ? openingMessage?.prompt : undefined;
   const viewportMessages = useMemo(() => firstPrompt ? [firstPrompt] : displayMessages, [firstPrompt, displayMessages]);
@@ -486,12 +491,12 @@ function ThreadShellContent({
         draftStore={activeDraftStore}
         persistDraft={persistDraft}
         onSend={session ? handleThreadSend : handleWelcomeSend}
-        autoFocus={!searchTarget && (!session || (composerActive && !openingHistoryKey))}
+        autoFocus={!searchTarget && composerActive && (!session || !openingHistoryKey)}
         onNavigationFocus={onNavigationFocus}
         imageInputBlocked={imageInputBlocked}
         onInspectImagePreset={inspectImagePreset}
         disabled={session ? !chatId || !!pendingWorkspaceScope || temporaryReadOnly : booting}
-        onCancelSend={opening ? cancelOpeningMessage : undefined}
+        onCancelSend={(opening || (booting && !session && !openingHistoryKey)) ? cancelOpeningMessage : undefined}
         placeholder={temporaryReadOnly ? t("temporaryChat.disconnectedPlaceholder") : undefined}
         inputAriaLabel={composerInputAriaLabel}
         targetPaneControl={composerTargetControl}
@@ -697,6 +702,8 @@ function ThreadShellContent({
       toastViewport={toastViewport}
       emptyState={viewportMessages.length ? <ThreadLoadingSkeleton /> : emptyState}
       composer={inlineComposerHost}
+      belowComposer={showHeroComposer && !session && !openingHistoryKey ? heroBelowComposer : undefined}
+      scrollToTopSignal={heroScrollToTopSignal}
       initialLoading={!showHeroComposer}
       onComposerLayoutChange={alignSidebar}
     />

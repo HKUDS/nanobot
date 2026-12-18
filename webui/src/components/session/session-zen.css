@@ -242,3 +242,9 @@
     transition: none;
   }
 }
+
+/* Embedded overview sits inside a rounded Liquid Glass panel; preserve its top specular rim over custom wallpapers. */
+html[data-custom-background] [data-testid="mission-control-view"][data-embedded] {
+  -webkit-mask-image: none;
+  mask-image: none;
+}

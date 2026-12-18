@@ -59,6 +59,7 @@ import {
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
 import { deriveTitle } from "@/lib/format";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import type { ChatSummary, SessionDeleteItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
@@ -77,6 +78,7 @@ type Selection = Map<string, SelectionSource>;
 type BatchRetrySnapshot = ReadonlyMap<string, { source: SelectionSource; updatedMs: number }>;
 
 export interface MissionControlViewProps {
+  embedded?: boolean;
   refreshAutomationCounts: () => Promise<ReadonlyMap<string, number> | null>;
   intelligence: SessionIntelligenceSnapshot;
   temporarySessions?: ChatSummary[];
@@ -103,6 +105,7 @@ export interface MissionControlViewProps {
 }
 
 export function MissionControlView({
+  embedded = false,
   intelligence,
   refreshAutomationCounts,
   temporarySessions = [],
@@ -142,6 +145,10 @@ export function MissionControlView({
   const pendingRenameFocusRef = useRef<string | null>(null);
   const headerRef = useRef<HTMLElement>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const innerScrollRef = useRef<HTMLDivElement | null>(null);
+  const suppressMoreMenuCloseFocusRef = useRef(false);
+  useLiquidGlass(panelRef, { rim: "diagonal", refract: false, enabled: embedded });
   const captureArchiveRows = useArchiveRowMotion(containerRef);
   const motionAllowed = useMotionAllowed();
   const archiveRows = useCallback((keys: string[]) => {
@@ -293,7 +300,64 @@ export function MissionControlView({
 
   useEffect(() => {
     setRenamingKey(null);
-  }, [scope, tab]);
+    if (embedded && innerScrollRef.current) {
+      innerScrollRef.current.scrollTop = 0;
+    }
+  }, [embedded, scope, tab]);
+
+  // Smooth wheel handoff in embedded Hero mode: lift Hero composer + glass panel to dock first,
+  // then scroll rows inside the glass panel; reverse smoothly back to Hero vertical center.
+  useEffect(() => {
+    if (!embedded) return;
+    const panel = panelRef.current;
+    const inner = innerScrollRef.current;
+    if (!panel || !inner) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.deltaY === 0) return;
+      if (event.target instanceof Element && event.target.closest('[role="tablist"], [role="menu"]')) return;
+      const outer = panel.closest<HTMLElement>(".thread-viewport-frame");
+      if (!outer) return;
+      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? outer.clientHeight : 1;
+      const dy = event.deltaY * scale;
+      const outerMax = Math.max(0, outer.scrollHeight - outer.clientHeight);
+      const innerMax = Math.max(0, inner.scrollHeight - inner.clientHeight);
+      const insideInner = event.target instanceof Node && inner.contains(event.target);
+
+      if (dy > 0) {
+        const outerRemain = outerMax - outer.scrollTop;
+        if (outerRemain > 1) {
+          event.preventDefault();
+          const step = Math.min(dy, outerRemain);
+          outer.scrollTop += step;
+          if (dy > outerRemain && innerMax > 0) {
+            inner.scrollTop += dy - outerRemain;
+          }
+        } else if (innerMax > 0 && !insideInner) {
+          event.preventDefault();
+          inner.scrollTop += dy;
+        }
+        return;
+      }
+
+      if (inner.scrollTop > 0) {
+        const nextInner = inner.scrollTop + dy;
+        if (nextInner < 0 && outer.scrollTop > 0) {
+          event.preventDefault();
+          inner.scrollTop = 0;
+          outer.scrollTop = Math.max(0, outer.scrollTop + nextInner);
+        } else if (!insideInner) {
+          event.preventDefault();
+          inner.scrollTop = Math.max(0, nextInner);
+        }
+      } else if (outer.scrollTop > 0) {
+        event.preventDefault();
+        outer.scrollTop = Math.max(0, outer.scrollTop + dy);
+      }
+    };
+    panel.addEventListener("wheel", onWheel, { passive: false });
+    return () => panel.removeEventListener("wheel", onWheel);
+  }, [embedded]);
 
   useLayoutEffect(() => {
     if (renamingKey !== null || !pendingRenameFocusRef.current) return;
@@ -320,6 +384,7 @@ export function MissionControlView({
         || target.tagName === "TEXTAREA"
         || target.tagName === "SELECT"
         || target.isContentEditable
+        || Boolean(target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]'))
       );
       if (event.key === "Escape" && !isEditable) {
         if (hasSelection) {
@@ -334,8 +399,13 @@ export function MissionControlView({
         }
         return;
       }
-      // Native controls, including other buttons in this row, retain their own Enter/arrow behavior.
-      if (!row && target !== document.body && target !== root) return;
+      // Native controls (including Hero composer textarea and other buttons) retain their own key behavior.
+      const isPassiveSurface =
+        target === document.body
+        || target === root
+        || target === panelRef.current
+        || target === innerScrollRef.current;
+      if (!row && !isPassiveSurface) return;
       if (event.key === "F2" && row && !hasSelection) {
         const key = row.dataset.missionSessionRow!;
         const item = latest.current.byKey.get(key);
@@ -614,9 +684,19 @@ export function MissionControlView({
 
   const showTemporary = scope === "all" && temporarySessions.length > 0;
   const empty = !visibleProjects.length && !liveNowItems.length && !showTemporary && !filteredWorkbenchGroups.length;
-  const scopeTabs: { key: string; label: string; scope: OverviewScope }[] = [
+  const compactSingleScope = tab === "open" && projectFilter !== null && filteredWorkbenchGroups.length === 0 && !showTemporary;
+  const canRenameSelectedProject = Boolean(
+    projectFilter !== null && selectedProject && !selectedProject.project.isGeneral && selectedProject.project.key,
+  );
+  const scopeTabs: { key: string; label: string; scope: OverviewScope; path?: string; isGeneral?: boolean }[] = [
     { key: "all", label: t("common.all"), scope: "all" },
-    ...projectTabs.map(({ project }) => ({ key: project.id, label: project.name, scope: { projectId: project.id } })),
+    ...projectTabs.map(({ project }) => ({
+      key: project.id,
+      label: project.name,
+      scope: { projectId: project.id },
+      path: project.path ?? undefined,
+      isGeneral: project.isGeneral,
+    })),
   ];
   const handleEmptyNewChat = () => {
     if (selectedProject && !selectedProject.project.isGeneral && selectedProject.project.path) {
@@ -625,6 +705,559 @@ export function MissionControlView({
     }
     onNewChat();
   };
+
+  const sectionDividerClass = embedded
+    ? "border-foreground/[0.08] dark:border-white/[0.08]"
+    : "border-border/30 dark:border-white/[0.06]";
+
+  const headerElement = (
+    <header
+      ref={headerRef}
+      data-mission-header={embedded ? undefined : ""}
+      className={cn(
+        "flex items-end justify-between gap-2 border-b",
+        embedded
+          ? cn(
+              "shrink-0 border-foreground/[0.08] bg-transparent pt-1 dark:border-white/[0.08]",
+              compactSingleScope ? "mb-2.5 sm:mb-3" : "mb-5 sm:mb-6",
+            )
+          : "sticky top-0 z-20 border-border/40 bg-background pt-6 sm:pt-8",
+      )}
+    >
+      <div
+        ref={tabRailRef}
+        role="tablist"
+        aria-label={t("chat.groups.projects")}
+        className={cn(
+          "zen-no-scrollbar relative flex min-w-0 flex-1 items-center gap-4 overflow-x-auto text-[13.5px] leading-5 sm:gap-5",
+          tabRailFade === "right" && "zen-scroll-fade-right pr-6",
+          tabRailFade === "left" && "zen-scroll-fade-left",
+          tabRailFade === "both" && "zen-scroll-fade-both pr-6",
+        )}
+      >
+        {scopeTabs.map((entry) => {
+          const selected = entry.key === (projectFilter ?? scope);
+          const tabButton = (
+            <button
+              key={entry.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={(event) => {
+                onScopeChange(entry.scope);
+                centerTabInRail(event.currentTarget);
+              }}
+              className={cn(
+                "relative inline-flex shrink-0 items-center pb-2.5 transition-colors sm:pb-3",
+                selected
+                  ? "font-medium text-foreground"
+                  : "text-muted-foreground/65 hover:text-foreground",
+              )}
+            >
+              <span className="max-w-[9.5rem] truncate">{entry.label}</span>
+              {selected ? (
+                <SegmentedHighlight
+                  layoutId="mission-project-tab"
+                  className="absolute inset-x-0 bottom-0 h-[1.5px] rounded-full bg-foreground"
+                />
+              ) : null}
+            </button>
+          );
+          if (!entry.isGeneral && entry.path) {
+            return (
+              <HoverHint key={entry.key} content={entry.path} side="top" align="start">
+                {tabButton}
+              </HoverHint>
+            );
+          }
+          return tabButton;
+        })}
+      </div>
+
+      <div className="shrink-0 pb-2">
+        <DropdownMenu
+          modal={false}
+          onOpenChange={(open) => {
+            if (open) suppressMoreMenuCloseFocusRef.current = false;
+          }}
+        >
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              data-testid="mission-control-more-menu"
+              aria-label={t("common.moreActions")}
+              className="icon-action relative inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/65 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
+            >
+              <MoreHorizontal className="h-4 w-4" aria-hidden />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            className="w-40"
+            onCloseAutoFocus={(event) => {
+              if (suppressMoreMenuCloseFocusRef.current) {
+                suppressMoreMenuCloseFocusRef.current = false;
+                event.preventDefault();
+              }
+            }}
+          >
+            {tab === "open" && staleKeys.size > 0 ? (
+              <DropdownMenuItem
+                data-testid="mission-control-select-stale-menu"
+                onSelect={selectStale}
+              >
+                <ListChecks className="h-3.5 w-3.5" aria-hidden />
+                {t("missionControl.selectStale")}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem
+              data-testid="mission-control-archived-toggle"
+              onSelect={() => setTab((current) => (current === "done" ? "open" : "done"))}
+            >
+              {tab === "done" ? (
+                <>
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+                  {t("missionControl.activeSessions")}
+                </>
+              ) : (
+                <>
+                  <Archive className="h-3.5 w-3.5" aria-hidden />
+                  {t("chat.groups.archived")}
+                </>
+              )}
+            </DropdownMenuItem>
+            {canRenameSelectedProject && selectedProject ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  data-testid="mission-control-rename-project-menu"
+                  onSelect={() => {
+                    suppressMoreMenuCloseFocusRef.current = true;
+                    onRequestRenameProject(selectedProject.project.key!, selectedProject.project.name);
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden />
+                  {t("chat.rename")}
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </header>
+  );
+
+  const bodyElement = tab === "open" ? (
+    <div
+      key="tab-open"
+      className={cn(
+        "zen-tab-enter flex flex-col",
+        embedded ? "gap-7 sm:gap-8" : "gap-9 sm:gap-10",
+        hasSelection && "pb-16",
+      )}
+    >
+      {/* Running / Waiting — same serene flat editorial list as projects */}
+      {liveNowItems.length > 0 ? (
+        <section aria-label={t("missionControl.liveSessions")} className="space-y-1">
+          <div className={cn("mb-0.5 flex items-center justify-between gap-2 border-b pb-1.5", sectionDividerClass)}>
+            <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
+              {t("missionControl.liveSessions")}
+            </h2>
+          </div>
+          {renderSessions(liveNowItems, true)}
+        </section>
+      ) : null}
+
+      {/* Split Workspace Groups — same serene flat editorial list as projects (desktop only) */}
+      {filteredWorkbenchGroups.length > 0 ? (
+        <section aria-label={t("missionControl.groups")} className="hidden space-y-1 md:block">
+          <div className={cn("mb-0.5 flex items-center justify-between gap-2 border-b pb-1.5", sectionDividerClass)}>
+            <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
+              {t("missionControl.groups")}
+            </h2>
+          </div>
+          <ul>
+            {filteredWorkbenchGroups.map((group) => (
+              <GroupSessionRow
+                key={group.tabKey}
+                group={group}
+                isNewlyCreated={recentlyCreatedGroupKeys.has(group.tabKey)}
+                isRecentlyUpdated={recentlyUpdatedGroupKey === group.tabKey}
+                onOpen={() => onSelectWorkbenchGroup(group.tabKey)}
+                onDetachPane={onDetachPaneFromTab ? (paneKey) => onDetachPaneFromTab(group.tabKey, paneKey) : undefined}
+                onRename={onRequestRenameTab ? () => onRequestRenameTab(group.tabKey, group.title) : undefined}
+                onDissolve={onDissolveTab ? () => onDissolveTab(group.tabKey) : undefined}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {/* Temporary Chats (ephemeral, unpersisted) */}
+      {showTemporary ? (
+        <section
+          aria-label={t("temporaryChat.sectionTitle")}
+          className="space-y-2"
+        >
+          <div className="flex items-center gap-2 text-[12px] text-muted-foreground/75">
+            <span className="font-medium text-foreground/80">
+              {t("temporaryChat.sectionTitle")}
+            </span>
+          </div>
+          <div className="divide-y divide-border/30 border-t border-border/35 dark:divide-white/[0.05] dark:border-white/[0.06]">
+            {temporarySessions.map((session) => {
+              const label = session.title?.trim() || deriveTitle(session.preview, t("temporaryChat.title"));
+              const isActive = session.key === activeKey;
+              return (
+                <div
+                  key={session.key}
+                  className={cn(
+                    "group/row flex items-center gap-2.5 py-2.5 transition-colors",
+                    isActive && "text-foreground",
+                  )}
+                >
+                  <button
+                    type="button"
+                    data-mission-session-row={session.key}
+                    onMouseEnter={preloadThreadShellOnIntent}
+                    onFocus={preloadThreadShellOnIntent}
+                    onClick={() => onSelectSession(session.key)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  >
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500/75" aria-hidden />
+                    <span className={cn("truncate text-[13.5px]", isActive ? "font-medium text-foreground" : "text-foreground/85 group-hover/row:text-foreground")}>
+                      {label}
+                    </span>
+                  </button>
+                  {onCloseTemporaryChat ? (
+                    <button
+                      type="button"
+                      aria-label={t("temporaryChat.closeAction", { title: label })}
+                      onClick={() => onCloseTemporaryChat(session.key)}
+                      className="icon-action inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/60 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Borderless Single-Line Project Lists (Zero duplication with Live tiles above!) */}
+      {empty && loading ? (
+        <SkeletonStatus label={t("chat.loading")} className="w-full">
+          <OverviewRowsSkeleton />
+        </SkeletonStatus>
+      ) : empty ? (
+        <div
+          className={cn(
+            "flex flex-col items-center justify-center gap-3 text-center",
+            embedded ? "py-10" : "py-24",
+          )}
+        >
+          <p className="text-[14px] text-muted-foreground/80">
+            {t("missionControl.noActiveSessions")}
+          </p>
+          {isChannelWorkspace(projectFilter) ? (
+            <p className="max-w-xs text-[12.5px] text-muted-foreground/65">
+              {t("missionControl.channelEmptyHint")}
+            </p>
+          ) : embedded ? null : <button
+            type="button"
+            onClick={handleEmptyNewChat}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] ps-3 pe-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"
+          >
+            <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
+            <span>
+              {selectedProject && !selectedProject.project.isGeneral
+                ? t("chat.newInProject", { project: selectedProject.project.name })
+                : t("sidebar.newChat")}
+            </span>
+          </button>}
+        </div>
+      ) : (
+        <div className={projectFilter !== null ? "space-y-1" : "space-y-8"}>
+          {visibleProjects.map((group) => (
+            <ProjectSection
+              key={group.project.id}
+              group={group}
+              isFilteredProject={projectFilter !== null}
+              dividerClassName={sectionDividerClass}
+              renderSessions={renderSessions}
+              onOpenArchived={() => {
+                onScopeChange({ projectId: group.project.id });
+                setTab("done");
+              }}
+              onNewChatInProject={onNewChatInProject}
+              onNewChat={onNewChat}
+              onRequestRenameProject={onRequestRenameProject}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  ) : (
+    /* Serene Done View */
+    <section key="tab-done" className="zen-tab-enter space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setTab("open")}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+            <span>{t("common.back")}</span>
+          </button>
+          <div className="flex min-w-0 max-w-xs flex-1 items-center">
+            <IconSearchField inputRef={archiveInput} value={doneFilter} {...archiveSearch.inputProps} placeholder={t("missionControl.filterArchived")}
+              onChange={event => setDoneFilter(event.target.value)}
+              onClear={clearArchiveSearch} clearLabel={t("common.clearFilter")}
+              onKeyDown={event => {
+                if (!event.nativeEvent.isComposing && event.key === "Escape" && doneFilter) {
+                  event.preventDefault(); clearArchiveSearch();
+                }
+              }} className="h-8 rounded-lg text-ui-label" />
+            <SearchSummary query={archiveSearch.query} pending={archiveSearch.pending} count={filteredArchived.length} />
+          </div>
+        </div>
+        {filteredArchived.length > 0 ? (
+          <button
+            type="button"
+            disabled={archiveSearch.pending}
+            onClick={() => restoreRows(filteredArchived.map((item) => item.session.key))}
+            className="icon-action inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted-foreground/70 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.04] hover:text-foreground"
+          >
+            <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
+            <span>{t("missionControl.restoreAll")}</span>
+          </button>
+        ) : null}
+      </div>
+
+      {filteredArchived.length === 0 ? (
+        <div className={cn("text-center text-[13.5px] text-muted-foreground/70", embedded ? "py-10" : "py-16")}>
+          {archiveSearch.query.trim()
+            ? t("common.noMatches")
+            : t("missionControl.noArchivedSessions")}
+        </div>
+      ) : (
+        <ul className="space-y-0.5">
+          {filteredArchived.map((item) => (
+            <li
+              key={item.session.key}
+              data-archive-row={item.session.key}
+              className="group -mx-3 flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-foreground/[0.032] dark:hover:bg-white/[0.035]"
+            >
+              <button
+                type="button"
+                onMouseEnter={preloadThreadShellOnIntent}
+                onFocus={preloadThreadShellOnIntent}
+                onClick={() => onSelectSession(item.session.key)}
+                className="flex min-w-0 flex-1 items-baseline gap-2.5 text-left"
+              >
+                <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground/75 transition-colors group-hover:text-foreground">
+                  <SearchMark text={item.title} query={archiveSearch.query} />
+                </span>
+                <span className="shrink-0 text-[12px] text-muted-foreground/50"><SearchMark text={item.project.name} query={archiveSearch.query} /></span>
+                {item.automationCount ? (
+                  <span className="inline-flex shrink-0 self-center">
+                    <AutomationProtectedBadge count={item.automationCount} />
+                  </span>
+                ) : null}
+              </button>
+
+              <div className="relative flex shrink-0 items-center gap-1">
+                <span className="text-[12px] tabular-nums text-muted-foreground/55 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0">
+                  <SessionAge updatedMs={item.updatedMs} locale={i18n.resolvedLanguage} />
+                </span>
+                <div className="flex items-center gap-0.5 transition-opacity duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100">
+                  <button
+                    type="button"
+                    aria-label={t("missionControl.restoreNamed", { title: item.title })}
+                    onClick={() => restoreRows([item.session.key])}
+                    className="icon-action inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[12px] text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.05] hover:text-foreground media-hover:px-2"
+                  >
+                    <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
+                    <span className="hidden media-hover:inline">{t("chat.unarchive")}</span>
+                  </button>
+                  {item.session.kind !== "channel" ? (
+                    <button
+                      type="button"
+                      aria-label={t("chat.delete")}
+                      onClick={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
+                      className="icon-action inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+
+  const batchBarElement = tab === "open" && hasSelection ? (
+    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
+      <m.div
+        data-testid="mission-control-batch-bar"
+        layout={motionAllowed}
+        initial={motionAllowed ? { opacity: 0, y: 14, scale: 0.96, filter: "blur(4px)" } : false}
+        animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+        transition={MOTION_SPRINGS.smooth}
+        className="pointer-events-auto inline-flex max-w-full items-center gap-1 rounded-full bg-background/95 p-1.5 ps-4 text-caption shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:bg-popover/95 dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
+      >
+        <RollingNumber
+          value={t("chat.selectedCount", { count: selectedKeys.size })}
+          numericValue={selectedKeys.size}
+          className="sr-only shrink-0 font-medium text-foreground sm:not-sr-only"
+        />
+        <span aria-hidden className="min-w-5 text-center text-sm font-medium tabular-nums sm:hidden">
+          {selectedKeys.size}
+        </span>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (allSelectableSelected) {
+              setSelection(new Map());
+            } else {
+              setSelection(new Map(selectableSessions.map((item) => [item.session.key, "manual"])));
+            }
+          }}
+          className={cn(
+            "icon-action inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors media-hover:hover:bg-foreground/[0.06] media-hover:hover:text-foreground sm:h-8 sm:w-auto sm:px-3",
+            allSelectableSelected && "max-sm:text-foreground",
+          )}
+        >
+          <ListChecks className="size-4 sm:hidden" aria-hidden />
+          <span className="sr-only sm:not-sr-only">
+            {allSelectableSelected ? t("common.clear") : t("common.selectAll")}
+          </span>
+        </button>
+
+        {staleKeys.size > 0 ? (
+          <button
+            type="button"
+            data-testid="mission-control-select-stale"
+            onClick={selectStale}
+            className="hidden h-8 shrink-0 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:inline-flex sm:items-center"
+          >
+            {t("missionControl.stale")}
+          </button>
+        ) : null}
+
+        {selectedCanCreateGroup ? (
+          <button
+            type="button"
+            onClick={() => {
+              createGroupWithFeedback(selectedKeysList);
+              setSelection(new Map());
+            }}
+            className="icon-action hidden h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] md:inline-flex"
+          >
+            <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
+            <span>{t("workbench.createGroup")}</span>
+          </button>
+        ) : null}
+
+        {selectedJoinableGroups.length > 0 ? (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
+              >
+                <Columns2 className="h-3.5 w-3.5" aria-hidden />
+                <span>{t("missionControl.addToGroup")}</span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center" side="top" className="w-48">
+              {selectedJoinableGroups.map((group) => (
+                <DropdownMenuItem
+                  key={group.tabKey}
+                  onSelect={() => {
+                    attachPanesWithFeedback(group.tabKey, selectedKeysList);
+                    setSelection(new Map());
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">{group.title}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+
+        <button
+          type="button"
+          disabled={batchAction !== null || selectedArchivableKeys.length === 0}
+          aria-busy={batchAction === "archive"}
+          onClick={() => void applyBatch("archive")}
+          className="icon-action inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-medium text-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35 sm:h-8 sm:w-auto sm:ps-2.5 sm:pe-3.5"
+        >
+          {batchAction === "archive"
+            ? <LoadingRing className="size-4 sm:size-3.5" />
+            : <Archive className="size-4 sm:size-3.5" aria-hidden />}
+          <span className="sr-only sm:not-sr-only">{t("chat.archive")}</span>
+        </button>
+
+        {!includesChannel && <button
+          type="button"
+          disabled={batchAction !== null}
+          aria-busy={batchAction === "delete"}
+          onClick={() => void applyBatch("delete")}
+          className="icon-action inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-medium text-destructive transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35 sm:h-8 sm:w-auto sm:ps-2.5 sm:pe-3.5"
+        >
+          {batchAction === "delete"
+            ? <LoadingRing className="size-4 sm:size-3.5" />
+            : <Trash2 className="size-4 sm:size-3.5" aria-hidden />}
+          <span className="sr-only sm:not-sr-only">{t("chat.delete")}</span>
+        </button>}
+
+        <button
+          type="button"
+          aria-label={t("common.clearSelection")}
+          onClick={() => setSelection(new Map())}
+          className="icon-action inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground sm:size-8"
+        >
+          <X className="size-4 sm:size-3.5" aria-hidden />
+        </button>
+      </m.div>
+    </div>
+  ) : null;
+
+  if (embedded) {
+    return (
+      <div
+        ref={containerRef}
+        data-testid="mission-control-view"
+        data-embedded=""
+        className="zen-surface-enter mx-auto mt-2 w-full max-w-[58rem]"
+      >
+        <div
+          ref={panelRef}
+          data-testid="mission-control-glass-panel"
+          className="thread-composer-surface liquid-glass-surface relative flex max-h-[var(--hero-below-max-height,calc(100dvh-14rem))] w-full flex-col overflow-clip rounded-prominent px-6 pb-6 pt-4 sm:px-7 sm:pb-7 sm:pt-5"
+        >
+          {headerElement}
+          <div
+            ref={innerScrollRef}
+            data-testid="mission-control-scrollport"
+            className="relative -mx-6 min-h-0 flex-1 overflow-y-auto overscroll-y-auto px-6 sm:-mx-7 sm:px-7"
+          >
+            <Scrollbar />
+            {bodyElement}
+          </div>
+        </div>
+        {batchBarElement}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -635,470 +1268,16 @@ export function MissionControlView({
       className="zen-surface-enter relative h-full min-h-0 w-full overflow-y-auto overscroll-contain bg-background"
     >
       <Scrollbar />
-      <div className="mx-auto flex w-full max-w-[780px] flex-col gap-8 px-5 pb-16 sm:gap-9 sm:px-10">
-        {/* Single Quiet Navigation Row: Full-width Projects + compact overflow menu */}
-        <header
-          ref={headerRef}
-          data-mission-header=""
-          className="sticky top-0 z-20 flex items-end justify-between gap-2 border-b border-border/40 bg-background pt-6 sm:pt-8"
-        >
-          <div
-            ref={tabRailRef}
-            role="tablist"
-            aria-label={t("chat.groups.projects")}
-            className={cn(
-              "zen-no-scrollbar relative flex min-w-0 flex-1 items-center gap-4 overflow-x-auto text-[13.5px] leading-5 sm:gap-5",
-              tabRailFade === "right" && "zen-scroll-fade-right pr-6",
-              tabRailFade === "left" && "zen-scroll-fade-left",
-              tabRailFade === "both" && "zen-scroll-fade-both pr-6",
-            )}
-          >
-            {scopeTabs.map((entry) => {
-              const selected = entry.key === (projectFilter ?? scope);
-              return (
-                <button
-                  key={entry.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={(event) => {
-                    onScopeChange(entry.scope);
-                    centerTabInRail(event.currentTarget);
-                  }}
-                  className={cn(
-                    "relative inline-flex shrink-0 items-center pb-2.5 transition-colors sm:pb-3",
-                    selected
-                      ? "font-medium text-foreground"
-                      : "text-muted-foreground/65 hover:text-foreground",
-                  )}
-                >
-                  <span className="max-w-[9.5rem] truncate">{entry.label}</span>
-                  {selected ? (
-                    <SegmentedHighlight
-                      layoutId="mission-project-tab"
-                      className="absolute inset-x-0 bottom-0 h-[1.5px] rounded-full bg-foreground"
-                    />
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="shrink-0 pb-2">
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  data-testid="mission-control-more-menu"
-                  aria-label={t("common.moreActions")}
-                  className="icon-action relative inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/65 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.05] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
-                >
-                  <MoreHorizontal className="h-4 w-4" aria-hidden />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-40">
-                {tab === "open" && staleKeys.size > 0 ? (
-                  <DropdownMenuItem
-                    data-testid="mission-control-select-stale-menu"
-                    onSelect={selectStale}
-                  >
-                    <ListChecks className="h-3.5 w-3.5" aria-hidden />
-                    {t("missionControl.selectStale")}
-                  </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem
-                  data-testid="mission-control-archived-toggle"
-                  onSelect={() => setTab((current) => (current === "done" ? "open" : "done"))}
-                >
-                  {tab === "done" ? (
-                    <>
-                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-                      {t("missionControl.activeSessions")}
-                    </>
-                  ) : (
-                    <>
-                      <Archive className="h-3.5 w-3.5" aria-hidden />
-                      {t("chat.groups.archived")}
-                    </>
-                  )}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </header>
-
-        {tab === "open" ? (
-          <div key="tab-open" className={cn("zen-tab-enter flex flex-col gap-9 sm:gap-10", hasSelection && "pb-16")}>
-            {/* Running / Waiting — same serene flat editorial list as projects */}
-            {liveNowItems.length > 0 ? (
-              <section aria-label={t("missionControl.liveSessions")} className="space-y-1">
-                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
-                  <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
-                    {t("missionControl.liveSessions")}
-                  </h2>
-                </div>
-                {renderSessions(liveNowItems, true)}
-              </section>
-            ) : null}
-
-            {/* Split Workspace Groups — same serene flat editorial list as projects (desktop only) */}
-            {filteredWorkbenchGroups.length > 0 ? (
-              <section aria-label={t("missionControl.groups")} className="hidden space-y-1 md:block">
-                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
-                  <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
-                    {t("missionControl.groups")}
-                  </h2>
-                </div>
-                <ul>
-                  {filteredWorkbenchGroups.map((group) => (
-                    <GroupSessionRow
-                      key={group.tabKey}
-                      group={group}
-                      isNewlyCreated={recentlyCreatedGroupKeys.has(group.tabKey)}
-                      isRecentlyUpdated={recentlyUpdatedGroupKey === group.tabKey}
-                      onOpen={() => onSelectWorkbenchGroup(group.tabKey)}
-                      onDetachPane={onDetachPaneFromTab ? (paneKey) => onDetachPaneFromTab(group.tabKey, paneKey) : undefined}
-                      onRename={onRequestRenameTab ? () => onRequestRenameTab(group.tabKey, group.title) : undefined}
-                      onDissolve={onDissolveTab ? () => onDissolveTab(group.tabKey) : undefined}
-                    />
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-
-            {/* Temporary Chats (ephemeral, unpersisted) */}
-            {showTemporary ? (
-              <section
-                aria-label={t("temporaryChat.sectionTitle")}
-                className="space-y-2"
-              >
-                <div className="flex items-center gap-2 text-[12px] text-muted-foreground/75">
-                  <span className="font-medium text-foreground/80">
-                    {t("temporaryChat.sectionTitle")}
-                  </span>
-                </div>
-                <div className="divide-y divide-border/30 border-t border-border/35 dark:divide-white/[0.05] dark:border-white/[0.06]">
-                  {temporarySessions.map((session) => {
-                    const label = session.title?.trim() || deriveTitle(session.preview, t("temporaryChat.title"));
-                    const isActive = session.key === activeKey;
-                    return (
-                      <div
-                        key={session.key}
-                        className={cn(
-                          "group/row flex items-center gap-2.5 py-2.5 transition-colors",
-                          isActive && "text-foreground",
-                        )}
-                      >
-                        <button
-                          type="button"
-                          data-mission-session-row={session.key}
-                          onMouseEnter={preloadThreadShellOnIntent}
-                          onFocus={preloadThreadShellOnIntent}
-                          onClick={() => onSelectSession(session.key)}
-                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                        >
-                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500/75" aria-hidden />
-                          <span className={cn("truncate text-[13.5px]", isActive ? "font-medium text-foreground" : "text-foreground/85 group-hover/row:text-foreground")}>
-                            {label}
-                          </span>
-                        </button>
-                        {onCloseTemporaryChat ? (
-                          <button
-                            type="button"
-                            aria-label={t("temporaryChat.closeAction", { title: label })}
-                            onClick={() => onCloseTemporaryChat(session.key)}
-                            className="icon-action inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/60 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground"
-                          >
-                            <X className="h-3.5 w-3.5" aria-hidden />
-                          </button>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            ) : null}
-
-            {/* Borderless Single-Line Project Lists (Zero duplication with Live tiles above!) */}
-            {empty && loading ? (
-              <SkeletonStatus label={t("chat.loading")} className="w-full">
-                <OverviewRowsSkeleton />
-              </SkeletonStatus>
-            ) : empty ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
-                <p className="text-[14px] text-muted-foreground/80">
-                  {t("missionControl.noActiveSessions")}
-                </p>
-                {isChannelWorkspace(projectFilter) ? (
-                  <p className="max-w-xs text-[12.5px] text-muted-foreground/65">
-                    {t("missionControl.channelEmptyHint")}
-                  </p>
-                ) : <button
-                  type="button"
-                  onClick={handleEmptyNewChat}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] ps-3 pe-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"
-                >
-                  <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
-                  <span>
-                    {selectedProject && !selectedProject.project.isGeneral
-                      ? t("chat.newInProject", { project: selectedProject.project.name })
-                      : t("sidebar.newChat")}
-                  </span>
-                </button>}
-              </div>
-            ) : (
-              <div className="space-y-8">
-                {visibleProjects.map((group) => (
-                  <ProjectSection
-                    key={group.project.id}
-                    group={group}
-                    isFilteredProject={projectFilter !== null}
-                    renderSessions={renderSessions}
-                    onOpenArchived={() => {
-                      onScopeChange({ projectId: group.project.id });
-                      setTab("done");
-                    }}
-                    onNewChatInProject={onNewChatInProject}
-                    onNewChat={onNewChat}
-                    onRequestRenameProject={onRequestRenameProject}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          /* Serene Done View */
-          <section key="tab-done" className="zen-tab-enter space-y-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setTab("open")}
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-                  <span>{t("common.back")}</span>
-                </button>
-                <div className="flex min-w-0 max-w-xs flex-1 items-center">
-                  <IconSearchField inputRef={archiveInput} value={doneFilter} {...archiveSearch.inputProps} placeholder={t("missionControl.filterArchived")}
-                    onChange={event => setDoneFilter(event.target.value)}
-                    onClear={clearArchiveSearch} clearLabel={t("common.clearFilter")}
-                    onKeyDown={event => {
-                      if (!event.nativeEvent.isComposing && event.key === "Escape" && doneFilter) {
-                        event.preventDefault(); clearArchiveSearch();
-                      }
-                    }} className="h-8 rounded-lg text-ui-label" />
-                  <SearchSummary query={archiveSearch.query} pending={archiveSearch.pending} count={filteredArchived.length} />
-                </div>
-              </div>
-              {filteredArchived.length > 0 ? (
-                <button
-                  type="button"
-                  disabled={archiveSearch.pending}
-                  onClick={() => restoreRows(filteredArchived.map((item) => item.session.key))}
-                  className="icon-action inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted-foreground/70 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.04] hover:text-foreground"
-                >
-                  <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
-                  <span>{t("missionControl.restoreAll")}</span>
-                </button>
-              ) : null}
-            </div>
-
-            {filteredArchived.length === 0 ? (
-              <div className="py-16 text-center text-[13.5px] text-muted-foreground/70">
-                {archiveSearch.query.trim()
-                  ? t("common.noMatches")
-                  : t("missionControl.noArchivedSessions")}
-              </div>
-            ) : (
-              <ul className="space-y-0.5">
-                {filteredArchived.map((item) => (
-                  <li
-                    key={item.session.key}
-                    data-archive-row={item.session.key}
-                    className="group -mx-3 flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-foreground/[0.032] dark:hover:bg-white/[0.035]"
-                  >
-                    <button
-                      type="button"
-                      onMouseEnter={preloadThreadShellOnIntent}
-                      onFocus={preloadThreadShellOnIntent}
-                      onClick={() => onSelectSession(item.session.key)}
-                      className="flex min-w-0 flex-1 items-baseline gap-2.5 text-left"
-                    >
-                      <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground/75 transition-colors group-hover:text-foreground">
-                        <SearchMark text={item.title} query={archiveSearch.query} />
-                      </span>
-                      <span className="shrink-0 text-[12px] text-muted-foreground/50"><SearchMark text={item.project.name} query={archiveSearch.query} /></span>
-                      {item.automationCount ? (
-                        <span className="inline-flex shrink-0 self-center">
-                          <AutomationProtectedBadge count={item.automationCount} />
-                        </span>
-                      ) : null}
-                    </button>
-
-                    <div className="relative flex shrink-0 items-center gap-1">
-                      <span className="text-[12px] tabular-nums text-muted-foreground/55 transition-opacity duration-150 media-hover:group-hover:opacity-0 media-hover:group-focus-within:opacity-0">
-                        <SessionAge updatedMs={item.updatedMs} locale={i18n.resolvedLanguage} />
-                      </span>
-                      <div className="flex items-center gap-0.5 transition-opacity duration-150 media-hover:pointer-events-none media-hover:absolute media-hover:right-0 media-hover:opacity-0 media-hover:group-hover:pointer-events-auto media-hover:group-hover:opacity-100 media-hover:group-focus-within:pointer-events-auto media-hover:group-focus-within:opacity-100">
-                        <button
-                          type="button"
-                          aria-label={t("missionControl.restoreNamed", { title: item.title })}
-                          onClick={() => restoreRows([item.session.key])}
-                          className="icon-action inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[12px] text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.05] hover:text-foreground media-hover:px-2"
-                        >
-                          <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
-                          <span className="hidden media-hover:inline">{t("chat.unarchive")}</span>
-                        </button>
-                        {item.session.kind !== "channel" ? (
-                          <button
-                            type="button"
-                            aria-label={t("chat.delete")}
-                            onClick={() => onRequestDeleteMany([{ key: item.session.key, label: item.title }])}
-                            className="icon-action inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-[780px] flex-col px-5 pb-16 sm:px-10",
+          compactSingleScope ? "gap-3 sm:gap-4" : "gap-8 sm:gap-9",
         )}
+      >
+        {headerElement}
+        {bodyElement}
       </div>
-
-      {/* Floating Concentric Pill Bar for Batch Selection */}
-      {tab === "open" && hasSelection ? (
-        <div className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
-          <m.div
-            data-testid="mission-control-batch-bar"
-            layout={motionAllowed}
-            initial={motionAllowed ? { opacity: 0, y: 14, scale: 0.96, filter: "blur(4px)" } : false}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-            transition={MOTION_SPRINGS.smooth}
-            className="pointer-events-auto inline-flex max-w-full items-center gap-1 rounded-full bg-background/95 p-1.5 ps-4 text-caption shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_0_0_1px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:bg-popover/95 dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
-          >
-            <RollingNumber
-              value={t("chat.selectedCount", { count: selectedKeys.size })}
-              numericValue={selectedKeys.size}
-              className="sr-only shrink-0 font-medium text-foreground sm:not-sr-only"
-            />
-            <span aria-hidden className="min-w-5 text-center text-sm font-medium tabular-nums sm:hidden">
-              {selectedKeys.size}
-            </span>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (allSelectableSelected) {
-                  setSelection(new Map());
-                } else {
-                  setSelection(new Map(selectableSessions.map((item) => [item.session.key, "manual"])));
-                }
-              }}
-              className={cn(
-                "icon-action inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors media-hover:hover:bg-foreground/[0.06] media-hover:hover:text-foreground sm:h-8 sm:w-auto sm:px-3",
-                allSelectableSelected && "max-sm:text-foreground",
-              )}
-            >
-              <ListChecks className="size-4 sm:hidden" aria-hidden />
-              <span className="sr-only sm:not-sr-only">
-                {allSelectableSelected ? t("common.clear") : t("common.selectAll")}
-              </span>
-            </button>
-
-            {staleKeys.size > 0 ? (
-              <button
-                type="button"
-                data-testid="mission-control-select-stale"
-                onClick={selectStale}
-                className="hidden h-8 shrink-0 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground sm:inline-flex sm:items-center"
-              >
-                {t("missionControl.stale")}
-              </button>
-            ) : null}
-
-            {selectedCanCreateGroup ? (
-              <button
-                type="button"
-                onClick={() => {
-                  createGroupWithFeedback(selectedKeysList);
-                  setSelection(new Map());
-                }}
-                className="icon-action hidden h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] md:inline-flex"
-              >
-                <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden />
-                <span>{t("workbench.createGroup")}</span>
-              </button>
-            ) : null}
-
-            {selectedJoinableGroups.length > 0 ? (
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className="hidden h-8 shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3.5 font-medium text-foreground transition-colors hover:bg-foreground/[0.06] md:inline-flex"
-                  >
-                    <Columns2 className="h-3.5 w-3.5" aria-hidden />
-                    <span>{t("missionControl.addToGroup")}</span>
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="center" side="top" className="w-48">
-                  {selectedJoinableGroups.map((group) => (
-                    <DropdownMenuItem
-                      key={group.tabKey}
-                      onSelect={() => {
-                        attachPanesWithFeedback(group.tabKey, selectedKeysList);
-                        setSelection(new Map());
-                      }}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{group.title}</span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-
-            <button
-              type="button"
-              disabled={batchAction !== null || selectedArchivableKeys.length === 0}
-              aria-busy={batchAction === "archive"}
-              onClick={() => void applyBatch("archive")}
-              className="icon-action inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-medium text-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] disabled:pointer-events-none disabled:opacity-35 sm:h-8 sm:w-auto sm:ps-2.5 sm:pe-3.5"
-            >
-              {batchAction === "archive"
-                ? <LoadingRing className="size-4 sm:size-3.5" />
-                : <Archive className="size-4 sm:size-3.5" aria-hidden />}
-              <span className="sr-only sm:not-sr-only">{t("chat.archive")}</span>
-            </button>
-
-            {!includesChannel && <button
-              type="button"
-              disabled={batchAction !== null}
-              aria-busy={batchAction === "delete"}
-              onClick={() => void applyBatch("delete")}
-              className="icon-action inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full font-medium text-destructive transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-35 sm:h-8 sm:w-auto sm:ps-2.5 sm:pe-3.5"
-            >
-              {batchAction === "delete"
-                ? <LoadingRing className="size-4 sm:size-3.5" />
-                : <Trash2 className="size-4 sm:size-3.5" aria-hidden />}
-              <span className="sr-only sm:not-sr-only">{t("chat.delete")}</span>
-            </button>}
-
-            <button
-              type="button"
-              aria-label={t("common.clearSelection")}
-              onClick={() => setSelection(new Map())}
-              className="icon-action inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground sm:size-8"
-            >
-              <X className="size-4 sm:size-3.5" aria-hidden />
-            </button>
-          </m.div>
-        </div>
-      ) : null}
+      {batchBarElement}
     </div>
   );
 }
@@ -1224,6 +1403,7 @@ function GroupSessionRow({
 function ProjectSection({
   group,
   isFilteredProject,
+  dividerClassName,
   renderSessions,
   onOpenArchived,
   onNewChatInProject,
@@ -1232,6 +1412,7 @@ function ProjectSection({
 }: {
   group: ProjectWorkspaceGroup;
   isFilteredProject: boolean;
+  dividerClassName: string;
   renderSessions: (items: EnrichedSession[]) => React.ReactNode;
   onOpenArchived: () => void;
   onNewChatInProject: (projectPath: string, projectName: string) => void;
@@ -1247,80 +1428,77 @@ function ProjectSection({
 
   return (
     <section aria-label={project.name} className="group/section space-y-1">
-      {/* Whisper-quiet Project Header — hairline anchor, path in tooltip, calm rest opacity on touch */}
-      <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
-        <div className="flex min-w-0 items-center gap-2">
-          <HoverHint enabled={Boolean(!project.isGeneral && project.path)} content={project.path ?? ""} side="top" align="start">
-            <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
-              {project.name}
-            </h2>
-          </HoverHint>
-        </div>
+      {/* Whisper-quiet Project Header (omitted when filtered to a single project tab to avoid repeating the active tab name) */}
+      {!isFilteredProject ? (
+        <div className={cn("mb-0.5 flex items-center justify-between gap-2 border-b pb-1.5", dividerClassName)}>
+          <div className="flex min-w-0 items-center gap-2">
+            <HoverHint enabled={Boolean(!project.isGeneral && project.path)} content={project.path ?? ""} side="top" align="start">
+              <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
+                {project.name}
+              </h2>
+            </HoverHint>
+          </div>
 
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-1 transition-opacity duration-150",
-            isFilteredProject
-              ? "opacity-75 hover:opacity-100"
-              : "opacity-55 media-hover:opacity-0 media-hover:group-hover/section:opacity-100 media-hover:focus-within:opacity-100 media-hover:has-[[data-state=open]]:opacity-100",
-          )}
-        >
-          {!isChannelWorkspace(project.id) && <button
-            type="button"
-            aria-label={t("chat.newInProject", { project: project.name })}
-            onClick={() => {
-              if (!project.isGeneral && project.path) {
-                onNewChatInProject(project.path, project.name);
-              } else {
-                onNewChat();
-              }
-            }}
-            className="icon-action inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/70 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.05] hover:text-foreground"
+          <div
+            className="flex shrink-0 items-center gap-1 opacity-55 transition-opacity duration-150 media-hover:opacity-0 media-hover:group-hover/section:opacity-100 media-hover:focus-within:opacity-100 media-hover:has-[[data-state=open]]:opacity-100"
           >
-            <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
-          </button>}
-          <DropdownMenu modal={false} onOpenChange={(open) => { if (open) suppressMenuCloseFocusRef.current = false; }}>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label={t("chat.actions", { title: project.name })}
-                className="icon-action relative inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/70 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.05] hover:text-foreground"
-              >
-                <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="w-40"
-              onCloseAutoFocus={(event) => {
-                if (suppressMenuCloseFocusRef.current) {
-                  suppressMenuCloseFocusRef.current = false;
-                  event.preventDefault();
+            {!isChannelWorkspace(project.id) && <button
+              type="button"
+              aria-label={t("chat.newInProject", { project: project.name })}
+              onClick={() => {
+                if (!project.isGeneral && project.path) {
+                  onNewChatInProject(project.path, project.name);
+                } else {
+                  onNewChat();
                 }
               }}
+              className="icon-action inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/70 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.05] hover:text-foreground"
             >
-              <DropdownMenuItem onSelect={onOpenArchived}>
-                <Archive className="h-3.5 w-3.5" aria-hidden />
-                {t("chat.groups.archived")}
-              </DropdownMenuItem>
-              {!project.isGeneral && project.key ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      suppressMenuCloseFocusRef.current = true;
-                      onRequestRenameProject(project.key!, project.name);
-                    }}
-                  >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden />
-                    {t("chat.rename")}
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
+            </button>}
+            <DropdownMenu modal={false} onOpenChange={(open) => { if (open) suppressMenuCloseFocusRef.current = false; }}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={t("chat.actions", { title: project.name })}
+                  className="icon-action relative inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/70 transition-[color,background-color,scale] duration-150 motion-reduce:transition-none hover:bg-foreground/[0.05] hover:text-foreground"
+                >
+                  <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="w-40"
+                onCloseAutoFocus={(event) => {
+                  if (suppressMenuCloseFocusRef.current) {
+                    suppressMenuCloseFocusRef.current = false;
+                    event.preventDefault();
+                  }
+                }}
+              >
+                <DropdownMenuItem onSelect={onOpenArchived}>
+                  <Archive className="h-3.5 w-3.5" aria-hidden />
+                  {t("chat.groups.archived")}
+                </DropdownMenuItem>
+                {!project.isGeneral && project.key ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        suppressMenuCloseFocusRef.current = true;
+                        onRequestRenameProject(project.key!, project.name);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden />
+                      {t("chat.rename")}
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {renderSessions(visibleSessions)}
       {remainingCount > 0 ? (

@@ -669,4 +669,78 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     fireEvent.pointerDown(document.body);
     expect(secondInput).not.toBeInTheDocument();
   });
+
+  it("omits redundant project heading when filtered to a single project and exposes project rename in the tab overflow menu", async () => {
+    const user = userEvent.setup();
+    const props = missionProps();
+    const infraScope = { projectId: "project:/code/infra" };
+    const { rerender } = render(<MissionControlView {...props} scope="all" />);
+
+    // In All view, per-workspace section heading stays visible.
+    expect(screen.getByRole("heading", { level: 2, name: "infra" })).toBeVisible();
+
+    // Filtering to a single project removes the duplicate heading and moves Rename into the tab overflow menu.
+    rerender(<MissionControlView {...props} scope={infraScope} />);
+    expect(screen.queryByRole("heading", { level: 2, name: "infra" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Fix arm64 cache/ })).toBeVisible();
+
+    await user.click(screen.getByTestId("mission-control-more-menu"));
+    await user.click(screen.getByTestId("mission-control-rename-project-menu"));
+    expect(props.onRequestRenameProject).toHaveBeenCalledWith(
+      props.intelligence.projects.find((p) => p.project.id === infraScope.projectId)!.project.key,
+      "infra",
+    );
+  });
+
+  it("renders embedded Hero-matched Liquid Glass mode, hands off wheel scroll to ancestor frame, and protects external textarea input", async () => {
+    const user = userEvent.setup();
+    const props = missionProps();
+    const { container } = render(
+      <div className="thread-viewport-frame" data-testid="outer-frame">
+        <textarea aria-label="Hero prompt" />
+        <MissionControlView {...props} embedded />
+      </div>,
+    );
+
+    const view = screen.getByTestId("mission-control-view");
+    const glassPanel = screen.getByTestId("mission-control-glass-panel");
+    const scrollport = screen.getByTestId("mission-control-scrollport");
+    const header = view.querySelector("header")!;
+
+    expect(view).toHaveAttribute("data-embedded", "");
+    expect(view).not.toHaveClass("bg-background");
+    expect(glassPanel).toHaveClass("thread-composer-surface", "liquid-glass-surface", "rounded-prominent");
+    expect(header).not.toHaveClass("sticky");
+    expect(header).toHaveClass("shrink-0");
+
+    // Typing j/k/e/Escape in an external Hero composer textarea must never trigger MissionControlView shortcuts.
+    const textarea = screen.getByRole("textbox", { name: "Hero prompt" });
+    await user.click(textarea);
+    await user.type(textarea, "jke");
+    await user.keyboard("{Escape}");
+    expect(textarea).toHaveFocus();
+    expect(textarea).toHaveValue("jke");
+    expect(props.onArchiveMany).not.toHaveBeenCalled();
+
+    // Smooth wheel handoff: lifts outer frame first, then carries overflow into inner scrollport, and reverses cleanly.
+    const outer = container.querySelector<HTMLElement>('[data-testid="outer-frame"]')!;
+    Object.defineProperty(outer, "clientHeight", { value: 900, configurable: true });
+    Object.defineProperty(outer, "scrollHeight", { value: 1260, configurable: true });
+    Object.defineProperty(scrollport, "clientHeight", { value: 600, configurable: true });
+    Object.defineProperty(scrollport, "scrollHeight", { value: 1000, configurable: true });
+    outer.scrollTop = 0;
+    scrollport.scrollTop = 0;
+
+    fireEvent.wheel(scrollport, { deltaY: 200 });
+    expect(outer.scrollTop).toBe(200);
+    expect(scrollport.scrollTop).toBe(0);
+
+    fireEvent.wheel(scrollport, { deltaY: 200 });
+    expect(outer.scrollTop).toBe(360);
+    expect(scrollport.scrollTop).toBe(40);
+
+    fireEvent.wheel(scrollport, { deltaY: -100 });
+    expect(scrollport.scrollTop).toBe(0);
+    expect(outer.scrollTop).toBe(300);
+  });
 });

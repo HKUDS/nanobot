@@ -31,6 +31,7 @@ export interface FirstMessageOptions {
     modelPreset?: string | null,
     onAssigned?: (chatId: string) => void,
   ) => Promise<string | null>;
+  onHandoffFirstMessage?: (pending: PendingFirstMessage & { id: string; chatId: string }) => void;
   pendingFirstMessage?: PendingFirstMessage & { id: string; chatId: string } | null;
   onPendingFirstMessageConsumed?: (id: string) => void;
 }
@@ -46,7 +47,7 @@ interface ThreadDeliveryOptions extends FirstMessageOptions {
 export function useThreadDelivery(
   {
     channelSession, workspaceScope, notify, t,
-    onCreateChat, pendingFirstMessage, onPendingFirstMessageConsumed,
+    onCreateChat, onHandoffFirstMessage, pendingFirstMessage, onPendingFirstMessageConsumed,
   }: ThreadDeliveryOptions,
   target: ReturnType<typeof useThreadSession>["delivery"],
   draft: ReturnType<typeof useThreadDraft>["delivery"],
@@ -177,7 +178,10 @@ export function useThreadDelivery(
       let newId;
       try {
         newId = await onCreateChat?.(
-          workspaceScope, pending.prompt ? content : undefined, localModelPreset, pending.prompt ? setLandingChatId : undefined,
+          workspaceScope,
+          pending.prompt ? content : undefined,
+          localModelPreset,
+          pending.prompt && !onHandoffFirstMessage ? setLandingChatId : undefined,
         );
       } catch (error: unknown) {
         if (attempt !== openingAttemptRef.current || error instanceof ChatCreationCancelledError) {
@@ -188,12 +192,26 @@ export function useThreadDelivery(
         if (!newId && attempt === openingAttemptRef.current) setOpeningMessage(null);
       }
       if (!newId || attempt !== openingAttemptRef.current) return false;
-      pendingFirstRef.current = pending;
       moveModelOptionsToSession(`websocket:${newId}`, pending.options?.modelOptions);
+      if (onHandoffFirstMessage) {
+        if (pending.draft && activeDraftStore.get(pending.draftKey) === pending.draft) {
+          activeDraftStore.discard(pending.draftKey);
+        }
+        onHandoffFirstMessage({
+          id: crypto.randomUUID(),
+          chatId: newId,
+          content: pending.content,
+          images: pending.images,
+          options: pending.options,
+        });
+        setOpeningMessage(null);
+        return true;
+      }
+      pendingFirstRef.current = pending;
       setPendingFirstTargetChatId(newId);
       return delivery;
     },
-    [activeDraftStore, booting, draftKey, localModelPreset, moveModelOptionsToSession, onCreateChat, persistDraft, withWorkspaceScope, workspaceScope],
+    [activeDraftStore, booting, draftKey, localModelPreset, moveModelOptionsToSession, onCreateChat, onHandoffFirstMessage, persistDraft, withWorkspaceScope, workspaceScope],
   );
 
   const handleThreadSend = useCallback(

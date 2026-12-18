@@ -41,7 +41,12 @@ import { ThemeProvider, useTheme } from "@/hooks/useTheme";
 import { useReadingTypography } from "@/hooks/useReadingTypography";
 import { cn } from "@/lib/utils";
 import { channelPlatformLabel } from "@/channel-plugins/metadata";
-import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
+import {
+  buildSessionIntelligence,
+  isChannelWorkspace,
+  type OverviewScope,
+  type ProjectWorkspaceGroup,
+} from "@/lib/session-intelligence";
 import { deriveTitle } from "@/lib/format";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
 import { ClientProvider, useClient } from "@/providers/ClientProvider";
@@ -114,6 +119,7 @@ function prefetchChat() {
       void import("@/components/MarkdownTextRenderer");
     }
   } else if (route.view === "overview" || route.landing) {
+    preloadThreadShell();
     void MissionControlView.preload();
   }
 }
@@ -253,6 +259,8 @@ function Shell({
   const [topBarThreadActionsHost, setTopBarThreadActionsHost] = useState<HTMLDivElement | null>(null);
   const [topBarGoalHost, setTopBarGoalHost] = useState<HTMLDivElement | null>(null);
   const [overviewScope, setOverviewScope] = useState<OverviewScope>("all");
+  const [overviewScrollTopSignal, setOverviewScrollTopSignal] = useState(0);
+  const sessionProjectsRef = useRef<readonly ProjectWorkspaceGroup[]>([]);
   const mobileWorkbench = useMediaQuery("(max-width: 767px)");
   const lastActivePaneByTabRef = useRef(new Map<string, string>());
   const [creatingPaneKey, setCreatingPaneKey] = useState<string | null>(null);
@@ -363,6 +371,7 @@ function Shell({
   );
   const activeChatId = activePaneSession?.chatId ?? null;
   const chatVisible = renderChat && localActive && !managingConnections;
+  const overviewVisible = view === "overview" && localActive && !managingConnections;
   const [openingHistoryKey, setOpeningHistoryKey] = useState(() =>
     chatVisible && !remoteConnections?.embeddedManagement && !initialRouteRef.current?.temporary
       && !activeSession && activeKey?.startsWith("websocket:") ? activeKey : null);
@@ -403,6 +412,10 @@ function Shell({
     workspaces?.default_scope,
   ]);
   const activeChatRunning = activeChatId ? runningChatIds.has(activeChatId) : false;
+  const overviewWorkspaceScope = useMemo<WorkspaceScopePayload | null>(
+    () => draftWorkspaceScope ?? workspaces?.default_scope ?? null,
+    [draftWorkspaceScope, workspaces?.default_scope],
+  );
 
   const refreshWorkspaces = useCallback(async () => {
     try {
@@ -598,6 +611,43 @@ function Shell({
     activeWorkspaceScope,
   });
 
+  const applyOverviewWorkspaceScope = useCallback((scope: WorkspaceScopePayload) => {
+    setWorkspaceError(null);
+    setDraftWorkspaceScope(normalizeWorkspaceScope(scope));
+  }, [setDraftWorkspaceScope, setWorkspaceError]);
+
+  const onCreateOverviewChat = useCallback((
+    workspaceScope?: WorkspaceScopePayload | null,
+    initialMessage?: string,
+    modelPreset?: string | null,
+    onAssigned?: (chatId: string) => void,
+  ) => onCreateChat(workspaceScope ?? overviewWorkspaceScope, initialMessage, modelPreset, onAssigned),
+  [onCreateChat, overviewWorkspaceScope]);
+
+  const syncDraftScopeFromOverview = useCallback((nextScope: OverviewScope) => {
+    if (nextScope === "all" || isChannelWorkspace(nextScope.projectId)) return;
+    const matched = sessionProjectsRef.current.find((group) => group.project.id === nextScope.projectId)?.project;
+    if (!matched) return;
+    setWorkspaceError(null);
+    if (matched.isGeneral || !matched.path) {
+      setDraftWorkspaceScope(
+        workspaces?.default_scope ? normalizeWorkspaceScope(workspaces.default_scope) : null,
+      );
+      return;
+    }
+    const accessMode = (draftWorkspaceScope ?? workspaces?.default_scope)?.access_mode ?? "restricted";
+    setDraftWorkspaceScope(normalizeWorkspaceScope({
+      project_path: matched.path,
+      project_name: matched.name,
+      access_mode: accessMode,
+    }));
+  }, [draftWorkspaceScope, setDraftWorkspaceScope, setWorkspaceError, workspaces?.default_scope]);
+
+  const handleOverviewScopeChange = useCallback((nextScope: OverviewScope) => {
+    setOverviewScope(nextScope);
+    syncDraftScopeFromOverview(nextScope);
+  }, [syncDraftScopeFromOverview]);
+
   const onNewChatInProject = useCallback((projectPath?: string, projectName?: string) => {
     const path = projectPath?.trim();
     const accessMode = workspaces?.default_scope.access_mode ?? "restricted";
@@ -733,9 +783,10 @@ function Shell({
       navigate({ view: "chat", activeKey: null, settingsSection: "overview" });
       return;
     }
-    if (scope !== undefined) setOverviewScope(scope);
+    if (scope !== undefined) handleOverviewScopeChange(scope);
+    if (view === "overview") setOverviewScrollTopSignal((count) => count + 1);
     navigate(overviewShellRoute(activeKey));
-  }, [activeKey, navigate, sessionsError, sidebarStateLoading, temporarySessionList.length, topicSessions.length]);
+  }, [activeKey, handleOverviewScopeChange, navigate, sessionsError, sidebarStateLoading, temporarySessionList.length, topicSessions.length, view]);
 
   const onOpenSessionSearch = useCallback(() => {
     setSessionSearchOpen(true);
@@ -1113,6 +1164,7 @@ function Shell({
       workspaces?.default_scope.project_path,
     ],
   );
+  sessionProjectsRef.current = sessionIntelligence.projects;
 
   const temporaryDialogues = useMemo(() => temporarySessionList.map((session): TemporaryDialogue => ({
     session, title: deriveTemporaryChatTitle(session.preview, t("temporaryChat.title")),
@@ -1255,42 +1307,84 @@ function Shell({
               {pendingLanding && (loading || sessionsError === null) && localActive && !managingConnections ? (
                 <StartupShell embedded surface="overview" />
               ) : null}
-              {view === "overview" && localActive && !managingConnections ? (
-                <Suspense fallback={<StartupShell embedded surface="overview" />}>
-                  <div
-                    className={sessionsEmptyOnError ? "hidden" : "flex min-h-0 flex-1 flex-col"}
-                    aria-hidden={sessionsEmptyOnError || undefined}
-                    {...(sessionsEmptyOnError ? { inert: "" } : {})}
-                  >
-                    <MissionControlView
-                      refreshAutomationCounts={refreshAutomationCounts}
-                      intelligence={sessionIntelligence}
-                      temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
-                      loading={sidebarStateLoading}
-                      activeKey={activeKey}
-                      scope={overviewScope}
-                      onScopeChange={setOverviewScope}
-                      onSelectSession={onSelectChat}
-                      onCloseTemporaryChat={onCloseTemporaryChat}
-                      onSelectWorkbenchGroup={onSelectSidebarTab}
-                      onNewChat={onNewChat}
-                      onNewChatInProject={onNewChatInProject}
-                      onTogglePin={onTogglePin}
-                      onArchiveMany={onArchiveMany}
-                      onRequestDeleteMany={(items) => { void onRequestDeleteMany(items); }}
-                      onRequestRename={onRequestRename}
-                      onRequestRenameProject={onRequestRenameProject}
-                      onRequestRenameTab={onRequestRenameTab}
-                      onCreateTab={mobileWorkbench ? undefined : (paneKey) => { void onCreateWorkbenchTab(paneKey); }}
-                      onCreateGroup={mobileWorkbench ? undefined : onCreateWorkbenchGroup}
-                      onAttachPanesToTab={mobileWorkbench ? undefined : onAttachPanesToTab}
-                      onDetachPaneFromTab={mobileWorkbench ? undefined : onDetachPaneFromTab}
-                      onDissolveTab={mobileWorkbench ? undefined : onDissolveWorkbenchTab}
-                    />
-                  </div>
-                </Suspense>
+              {overviewVisible ? (
+                <div
+                  className={sessionsEmptyOnError ? "hidden" : "flex min-h-0 flex-1 flex-col"}
+                  aria-hidden={sessionsEmptyOnError || undefined}
+                  {...(sessionsEmptyOnError ? { inert: "" } : {})}
+                >
+                  <ThreadVisibilityContext.Provider value={overviewVisible}>
+                    <Suspense fallback={<StartupShell embedded surface="overview" />}>
+                      <ThreadShell
+                        session={null}
+                        openingHistoryKey={null}
+                        sessions={topicSessions}
+                        titleOverrides={sidebarState.title_overrides}
+                        title={t("app.brand")}
+                        temporary={false}
+                        temporaryChatIds={temporaryChatIds}
+                        messageCache={threadMessageCache}
+                        filePreviewStore={filePreviewStore}
+                        draftStore={draftStore}
+                        onToggleSidebar={() => onOpenOverview("all")}
+                        onCreateChat={onCreateOverviewChat}
+                        onHandoffFirstMessage={setPendingAutomationMessage}
+                        onTurnEnd={onTurnEnd}
+                        theme={theme}
+                        onToggleTheme={toggle}
+                        hideSidebarToggle
+                        hideThemeButton
+                        hideHeaderTitle
+                        hideHeader
+                        headerActive={false}
+                        composerActive={overviewVisible}
+                        workspaceScope={overviewWorkspaceScope}
+                        workspaceDefaultScope={workspaces?.default_scope ?? null}
+                        workspaceControls={workspaces?.controls ?? null}
+                        workspaceError={workspaceError}
+                        onWorkspaceScopeChange={applyOverviewWorkspaceScope}
+                        settingsSnapshot={settingsSnapshot}
+                        settingsLoading={settingsLoading}
+                        onOpenModelSettings={onOpenModelSettings}
+                        onInspectImagePreset={onInspectImagePreset}
+                        onOpenSandboxSettings={onOpenSandboxSettings}
+                        onSelectSession={onSelectChat}
+                        skills={skills}
+                        heroScrollToTopSignal={overviewScrollTopSignal}
+                        heroBelowComposer={(
+                          <MissionControlView
+                            embedded
+                            refreshAutomationCounts={refreshAutomationCounts}
+                            intelligence={sessionIntelligence}
+                            temporarySessions={sidebarStateLoading ? [] : temporarySessionList}
+                            loading={sidebarStateLoading}
+                            activeKey={activeKey}
+                            scope={overviewScope}
+                            onScopeChange={handleOverviewScopeChange}
+                            onSelectSession={onSelectChat}
+                            onCloseTemporaryChat={onCloseTemporaryChat}
+                            onSelectWorkbenchGroup={onSelectSidebarTab}
+                            onNewChat={onNewChat}
+                            onNewChatInProject={onNewChatInProject}
+                            onTogglePin={onTogglePin}
+                            onArchiveMany={onArchiveMany}
+                            onRequestDeleteMany={(items) => { void onRequestDeleteMany(items); }}
+                            onRequestRename={onRequestRename}
+                            onRequestRenameProject={onRequestRenameProject}
+                            onRequestRenameTab={onRequestRenameTab}
+                            onCreateTab={mobileWorkbench ? undefined : (paneKey) => { void onCreateWorkbenchTab(paneKey); }}
+                            onCreateGroup={mobileWorkbench ? undefined : onCreateWorkbenchGroup}
+                            onAttachPanesToTab={mobileWorkbench ? undefined : onAttachPanesToTab}
+                            onDetachPaneFromTab={mobileWorkbench ? undefined : onDetachPaneFromTab}
+                            onDissolveTab={mobileWorkbench ? undefined : onDissolveWorkbenchTab}
+                          />
+                        )}
+                      />
+                    </Suspense>
+                  </ThreadVisibilityContext.Provider>
+                </div>
               ) : null}
-              {(renderChat || chatVisited) && <div
+              {(renderChat || (chatVisited && activeKey !== null)) && <div
                 className={cn(
                   "absolute inset-0 flex flex-col",
                   view !== "chat" && "hidden",
@@ -1391,6 +1485,7 @@ function Shell({
                               actionsPortalTarget={topBarThreadActionsHost}
                               goalPortalTarget={topBarGoalHost}
                               headerActive={chatVisible}
+                              composerActive={chatVisible}
                               workspaceScope={activeWorkspaceScope}
                               workspaceDefaultScope={workspaces?.default_scope ?? null}
                               workspaceControls={workspaces?.controls ?? null}
@@ -1450,7 +1545,7 @@ function Shell({
                             composerPortalTarget={context.composerPortalTarget}
                             composerTargetControl={context.composerTargetControl}
                             navigationFrame={context.navigationFrame}
-                            composerActive={context.active}
+                            composerActive={chatVisible && context.active}
                             onNavigationFocus={chatVisible && context.active && composerFocusTarget === pane.key ? consumeComposerFocus : undefined}
                             multiplePanes={context.multiplePanes}
                             composerInputAriaLabel={t("workbench.composerAria", {

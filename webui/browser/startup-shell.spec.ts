@@ -101,12 +101,14 @@ test.describe("document startup skeleton", () => {
         await expect(page.locator(".startup-topbar")).toBeVisible();
         await expect(page.locator(".startup-overview-tabs")).toBeVisible();
         const bar = await page.locator(".startup-topbar").boundingBox();
-        const rail = await page.locator(".startup-overview-tabs").boundingBox();
         resume();
         await expect(page.getByTestId("mission-control-view")).toBeVisible();
         expect(await page.getByTestId("workspace-top-bar").boundingBox()).toEqual(bar);
-        const header = await page.getByTestId("mission-control-view").locator("header").first().boundingBox();
-        expect(header).toMatchObject({ x: rail!.x, width: rail!.width, y: rail!.y });
+        const composer = (await page.getByTestId("thread-composer-motion").boundingBox())!;
+        const panel = (await page.getByTestId("mission-control-glass-panel").boundingBox())!;
+        expect(Math.abs(panel.x - composer.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(panel.width - composer.width)).toBeLessThanOrEqual(1);
+        expect(panel.y).toBeGreaterThanOrEqual(composer.y + composer.height);
       } finally {
         await page.close();
       }

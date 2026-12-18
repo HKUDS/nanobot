@@ -563,19 +563,21 @@ export function WorkspaceTopBar({
   useLiquidGlass(detailCapsuleRef, { rim: "along", refract: true, enabled: showHoverSessionDetail });
   useLiquidGlass(rightCapsuleRef, { rim: "along", refract: true });
 
+  const overlayTopBar = inChat || view === "overview";
+
   return (
     <header
       data-testid="workspace-top-bar"
       data-workspace-topbar={mobile ? "mobile" : "desktop"}
-      data-topbar-overlay={inChat ? "" : undefined}
+      data-topbar-overlay={overlayTopBar ? "" : undefined}
       data-theme-surface
       onMouseDown={dragWindowFromBackground}
       className={cn(
         "group/topbar relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-3 py-1.5 transition-colors sm:gap-3 sm:px-4",
-        inChat
+        overlayTopBar
           ? cn("-mb-12", !canDragTitlebar && "pointer-events-none")
           : "-mb-3 bg-gradient-to-b to-transparent",
-        !inChat && (view === "settings"
+        !overlayTopBar && (view === "settings"
           ? "from-settings-canvas/85 from-15% via-settings-canvas/40 via-55%"
           : "from-background/80 from-15% via-background/35 via-55%"),
         hostChromeInset && "host-drag-region pl-[4.75rem]",
