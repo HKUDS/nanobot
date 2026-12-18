@@ -22,7 +22,7 @@ from nanobot.cli.runtime_config import (
     _provider_setup_error,
     _validate_session_storage,
 )
-from nanobot.config.schema import ChatInputPolicy, Config
+from nanobot.config.schema import Config, DebounceConfig
 from nanobot.config.selectors import require_home_selectors
 from nanobot.utils.network_address import local_connect_host, local_url_authority
 from nanobot.webui.build import (
@@ -429,9 +429,9 @@ def _ensure_local_webui_channel(
 
     # WebSocketConfig owns transport settings only. Preserve explicit overrides
     # without pinning inherited gateway defaults in the saved channel.
-    policy = ChatInputPolicy.model_validate(current, from_attributes=True)
+    debounce = DebounceConfig.model_validate(current, from_attributes=True)
     section = model.model_dump(by_alias=True, exclude_none=True)
-    section.update(policy.model_dump(by_alias=True, exclude_unset=True))
+    section.update(debounce.model_dump(by_alias=True, exclude_unset=True))
     setattr(config.channels, "websocket", section)
     return changed
 

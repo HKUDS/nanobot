@@ -10,14 +10,7 @@ from uuid import uuid4
 
 from loguru import logger
 
-from nanobot.bus.events import (
-    INBOUND_META_INPUT_ID,
-    INBOUND_META_REPLY_TO_AGENT,
-    INBOUND_META_SEPARATE_TURN,
-    INBOUND_META_TURN_ID,
-    InboundMessage,
-    OutboundMessage,
-)
+from nanobot.bus.events import INBOUND_META_INPUT_ID, InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.input_buffer import InputBuffer
@@ -26,7 +19,6 @@ from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import as_text_message
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
-from nanobot.config.schema import ChatInputPolicy
 from nanobot.pairing import (
     PAIRING_CODE_META_KEY,
     format_pairing_reply,
@@ -72,7 +64,7 @@ class BaseChannel(ABC):
         self.network = network if network is not None else NetworkConfig()
         self.logger = logger.bind(channel=self.name)
         self.bus = bus
-        self.input_policy = ChatInputPolicy()
+        self.debounce_ms = 0
         self.input_buffer: InputBuffer | None = None
         self._settings_store: SettingsStore | None = None
         self._reply_images: defaultdict[tuple[str, str | None], ReplyImageStream] = defaultdict(ReplyImageStream)
@@ -448,19 +440,11 @@ class BaseChannel(ABC):
         return True
 
     async def _publish_inbound(self, msg: InboundMessage, *, allow_debounce: bool = True) -> None:
-        """Apply input policy only after the channel has authorized this message."""
-        # A native reply or a submitted WebUI turn already has an explicit destination.
-        # WebUI keeps waiting drafts locally until it is time to send them.
-        if (
-            self.input_policy.busy_policy == "queue"
-            and not msg.metadata.get(INBOUND_META_REPLY_TO_AGENT)
-            and not msg.metadata.get(INBOUND_META_TURN_ID)
-        ):
-            msg.metadata = {**msg.metadata, INBOUND_META_SEPARATE_TURN: True}
+        """Debounce only after channel authorization."""
         if self.input_buffer is None:
             await self.bus.publish_inbound(msg)
         else:
-            delay = self.input_policy.debounce_ms if allow_debounce else 0
+            delay = self.debounce_ms if allow_debounce else 0
             await self.input_buffer.publish(msg, delay, self.debounce_target_fields, self._discard_buffered_input)
 
     def _discard_buffered_input(self, msg: InboundMessage) -> None:

@@ -459,7 +459,7 @@ async def test_on_message_parent_metadata_and_reply_context() -> None:
 async def test_debounce_keeps_feishu_reply_targets_separate() -> None:
     channel = _make_feishu_channel()
     channel.input_buffer = InputBuffer(channel.bus)
-    channel.input_policy.debounce_ms = 5000
+    channel.debounce_ms = 5000
     channel._add_reaction = AsyncMock(return_value=None)
     channel._get_message_content_sync = MagicMock(return_value=None)
     for i, (parent, text) in enumerate((("a", "keep"), ("b", "delete"), ("b", "this one"))):
@@ -562,7 +562,7 @@ async def test_inbound_post_files_and_audio_media_handling(monkeypatch, tmp_path
     # Post folder and failed file reported without media
     ch_fail = _make_feishu_channel()
     ch_fail.input_buffer = InputBuffer(ch_fail.bus)
-    ch_fail.input_policy.debounce_ms = 5000
+    ch_fail.debounce_ms = 5000
     ch_fail._add_reaction = AsyncMock(return_value=None)
     ch_fail._download_file_sync = MagicMock(return_value=(None, None))
     fail_payload = {

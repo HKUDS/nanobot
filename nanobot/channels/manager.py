@@ -44,7 +44,7 @@ from nanobot.channels.reply_images import is_reply
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import command_result
 from nanobot.config.live_settings import SettingsStore
-from nanobot.config.schema import ChatInputPolicy, Config
+from nanobot.config.schema import Config, DebounceConfig
 from nanobot.security.workspace_access import WorkspaceScopeResolver
 from nanobot.security.workspace_policy import resolve_allowed_path
 from nanobot.utils.restart import (
@@ -137,6 +137,7 @@ class ChannelManager:
         webui_discard_session: Callable[[str], Awaitable[None]] | None = None,
         webui_subagent_service: SubagentService | None = None,
         enqueue_if_idle: EnqueueIfIdle | None = None,
+        is_session_busy: Callable[[str], bool] | None = None,
         config_path: Path | None = None,
     ):
         if config_path is None:
@@ -190,7 +191,7 @@ class ChannelManager:
         self._scheduled_deliveries: set[str] = set()
         self.bus.prepare_outbound = self._prepare_outbound
 
-        self._input_buffer = InputBuffer(self.bus)
+        self._input_buffer = InputBuffer(self.bus, is_session_busy)
         self._init_channels()
         self._remove_delivery_check: Callable[[], None] | None = (
             self.bus.admission.register_pending_work(lambda: self.has_pending_delivery or self._input_buffer.pending)
@@ -225,10 +226,7 @@ class ChannelManager:
         runtime_name: str | None = None,
     ) -> BaseChannel:
         kwargs: dict[str, Any] = {}
-        overrides = ChatInputPolicy.model_validate(section, from_attributes=True).model_dump(exclude_unset=True)
-        input_policy = ChatInputPolicy(
-            busy_policy=self.config.channels.busy_policy, debounce_ms=self.config.channels.debounce_ms,
-        ).model_copy(update=overrides)
+        debounce = DebounceConfig.model_validate(section, from_attributes=True)
         if cls.uses_shared_proxy:
             kwargs["network"] = self.config.network
         if cls.name == "websocket":
@@ -282,7 +280,9 @@ class ChannelManager:
         channel = cls(section, self.bus, **kwargs)
         channel.bind_settings(self._settings_store)
         channel.input_buffer = self._input_buffer
-        channel.input_policy = input_policy
+        channel.debounce_ms = (
+            debounce.debounce_ms if "debounce_ms" in debounce.model_fields_set else self.config.channels.debounce_ms
+        )
         if runtime_name and runtime_name != channel.name:
             channel.name = runtime_name
         progress_default, tool_hints_default = channel.progress_transport_defaults() or (
@@ -665,7 +665,7 @@ class ChannelManager:
         """Start all channels and the outbound dispatcher."""
         if self._remove_delivery_check is None:
             self._remove_delivery_check = self.bus.admission.register_pending_work(
-                lambda: self.has_pending_delivery,
+                lambda: self.has_pending_delivery or self._input_buffer.pending,
             )
         if not self.channels:
             logger.warning("No channels enabled")

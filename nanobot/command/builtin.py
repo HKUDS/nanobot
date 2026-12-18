@@ -15,9 +15,7 @@ from nanobot import __version__
 from nanobot.agent.model_presets import UnknownModelPresetError
 from nanobot.bus.events import (
     INBOUND_META_MODEL_CONTROL,
-    INBOUND_META_SEPARATE_TURN,
     INBOUND_META_TRIGGER_CONTROL,
-    InboundMessage,
     OutboundMessage,
 )
 from nanobot.bus.outbound_events import CommandLine
@@ -47,28 +45,7 @@ async def cmd_stop(ctx: CommandContext) -> OutboundMessage:
     loop = ctx.loop
     msg = ctx.msg
     await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
-    return command_reply(msg, "/stop", line("stop.done"), *paused_notice(ctx), outcome="stopped")
-
-
-def paused_notice(ctx: CommandContext) -> list[CommandLine]:
-    count = ctx.loop._pending_queues.paused_count(ctx.key)  # pyright: ignore[reportPrivateUsage]
-    return [line("queue.paused", count=count)] if count else []
-
-
-async def cmd_queue(ctx: CommandContext) -> InboundMessage | OutboundMessage:
-    """Explicit scheduling never interprets queued text as another command."""
-    queues = ctx.loop._pending_queues  # pyright: ignore[reportPrivateUsage]
-    arg = ctx.args.strip()
-    if ctx.is_user_turn and arg in {"resume", "clear"}:
-        count = await queues.release(ctx.key, clear=arg == "clear")
-        if count:
-            return command_reply(ctx.msg, "/queue", line(f"queue.{arg}", count=count))
-    elif ctx.is_user_turn and arg.startswith("add ") and (text := arg[4:].strip()):
-        return replace(ctx.msg, content=text, metadata={
-            **ctx.msg.metadata, "original_command": "/queue", INBOUND_META_SEPARATE_TURN: True,
-        })
-    return command_reply(ctx.msg, "/queue", line("status.queued", count=queues.queued_count(ctx.key)),
-                         *paused_notice(ctx), line("palette.queue.description"))
+    return command_reply(msg, "/stop", line("stop.done"), outcome="stopped")
 
 
 async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
@@ -144,21 +121,18 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
         )
     active_tasks = loop._active_tasks.get(ctx.key, [])  # pyright: ignore[reportPrivateUsage]
     task_count = sum(1 for t in active_tasks if not t.done()) + loop.subagents.get_running_count_by_parent(ctx.key)
-    queues = loop._pending_queues  # pyright: ignore[reportPrivateUsage]
     return command_reply(ctx.msg, "/status", *status_lines(
         version=__version__, model=runtime.model, start_time=loop._start_time,  # pyright: ignore[reportPrivateUsage]
         last_usage=last_usage, context_window_tokens=window,
         session_msg_count=len(session.get_text_history()), context_tokens=context_tokens,
         recorded_context=recorded, search_usage=usage, active_task_count=task_count,
-        queued_turn_count=queues.queued_count(ctx.key),
-    ), *paused_notice(ctx), *([line("queue.waiting")] if queues.waiting(ctx.key) else []))
+    ))
 
 
 async def cmd_new(ctx: CommandContext) -> OutboundMessage:
     """Stop active task and start a fresh session."""
     loop = ctx.loop
     await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
-    loop._pending_queues.forget(ctx.key)  # pyright: ignore[reportPrivateUsage]
     loop.discard_session_file_state(ctx.key)
     session = ctx.session or await loop.sessions.state.get_replay(ctx.key)
     snapshot = list(session.messages)
@@ -520,7 +494,6 @@ _CORE_BINDINGS = (
     _binding("/stop", cmd_stop, "square", lifecycle="stop_active_turn"),
     _binding("/restart", cmd_restart, "rotate-cw"),
     _binding("/status", cmd_status, "activity"),
-    _binding("/queue", cmd_queue, "list", "[add <task>|resume|clear]"),
     _binding("/model", cmd_model, "brain", "[preset]"),
     _binding("/trigger", cmd_trigger, "zap", "<name>"),
     _binding("/dream", cmd_dream, "sparkles"),

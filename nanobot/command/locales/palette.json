@@ -111,34 +111,6 @@
     "he": "הפעלה מחדש של תהליך nanobot.",
     "ru": "Перезапустить процесс nanobot."
   },
-  "palette.queue.title": {
-    "en": "Queue",
-    "zh-CN": "待办",
-    "zh-TW": "待辦",
-    "fr": "File d’attente",
-    "ja": "キュー",
-    "ko": "대기열",
-    "es": "Cola",
-    "pt-BR": "Fila",
-    "vi": "Hàng đợi",
-    "id": "Antrean",
-    "he": "תור",
-    "ru": "Очередь"
-  },
-  "palette.queue.description": {
-    "en": "Queue a task or resume or clear paused requests",
-    "zh-CN": "添加待办，或恢复、清空已暂停的待办",
-    "zh-TW": "新增待辦，或恢復、清空已暫停的待辦",
-    "fr": "Ajouter une tâche, reprendre ou effacer les demandes en pause",
-    "ja": "タスクの追加、一時停止したリクエストの再開・削除",
-    "ko": "작업 추가 또는 일시 중지된 요청 재개 및 삭제",
-    "es": "Añadir una tarea o reanudar o eliminar las solicitudes en pausa",
-    "pt-BR": "Adicionar tarefa ou retomar ou limpar pedidos pausados",
-    "vi": "Thêm tác vụ, tiếp tục hoặc xóa yêu cầu tạm dừng",
-    "id": "Tambahkan tugas atau lanjutkan atau hapus permintaan yang dijeda",
-    "he": "הוספת משימה, חידוש או מחיקת בקשות מושהות",
-    "ru": "Добавить задачу, возобновить или удалить приостановленные запросы"
-  },
   "palette.status.title": {
     "en": "Show status",
     "zh-CN": "查看状态",

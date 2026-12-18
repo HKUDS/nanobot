@@ -40,15 +40,14 @@ from nanobot.providers.generation import GenerationSettings
 from nanobot.providers.model_api import ModelAPICapabilities, RequestAPI
 
 
-class ChatInputPolicy(Base):
-    busy_policy: Literal["steer", "queue"] = "steer"
+class DebounceConfig(Base):
     debounce_ms: int = Field(default=0, ge=0, le=10_000, strict=True)
 
 
-_CHANNEL_INPUT_OVERRIDES = TypeAdapter(dict[str, ChatInputPolicy])
+_DEBOUNCE_OVERRIDES = TypeAdapter(dict[str, DebounceConfig])
 
 
-class ChannelsConfig(ChatInputPolicy):
+class ChannelsConfig(DebounceConfig):
     """Configuration for chat channels.
 
     Built-in and plugin channel configs are stored as extra fields (dicts).
@@ -67,9 +66,9 @@ class ChannelsConfig(ChatInputPolicy):
     transcription_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")  # Deprecated: use top-level transcription.language
 
     @model_validator(mode="after")
-    def _validate_input_overrides(self) -> "ChannelsConfig":
-        # Report channels.<name>.<field> at load time, without replacing plugin settings.
-        _CHANNEL_INPUT_OVERRIDES.validate_python({
+    def _validate_debounce_overrides(self) -> "ChannelsConfig":
+        # Report channels.<name>.debounceMs at load time, without replacing plugin settings.
+        _DEBOUNCE_OVERRIDES.validate_python({
             name: section for name, section in (self.model_extra or {}).items() if isinstance(section, dict)
         })
         return self

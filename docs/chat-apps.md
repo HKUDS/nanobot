@@ -53,29 +53,23 @@ The sections below explain what each chat platform requires and provide manual c
 >
 > Replace `<channel>` with names such as `telegram`, `slack`, `feishu`, `dingtalk`, `matrix`, `qq`, `napcat`, `weixin`, `wecom`, `msteams`, or `whatsapp_agent`. To turn a channel off later, run `nanobot plugins disable <channel>`. nanobot keeps the saved settings, but stops loading that channel after the next restart.
 
-## Follow-up messages
+## Combining short messages
 
-- With `busyPolicy` set to `steer` (default), follow-ups guide the running task. Send `/queue add Review PR B` to give B a separate turn.
-- With `queue`, ordinary requests wait in arrival order. To guide A while B is waiting, reply directly to the bot in Telegram or use **Send now** in WebUI. A new `/goal <task>` also reaches the current task before B.
-- To combine text fragments, set `debounceMs` to 1–10000 ms. Each fragment restarts the timer. Only adjacent texts from the same sender in the same conversation with the same reply target can merge. The busy policy applies after merging.
-
-For example, queue requests by default and wait 800 ms for Telegram text fragments. Each channel can override either setting. Merge these fields into `config.json` and restart the gateway.
+If you often send a request, a link and a follow-up as separate messages, set `debounceMs` to give yourself time to finish. Merge this example into `config.json` and restart the gateway.
 
 ```json
 {
   "channels": {
-    "busyPolicy": "queue",
-    "telegram": { "debounceMs": 800 },
-    "websocket": { "busyPolicy": "steer" }
+    "telegram": { "debounceMs": 5000 }
   }
 }
 ```
 
-When a goal pauses to ask a question, the next answer from the same sender resumes it before queued requests run. In Telegram groups, use **Reply** on the bot’s question. Use `/queue add <task>` to submit another task instead of answering.
+In an idle Telegram chat, nanobot now waits five seconds after your **last** message, even if you send just one. Only consecutive text from the same sender in the same chat, thread and reply target can combine. If nanobot is already working in that session, follow-ups go through immediately.
 
-Use `/status` to check the queue. `/stop` stops current work and keeps the goal. `/cancel_goal` cancels it. Both pause independent requests behind an active goal. Use `/queue resume` to run paused tasks without resuming the old goal, or `/queue clear` to discard them. These controls affect everyone in the session. Paused tasks are kept in memory only and are lost on `/new` or gateway restart.
+Use `channels.debounceMs` for a global setting or override it per channel. The range is 0–10000 ms. `0` disables the wait and is the default.
 
-Commands, attachments, emails and WebUI turns bypass text batching. `/stop` discards text still in the quiet window. WebUI can still combine text in its local **Waiting to send** draft.
+Commands, attachments, email, WebUI turns and Signal group messages skip the wait. `/stop` and `/new` discard unsent text in the session. Buffered text is lost if the gateway restarts.
 
 ## Manual Setup Pattern
 

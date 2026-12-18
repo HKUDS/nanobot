@@ -7,9 +7,9 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from nanobot.bus.events import INBOUND_META_SEPARATE_TURN, OutboundMessage
+from nanobot.bus.events import OutboundMessage
 from nanobot.bus.runtime_events import GoalStateChanged, RuntimeEventContext
-from nanobot.command.builtin import cmd_stop, paused_notice
+from nanobot.command.builtin import cmd_stop
 from nanobot.command.results import command_reply, line
 from nanobot.command.router import CommandContext, CommandExpansion, CommandInput, CommandRouter
 from nanobot.command.spec import BuiltinCommandSpec
@@ -47,7 +47,6 @@ async def cmd_goal(ctx: CommandInput) -> CommandExpansion | OutboundMessage:
                 "original_command": GOAL_COMMAND,
                 "original_content": ctx.msg.content,
                 "goal_requested": True,
-                INBOUND_META_SEPARATE_TURN: False,
                 HIDDEN_HISTORY_META: {"kind": "goal_request"},
             },
         ),
@@ -103,9 +102,7 @@ async def cmd_cancel_goal(ctx: CommandContext) -> OutboundMessage:
         return reply("goal.changed")
     except (OSError, sqlite3.Error):
         return reply("goal.saveFailed")
-    if not changed:
-        return reply("goal.none")
-    return command_reply(ctx.msg, "/cancel_goal", line("goal.cancelled"), *paused_notice(ctx))
+    return reply("goal.cancelled" if changed else "goal.none")
 
 
 def register_goal_command(router: CommandRouter) -> None:

@@ -55,7 +55,6 @@ async def test_ui_silences_only_successful_stop(history, chat):
     ctx = await _command(history, "/stop")
     ctx.msg.metadata.update(webui=True, locale="en")
     ctx.loop._cancel_active_tasks = AsyncMock()
-    ctx.loop._pending_queues.paused_count.return_value = 0
     done = await cmd_stop(ctx)
     await channel.send_command_result(done)
     invalid = command_reply(ctx.msg, "/stop", line("invalid.args", command="/stop"))
@@ -67,10 +66,6 @@ async def test_ui_silences_only_successful_stop(history, chat):
 
     await channel.send_command_result(replace(done, metadata={**done.metadata, "webui": False}))
     assert _sent_ws_payloads(connection)[-1]["text"] == "Stopped."
-
-    ctx.loop._pending_queues.paused_count.return_value = 2
-    await channel.send_command_result(await cmd_stop(ctx))
-    assert "/queue resume" in _sent_ws_payloads(connection)[-1]["text"]
 
 
 def test_stored_structured_receipt_replays_the_original_text(history):

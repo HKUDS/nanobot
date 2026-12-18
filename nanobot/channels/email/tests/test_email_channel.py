@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from nanobot.bus.delivery import DeliveryRejectedError
-from nanobot.bus.events import INBOUND_META_SEPARATE_TURN, OutboundMessage
+from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, outbound_message_for_event
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
@@ -591,7 +591,7 @@ async def test_start_consent_and_post_action_delivery_gating(monkeypatch, tmp_pa
 
     # Even with global debounce, bus acceptance must precede IMAP acknowledgement.
     config = Config(channels={
-        "busyPolicy": "queue", "debounceMs": 5000, "websocket": {"enabled": False},
+        "debounceMs": 5000, "websocket": {"enabled": False},
         "email": _make_config(post_action="delete").model_dump(by_alias=True),
     })
     manager = ChannelManager(config, MessageBus(), config_path=tmp_path / "config.json")
@@ -621,7 +621,6 @@ async def test_start_consent_and_post_action_delivery_gating(monkeypatch, tmp_pa
         await ok_ch.start()
     await manager.stop_all()
     assert calls == [("seen", ["123"], 1), ("delete", ["123"], 1)]
-    assert ok_ch.bus.inbound.get_nowait().metadata[INBOUND_META_SEPARATE_TURN] is True
 
     # Post-action is skipped when delivery fails.
     fail_called = {"post_action": False}

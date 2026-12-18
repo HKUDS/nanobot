@@ -648,17 +648,19 @@ async def test_group_receive_policies_context_metadata_and_commands() -> None:
 
 
 @pytest.mark.asyncio
-async def test_group_stop_cancels_buffered_text_without_sender_prefix() -> None:
-    channel = _make_channel(group_enabled=True, require_mention=False)
+async def test_debounce_only_buffers_plain_signal_dms() -> None:
+    channel = _make_channel(dm_enabled=True, dm_policy="open", group_enabled=True, require_mention=False)
     channel._start_typing = AsyncMock()
     channel.input_buffer = InputBuffer(channel.bus)
-    channel.input_policy.debounce_ms = 1000
-    await channel._handle_receive_notification(_group_envelope(message="draft a report"))
+    channel.debounce_ms = 5000
+    await channel._handle_receive_notification(_dm_envelope(message="draft a report"))
     assert channel.input_buffer.pending
-    await channel._handle_receive_notification(_group_envelope(message="/stop"))
+    await channel._handle_receive_notification(_dm_envelope(message="/stop"))
     assert not channel.input_buffer.pending
     assert channel.bus.inbound.get_nowait().content == "/stop"
-    assert channel.bus.inbound.empty()
+    for text in ("draft a report", "/stop"):
+        await channel._handle_receive_notification(_group_envelope(source_name="Alice", message=text))
+        assert channel.bus.inbound.get_nowait().content.endswith(f"[Alice]: {text}")
 
 
 @pytest.mark.asyncio

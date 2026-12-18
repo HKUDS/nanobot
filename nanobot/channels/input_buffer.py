@@ -28,8 +28,9 @@ def _same_target(a: InboundMessage, b: InboundMessage, fields: tuple[str, ...]) 
 
 
 class InputBuffer:
-    def __init__(self, bus: MessageBus) -> None:
+    def __init__(self, bus: MessageBus, is_session_busy: Callable[[str], bool] | None = None) -> None:
         self._bus = bus
+        self._is_session_busy = is_session_busy
         self._pending: dict[str, _Pending] = {}
 
     @property
@@ -58,8 +59,9 @@ class InputBuffer:
         text = msg.content.strip()
         batchable = (
             delay_ms > 0 and bool(text) and not text.startswith(("/", "!"))
-            and not msg.media
+            and not msg.media and not msg.metadata.get("webui")
             and INBOUND_META_TURN_ID not in msg.metadata and RUNTIME_CONTEXT_INPUT_META not in msg.metadata
+            and not (self._is_session_busy and self._is_session_busy(key))
         )
         previous = self._pending.pop(key, None)
         if previous:

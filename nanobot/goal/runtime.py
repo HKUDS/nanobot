@@ -5,8 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from nanobot.agent.goal_permission import GoalInputScope
-from nanobot.agent.tools.context import current_request_context
-from nanobot.bus.events import INBOUND_META_RESUMED_TASK
 from nanobot.session.goal_state import (
     GOAL_STATE_KEY,
     goal_state_runtime_lines,
@@ -33,9 +31,6 @@ class GoalExecutionScope(GoalInputScope):
         self._persistent = persistent
 
     async def continuation_prompt(self) -> str | None:
-        request = current_request_context()
-        if request and (request.attributes.get("awaiting_user") or request.metadata.get(INBOUND_META_RESUMED_TASK)):
-            return None
         key = self._session_key
         current = await self._state.read_header(key) if key and self._persistent else None
         if current is None or current.generation != self._generation:

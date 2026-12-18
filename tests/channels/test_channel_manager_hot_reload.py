@@ -107,10 +107,25 @@ def _stub_registry(monkeypatch, *plugins: ChannelPlugin) -> None:
 
 
 @pytest.mark.asyncio
-async def test_input_policy_groups_only_adjacent_fragments_and_stop_cancels_pending(monkeypatch, tmp_path):
+@pytest.mark.parametrize("global_settings,override", [({}, {}), ({"debounceMs": 5000}, {"debounceMs": 0})])
+async def test_debounce_off_by_default_or_explicit_zero(monkeypatch, tmp_path, global_settings, override):
     _stub_registry(monkeypatch, _plugin(_HotChannel))
     config = Config.model_validate({"channels": {
-        "busyPolicy": "queue", "debounceMs": 0,
+        **global_settings, "hot": {"enabled": True, "allowFrom": ["*"], **override},
+    }})
+    bus = MessageBus()
+    manager = ChannelManager(config, bus, config_path=tmp_path / "config.json")
+    try:
+        await manager.channels["hot"]._handle_message("a", "room", "review")
+        assert bus.inbound.get_nowait().content == "review"
+    finally:
+        await manager.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_debounce_groups_only_adjacent_fragments_and_stop_cancels_pending(monkeypatch, tmp_path):
+    _stub_registry(monkeypatch, _plugin(_HotChannel))
+    config = Config.model_validate({"channels": {
         "hot": {"enabled": True, "allowFrom": ["*"], "debounceMs": 30},
     }})
     bus = MessageBus()
@@ -140,9 +155,13 @@ async def test_input_policy_groups_only_adjacent_fragments_and_stop_cancels_pend
             assert (delete.content, delete.metadata[key]) == ("delete", 102)
             assert status.content == "/status"
 
-        await channel._handle_message("a", "room", "discard")
-        await channel._handle_message("a", "room", "/stop")
-        assert bus.inbound.get_nowait().content == "/stop"
+        await channel._handle_message("a", "room", "send now", metadata={"webui": True})
+        assert bus.inbound.get_nowait().content == "send now"
+
+        for command in ("/stop", "/new"):
+            await channel._handle_message("a", "room", "discard")
+            await channel._handle_message("a", "room", command)
+            assert bus.inbound.get_nowait().content == command
         await channel._handle_message("a", "room", "next")
         assert (await asyncio.wait_for(bus.consume_inbound(), 1)).content == "next"
         assert bus.inbound.empty()
@@ -151,11 +170,12 @@ async def test_input_policy_groups_only_adjacent_fragments_and_stop_cancels_pend
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("target", [{"webui_turn_id": "now"}, {"_reply_to_agent": True}])
-async def test_directed_reply_reaches_current_turn_before_the_backlog(tmp_path, target):
+async def test_debounce_only_delays_idle_sessions(monkeypatch, tmp_path):
+    _stub_registry(monkeypatch, _plugin(_HotChannel))
+    config = Config.model_validate({"channels": {
+        "debounceMs": 5000, "hot": {"enabled": True, "allowFrom": ["*"]},
+    }})
     bus = MessageBus()
-    channel = _HotChannel({"allowFrom": ["*"]}, bus)
-    channel.input_policy.busy_policy = "queue"
     started, release = asyncio.Event(), asyncio.Event()
     calls = []
 
@@ -163,63 +183,32 @@ async def test_directed_reply_reaches_current_turn_before_the_backlog(tmp_path, 
         calls.append(visible_message(messages[-1])["content"])
         started.set()
         await release.wait()
-        return LLMResponse(content=calls[-1])
+        return LLMResponse(content="done")
 
     provider = MagicMock(aclose=AsyncMock(), chat_stream_with_retry=reply)
     provider.get_default_model.return_value = "test-model"
     loop = make_agent_loop(workspace=tmp_path, provider=provider, bus=bus)
+    manager = ChannelManager(config, bus, is_session_busy=loop.is_session_busy, config_path=tmp_path / "config.json")
+    channel = manager.channels["hot"]
     try:
         async with asyncio.timeout(5):
-            for text in ("A", "B", "C", "No tests"):
-                await channel._handle_message("u", "room", text, metadata=target if text == "No tests" else {})
-                await loop._dispatch_inbound(bus.inbound.get_nowait())
-                await started.wait()
+            await channel._handle_message("u", "room", "review", allow_debounce=False)
+            await loop._dispatch_inbound(bus.inbound.get_nowait())
+            await started.wait()
+            await channel._handle_message("u", "other", "unrelated")
+            assert bus.inbound.empty()
+            await channel._handle_message("u", "room", "focus on performance")
+            assert bus.inbound_size == 1
+            await loop._dispatch_inbound(bus.inbound.get_nowait())
             release.set()
             await asyncio.gather(*loop._active_tasks["hot:room"])
-            assert calls == ["A", "No tests", "B", "C"]
+            assert calls == ["review", "focus on performance"]
+            await channel._handle_message("u", "room", "new request")
+            assert bus.inbound.empty()
+            await channel._handle_message("u", "room", "/status")
+            assert [bus.inbound.get_nowait().content for _ in range(2)] == ["new request", "/status"]
     finally:
         release.set()
-        await loop.aclose()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("override, expected", [({}, ["a", "b", "c"]), ({"busyPolicy": "steer"}, ["b\n\nc"])])
-async def test_channel_busy_policy_preserves_or_steers_running_turn(monkeypatch, tmp_path, override, expected):
-    _stub_registry(monkeypatch, _plugin(_HotChannel))
-    config = Config.model_validate({"channels": {
-        "busyPolicy": "queue", "debounceMs": 500,
-        "hot": {"enabled": True, "allowFrom": ["*"], "debounceMs": 0, **override},
-    }})
-    bus = MessageBus()
-    manager = ChannelManager(config, bus, config_path=tmp_path / "config.json")
-    channel = manager.channels["hot"]
-    started, release = asyncio.Event(), asyncio.Event()
-
-    async def reply(*, messages, **kwargs):
-        started.set()
-        await release.wait()
-        return LLMResponse(content=visible_message(messages[-1])["content"], tool_calls=[])
-
-    provider = MagicMock(aclose=AsyncMock(), chat_stream_with_retry=reply)
-    provider.get_default_model.return_value = "test-model"
-    loop = make_agent_loop(workspace=tmp_path, provider=provider, bus=bus)
-    try:
-        async with asyncio.timeout(5):
-            for text in ("a", "b", "c"):
-                await channel._handle_message("u", "room", text)
-                await loop._dispatch_inbound(bus.inbound.get_nowait())
-                await started.wait()
-            monkeypatch.setattr("nanobot.utils.searchusage.fetch_search_usage", AsyncMock(return_value=None))
-            await channel._handle_message("u", "room", "/status")
-            await loop._dispatch_inbound(bus.inbound.get_nowait())
-            status = bus.outbound.get_nowait().event
-            counts = [p["values"]["count"] for p in status.parts if p.get("key") == "status.queued"]
-            assert counts == ([] if override else [2])
-            release.set()
-            await asyncio.gather(*loop._active_tasks["hot:room"])
-            replies = [bus.outbound.get_nowait().content for _ in range(bus.outbound.qsize())]
-            assert [item for item in replies if item] == expected
-    finally:
         await loop.aclose()
         await manager.stop_all()
 

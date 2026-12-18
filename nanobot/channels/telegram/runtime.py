@@ -31,7 +31,7 @@ from telegram.ext import Application, CallbackQueryHandler, ContextTypes, Messag
 from telegram.request import BaseRequest, HTTPXRequest
 
 from nanobot.bus.delivery import ChannelNotReadyError, DeliveryRejectedError
-from nanobot.bus.events import INBOUND_META_REPLY_TO_AGENT, InboundMessage, OutboundMessage
+from nanobot.bus.events import InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, TurnEndEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
@@ -616,7 +616,7 @@ class TelegramChannel(BaseChannel):
     debounce_target_fields = ("message_thread_id", "reply_to_message_id")
 
     _MENU_COMMANDS = (
-        "start", "new", "compact", "stop", "restart", "status", "queue", "goal", "cancel_goal",
+        "start", "new", "compact", "stop", "restart", "status", "goal", "cancel_goal",
         "trigger", "pairing", "model", "skill", "dream", "dream-log", "dream-restore",
         "dream-prompt", "help",
     )
@@ -625,7 +625,7 @@ class TelegramChannel(BaseChannel):
     # Telegram-safe aliases are normalized before reaching the core router.
     # Canonical hyphenated commands stay on a separate handler (below).
     TELEGRAM_BUS_SLASH_COMMAND_RE = re.compile(
-        rf"^/(?:new|compact|stop|restart|status|queue|dream|goal|cancel_goal|trigger|pairing|model|skill"
+        rf"^/(?:new|compact|stop|restart|status|dream|goal|cancel_goal|trigger|pairing|model|skill"
         rf"|{_command_alternation(_TELEGRAM_COMMAND_ALIASES)})(?:@\w+)?(?:\s+[\s\S]*)?$"
     )
     # Canonical spellings that need their own handler because Telegram tracks
@@ -2266,10 +2266,6 @@ class TelegramChannel(BaseChannel):
 
         str_chat_id = str(chat_id)
         metadata = self._build_message_metadata(message, user)
-        if reply is not None:
-            bot_id, _ = await self._ensure_bot_identity()
-            if bot_id and getattr(getattr(reply, "from_user", None), "id", None) == bot_id:
-                metadata[INBOUND_META_REPLY_TO_AGENT] = True
         session_key = self._derive_topic_session_key(message)
 
         if self.config.auto_topic_title and message.chat.type == "private" and message.message_thread_id:
