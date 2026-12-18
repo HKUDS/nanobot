@@ -178,6 +178,81 @@ test("built-in styles follow the theme and preserve the wallpaper across reloads
   await expect(root).toHaveAttribute("data-custom-background", "");
 });
 
+test("hero theme motion animates Paper and layered Sunset only in hero and respects reduced motion", async ({ page }) => {
+  const sunsetLayerRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = request.url();
+    if (/sunset-.*(?:ridge|clouds)/.test(url)) sunsetLayerRequests.push(url);
+  });
+
+  const { root, threadViewport } = await openAppearance(page, "light");
+  const scene = page.locator("[data-theme-hero-scene]");
+  const animationNames = () => scene.evaluate((node) =>
+    node.getAnimations({ subtree: true })
+      .map((anim) => (anim as CSSAnimation).animationName)
+      .filter(Boolean)
+      .sort(),
+  );
+
+  // Paper hero animates light layers without loading Sunset ridge/cloud assets.
+  await page.getByRole("radio", { name: "Paper" }).check();
+  await page.goto("/#/new");
+  await expect(scene).toBeVisible();
+  await expect(scene.locator(".theme-paper-beam")).toBeVisible();
+  await expect(scene.locator(".theme-paper-glow")).toBeVisible();
+  await expect(scene.locator(".theme-sunset-clouds-high")).toBeHidden();
+  await expect(scene.locator(".theme-sunset-ridge-near")).toBeHidden();
+  await expect.poll(animationNames).toEqual(["theme-paper-beam-drift", "theme-paper-glow-drift"]);
+  expect(sunsetLayerRequests).toEqual([]);
+
+  // Reduced motion disables the hero scene completely.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(scene).toBeHidden();
+  await expect.poll(animationNames).toEqual([]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(scene).toBeVisible();
+
+  // Sunset hero layers high clouds behind the far ridge and valley mist between far & near ridges.
+  await page.goto("/#/settings?section=appearance");
+  await page.getByRole("radio", { name: "Sunset" }).check();
+  await expect(root).toHaveAttribute("data-theme-style", "sunset");
+  await page.goto("/#/new");
+  await expect(scene).toBeVisible();
+  await expect(scene.locator(".theme-paper-beam")).toBeHidden();
+  await expect(scene.locator(".theme-sunset-glow")).toBeVisible();
+  await expect(scene.locator(".theme-sunset-clouds-high")).toBeVisible();
+  await expect(scene.locator(".theme-sunset-ridge-far")).toBeVisible();
+  await expect(scene.locator(".theme-sunset-clouds-valley")).toBeVisible();
+  await expect(scene.locator(".theme-sunset-ridge-near")).toBeVisible();
+  await expect.poll(animationNames).toEqual([
+    "theme-sunset-clouds-drift",
+    "theme-sunset-clouds-drift",
+    "theme-sunset-glow-breathe",
+  ]);
+  await expect(scene.locator(".theme-sunset-ridge-far")).toHaveCSS("background-image", /sunset-light-ridge-far/);
+  await expect(scene.locator(".theme-sunset-ridge-near")).toHaveCSS("background-image", /sunset-light-ridge-near/);
+
+  // Switching color scheme swaps both Sunset mountain cutouts to dark artwork.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(scene.locator(".theme-sunset-ridge-far")).toHaveCSS("background-image", /sunset-dark-ridge-far/);
+  await expect(scene.locator(".theme-sunset-ridge-near")).toHaveCSS("background-image", /sunset-dark-ridge-near/);
+
+  // Mobile hero applies the same bottom clearance mask to the layered Sunset scene.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => scene.evaluate((node) => getComputedStyle(node).maskImage)).toContain("linear-gradient");
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Active threads and Overview stay completely static without mounting the hero motion scene.
+  await page.goto("/#/chat/websocket%3Atopic-1");
+  await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
+  await expect(scene).toHaveCount(0);
+
+  await page.goto("/#/overview");
+  await expect(page.getByTestId("mission-control-view")).toBeVisible();
+  await expect(scene).toBeHidden();
+  await expect.poll(animationNames).toEqual([]);
+});
+
 test("custom textures persist, switch with the theme and can be removed without losing the wallpaper", async ({ page }) => {
   const { root, custom, dialog, threadViewport, artwork } = await openAppearance(page, "dark");
   await custom.click();
