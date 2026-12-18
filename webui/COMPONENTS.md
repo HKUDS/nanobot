@@ -79,7 +79,6 @@ The Composer shares `text-composer` between its textarea and mention overlay, wi
 ## Choose an existing component
 
 - Control labels should not be selectable. Native controls, labels, menus, and navigation get `user-select: none` from the base stylesheet; use `select-none` on standalone UI labels. Keep message text, code, and editable values selectable, and use `select-text` for copyable content inside a control.
-- Gate focus rings on keyboard modality (`focus-visible`, `group-focus-visible`, `peer-focus-visible`, `has-focus-visible`, or `hasKeyboardFocusIntent`) rather than ungated `focus:` / `:focus` outlines outside `forced-colors` or `contrast-more`; [`eslint.config.js`](eslint.config.js) and [`check-focus-modality.mjs`](scripts/check-focus-modality.mjs) enforce this in CI.
 - Check the gallery and current callers before creating a control. Different labels, colors, or sizes usually call for an existing component's options. `Button` already has appearance and size variants; `Input` and `SearchInput` share the input implementation.
 - Compose controls for a larger interaction. A settings row owns its layout, while the switch or text field supplies its own focus, disabled, and keyboard behavior.
 - Extract a shared component when current callers need the same behavior. Keep feature-specific state and actions in the owning screen. A reusable animation should not import an entire message renderer, and a foundation control should not depend on a settings screen.
