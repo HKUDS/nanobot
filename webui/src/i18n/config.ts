@@ -11,9 +11,17 @@ export const supportedLocales = [
   { code: "pt-BR", nativeLabel: "Português (Brasil)" },
   { code: "vi", nativeLabel: "Tiếng Việt" },
   { code: "id", nativeLabel: "Bahasa Indonesia" },
+  { code: "he", nativeLabel: "עברית" },
+  { code: "ru", nativeLabel: "Русский" },
 ] as const;
 
 export type SupportedLocale = (typeof supportedLocales)[number]["code"];
+
+const rtlLocales = new Set<SupportedLocale>(["he"]);
+
+export function localeDirection(locale: SupportedLocale): "ltr" | "rtl" {
+  return rtlLocales.has(locale) ? "rtl" : "ltr";
+}
 
 export const defaultLocale: SupportedLocale = "en";
 export const fallbackLocale: SupportedLocale = "en";
@@ -29,7 +37,12 @@ export function normalizeLocale(
   if (exact) return exact.code;
 
   const lower = trimmed.toLowerCase();
-  if (lower === "zh" || lower.startsWith("zh-cn") || lower.startsWith("zh-sg")) {
+  if (
+    lower === "zh" ||
+    lower.startsWith("zh-cn") ||
+    lower.startsWith("zh-sg") ||
+    lower.startsWith("zh-hans")
+  ) {
     return "zh-CN";
   }
   if (
@@ -45,6 +58,7 @@ export function normalizeLocale(
   }
 
   const base = lower.split("-")[0];
+  if (base === "iw") return "he";
   const baseMatch = supportedLocales.find(
     (locale) => locale.code.toLowerCase() === base,
   );
@@ -79,4 +93,5 @@ export function persistLocale(locale: SupportedLocale): void {
 export function applyDocumentLocale(locale: SupportedLocale): void {
   if (typeof document === "undefined") return;
   document.documentElement.lang = locale;
+  document.documentElement.dir = localeDirection(locale);
 }

@@ -1,3 +1,5 @@
+import type { ChatSummary } from "@/lib/types";
+
 export function formatCompactTokenCount(value: number): string {
   if (value < 1_000) return Math.round(value).toLocaleString();
   if (value < 1_000_000) {
@@ -8,53 +10,34 @@ export function formatCompactTokenCount(value: number): string {
   return `${Number((value / 1_000_000).toFixed(digits))}M`;
 }
 
-const LOW_INFORMATION_TITLE_PREVIEWS = new Set([
-  "hi",
-  "hello",
-  "hey",
-  "hello nano",
-  "hello nanobot",
-  "hi nano",
-  "hi nanobot",
-  "你好",
-  "您好",
-  "嗨",
-  "哈喽",
-  "哈啰",
-  "在吗",
-]);
-
-export function isModelCommandText(text: string | null | undefined): boolean {
-  return /^\/model(?:@[A-Za-z0-9_]+)?(?:\s|$)/i.test(text?.trim() ?? "");
-}
-
-export function isModelCommandResponseText(text: string | null | undefined): boolean {
-  const normalized = text?.trim() ?? "";
-  return (
-    /^## Model\s+- Current (?:model|selection error):/.test(normalized)
-    || normalized.startsWith("Switched model preset to ")
-    || normalized.startsWith("Could not switch model preset:")
-    || normalized === "Usage: `/model [preset]`"
-  );
-}
-
 export function visibleSessionPreview(preview: string | null | undefined): string {
-  const normalized = preview?.trim() ?? "";
-  return isModelCommandText(normalized) || isModelCommandResponseText(normalized) ? "" : normalized;
+  return preview?.trim() ?? "";
 }
 
-function isLowInformationTitlePreview(text: string): boolean {
-  const normalized = text.toLowerCase().replace(/[.!?。！？~～\s]+$/g, "").trim();
-  return (
-    normalized.startsWith("/") ||
-    LOW_INFORMATION_TITLE_PREVIEWS.has(normalized)
-  );
+let titleSegments: Intl.Segmenter | undefined;
+
+export function truncateChatTitle(text: string): string {
+  if (text.length <= 60) return text;
+  titleSegments ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const boundary = titleSegments.segment(text).containing(57)!;
+  return `${text.slice(0, boundary.index)}…`;
 }
 
 export function deriveTitle(preview: string | undefined, fallback: string): string {
   if (!preview) return fallback;
   const oneLine = visibleSessionPreview(preview).replace(/\s+/g, " ").trim();
   if (!oneLine) return fallback;
-  if (isLowInformationTitlePreview(oneLine)) return fallback;
-  return oneLine.length > 60 ? `${oneLine.slice(0, 57)}…` : oneLine;
+  return truncateChatTitle(oneLine);
+}
+
+export function displayTitle(
+  session: Pick<ChatSummary, "key" | "title" | "preview">,
+  titleOverrides: Record<string, string>,
+  fallbackTitle: string,
+): string {
+  return (
+    titleOverrides[session.key]?.trim()
+    || session.title?.trim()
+    || deriveTitle(session.preview, fallbackTitle)
+  );
 }

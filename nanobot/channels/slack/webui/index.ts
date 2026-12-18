@@ -1,3 +1,5 @@
+import { MessageCircleMore } from "@/icons";
+
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
 
@@ -40,8 +42,8 @@ settings:
 
 export default {
   presentation: {
-    logoUrl: "https://slack.com/favicon.ico",
     displayName: "Slack",
+    icon: MessageCircleMore,
     initials: "SL",
     color: "#4A154B",
     setup: {

@@ -6,7 +6,8 @@
     "fields": {
       "token": {
         "label": "API token",
-        "placeholder": "In WhatsApp, open Settings → Agents, create the agent, then copy the key from the agent chat → Chat info → API key."
+        "placeholder": "Paste agent API key",
+        "description": "In WhatsApp, open Settings → Agents, create the agent, then copy the key from the agent chat → Chat info → API key."
       },
       "allowFrom": {
         "label": "Allowed senders",

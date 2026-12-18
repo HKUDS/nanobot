@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from "react";
-import { CircleAlert, Loader2, RotateCcw, X } from "lucide-react";
+import { createContext, useContext, useId, useState, type ComponentProps, type ReactNode } from "react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { CircleAlert, RestartIcon, RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +14,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { isNativeRuntime } from "@/lib/runtime";
 import type { NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -31,11 +35,13 @@ export function CapabilityInstallNotice({
 }) {
   return (
     <div className="flex items-start gap-3 rounded-control border border-border/55 bg-muted/22 px-3.5 py-3">
-      {installing ? (
-        <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />
-      ) : (
-        <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-      )}
+      <BlurMorph contentKey={installing ? "installing" : "idle"} variant="icon" className="mt-0.5 shrink-0">
+        {installing ? (
+          <LoadingRing className="h-4 w-4 text-muted-foreground" />
+        ) : (
+          <CircleAlert className="h-4 w-4 text-muted-foreground" aria-hidden />
+        )}
+      </BlurMorph>
       <div className="min-w-0">
         <p className="text-[12.5px] font-medium text-foreground">{title}</p>
         <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">{description}</p>
@@ -84,6 +90,18 @@ export function NanobotFeatureInstallDialog({
                 { name },
               )}
           </DialogDescription>
+          {feature?.dependencies?.length ? (
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+              {feature.dependencies.map((pkg) => (
+                <code
+                  key={pkg}
+                  className="select-text rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 font-mono text-[11.5px] text-foreground"
+                >
+                  {pkg}
+                </code>
+              ))}
+            </div>
+          ) : null}
         </DialogHeader>
         <DialogFooter className="mt-7 !grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Button
@@ -101,7 +119,7 @@ export function NanobotFeatureInstallDialog({
             disabled={!feature || installing}
             className="h-11 w-full min-w-0 !whitespace-normal px-5 text-center text-[15px] font-semibold"
           >
-            {installing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : null}
+            {installing ? <LoadingRing className="mr-2 h-4 w-4" /> : null}
             {installOnly
               ? tx("settings.nanobotFeatures.installOnlyConfirmAction", "Install support")
               : tx("settings.nanobotFeatures.installConfirmAction", "Install and enable")}
@@ -109,47 +127,6 @@ export function NanobotFeatureInstallDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-export function DismissibleStatusMessage({
-  message,
-  isError,
-  onDismiss,
-}: {
-  message: string;
-  isError: boolean;
-  onDismiss: () => void;
-}) {
-  const { t } = useTranslation();
-  const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
-  return (
-    <div
-      role={isError ? "alert" : "status"}
-      aria-atomic="true"
-      className={cn(
-        "flex items-center justify-between gap-3 rounded-control border py-2.5 pl-4 pr-2 text-[13px]",
-        isError
-          ? "border-destructive/20 bg-destructive/5 text-destructive"
-          : "border-border/55 bg-muted/35 text-muted-foreground",
-      )}
-    >
-      <span className="min-w-0">{message}</span>
-      <button
-        type="button"
-        aria-label={tx("settings.actions.dismiss", "Dismiss")}
-        title={tx("settings.actions.dismiss", "Dismiss")}
-        onClick={onDismiss}
-        className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors",
-          isError
-            ? "text-destructive/70 hover:text-destructive"
-            : "text-muted-foreground/70 hover:text-foreground",
-        )}
-      >
-        <X className="h-3.5 w-3.5" aria-hidden />
-      </button>
-    </div>
   );
 }
 
@@ -164,26 +141,20 @@ export function RestartRequiredNotice({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
-      <span role="status">{message}</span>
-      {onRestart ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={onRestart}
-          disabled={isRestarting}
-          className="h-8 rounded-full px-2 text-[12px] font-medium text-muted-foreground hover:text-foreground"
-        >
-          {isRestarting ? (
-            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
-          ) : (
-            <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-          )}
-          {isRestarting ? t("app.system.restarting") : t("app.system.restart")}
-        </Button>
-      ) : null}
-    </div>
+    <ToastViewport surface="settings-restart">
+      <PersistentToast
+        statusId="settings-restart-status"
+        tone="success"
+        icon={isRestarting ? <LoadingRing className="h-3.5 w-3.5" /> : RestartIcon}
+        iconClassName={isRestarting ? undefined : "text-orange-600 dark:text-orange-400"}
+        message={message}
+        action={onRestart ? {
+          label: isRestarting ? t("app.system.restarting") : t("app.system.restart"),
+          disabled: isRestarting,
+          run: onRestart,
+        } : undefined}
+      />
+    </ToastViewport>
   );
 }
 
@@ -197,29 +168,55 @@ export function SettingsSectionTitle({ children }: { children: ReactNode }) {
 
 export function SettingsGroup({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-panel bg-settings-surface">
+    <div className="settings-group overflow-hidden rounded-panel">
       {children}
     </div>
   );
 }
 
+const RowFieldContext = createContext<{ titleId?: string; description?: string }>({});
+
+/** Single-field rows use their visible title, even when it also opens a help tip. */
+export function SettingsInput({ className, "aria-describedby": describedBy, ...props }: ComponentProps<typeof Input>) {
+  const { titleId, description } = useContext(RowFieldContext);
+  const helpId = useId();
+  const ariaDescribedBy = [describedBy, description ? helpId : undefined].filter(Boolean).join(" ") || undefined;
+  return <>
+    <Input
+      aria-labelledby={titleId}
+      {...props}
+      aria-describedby={ariaDescribedBy}
+      className={cn(
+        "aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:ring-destructive/35",
+        className,
+      )}
+    />
+    {description && <span id={helpId} hidden>{description}</span>}
+  </>;
+}
+
 export function SettingsRow({
   title,
   description,
+  targetId,
   children,
 }: {
   title: ReactNode;
   description?: string;
+  targetId?: string;
   children?: ReactNode;
 }) {
+  const titleId = useId();
   return (
-    <div className="settings-row rounded-xl transition-colors settings-hover focus-within:bg-sidebar-accent/60">
+    <div className="settings-row" data-settings-target={targetId}>
       <div className="min-w-0">
-        <div className="select-none text-control-label text-foreground">
+        <div id={titleId} className="select-none text-control-label text-foreground">
           {description ? <SettingsHint description={description}>{title}</SettingsHint> : title}
         </div>
       </div>
-      {children ? <div className="settings-control">{children}</div> : null}
+      {children ? <RowFieldContext.Provider value={{ titleId, description }}>
+        <div className="settings-control">{children}</div>
+      </RowFieldContext.Provider> : null}
     </div>
   );
 }
@@ -228,13 +225,15 @@ export function ReadOnlyRow({
   title,
   value,
   description,
+  targetId,
 }: {
   title: string;
   value: string;
   description?: string;
+  targetId?: string;
 }) {
   return (
-    <SettingsRow title={title} description={description}>
+    <SettingsRow title={title} description={description} targetId={targetId}>
       <span className="block max-w-full truncate text-left text-ui text-muted-foreground sm:max-w-[320px] sm:text-right">
         {value}
       </span>
@@ -251,8 +250,6 @@ export function RestartSettingsFooter({
   pendingRestart,
   disabled = false,
   message,
-  dirtyMessage,
-  pendingMessage,
   onSave,
   onRestart,
   onReset,
@@ -266,8 +263,6 @@ export function RestartSettingsFooter({
   pendingRestart: boolean;
   disabled?: boolean;
   message?: string;
-  dirtyMessage?: string;
-  pendingMessage?: string;
   onSave: () => void;
   onRestart?: () => void;
   onReset?: () => void;
@@ -285,13 +280,11 @@ export function RestartSettingsFooter({
   const statusMessage =
     (saving ? t("settings.actions.saving") : undefined) ?? message ??
     (pendingRestart && !dirty
-      ? pendingMessage ?? tx("settings.status.savedRestartApply", "Saved. Restart to apply changes.")
-      : dirty
-        ? autoSave
-          ? error ? undefined : t("settings.actions.saving")
-          : dirtyMessage ?? t("settings.status.unsaved")
+      ? tx("settings.status.savedRestartApply", "Changes take effect after restart")
+      : dirty && !autoSave
+        ? t("settings.status.unsaved")
         : undefined);
-  const statusTone = error || disabled ? "danger" : dirty || pendingRestart ? "accent" : undefined;
+  const statusTone = error || disabled ? "danger" : saving || (!autoSave && dirty) || pendingRestart ? "accent" : undefined;
 
   if (autoSave && !statusMessage && !pendingRestart) return null;
 
@@ -300,7 +293,7 @@ export function RestartSettingsFooter({
       <div role={error ? "alert" : "status"} className="min-w-0 text-[13px] leading-5 text-muted-foreground">
         <SettingsStatusMessage tone={statusTone}>{statusMessage}</SettingsStatusMessage>
       </div>
-      <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 sm:w-auto">
+      <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
         {pendingRestart && !dirty && onRestart ? (
           <Button
             type="button"
@@ -311,7 +304,7 @@ export function RestartSettingsFooter({
             className="rounded-full"
           >
             {isRestarting ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+              <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
             ) : (
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
             )}
@@ -331,16 +324,16 @@ export function RestartSettingsFooter({
             {t("settings.actions.cancel")}
           </Button>
         ) : null}
-        {!autoSave ? <Button
-            type="button"
+        {!autoSave ? <SettingsSaveButton
+          type="button"
           size="sm"
           variant="outline"
-          onClick={onSave}
-          disabled={!dirty || disabled || saving}
+          onSave={onSave} disabled={saving || isRestarting}
+          reason={!dirty ? t("common.noChanges", "No changes to save.") : disabled && (message || t("common.checkFields", "Check the settings before saving."))}
           className="rounded-full"
         >
           {saving ? t("settings.actions.saving") : saveLabel ?? t("settings.actions.save")}
-        </Button> : null}
+        </SettingsSaveButton> : null}
       </div>
     </div>
   );
@@ -354,27 +347,30 @@ export function SettingsStatusMessage({
   tone?: "accent" | "danger";
 }) {
   if (!children) return null;
+  const contentKey = `${tone ?? "neutral"}:${typeof children === "string" || typeof children === "number" ? children : "node"}`;
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-2",
-        tone === "accent" && "font-medium text-blue-600 dark:text-blue-300",
-        tone === "danger" && "font-medium text-destructive",
-      )}
-    >
-      {tone ? (
-        <span
-          className={cn(
-            "h-1.5 w-1.5 shrink-0 rounded-full",
-            tone === "accent" &&
-              "bg-blue-500 dark:bg-blue-400",
-            tone === "danger" && "bg-destructive/70",
-          )}
-          aria-hidden
-        />
-      ) : null}
-      <span>{children}</span>
-    </span>
+    <BlurMorph contentKey={contentKey} inline>
+      <span
+        className={cn(
+          "inline-flex items-center gap-2",
+          tone === "accent" && "font-medium text-blue-600 dark:text-blue-300",
+          tone === "danger" && "font-medium text-destructive",
+        )}
+      >
+        {tone ? (
+          <span
+            className={cn(
+              "h-1.5 w-1.5 shrink-0 rounded-full",
+              tone === "accent" &&
+                "bg-blue-500 dark:bg-blue-400",
+              tone === "danger" && "bg-destructive/70",
+            )}
+            aria-hidden
+          />
+        ) : null}
+        <span>{children}</span>
+      </span>
+    </BlurMorph>
   );
 }
 
@@ -385,16 +381,19 @@ export function StatusPill({
   children: ReactNode;
   tone?: "neutral" | "success" | "warning";
 }) {
+  const contentKey = `${tone}:${typeof children === "string" || typeof children === "number" ? children : "node"}`;
   return (
     <span
       className={cn(
-        "inline-flex max-w-[260px] select-none items-center rounded-full px-2.5 py-1 text-[12px] font-medium",
+        "inline-flex max-w-[260px] select-none items-center rounded-full px-3 py-1 text-[12px] font-medium transition-colors duration-200",
         tone === "success" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         tone === "warning" && "bg-amber-500/10 text-amber-700 dark:text-amber-300",
         tone === "neutral" && "bg-muted text-muted-foreground",
       )}
     >
-      <span className="truncate">{children}</span>
+      <BlurMorph contentKey={contentKey} inline className="min-w-0 max-w-full">
+        <span className="truncate">{children}</span>
+      </BlurMorph>
     </span>
   );
 }
@@ -412,24 +411,39 @@ export function NumberInput({
   onChange: (value: number) => void;
   suffix?: string;
 }) {
+  const { t } = useTranslation();
+  const errorId = useId();
   const [draft, setDraft] = useState<{ text: string; value: number } | null>(null);
+  const invalid = !Number.isFinite(value) || value < min || value > max;
   return (
-    <div className="relative w-full">
-      <Input
-        type="number"
-        min={min}
-        max={max}
-        aria-invalid={!Number.isFinite(value) || value < min || value > max}
-        value={draft && Object.is(draft.value, value) ? draft.text : Number.isFinite(value) ? value : ""}
-        onChange={(event) => {
-          const text = event.target.value;
-          const parsed = text.trim() ? Number(text) : Number.NaN;
-          setDraft({ text, value: parsed });
-          onChange(parsed);
-        }}
-        className={cn("h-9 w-full rounded-full text-[13px]", suffix && "pr-12")}
-      />
-      {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 flex select-none items-center text-[12px] text-muted-foreground">{suffix}</span> : null}
+    <div className="w-full">
+      <div className="relative w-full">
+        <SettingsInput
+          type="number"
+          min={min}
+          max={max}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? errorId : undefined}
+          value={draft && Object.is(draft.value, value) ? draft.text : Number.isFinite(value) ? value : ""}
+          onChange={(event) => {
+            const text = event.target.value;
+            const parsed = text.trim() ? Number(text) : Number.NaN;
+            setDraft({ text, value: parsed });
+            onChange(parsed);
+          }}
+          className={cn("h-9 w-full rounded-full text-[13px]", suffix && "pr-12")}
+        />
+        {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 flex select-none items-center text-[12px] text-muted-foreground">{suffix}</span> : null}
+      </div>
+      {invalid ? (
+        <p id={errorId} role="alert" className="mt-1 text-[12px] leading-4 text-destructive">
+          {t("settings.validation.numberRange", {
+            min,
+            max,
+            defaultValue: "Enter a number between {{min}} and {{max}}.",
+          })}
+        </p>
+      ) : null}
     </div>
   );
 }

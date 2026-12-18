@@ -5,6 +5,7 @@ import {
   channelLocaleNamespaces,
   channelLocaleResources,
 } from "@/channel-plugins/locale-registry";
+import { loadCommandPaletteLocale } from "./command-palette";
 
 import {
   applyDocumentLocale,
@@ -46,7 +47,7 @@ export function currentLocale(): SupportedLocale {
   return normalizeLocale(i18n.resolvedLanguage ?? i18n.language ?? defaultLocale);
 }
 
-async function loadLocaleResources(
+export async function loadLocaleResources(
   locale: SupportedLocale,
 ): Promise<LocaleResource> {
   const existing = resourcePromises.get(locale);
@@ -55,7 +56,7 @@ async function loadLocaleResources(
   const loader = commonLoaders.get(locale);
   if (!loader) throw new Error(`No common locale loader registered for '${locale}'`);
 
-  const pending = Promise.all([loader(), channelLocaleResources(locale)])
+  const pending = Promise.all([loader(), channelLocaleResources(locale), loadCommandPaletteLocale(locale)])
     .then(([common, channels]) => {
       const resource: LocaleResource = { common: common.default, ...channels };
       resources[locale] = resource;
@@ -84,16 +85,13 @@ export async function initializeI18n(): Promise<typeof i18n> {
 
   initialization = (async () => {
     const initialLocale = resolveInitialLocale();
-    const startupLocales = initialLocale === fallbackLocale
-      ? [fallbackLocale]
-      : [fallbackLocale, initialLocale];
-    await Promise.all(startupLocales.map(loadLocaleResources));
+    await loadLocaleResources(initialLocale);
     await i18n
       .use(initReactI18next)
       .init({
-        resources: Object.fromEntries(
-          startupLocales.map((locale) => [locale, resources[locale]]),
-        ) as InitOptions["resources"],
+        resources: {
+          [initialLocale]: resources[initialLocale],
+        } as InitOptions["resources"],
         lng: initialLocale,
         fallbackLng: fallbackLocale,
         defaultNS: "common",
@@ -104,6 +102,11 @@ export async function initializeI18n(): Promise<typeof i18n> {
         returnNull: false,
         supportedLngs: supportedLocales.map(({ code }) => code),
       });
+
+    if (initialLocale !== fallbackLocale) {
+      // Load the English fallback asynchronously so non-English startup never blocks on two full locale chunks.
+      void loadLocaleResources(fallbackLocale).catch(() => {});
+    }
 
     syncLocaleSideEffects(currentLocale());
     if (!localeListenerBound) {

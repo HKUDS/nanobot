@@ -11,7 +11,7 @@ const goal = { active: true, ui_summary: "Ship the release", objective: "Verify 
 function Conversation({ blocked = false }: { blocked?: boolean }) {
   return <>
     <ThreadHeader title="Release planning" onToggleSidebar={vi.fn()} theme="light" onToggleTheme={vi.fn()}
-      goal={<GoalIsland goal={{ ...goal, active: !blocked, status: blocked ? "blocked" : "active", ...(blocked ? { recap: "Waiting for approval." } : {}) }} />} />
+      goal={<GoalIsland goal={{ ...goal, active: !blocked, status: blocked ? "blocked" : "active", ...(blocked ? { recap: "Waiting for approval." } : {}) }} cancelDisabled={false} onCancel={async () => {}} />} />
     <ThreadComposer onSend={vi.fn()} persistDraft={false} goalState={goal} />
   </>;
 }
@@ -60,5 +60,11 @@ describe("GoalIsland", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("Blocked");
     expect(dialog).toHaveTextContent(/Waiting for approval\..*Verify the full release checklist\./);
+  });
+
+  it("keeps visible keyboard focus ring and mobile touch-target on the footer pill trigger", () => {
+    render(<GoalIsland goal={goal} cancelDisabled={false} onCancel={async () => {}} placement="footer" />);
+    const trigger = screen.getByRole("button", { name: "Show full goal" });
+    expect(trigger).toHaveClass("touch-target", "focus-visible:ring-2", "focus-visible:ring-ring");
   });
 });

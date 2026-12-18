@@ -1,0 +1,98 @@
+@layer utilities {
+  .thread-history-status {
+    height: 48px;
+    background: linear-gradient(currentColor 35%, transparent);
+    color: hsl(var(--background));
+    transition: color var(--theme-paint-duration, 0s) linear;
+  }
+  .thread-history-status[data-placement="bottom"] {
+    background: linear-gradient(to top, currentColor 35%, transparent);
+  }
+  .thread-history-status[data-floating="true"] {
+    background: none;
+  }
+  .thread-history-status[data-floating="true"] .thread-history-control {
+    width: auto;
+    min-width: 72px;
+    height: 36px;
+    padding-inline: 16px;
+    border-radius: var(--radius-pill, 9999px);
+    border: 1px solid hsl(var(--border) / 0.65);
+    background: var(--liquid-glass-panel-bg, hsl(var(--popover) / 0.92));
+    -webkit-backdrop-filter: blur(var(--liquid-glass-blur, 12px)) brightness(var(--liquid-glass-gain, 1)) saturate(var(--liquid-glass-saturate, 1));
+    backdrop-filter: blur(var(--liquid-glass-blur, 12px)) brightness(var(--liquid-glass-gain, 1)) saturate(var(--liquid-glass-saturate, 1));
+    box-shadow: inset 0 1px 0 var(--liquid-glass-specular-top, transparent), var(--liquid-glass-capsule-drop, 0 4px 16px rgb(0 0 0 / 0.12));
+  }
+  /* Clear the mobile 3rem floating WorkspaceTopBar so top status and retry stay visible and clickable. */
+  :where(body:has([data-workspace-topbar="mobile"][data-topbar-overlay])) .thread-viewport-frame > .thread-history-status[data-placement="top"] {
+    top: calc(var(--app-viewport-top, 0px) + 3rem + env(safe-area-inset-top));
+  }
+  :where(body:has([data-workspace-topbar="mobile"][data-topbar-overlay])) [data-thread-prelude="top"]:has(> .thread-history-slot) {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+  :where(.thread-conversation:has(.thread-header-with-goal), :has(> [data-topbar-overlay] .goal-island-position)) .thread-viewport-frame > .thread-history-status[data-floating="true"][data-placement="top"] {
+    top: 3rem;
+  }
+  .thread-history-status > [role="status"] {
+    color: hsl(var(--muted-foreground));
+    transition: var(--theme-ink-transition, color 0s);
+  }
+  .thread-history-reveal {
+    transform: translateY(calc(var(--history-pull, 0px) - 100%));
+  }
+  .thread-history-reveal:focus-within {
+    transform: none;
+  }
+  .thread-history-control {
+    display: flex;
+    width: 120px;
+    height: 44px;
+    /* Focusing retry should keep its whole 48px history slot in view. */
+    scroll-margin-block: 2px;
+    align-items: center;
+    justify-content: center;
+  }
+  /* loading.dev Blocks, Copyright (c) 2026 Jakub Krehel (MIT); THIRD_PARTY_NOTICES.md. */
+  .thread-history-blocks {
+    color: hsl(var(--muted-foreground));
+    display: grid;
+    width: 20px;
+    height: 20px;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 2px;
+  }
+  .thread-history-blocks > span {
+    background: currentColor;
+    border-radius: 1.25px;
+    animation: thread-history-blocks 1300ms ease-in-out infinite;
+  }
+  .thread-history-status[data-state="error"] .thread-history-blocks {
+    width: 24px;
+    height: 24px;
+    color: hsl(var(--destructive));
+  }
+  .thread-history-status:not([data-state="loading"]):not([data-state="error"]) .thread-history-blocks > span {
+    animation: none;
+    transform: none;
+  }
+  @keyframes thread-history-blocks {
+    0%, 70%, 100% { transform: scale(1); }
+    35% { transform: scale(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .thread-history-feedback {
+      transform: none;
+    }
+    .thread-history-blocks > span {
+      animation: none;
+      transform: scale(0.8);
+    }
+  }
+}
+
+html[data-custom-background] .thread-history-status {
+  background: none;
+  color: transparent;
+}

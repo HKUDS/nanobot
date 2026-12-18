@@ -70,7 +70,7 @@ export function componentInventory(repo: string): ComponentSource[] {
   }
 
   return [...sources].filter(([file]) =>
-    (file.endsWith(".tsx") && file.startsWith(path.join(frontend, "components") + path.sep))
+    (file.endsWith(".tsx") && (file.startsWith(path.join(frontend, "components") + path.sep) || file.startsWith(path.join(frontend, "icons") + path.sep)))
     || channelRoots.some((root) => file.startsWith(root + path.sep)
       && (file.endsWith(".tsx") || file === path.join(root, "index.ts"))))
     .map(([file, source]) => {

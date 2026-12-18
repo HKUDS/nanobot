@@ -7,7 +7,6 @@ from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from typing import Any, Literal, cast
 
-from loguru import logger
 from prompt_toolkit import PromptSession, print_formatted_text
 from prompt_toolkit.application import run_in_terminal
 from prompt_toolkit.formatted_text import ANSI, HTML
@@ -32,7 +31,6 @@ from nanobot.utils.tool_hints import format_tool_event_hints
 
 __all__ = [
     "_ReasoningBuffer",
-    "_ensure_interactive_tty_mode",
     "_flush_cli_reasoning",
     "_flush_pending_tty_input",
     "_init_prompt_session",
@@ -41,6 +39,7 @@ __all__ = [
     "_print_agent_response",
     "_print_cli_progress_line",
     "_print_cli_reasoning",
+    "_print_interactive_line",
     "_print_interactive_response",
     "_read_interactive_input_async",
     "_restore_terminal",
@@ -52,34 +51,6 @@ _REASONING_SENTENCE_ENDINGS = (".", "!", "?", "。", "！", "？")
 _REASONING_FLUSH_CHARS = 60
 _prompt_session: PromptSession[str] | None = None
 _saved_term_attrs: list[Any] | None = None
-
-
-def _ensure_interactive_tty_mode() -> None:
-    """Restore interactive line input after a raw-mode TTY leak."""
-    try:
-        fd = sys.stdin.fileno()
-        if not os.isatty(fd):
-            return
-    except Exception:
-        return
-
-    with suppress(Exception):
-        import termios
-
-        attrs = termios.tcgetattr(fd)
-        required_lflag = termios.ISIG | termios.ICANON | termios.ECHO
-        blocked_input_flags = getattr(termios, "IGNCR", 0) | getattr(termios, "INLCR", 0)
-        if (
-            (attrs[3] & required_lflag) == required_lflag
-            and attrs[0] & termios.ICRNL
-            and not attrs[0] & blocked_input_flags
-        ):
-            return
-        attrs[0] = (attrs[0] | termios.ICRNL) & ~blocked_input_flags
-        attrs[3] |= required_lflag
-        termios.tcsetattr(fd, termios.TCSANOW, attrs)
-        termios.tcflush(fd, termios.TCIFLUSH)
-        logger.debug("Restored foreground gateway TTY mode")
 
 
 class SafeFileHistory(FileHistory):
@@ -182,8 +153,6 @@ def _init_prompt_session() -> None:
     _prompt_session = PromptSession(
         history=SafeFileHistory(str(history_file)),
         enable_open_in_editor=False,
-        # Multiline-capable buffer; Enter still submits via the custom key
-        # bindings, while Alt+Enter adds a newline.
         multiline=True,
         key_bindings=_build_cli_key_bindings(),
     )
@@ -236,7 +205,7 @@ def _response_renderable(
 async def _print_interactive_line(text: str) -> None:
 
     def _write() -> None:
-        ansi = _render_interactive_ansi(lambda c: c.print(f"  [dim]↳ {text}[/dim]"))
+        ansi = _render_interactive_ansi(lambda c: c.print(Text(f"  ↳ {text}", style="dim")))
         print_formatted_text(ANSI(ansi), end="")
 
     await run_in_terminal(_write)
@@ -275,7 +244,7 @@ def _print_cli_progress_line(
     with pause:
         if renderer:
             renderer.ensure_header()
-        target.print(f"  [dim]↳ {text}[/dim]")
+        target.print(Text(f"  ↳ {text}", style="dim"))
 
 
 class _ReasoningBuffer:
@@ -319,7 +288,7 @@ def _print_cli_reasoning(
     with pause:
         if renderer:
             renderer.ensure_header()
-        target.print(f"[dim italic]✻ {text}[/dim italic]")
+        target.print(Text(f"✻ {text}", style="dim italic"))
 
 
 def _flush_cli_reasoning(
@@ -342,7 +311,7 @@ async def _print_interactive_progress_line(
     if renderer:
         with renderer.pause_spinner():
             renderer.ensure_header()
-            renderer.console.print(f"  [dim]↳ {text}[/dim]")
+            renderer.console.print(Text(f"  ↳ {text}", style="dim"))
     else:
         with thinking.pause() if thinking else nullcontext():
             await _print_interactive_line(text)

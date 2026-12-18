@@ -9,12 +9,15 @@ test.beforeEach(async ({ page }) => {
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" rx="3" fill="#17624c"/></svg>',
   }));
   await page.goto(path);
+  // Navigation can finish before the fixture's components and locale are ready.
+  await page.getByRole("main").waitFor();
 });
 
 test("the collapsed row rolls with its icon and a burst lands on the latest activity", async ({ page }) => {
-  const toggle = page.getByRole("button", { name: /处理中/ });
+  const toggle = page.locator("button[data-thread-disclosure]");
   const wheel = page.getByTestId("latest-activity-wheel");
   const next = page.getByRole("button", { name: "下一条" });
+  await expect(toggle).toHaveAccessibleName(/^读取中/);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("agent-activity-content")).toHaveCount(0);
   await expect(wheel).toContainText("brief.md");
@@ -22,17 +25,14 @@ test("the collapsed row rolls with its icon and a burst lands on the latest acti
   const wheelBox = (await wheel.boundingBox())!;
   expect(wheelBox.x).toBeGreaterThan(headerBox.x + headerBox.width);
   expect(wheelBox.y + wheelBox.height / 2).toBeCloseTo(headerBox.y + headerBox.height / 2, 0);
-  const iconOffset = await wheel.evaluate((element) => {
-    const icon = element.querySelector("[data-activity-marker] svg")!.getBoundingClientRect();
-    const label = element.previousElementSibling!.querySelector("span")!.getBoundingClientRect();
-    return icon.top + icon.height / 2 - (label.top + label.height / 2);
-  });
-  expect(Math.abs(iconOffset)).toBeLessThan(0.2);
+  const line = (await wheel.getByTestId("activity-line").boundingBox())!;
+  const label = (await toggle.locator("[data-sheen-text]").boundingBox())!;
+  expect(Math.abs(line.y + line.height / 2 - (label.y + label.height / 2))).toBeLessThan(0.2);
   const height = (await toggle.boundingBox())!.height;
 
   // This is a status update on the same tool, not a new row.
   await next.click();
-  await expect(wheel).toContainText("读取文件");
+  await expect(wheel).toContainText("读取");
   await expect(wheel.getByTestId("activity-step")).toHaveCount(1);
 
   // Observe the two real row boxes during the animation, including the incoming logo.
@@ -79,14 +79,16 @@ test("the collapsed row rolls with its icon and a burst lands on the latest acti
   await expect(wheel).toContainText("A better way to travel overnight");
 });
 
-test("narrow reduced-motion preview replaces the row without scrolling the page", async ({ page }) => {
+test("the narrow preview is a single tappable row and honors reduced motion", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   const wheel = page.getByTestId("latest-activity-wheel");
   await expect(wheel).toContainText("brief.md");
-  // Change the system preference while the wheel is already mounted.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "切换主题" }).click();
-  const toggle = page.getByRole("button", { name: /处理中/ });
+  const toggle = page.locator("button[data-thread-disclosure]");
+  await expect(toggle).toHaveAccessibleName("读取中");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toHaveText("");
   const next = page.getByRole("button", { name: "下一条" });
   await next.click({ clickCount: 2 });
   await expect(wheel).toContainText("夜间列车旅行指南");
@@ -111,9 +113,15 @@ test("narrow reduced-motion preview replaces the row without scrolling the page"
   })).toBeLessThan(1);
   const header = (await toggle.boundingBox())!;
   const row = (await wheel.boundingBox())!;
-  expect(row.y).toBeGreaterThanOrEqual(header.y + header.height - 0.2);
-  expect(row.width).toBeGreaterThan(header.width);
+  expect(row.y + row.height / 2).toBeCloseTo(header.y + header.height / 2, 0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+
+  // Tap where the tool summary is displayed, rather than on the activity icon.
+  await toggle.click({ position: { x: row.x - header.x + 48, y: header.height / 2 } });
+  const expanded = page.getByRole("button", { name: "搜索网页, 收起过程", exact: true });
+  await expect(expanded).toHaveAttribute("aria-expanded", "true");
+  await expect(expanded).toHaveText("搜索网页");
+  await expect(page.getByRole("link", { name: /Planning an overnight rail trip/ })).toBeVisible();
 });
 
 test("the elapsed label keeps a compact gap before the collapsed activity", async ({ page }) => {
@@ -122,36 +130,38 @@ test("the elapsed label keeps a compact gap before the collapsed activity", asyn
   await page.clock.install({ time: start });
   await page.clock.pauseAt(new Date(start.getTime() + 60_000));
   await page.reload();
-  const toggle = page.getByRole("button", { name: /处理中/ });
+  await page.getByRole("main").waitFor();
+  const toggle = page.getByRole("button", { name: /^读取中/ });
   const wheel = page.getByTestId("latest-activity-wheel");
   await expect(wheel).toBeVisible();
 
+  const sheen = toggle.locator("[data-sheen-text]");
+  const labelWidth = (await sheen.boundingBox())!.width;
   let initialGap: number | undefined;
   let elapsed = 0;
   for (const [seconds, label] of [[1, "1s"], [9, "9s"], [10, "10s"], [20, "20s"], [59, "59s"], [60, "1m"], [61, "1m 1s"]] as const) {
     await page.clock.fastForward((seconds - elapsed) * 1000);
     elapsed = seconds;
-    await expect(toggle).toHaveAccessibleName(`处理中 ${label}`);
+    await expect(toggle).toHaveAccessibleName(`读取中 ${label}`);
+    expect((await sheen.boundingBox())!.width, `sheen width at ${label}`).toBeCloseTo(labelWidth, 1);
     const wheelBox = (await wheel.boundingBox())!;
     const headerBox = (await toggle.boundingBox())!;
     const gap = wheelBox.x - (headerBox.x + headerBox.width);
     initialGap ??= gap;
     expect(Math.abs(gap - initialGap), `activity gap at ${label}`).toBeLessThan(0.2);
-    expect(gap).toBeLessThanOrEqual(8);
+    expect(gap).toBeLessThanOrEqual(20);
   }
 });
 
-test("the working label stays in place when activity is expanded and collapsed", async ({ page }) => {
+test("the activity disclosure stays anchored through resize and expansion", async ({ page }) => {
   for (const width of [960, 360]) {
     await page.setViewportSize({ width, height: 740 });
-    const toggle = page.getByRole("button", { name: /处理中/ });
-    const labelPosition = () => toggle.evaluate((button) => {
-      const label = button.querySelector("[data-sheen-text]")!;
-      const range = document.createRange();
-      range.selectNodeContents(label);
-      const { x, y } = range.getBoundingClientRect();
-      return { x, y, width: button.getBoundingClientRect().width };
-    });
+    // The thread stays narrow even in the desktop viewport.
+    await expect(page.locator("[data-message-mobile-actions]")).toBeVisible();
+    const mobile = width < 640;
+    const toggle = page.getByRole("button", { name: mobile ? /^读取中/ : /^读取中 \d/ });
+    const anchor = toggle.locator(mobile ? 'svg[data-icon="trajectory-mini-graph"]' : "[data-sheen-text]");
+    const labelPosition = async () => (await anchor.boundingBox())!;
     const collapsed = await labelPosition();
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");

@@ -1,31 +1,27 @@
 import pytest
+from agent.session_helpers import peek_session
 
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.sqlite_store import SessionConflictError
 
 
-async def test_committed_view_cache_is_bounded(tmp_path):
+async def test_committed_view_cache_evicts_least_recently_used(tmp_path, monkeypatch):
+    monkeypatch.setattr("nanobot.session.state.snapshot_capacity", lambda: 2)
     manager = SessionManager(tmp_path)
-    with manager._store.transaction():
-        for i in range(140):
-            manager.save(Session(key=str(i), metadata={"title": str(i)}))
+    cold = Session(key="cold")
+    cold.add_message("user", "still on disk")
+    manager.save(cold)
     state = manager.state
     try:
-        for i in range(140):
-            await state.get(str(i))
-            assert len(state._snapshots) <= 128
-            if i == 127:
-                assert len(state._snapshots) == 128
-                assert state.peek("0") is not None
-            elif i == 128:
-                assert len(state._snapshots) == 128
-                assert state.peek("0") is None
-        await state.update_metadata("139", {"title": "updated"})
-        assert state.peek("139").metadata["title"] == "updated"
-        assert len(state._snapshots) == 128
-        assert state.peek("0") is None
-        assert (await state.get("0")).metadata["title"] == "0"
-        assert len(state._snapshots) == 128
+        await state.get("hot")
+        await state.get("cold")
+        assert state.peek_header("hot") is not None
+        await state.get("new")
+        assert peek_session(state, "cold") is None
+        await state.update_metadata("hot", {"title": "updated"})
+        assert (await state.get("cold")).messages == cold.messages
+        assert peek_session(state, "new") is None
+        assert state.peek_metadata("hot") == {"title": "updated"}
     finally:
         await state.aclose()
 
@@ -34,9 +30,9 @@ async def test_cached_views_are_detached(tmp_path):
     state = SessionManager(tmp_path).state
     await state.get("chat:a")
     await state.update_metadata("chat:a", {"title": "saved"})
-    cached = state.peek("chat:a")
+    cached = peek_session(state, "chat:a")
     cached.metadata["title"] = "unsaved"
-    assert state.peek("chat:a").metadata["title"] == "saved"
+    assert peek_session(state, "chat:a").metadata["title"] == "saved"
     await state.aclose()
 
 

@@ -7,6 +7,7 @@ from nanobot.agent.tools.message import MessageTool
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.cli.gateway_runtime import _deliver_to_channel
+from nanobot.providers.base import ProviderConversationState
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
 from nanobot.session.manager import SessionManager
 from nanobot.webui.gateway_services import build_gateway_services
@@ -49,6 +50,36 @@ async def test_thread_media_is_recorded_in_its_admitted_session(delivery, channe
     assert len(sent.media) == 1
     assert [message["content"] for message in (await sessions.state.read(key)).messages] == ["caption"]
     assert (await sessions.state.read(coarse_key)).messages == []
+
+
+@pytest.mark.parametrize("temporary", [False, True])
+async def test_media_delivery_during_turn_keeps_the_reply(delivery, temporary):
+    sessions, bus, tool = delivery
+    state = sessions.state
+    key = "websocket:chat"
+    draft = await state.register_transient(key) if temporary else await state.get(key)
+    draft.provider_state = ProviderConversationState("openai_responses", "test", "test", 1)
+    draft.metadata["_last_usage"] = {"input_tokens": 100}
+    await state.finish_turn(draft)
+    draft.add_message("user", "send the attachment")
+    draft.metadata["pending_user_turn"] = True
+    await state.prepare_input(draft)
+    with request_context(RequestContext(
+        "websocket", "chat", session_key=draft.key, session_generation=draft.generation,
+    )):
+        result = await tool.execute(content="caption", media=["attachment.txt"])
+    assert result == "Message sent to websocket:chat with 1 attachments"
+    sent = bus.outbound.get_nowait()
+    await state.checkpoint_view(draft, {"phase": "tools_completed"})
+    draft.add_message("assistant", "done")
+    draft.metadata["_last_usage"] = {"input_tokens": 200}
+    await state.finish_turn(draft)
+
+    saved = await state.read(key) if temporary else sessions.read_session_snapshot(key)
+    assert saved.provider_state is None
+    assert [m["content"] for m in saved.messages] == ["send the attachment", "caption", "done"]
+    assert saved.messages[1]["media"] == sent.media
+    assert not {"pending_user_turn", "runtime_checkpoint", "_last_usage"} & saved.metadata.keys()
 
 
 async def test_first_cross_target_media_creates_its_own_session(delivery):

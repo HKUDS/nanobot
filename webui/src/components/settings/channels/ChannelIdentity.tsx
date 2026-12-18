@@ -1,5 +1,5 @@
 import i18n from "i18next";
-import { useMemo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -11,15 +11,15 @@ import {
   channelUiOwner,
   channelUiPresentation,
 } from "@/channel-plugins/registry";
-import type {
-  ChannelConfigField,
-  ChannelFieldPresentation,
-  ChannelSetupPresentation,
+import {
+  channelFieldInputType,
+  type ChannelConfigField,
+  type ChannelFieldPresentation,
+  type ChannelSetupPresentation,
 } from "@/channel-plugins/catalog";
 import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { normalizeLocale } from "@/i18n/config";
-import { logoFallbackUrls } from "@/lib/provider-brand";
 import type { ChannelRuntimeStatus, NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +33,7 @@ export function channelSetup(
   const definition = channelUiPresentation(feature.name, feature.webui)?.setup;
   const owner = channelUiOwner(feature.name);
   const messages = channelLocaleMessages(owner, normalizeLocale(locale));
+  const enMessages = channelLocaleMessages(owner, "en");
   const setupMessages = messages?.setup;
   const localizeField = (key: string): ChannelConfigField => {
     const copy = setupMessages?.fields?.[channelFieldMessageKey(feature.name, key)];
@@ -40,14 +41,14 @@ export function channelSetup(
       key,
       label: copy?.label ?? fieldLabel(key.split(".").at(-1) ?? key),
       placeholder: copy?.placeholder,
+      description: copy?.description,
     };
   };
   const localizePresentedField = (
     field: ChannelFieldPresentation,
   ): ChannelConfigField => ({
     ...localizeField(field.key),
-    section: field.section,
-    control: field.control,
+    ...field,
   });
   const presentation: ChannelSetupPresentation = {
     ...definition,
@@ -80,17 +81,26 @@ export function channelSetup(
   const authoritativeFields = contract.fields.map((field): ChannelConfigField => {
     const local = primaryFields.get(field.key) ?? manualFields.get(field.key);
     const copy = local ?? localizeField(field.key);
-    const choiceLabels = setupMessages?.fields?.[
-      channelFieldMessageKey(feature.name, field.key)
-    ]?.choices ?? {};
-    const choices = field.kind === "bool"
-      ? (field.inheritable ? ["", "true", "false"] : ["true", "false"])
-      : field.choices;
+    const messageKey = channelFieldMessageKey(feature.name, field.key);
+    const choiceLabels = setupMessages?.fields?.[messageKey]?.choices ?? {};
+    const enChoices = enMessages?.setup?.fields?.[messageKey]?.choices;
+    const hasCustomBoolChoices = Boolean(
+      local?.choiceLabels
+      || (enChoices && (
+        (enChoices.true !== undefined && enChoices.true !== "On")
+        || (enChoices.false !== undefined && enChoices.false !== "Off")
+      )),
+    );
+    const choices = field.kind === "bool" ? ["true", "false"] : field.choices;
+    const defaultControl = field.kind === "bool" && !field.inheritable && !hasCustomBoolChoices
+      ? "switch"
+      : undefined;
     return {
       ...copy,
       key: field.key,
       label: copy.label,
       section: copy.section ?? (field.required ? "credentials" : "advanced"),
+      control: copy.control ?? defaultControl,
       secret: field.kind === "secret",
       optional: !field.required,
       kind: field.kind,
@@ -98,11 +108,17 @@ export function channelSetup(
       defaultValue: field.default_value,
       options:
         field.kind === "enum" || field.kind === "bool"
-          ? choices.map((choice) => ({
+          ? (field.inheritable ? ["", ...choices] : choices).map((choice) => ({
               value: choice,
-              label: choiceLabels[choice] ?? (choice === ""
-                ? i18n.t("settings.values.default", { lng: locale, ns: "common" })
-                : fieldLabel(choice)),
+              label: choiceLabels[choice] ?? copy.choiceLabels?.[choice] ?? (
+                choice === ""
+                  ? copy.placeholder ?? i18n.t("settings.values.default", { lng: locale, ns: "common" })
+                  : field.kind === "bool" && choice === "true"
+                    ? i18n.t("settings.values.on", { lng: locale, ns: "common", defaultValue: "On" })
+                    : field.kind === "bool" && choice === "false"
+                      ? i18n.t("settings.values.off", { lng: locale, ns: "common", defaultValue: "Off" })
+                      : fieldLabel(choice)
+              ),
             }))
           : undefined,
     };
@@ -116,23 +132,17 @@ export function channelSetup(
     officialUrl: contract.official_url,
     officialLabel:
       presentation.officialLabel
-      ?? (contract.official_url ? "Open official setup" : undefined),
+      ?? (contract.official_url
+        ? i18n.t("settings.channels.officialSetup", {
+            lng: locale,
+            ns: "common",
+            defaultValue: "Open official setup",
+          })
+        : undefined),
     requirements: contract.requirements,
     fields: fields.length ? fields : undefined,
     manualFields: manual.length ? manual : undefined,
   };
-}
-
-function channelFieldInputType(
-  field: string,
-  kind: string,
-): ChannelConfigField["inputType"] {
-  if (kind === "int" || kind === "float") return "number";
-  const normalized = field.toLowerCase();
-  if (normalized.includes("url")) return "url";
-  if (normalized.includes("email") || normalized.includes("address")) return "email";
-  if (normalized.includes("phone")) return "tel";
-  return undefined;
 }
 
 function fieldLabel(value: string): string {
@@ -154,23 +164,17 @@ export function ChannelLogo({
     ?? channelUiPresentation(feature.name);
   const initials = presentation?.initials ?? feature.display_name.slice(0, 2).toUpperCase();
   const Icon = presentation?.icon;
-  const logoUrls = useMemo(() => {
-    const fallbackUrls = logoFallbackUrls(presentation?.logoFallbackUrl ?? presentation?.logoUrl);
-    return presentation?.logoUrl && presentation.logoFallbackUrl
-      ? [...new Set([presentation.logoUrl, ...fallbackUrls])]
-      : fallbackUrls;
-  }, [presentation?.logoUrl, presentation?.logoFallbackUrl]);
-  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(logoUrls);
-  const showRemoteLogo = showBrandLogos && Boolean(logoUrl);
-  const showLoadedLogo = showRemoteLogo && logoLoaded;
-  const isLogoTile = presentation?.logoLayout === "tile" && logoUrl === presentation.logoUrl;
+  const brandLogoUrl = presentation?.logoUrl;
+  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(brandLogoUrl ? [brandLogoUrl] : undefined);
+  const showLogo = showBrandLogos && Boolean(logoUrl);
+  const showLoadedLogo = showLogo && logoLoaded;
 
   return (
     <span
       data-testid={`channel-logo-${feature.name}`}
       className={cn(
         "relative grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-[9px] text-[11px] font-semibold text-muted-foreground",
-        showLoadedLogo ? (isLogoTile ? "bg-transparent" : "bg-white") : "bg-muted",
+        showLoadedLogo ? "bg-white" : "bg-muted",
       )}
       aria-hidden
     >
@@ -178,9 +182,9 @@ export function ChannelLogo({
         "transition-opacity duration-150 motion-reduce:transition-none",
         showLoadedLogo ? "opacity-0" : "opacity-100",
       )}>
-        {Icon ? <Icon className="h-6 w-6" strokeWidth={2} /> : initials}
+        {Icon ? <Icon className="h-6 w-6" /> : initials}
       </span>
-      {showRemoteLogo ? <img
+      {showLogo ? <img
         src={logoUrl}
         alt=""
         decoding="async"
@@ -188,8 +192,7 @@ export function ChannelLogo({
         referrerPolicy="no-referrer"
         draggable={false}
         className={cn(
-          "absolute object-contain transition-opacity duration-150 motion-reduce:transition-none",
-          isLogoTile ? "h-8 w-8" : "h-6 w-6",
+          "absolute h-6 w-6 object-contain transition-opacity duration-150 motion-reduce:transition-none",
           logoLoaded ? "opacity-100" : "opacity-0",
         )}
         onLoad={onLogoLoad}
@@ -213,10 +216,6 @@ export function localizedChannelDisplayName(
 
 export function channelIsRunning(feature: NanobotFeatureInfo): boolean {
   return feature.runtime_status === "running";
-}
-
-export function channelToggleChecked(feature: NanobotFeatureInfo): boolean {
-  return feature.runtime_status === "running" || feature.runtime_status === "starting";
 }
 
 export function channelStatusLabel(
@@ -245,7 +244,7 @@ export function ChannelStatusBadge({
 }) {
   return (
     <span className={[
-      "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4",
+      "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-4",
       status === "failed"
         ? "bg-destructive/10 text-destructive"
         : status === "running"

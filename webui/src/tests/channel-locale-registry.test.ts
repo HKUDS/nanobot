@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { channelFieldMessageKey } from "@/channel-plugins/i18n";
 import { registeredChannelLocales } from "@/channel-plugins/locale-registry";
 import { registeredChannelUiContributions } from "@/channel-plugins/registry";
+import { loadAllLocaleResources } from "@/i18n";
 import { supportedLocales } from "@/i18n/config";
 
 const expectedChannels = [
@@ -13,7 +14,6 @@ const expectedChannels = [
   "linear",
   "matrix",
   "mattermost",
-  "mochat",
   "msteams",
   "napcat",
   "qq",
@@ -52,6 +52,10 @@ function interpolationKeys(value: string): string[] {
 }
 
 describe("channel locale registry", () => {
+  beforeAll(async () => {
+    await loadAllLocaleResources();
+  });
+
   it("loads every supported locale from every built-in channel package", () => {
     const registrations = registeredChannelLocales();
     expect([...registrations.keys()].sort()).toEqual(expectedChannels);

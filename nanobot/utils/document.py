@@ -1,12 +1,9 @@
-import codecs
 import mimetypes
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zipfile import BadZipFile, ZipFile
-
-from loguru import logger
 
 from nanobot.utils.helpers import detect_image_mime
 
@@ -106,36 +103,6 @@ class DocumentLineSource:
             close()
 
 
-def extract_text(path: str | Path) -> str | None:
-    """Extract text from a file.
-
-    Args:
-        path: Path to the file.
-
-    Returns:
-        Extracted text as string, None for unsupported types,
-        or error string for failures.
-    """
-    path = Path(path)
-    if error := _extraction_path_error(path):
-        return error
-
-    ext = path.suffix.lower()
-
-    # Parsers stay lazy even though they are bundled so idle processes do not
-    # retain their import cost (see issue #3422).
-    if ext == ".pdf":
-        return _extract_pdf(path)
-    elif ext in _OFFICE_LINE_READERS:
-        return _extract_office(path, ext)
-    elif _is_text_extension(ext):
-        return _extract_text_file(path)
-    elif ext in {".png", ".jpg", ".jpeg", ".gif", ".webp"}:
-        return f"[image: {path.name}]"
-    else:
-        return None
-
-
 def open_document_line_source(
     path: str | Path,
     *,
@@ -144,11 +111,11 @@ def open_document_line_source(
 ) -> DocumentLineSource | None:
     """Open a document as an incremental stream of extracted lines.
 
-    Unlike :func:`extract_text`, this interface does not apply the attachment
-    text preview limit. Parser/file safety limits still apply. Lines that are
-    useful only for the rendered document view (for example sheet headers and
-    blank separators) have ``searchable=False`` so range reads can retain them
-    without making grep match synthetic text.
+    This interface does not apply the attachment text preview limit.
+    Parser/file safety limits still apply. Lines that are useful only for the
+    rendered document view (for example sheet headers and blank separators)
+    have ``searchable=False`` so range reads can retain them without making
+    grep match synthetic text.
     """
     # Format can come from a displayed name; all I/O uses the supplied path.
     path = Path(path)
@@ -440,22 +407,6 @@ def _extraction_path_error(path: Path) -> str | None:
     return None
 
 
-def _extract_pdf(path: Path) -> str:
-    try:
-        result = extract_pdf_pages(
-            path,
-            max_pages=_MAX_PDF_ATTACHMENT_PAGES,
-            max_chars=_MAX_TEXT_LENGTH,
-        )
-        text = result.text
-        if result.end_page < result.total_pages - 1:
-            text += f"\n\n(Showing pages 1-{result.end_page + 1} of {result.total_pages}.)"
-        return text
-    except Exception as e:
-        logger.exception("Failed to extract PDF {}", path)
-        return f"[error: failed to extract PDF: {e!s}]"
-
-
 def extract_pdf_pages(
     path: Path,
     *,
@@ -507,39 +458,11 @@ def _parse_pdf_page_range(pages: str | None, total_pages: int) -> tuple[int, int
     return start - 1, min(end, total_pages) - 1
 
 
-def _render_document_preview(source: DocumentLineSource) -> str:
-    collector = _TextCollector(_MAX_TEXT_LENGTH)
-    first_line = True
-    try:
-        for line in source.lines:
-            if not first_line and not collector.add("\n"):
-                break
-            first_line = False
-            if line.text and not collector.add(line.text):
-                break
-        return collector.render()
-    finally:
-        source.close()
-
-
 _OFFICE_LINE_READERS = {
     ".docx": _open_docx_line_source,
     ".xlsx": _open_xlsx_line_source,
     ".pptx": _open_pptx_line_source,
 }
-
-
-def _extract_office(path: Path, suffix: str) -> str:
-    try:
-        return _render_document_preview(_OFFICE_LINE_READERS[suffix](path))
-    except DocxSafetyError as e:
-        return f"[error: unsafe DOCX: {e!s}]"
-    except DocumentExtractionError as e:
-        return f"[error: {e!s}]"
-    except Exception as e:
-        format_name = suffix[1:].upper()
-        logger.exception("Failed to extract {} {}", format_name, path)
-        return f"[error: failed to extract {format_name}: {e!s}]"
 
 
 def _collect_pptx_shape_text(shape: Any, out: list[str]) -> None:
@@ -587,57 +510,6 @@ def _office_archive_error(path: Path) -> str | None:
     return None
 
 
-def _decode_bom_text(raw: bytes) -> str | None:
-    if raw.startswith(codecs.BOM_UTF8):
-        return raw.decode("utf-8-sig")
-    # UTF-32 LE starts with the UTF-16 LE BOM, so check UTF-32 first.
-    if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
-        return raw.decode("utf-32")
-    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return raw.decode("utf-16")
-    return None
-
-
-def _extract_text_file(path: Path) -> str:
-    try:
-        raw = path.read_bytes()
-        content = _decode_bom_text(raw)
-        if content is None:
-            try:
-                content = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                content = raw.decode("latin-1")
-        content = content.replace("\r\n", "\n").replace("\r", "\n")
-        return _truncate(content, _MAX_TEXT_LENGTH)
-    except Exception as e:
-        logger.exception("Failed to read text file {}", path)
-        return f"[error: failed to read file: {e!s}]"
-
-
-def _truncate(text: str, max_length: int) -> str:
-    if len(text) <= max_length:
-        return text
-    return text[:max_length] + f"... (truncated, {len(text)} chars total)"
-
-
-def _is_text_extension(ext: str) -> bool:
-    return ext in {
-        ".txt",
-        ".md",
-        ".csv",
-        ".json",
-        ".xml",
-        ".html",
-        ".htm",
-        ".log",
-        ".yaml",
-        ".yml",
-        ".toml",
-        ".ini",
-        ".cfg",
-    }
-
-
 def is_image_file(path: str) -> bool:
     """Check whether *path* looks like an image file.
 
@@ -654,7 +526,7 @@ def is_image_file(path: str) -> bool:
             mime = None
     if not mime:
         mime = mimetypes.guess_type(path)[0]
-    return bool(mime and mime.startswith("image/"))
+    return bool(mime and mime.startswith("image/") and mime != "image/svg+xml")
 
 
 def _canonical_local_media_path(path: str) -> str:
@@ -679,12 +551,21 @@ def reference_non_image_attachments(
     """
     image_paths: list[str] = []
     attachment_refs: list[str] = []
+    counts = {"File": 0, "Video": 0}
+    has_references = "[File #" in content or "[Video #" in content
     for path in media:
         path = _canonical_local_media_path(path)
         if is_image_file(path):
             image_paths.append(path)
         else:
-            attachment_refs.append(f"[Attachment: {path}]")
+            reference = f"[Attachment: {path}]"
+            if has_references:
+                kind = "Video" if (mimetypes.guess_type(path)[0] or "").startswith("video/") else "File"
+                counts[kind] += 1
+                label = f"[{kind} #{counts[kind]}: {Path(path).name}]"
+                if label in content:
+                    reference += f" = {label}"
+            attachment_refs.append(reference)
     if attachment_refs:
         suffix = "\n".join(attachment_refs)
         content = f"{content}\n\n{suffix}" if content else suffix

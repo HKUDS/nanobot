@@ -1,11 +1,14 @@
 from unittest.mock import Mock
+from urllib.parse import urlsplit
 
 import pytest
+from PIL import Image
 from websockets.datastructures import Headers
 from websockets.http11 import Request
 
 from nanobot.channels.websocket.attachment_policy import AttachmentIngressLimits
 from nanobot.security.workspace_access import default_workspace_scope
+from nanobot.utils.image_dimensions import record_image_dimensions
 from nanobot.webui.attachments import inspect_local_attachment
 from nanobot.webui.file_preview import WebUIFilePreviewError
 from nanobot.webui.media_gateway import WebUIMediaGateway
@@ -109,19 +112,17 @@ def test_legacy_media_filename_starting_with_bracket_keeps_working(tmp_path):
     assert bytes(response.body) == b"uploaded video"
 
 
-@pytest.mark.parametrize("canonical", [False, True])
-async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tmp_path, history, canonical):
-    from nanobot.session.manager import Session
-    from nanobot.webui.transcript import (
-        WebUITranscriptRecorder,
-        build_session_thread_response,
-    )
+async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tmp_path, history):
+    from nanobot.webui.transcript import WebUITranscriptRecorder
     media = tmp_path / "media"
     media.mkdir()
     uploaded = media / "upload.png"
     borrowed = media / "borrowed.png"
-    uploaded.write_bytes(b"upload")
-    borrowed.write_bytes(b"original")
+    Image.new("RGB", (7, 5)).save(uploaded)
+    Image.new("RGB", (3, 6)).save(borrowed)
+    # Even a file in media storage with known dimensions is mutable when borrowed.
+    for image in (uploaded, borrowed):
+        record_image_dimensions(image)
     paths = [str(uploaded), str(borrowed)]
     metadata = {"local_media_paths": [str(borrowed)]}
     gateway = WebUIMediaGateway(workspace_path=tmp_path, logger=Mock(), media_dir=lambda _: media)
@@ -129,20 +130,16 @@ async def test_mixed_media_replay_keeps_uploaded_cache_and_borrowed_freshness(tm
     def augment(paths, local):
         return gateway.augment_transcript_user_media(paths, local, session_key="websocket:cache")
 
-    if canonical:
-        session = Session(key="websocket:cache")
-        session.add_message("user", "look", media=paths, **metadata)
-        response = build_session_thread_response(session, augment_user_media=augment)
-    else:
-        assert await WebUITranscriptRecorder(history.sessions).append_user_message(
-            "cache", "look", media_paths=paths, metadata=await history.metadata("cache", metadata),
-        )
-        response = history.build("websocket:cache", session_messages=[], augment_user_media=augment)
+    assert await WebUITranscriptRecorder(history.sessions).append_user_message(
+        "cache", "look", media_paths=paths, metadata=await history.metadata("cache", metadata),
+    )
+    response = history.build("websocket:cache", session_messages=[], augment_user_media=augment)
     urls = response["events"][0]["media_urls"]
     scope = default_workspace_scope(tmp_path, True)
+    assert [urlsplit(item["url"]).fragment for item in urls] == ["nb-size=7x5", ""]
     borrowed.write_bytes(b"updated")
-    for attachment, expected, cache in zip(urls, [b"upload", b"updated"], ["private, max-age=31536000, immutable", "no-store"], strict=True):
-        sig, payload = attachment["url"].split("/")[-2:]
+    for attachment, expected, cache in zip(urls, [uploaded.read_bytes(), b"updated"], ["private, max-age=31536000, immutable", "no-store"], strict=True):
+        sig, payload = urlsplit(attachment["url"]).path.split("/")[-2:]
         served = gateway.serve_signed_media(sig, payload, scope_for_session=lambda _: scope)
         assert bytes(served.body) == expected
         assert served.headers["Cache-Control"] == cache

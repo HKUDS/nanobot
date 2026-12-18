@@ -13,6 +13,9 @@ export interface HostPicker {
   recentIds: string[];
   pending: { id: string; name: string } | null;
   error: string;
+  errorId?: string | null;
+  switchFailure?: { id: string; attempt: number } | null;
+  managing?: boolean;
   offline: boolean;
   offlineLabel?: string;
   select: (id: string | null) => void;
@@ -24,6 +27,7 @@ export interface HostPicker {
 }
 export interface EmbeddedPicker extends EmbeddedHost {
   kind: "embedded";
+  manage: () => void;
   open: (anchor: HostAnchor) => void;
 }
 export const HostNavigationContext = createContext<HostPicker | EmbeddedPicker | null>(null);

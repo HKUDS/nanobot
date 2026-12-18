@@ -1,25 +1,19 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as Menu from "@radix-ui/react-menu";
 import { useTranslation } from "react-i18next";
 
+import { FileActionsContext, FileActionsProvider, useFilePreviewLoader } from "@/components/file-actions-context";
 import { floatingItemClassName, floatingItemFocusClassName, floatingSurfaceClassName, floatingSurfaceMotionClassName } from "@/components/ui/floating-surface";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
+import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
+import { useToast } from "@/components/ui/toast";
 import { copyTextToClipboard } from "@/lib/clipboard";
-import type { FileReferenceMetadata, FilePreviewPayload } from "@/lib/types";
+import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
+import { markKeyboardFocus } from "@/lib/focus-modality";
+import type { FileReferenceMetadata } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-interface FileActionsContextValue {
-  resolveMetadata: (path: string) => Promise<FileReferenceMetadata>;
-  loadPreview?: (path: string) => Promise<FilePreviewPayload>;
-}
-
-const FileActionsContext = createContext<FileActionsContextValue | undefined>(undefined);
-
-export const FileActionsProvider = FileActionsContext.Provider;
-
-export function useFilePreviewLoader() {
-  return useContext(FileActionsContext)?.loadPreview;
-}
+export { FileActionsProvider, useFilePreviewLoader };
 
 const itemClassName = `${floatingItemClassName} ${floatingItemFocusClassName} cursor-default data-[disabled]:pointer-events-none data-[disabled]:opacity-50`;
 
@@ -33,12 +27,14 @@ export function FileActions({
 }) {
   const context = useContext(FileActionsContext);
   const { t } = useTranslation();
+  const showToast = useToast();
   const [open, setOpen] = useState(false);
   const [resolved, setResolved] = useState<FileReferenceMetadata | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
   const resolveMetadata = context?.resolveMetadata;
   const portal = useFloatingPortal();
+  const surfaceRef = useOverlaySurfaceRef<HTMLDivElement>("overlay");
   const point = useRef({ x: 0, y: 0 });
   const anchor = useRef({ getBoundingClientRect: () => new DOMRect(point.current.x, point.current.y, 0, 0) });
   const opener = useRef<HTMLElement | null>(null);
@@ -71,8 +67,14 @@ export function FileActions({
     const success = await copyTextToClipboard(value);
     // A dismissed/reopened menu or another reference owns its own feedback.
     if (generation !== copyGeneration.current) return;
-    setCopyStatus(success ? "copied" : "failed");
-    if (success) changeOpen(false);
+    if (showToast) {
+      showToast({ message: t(success ? "fileActions.copied" : "fileActions.failed"), tone: success ? "success" : "error",
+        dedupeKey: success ? "copied" : "copy-failed" });
+    } else {
+      setCopyStatus(success ? "copied" : "failed");
+    }
+    // A modal menu hides the rest of the app, including the toast, from assistive technology.
+    if (success || showToast) changeOpen(false);
   };
   const openMenu = (target: EventTarget, x: number, y: number) => {
     point.current = { x, y };
@@ -94,6 +96,7 @@ export function FileActions({
         }}
         onKeyDown={(event) => {
           if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+            markKeyboardFocus(event.currentTarget.ownerDocument);
             event.preventDefault();
             event.stopPropagation();
             const bounds = event.currentTarget.getBoundingClientRect();
@@ -104,9 +107,9 @@ export function FileActions({
         {children}
       </span>
       <Menu.Portal container={portal ?? undefined}>
-        <Menu.Content aria-label={t("fileActions.menu", { name: path.split(/[\\/]/).pop() || path })}
+        <Menu.Content ref={surfaceRef} aria-label={t("fileActions.menu", { name: path.split(/[\\/]/).pop() || path })}
           align="start" sideOffset={4} collisionPadding={12}
-          className={cn(floatingSurfaceClassName, floatingSurfaceMotionClassName, "min-w-40 rounded-control p-1 [&_[role=menuitem]]:py-1.5")}
+          className={cn(floatingSurfaceClassName, floatingSurfaceMotionClassName, "min-w-40 origin-[var(--radix-popper-transform-origin)] rounded-control p-1 [&_[role=menuitem]]:py-1.5")}
           onClick={(event) => event.stopPropagation()}
           onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
           onInteractOutside={() => { interactedOutside.current = true; }}
@@ -114,6 +117,8 @@ export function FileActions({
             event.preventDefault();
             if (!interactedOutside.current) opener.current?.focus();
           }}>
+          {/* Track the click point even when collision handling shifts the menu; render no visible arrow. */}
+          <Menu.Arrow width={0} height={0} aria-hidden />
           <Menu.Item className={itemClassName} disabled={!resolved} onSelect={(event) => {
             event.preventDefault();
             if (resolved) void copy(resolved.path);
@@ -130,9 +135,13 @@ export function FileActions({
             event.preventDefault();
             void copy(path);
           }}>{t("fileActions.copyReference")}</Menu.Item> : null}
-          {status ? <div role="status" className="max-w-64 px-2.5 py-1.5 text-xs text-muted-foreground">
-            {t(`fileActions.${status}`)}
-          </div> : null}
+          <AnimatedPresencePanel open={Boolean(status)}>
+            {status ? (
+              <div role="status" className="max-w-64 px-2.5 py-1.5 text-xs text-muted-foreground">
+                {t(`fileActions.${status}`)}
+              </div>
+            ) : null}
+          </AnimatedPresencePanel>
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>

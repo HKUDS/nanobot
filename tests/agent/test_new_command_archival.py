@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agent.session_helpers import make_agent_loop
 from nanobot.utils.prompt_templates import render_template
 
 _ARCHIVE_PROMPT = render_template("agent/consolidator_archive.md", strip=True)
@@ -14,8 +15,7 @@ _ARCHIVE_PROMPT = render_template("agent/consolidator_archive.md", strip=True)
 class TestNewCommandArchival:
 
     @staticmethod
-    def _make_loop(tmp_path: Path):
-        from nanobot.agent.loop import AgentLoop
+    def _make_loop(tmp_path: Path, *, context_window_tokens: int = 1):
         from nanobot.bus.queue import MessageBus
         from nanobot.providers.base import GenerationSettings, LLMResponse
 
@@ -24,14 +24,14 @@ class TestNewCommandArchival:
         provider.get_default_model.return_value = "test-model"
         provider.estimate_prompt_tokens.return_value = (10_000, "test")
         provider.generation = GenerationSettings(max_tokens=100)
-        loop = AgentLoop(
+        loop = make_agent_loop(
             bus=bus,
             provider=provider,
             workspace=tmp_path,
             model="test-model",
-            context_window_tokens=1,
+            context_window_tokens=context_window_tokens,
         )
-        loop.provider.chat_stream_with_retry = AsyncMock(
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
             return_value=LLMResponse(content="ok", tool_calls=[])
         )
         loop.tools.get_definitions = MagicMock(return_value=[])
@@ -67,7 +67,7 @@ class TestNewCommandArchival:
         response = await loop._process_message(new_msg, runtime=expected_runtime)
 
         assert response is not None
-        assert "new session started" in response.content.lower()
+        assert response.event.outcome == "session_reset"
 
         session_after = loop.sessions.get_or_create("cli:test")
         assert len(session_after.messages) == 0
@@ -82,8 +82,7 @@ class TestNewCommandArchival:
     ) -> None:
         from nanobot.bus.events import InboundMessage
 
-        loop = self._make_loop(tmp_path)
-        loop.set_runtime_context_window(128_000)
+        loop = self._make_loop(tmp_path, context_window_tokens=128_000)
         session = loop.sessions.get_or_create("cli:test")
         for i in range(5):
             session.add_message("user", f"msg{i}")
@@ -104,12 +103,12 @@ class TestNewCommandArchival:
         response = await loop._process_message(new_msg, runtime=expected_runtime)
 
         assert response is not None
-        assert "new session started" in response.content.lower()
+        assert response.event.parts[0]["key"] == "new.done"
 
         assert len(scheduled) == 1
         await scheduled[0]
         await loop.aclose()
-        sent = loop.provider.chat_stream_with_retry.call_args.kwargs["messages"]
+        sent = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.call_args.kwargs["messages"]
         assert sent[1:-1] == ordinary_history
         assert sent[-1]["content"] == _ARCHIVE_PROMPT
 
@@ -137,7 +136,7 @@ class TestNewCommandArchival:
         response = await loop._process_message(new_msg, runtime=expected_runtime)
 
         assert response is not None
-        assert "new session started" in response.content.lower()
+        assert response.event.parts[0]["key"] == "new.done"
         assert loop.sessions.get_or_create("cli:test").messages == []
 
     @pytest.mark.asyncio

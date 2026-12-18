@@ -5,9 +5,13 @@ import plugin from "tailwindcss/plugin";
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: ["class"],
+  experimental: { optimizeUniversalDefaults: true },
   content: [
     "./index.html",
     "./src/**/*.{ts,tsx}",
+    "!./src/tests/**",
+    "!./src/**/*.test.{ts,tsx}",
+    "!./src/**/*.spec.{ts,tsx}",
     ...(process.env.NODE_ENV === "production" ? ["!./src/dev/**"] : []),
     "../nanobot/channels/*/webui/**/*.{ts,tsx}",
     "./node_modules/streamdown/dist/*.js",
@@ -139,30 +143,44 @@ export default {
           surface: "hsl(var(--settings-surface))",
         },
       },
-      keyframes: {
-        "accordion-down": {
-          from: { height: "0" },
-          to: { height: "var(--radix-accordion-content-height)" },
-        },
-        "accordion-up": {
-          from: { height: "var(--radix-accordion-content-height)" },
-          to: { height: "0" },
-        },
-      },
-      animation: {
-        "accordion-down": "accordion-down 0.2s ease-out",
-        "accordion-up": "accordion-up 0.2s ease-out",
-      },
     },
   },
   plugins: [
     animate,
     typography,
-    plugin(({ addVariant, addUtilities }) => {
+    plugin(({ addVariant, matchVariant, addUtilities }) => {
       addUtilities({ ".rounded-full": { cornerShape: "round" } });
       // Revealing controls on emulated hover can consume the first Safari
       // tap. Keep these sidebar hover effects on hover-capable pointers.
       addVariant("media-hover", "@media (hover: hover)");
+      // Gate focus rings on explicit keyboard navigation modality so pointer
+      // clicks, auto-focus after clicks, Shift+click, Escape, and shortcuts stay quiet.
+      addVariant(
+        "focus-visible",
+        ':where(:root:not([data-focus-modality="pointer"])) &:focus-visible',
+      );
+      matchVariant(
+        "group-focus-visible",
+        (_value, { modifier }) => (
+          modifier
+            ? `:where(:root:not([data-focus-modality="pointer"])) :merge(.group\\/${modifier}):focus-visible &`
+            : `:where(:root:not([data-focus-modality="pointer"])) :merge(.group):focus-visible &`
+        ),
+        { values: { DEFAULT: "" } },
+      );
+      matchVariant(
+        "peer-focus-visible",
+        (_value, { modifier }) => (
+          modifier
+            ? `:where(:root:not([data-focus-modality="pointer"])) :merge(.peer\\/${modifier}):focus-visible ~ &`
+            : `:where(:root:not([data-focus-modality="pointer"])) :merge(.peer):focus-visible ~ &`
+        ),
+        { values: { DEFAULT: "" } },
+      );
+      addVariant(
+        "has-focus-visible",
+        ':where(:root:not([data-focus-modality="pointer"])) &:has(:focus-visible)',
+      );
     }),
   ],
 };

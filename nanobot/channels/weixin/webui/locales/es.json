@@ -59,6 +59,7 @@
   "custom": {
     "qrAlt": "Código QR de inicio de WeChat",
     "scanTitle": "Escanea con WeChat",
+    "scanDescription": "Escanea con WeChat para conectar.",
     "waiting": "Esperando a que escanees el código con WeChat…",
     "connected": "WeChat está conectado.",
     "stopped": "Inicio de sesión en WeChat detenido.",
@@ -69,6 +70,7 @@
     "expired": "El inicio de sesión de WeChat caducó. Escanea de nuevo para volver a conectarte.",
     "failed": "No se pudo conectar WeChat. Inténtalo de nuevo.",
     "verifyPlaceholder": "Código",
-    "verifySubmit": "Verificar"
+    "verifySubmit": "Verificar",
+    "switchAccount": "Cambiar / Reconectar"
   }
 }

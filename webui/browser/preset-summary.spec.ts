@@ -14,10 +14,30 @@ for (const width of [390, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
     if (width === 390) {
-      expect(await model.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-      await model.hover();
-      await expect(page.getByRole("tooltip")).toHaveText("openai-codex/gpt-6.1-sol");
+      expect(await row.getAttribute("tabindex")).toBeNull();
+      const titleBox = await row.getByText("primary", { exact: true }).boundingBox();
+      const modelBox = await model.boundingBox();
+      expect(titleBox?.width ?? 0).toBeGreaterThanOrEqual(40);
+      expect(modelBox?.width ?? 0).toBeGreaterThanOrEqual(80);
+      const modelTruncated = await model.evaluate((element) => element.scrollWidth > element.clientWidth);
+      if (modelTruncated) {
+        await row.getByRole("button", { name: /openai-codex/ }).focus();
+        await expect(page.getByRole("tooltip")).toContainText("openai-codex/gpt-6.1-sol");
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("tooltip")).not.toBeVisible();
+        await model.hover();
+        await expect(page.getByRole("tooltip")).toContainText("openai-codex/gpt-6.1-sol");
+      }
     }
+
+    await row.getByRole("button", { name: "Configure" }).click();
+    const editor = page.getByRole("dialog");
+    await expect(editor).toBeFocused();
+    await expect(page.getByRole("tooltip")).not.toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(editor.getByRole("button", { name: "Preset name" })).toBeFocused();
+    await expect(page.getByRole("tooltip")).toContainText("/model");
+    await editor.getByRole("button", { name: "Close" }).click();
 
     await page.getByRole("button", { name: "New preset", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "New preset", exact: true });

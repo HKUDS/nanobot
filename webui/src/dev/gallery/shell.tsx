@@ -4,15 +4,16 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { CapabilityMentionToken } from "@/components/CliAppMentionText";
 import type { CapabilityMentionSegment } from "@/lib/composer-mention-text";
-import { DeleteConfirm } from "@/components/DeleteConfirm";
 import { FileActions } from "@/components/FileActions";
 import { InlineTokenHighlight, INLINE_TOKEN_HIGHLIGHT_COLOR } from "@/components/InlineTokenHighlight";
 import { RenameDialog } from "@/components/RenameDialog";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
 import { SlashCommandText } from "@/components/SlashCommandText";
 import { StartupShell } from "@/components/StartupShell";
+import "@/components/startup-skeleton.css";
+import "@/components/startup-conversation.css";
 import { UserMessageText } from "@/components/UserMessageText";
-import * as ProductIcons from "@/components/icons/product-icons";
+import * as NanobotIcons from "@/icons";
 import { HostCompatibilityDialog } from "@/components/remote/HostCompatibilityDialog";
 import { HostConnectionStatus } from "@/components/remote/HostConnectionStatus";
 import type { HostConnectionState } from "@/components/remote/remote-context";
@@ -21,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PaneWorkbench, type WorkbenchPane } from "@/components/workbench/PaneWorkbench";
 import type { HostCompatibility, RemoteProfile } from "@/lib/remote-instances";
-import type { CliAppInfo, McpPresetInfo, SessionAutomationJob, SessionMention, WorkbenchLayout } from "@/lib/types";
+import type { CliAppInfo, McpPresetInfo, SessionMention, WorkbenchLayout } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Sample, StatePicker, type ComponentExample } from "./example";
 import { useGalleryTranslation } from "./i18n";
@@ -58,30 +59,6 @@ function RenamePreview() {
       onConfirm={(next) => { setTitle(next); setOpen(false); }} />
     <p role="status" className="text-xs text-muted-foreground">{g("previews.rename.hint")}</p>
   </div>;
-}
-
-const automations: SessionAutomationJob[] = [
-  { id: "gallery-daily", name: "每日项目摘要", enabled: true, schedule: { kind: "cron", expr: "0 9 * * *", tz: "Asia/Shanghai" }, payload: { message: "Summarize project updates" }, state: { next_run_at_ms: Date.UTC(2026, 9, 14, 1) } },
-  { id: "gallery-hourly", name: "每小时检查", enabled: false, schedule: { kind: "every", every_ms: 3_600_000 }, payload: { message: "Check updates" }, state: {} },
-  { id: "gallery-trigger", name: "发布后检查", enabled: true, schedule: { kind: "local" }, payload: { message: "Check the release", kind: "local_trigger" }, state: {} },
-  { id: "gallery-once", name: "一次性提醒", enabled: true, schedule: { kind: "at", at_ms: Date.UTC(2026, 9, 15, 2) }, payload: { message: "Review the result" }, state: { next_run_at_ms: Date.UTC(2026, 9, 15, 2) } },
-  { id: "gallery-weekly", name: "每周回顾", enabled: true, schedule: { kind: "every", every_ms: 604_800_000 }, payload: { message: "Review the week" }, state: {} },
-];
-
-function DeletePreview() {
-  const { t } = useGalleryTranslation();
-  const [scenario, setScenario] = useState<"single" | "multiple" | "automations">("single");
-  const [open, setOpen] = useState(false);
-  const [deleted, setDeleted] = useState(false);
-  return <>
-    <StatePicker label={t("previews.delete.scenario")} value={scenario} options={["single", "multiple", "automations"]}
-      onChange={(next) => { setScenario(next); setDeleted(false); }} />
-    <Button variant="outline" onClick={() => { setDeleted(false); setOpen(true); }}>{t("previews.delete.open")}</Button>
-    <DeleteConfirm open={open} title="组件设计" count={scenario === "multiple" ? 3 : 1}
-      automations={scenario === "automations" ? automations : []} onCancel={() => setOpen(false)}
-      onConfirm={() => { setDeleted(true); setOpen(false); }} />
-    <p role="status" className="mt-4 text-xs text-muted-foreground">{t(deleted ? "previews.delete.confirmed" : "previews.delete.hint")}</p>
-  </>;
 }
 
 function InlineTokensPreview() {
@@ -141,13 +118,16 @@ function CapabilityTokensPreview() {
 
 function ProductIconsPreview() {
   const { t } = useGalleryTranslation();
-  const [size, setSize] = useState<"16" | "20" | "24">("20");
+  const [size, setSize] = useState<"16" | "20" | "24">("16");
   const [selected, setSelected] = useState("ConversationIcon");
+  const entries = Object.entries(NanobotIcons).filter(
+    (entry): entry is [string, NanobotIcons.IconComponent] => typeof entry[1] === "object" && entry[1] !== null,
+  );
   return <>
     <StatePicker label={t("previews.productIcons.size")} value={size} options={["16", "20", "24"]} onChange={setSize} />
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">{Object.entries(ProductIcons).map(([name, Icon]) =>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">{entries.map(([name, Icon]) =>
       <button key={name} type="button" aria-pressed={selected === name} onClick={() => setSelected(name)}
-        className={cn("flex min-w-0 flex-col items-center gap-2 rounded-control p-3 text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selected === name && "bg-muted text-foreground")}>
+        className={cn("icon-action relative flex min-w-0 flex-col items-center gap-2 rounded-control p-3 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selected === name && "text-foreground")}>
         <Icon size={Number(size)} /><span className="max-w-full break-all text-center text-[10px] leading-4">{name.replace(/Icon$/, "")}</span>
       </button>)}</div>
     <p role="status" className="mt-4 text-xs text-muted-foreground">{t("previews.productIcons.selected", { name: selected })}</p>
@@ -155,7 +135,7 @@ function ProductIconsPreview() {
 }
 
 function StartupPreview() {
-  return <div className="gallery-startup-preview h-80 overflow-hidden rounded-panel border"><StartupShell embedded /></div>;
+  return <div className="gallery-startup-preview h-80 overflow-hidden rounded-panel border"><StartupShell embedded surface="overview" /></div>;
 }
 
 function FileActionsPreview() {
@@ -244,9 +224,6 @@ export const shellExamples: ComponentExample[] = [
   { title: "previews.rename.title", files: ["RenameDialog"], Preview: RenamePreview,
     description: "previews.rename.description", options: "previews.rename.options",
     code: '<RenameDialog open={open} title={title} dialogTitle="Rename group" description="Give this group a name." placeholder="Group name" onCancel={close} onConfirm={rename} />' },
-  { title: "previews.delete.title", files: ["DeleteConfirm"], Preview: DeletePreview,
-    description: "previews.delete.description", options: "previews.delete.options",
-    code: '<DeleteConfirm open={open} title="组件设计" count={1} automations={jobs} onCancel={close} onConfirm={remove} />' },
   { title: "previews.inlineTokens.title", files: ["SlashCommandText", "InlineTokenHighlight", "SessionHandleLabel"], Preview: InlineTokensPreview,
     description: "previews.inlineTokens.description", options: "previews.inlineTokens.options",
     code: '<SlashCommandText command="/status" />\n<SessionHandleLabel id={session.id}>@design</SessionHandleLabel>\n<InlineTokenHighlight color="var(--inline-token-highlight)">review</InlineTokenHighlight>' },
@@ -256,12 +233,12 @@ export const shellExamples: ComponentExample[] = [
   { title: "previews.capabilityTokens.title", files: ["CliAppMentionText"], Preview: CapabilityTokensPreview,
     description: "previews.capabilityTokens.description", options: "previews.capabilityTokens.options",
     code: '<CapabilityMentionToken segment={{ kind: "cli", text: "@nanobot", app }} variant="message" />' },
-  { title: "previews.productIcons.title", files: ["icons/product-icons"], Preview: ProductIconsPreview,
+  { title: "previews.productIcons.title", files: ["../icons/index"], Preview: ProductIconsPreview,
     description: "previews.productIcons.description", options: "previews.productIcons.options",
-    code: '<ConversationIcon size={20} />\n<SettingsIcon className="text-muted-foreground" />' },
+    code: '<ConversationIcon className="h-4 w-4" />\n<SettingsIcon className="h-4 w-4 text-muted-foreground" />' },
   { title: "previews.startup.title", files: ["StartupShell"], Preview: StartupPreview,
     description: "previews.startup.description", options: "previews.startup.options",
-    code: '<StartupShell embedded />' },
+    code: '<StartupShell embedded surface="overview" />' },
   { title: "previews.fileActions.title", files: ["FileActions"], Preview: FileActionsPreview,
     description: "previews.fileActions.description", options: "previews.fileActions.options",
     code: '<FileActions path="src/app.tsx" metadata={{ path: "D:/workspace/src/app.tsx", relative_path: "src/app.tsx" }}><Button>app.tsx</Button></FileActions>' },
@@ -274,4 +251,9 @@ export const shellExamples: ComponentExample[] = [
   { title: "previews.compatibility.title", files: ["remote/HostCompatibilityDialog"], Preview: CompatibilityPreview,
     description: "previews.compatibility.description", options: "previews.compatibility.options",
     code: '<HostCompatibilityDialog profile={selectedProfile} clientVersion="0.3.0" onClose={close} />' },
-].map((example) => ({ ...example, files: example.files.map((file) => `${components}${file}.tsx`) }));
+].map((example) => ({
+  ...example,
+  files: example.files.map((file) =>
+    file.startsWith("../") ? `webui/src/${file.slice(3)}.tsx` : `${components}${file}.tsx`,
+  ),
+}));

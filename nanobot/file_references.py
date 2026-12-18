@@ -6,16 +6,13 @@ from collections import OrderedDict
 from collections.abc import Iterator
 from pathlib import Path
 from threading import Lock
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
 
 from nanobot.context_sources import SourceReceipt
 from nanobot.utils.token_encoding import get_token_encoding
-
-if TYPE_CHECKING:
-    from tiktoken import Encoding
 
 
 class ReferenceParser(Protocol):
@@ -37,7 +34,7 @@ class MarkdownReferences:
 _ANALYSIS_SOURCE_BYTES = 4 * 1024 * 1024
 _ANALYSIS_ENTRIES = 256
 _analysis_cache: OrderedDict[
-    tuple[str, ReferenceParser | None, Encoding | None],
+    tuple[str, ReferenceParser | None],
     tuple[int, tuple[str, ...], int],
 ] = OrderedDict()
 _analysis_bytes = 0
@@ -46,21 +43,14 @@ _analysis_lock = Lock()
 
 def _analyze_source(content: str, parser: ReferenceParser | None) -> tuple[int, tuple[str, ...]]:
     global _analysis_bytes
-    encoding = get_token_encoding()
-    key = (content, parser, encoding)
+    key = (content, parser)
     with _analysis_lock:
         if (cached := _analysis_cache.get(key)) is not None:
             _analysis_cache.move_to_end(key)
             return cached[0], cached[1]
     source_bytes = len(content.encode("utf-8"))
     links = tuple(dict.fromkeys(parser.references(content))) if parser else ()
-    tokens = source_bytes
-    if encoding is not None:
-        try:
-            tokens = len(encoding.encode_ordinary(content))
-        except Exception:
-            # Do not cache a transient encoding failure as a successful estimate.
-            return tokens, links
+    tokens = len(get_token_encoding().encode_ordinary(content))
     if source_bytes <= _ANALYSIS_SOURCE_BYTES:
         with _analysis_lock:
             # Concurrent observers may have analyzed the same content meanwhile.

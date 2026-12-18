@@ -1,0 +1,356 @@
+@layer utilities {
+  @media (prefers-reduced-motion: no-preference) {
+    .user-message-stack {
+      transition: opacity 180ms ease-out;
+    }
+    .user-message-stack-sheet {
+      transition:
+        transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 180ms ease-out,
+        background-color 180ms ease-out,
+        box-shadow 220ms ease-out,
+        opacity 180ms ease-out;
+    }
+    .user-message-pull-tab {
+      transition:
+        transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+        padding 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        color 180ms ease-out,
+        border-color 180ms ease-out,
+        background-color 180ms ease-out;
+    }
+    .user-message-pull-label-wrap {
+      transition:
+        grid-template-columns 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 180ms ease-out,
+        margin-inline-end 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  }
+}
+
+.user-message-surface-dashed,
+.user-message-surface[data-pending-edge="sealing"] {
+  --tw-shadow: var(--surface-depth-shadow);
+}
+
+.user-message-collapsible-masked {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 calc(100% - 2.25rem),
+    rgb(0 0 0 / 0.3) calc(100% - 0.625rem),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 calc(100% - 2.25rem),
+    rgb(0 0 0 / 0.3) calc(100% - 0.625rem),
+    transparent 100%
+  );
+}
+
+.user-message-toggle {
+  --composer-shadow-color: 240 10% 16%;
+  --user-message-paper: var(--style-message, hsl(var(--secondary)));
+  --user-message-sheet-bg-1: color-mix(in srgb, var(--user-message-paper) 72%, hsl(var(--background)));
+  --user-message-sheet-bg-2: color-mix(in srgb, var(--user-message-paper) 52%, hsl(var(--background)));
+  --user-message-sheet-border-1: hsl(var(--border) / 0.92);
+  --user-message-sheet-border-2: hsl(var(--border) / 0.78);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.dark .user-message-toggle {
+  --composer-shadow-color: 240 12% 3%;
+  --user-message-sheet-border-1: hsl(0 0% 100% / 0.14);
+  --user-message-sheet-border-2: hsl(0 0% 100% / 0.1);
+}
+
+:where(.dark:not([data-theme-style])) .user-message-toggle {
+  --user-message-sheet-bg-1: hsl(0 0% 23%);
+  --user-message-sheet-bg-2: hsl(0 0% 21%);
+}
+
+/* Generous invisible fold-edge hit zone without stealing readable text selection. */
+.user-message-toggle::before {
+  content: "";
+  position: absolute;
+  inset: -0.5rem 0 -0.5rem;
+}
+
+/* Clip above the fold without isolating the upper sheet's shadow from the tab. */
+.user-message-toggle[aria-expanded="false"] {
+  clip-path: inset(0 -16px -40px);
+}
+
+.user-message-stack {
+  position: relative;
+  height: 12px;
+  overflow: visible;
+  opacity: 1;
+}
+
+.user-message-stack[data-state="hidden"] {
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.user-message-stack-sheet {
+  display: block;
+  position: relative;
+  height: 12px;
+  margin-top: -6px;
+  border-inline: 1px solid var(--user-message-sheet-border-1);
+  border-bottom: 1px solid var(--user-message-sheet-border-1);
+  background-color: var(--user-message-sheet-bg-1);
+  transform-origin: top center;
+}
+
+.user-message-stack-sheet-first {
+  z-index: 2;
+  margin-inline: 0.875rem;
+  border-bottom-left-radius: 0.6875rem;
+  border-bottom-right-radius: 0.6875rem;
+  box-shadow: 0 2px 6px -2px hsl(var(--composer-shadow-color) / 0.12);
+}
+
+.user-message-stack-sheet-second {
+  z-index: 1;
+  margin-inline: 1.75rem;
+  border-bottom-left-radius: 0.5625rem;
+  border-bottom-right-radius: 0.5625rem;
+  border-color: var(--user-message-sheet-border-2);
+  background-color: var(--user-message-sheet-bg-2);
+}
+
+.user-message-stack[data-state="hidden"] .user-message-stack-sheet {
+  transform: translateY(-6px);
+}
+
+.user-message-toggle[data-temporary="true"] {
+  --user-message-sheet-bg-1: transparent;
+  --user-message-sheet-bg-2: hsl(var(--background));
+  --user-message-sheet-border-1: hsl(var(--muted-foreground) / 0.36);
+  --user-message-sheet-border-2: hsl(var(--muted-foreground) / 0.24);
+}
+
+.user-message-toggle[data-temporary="true"] :is(.user-message-stack-sheet, .user-message-pull-tab) {
+  border-style: dashed;
+  box-shadow: none;
+}
+
+/* Cast one shadow around the paper and its tab, not across their join. */
+.user-message-toggle[aria-expanded="false"]:not([data-temporary="true"]) {
+  filter: drop-shadow(0 2px 3px hsl(var(--composer-shadow-color) / 0.1));
+}
+
+/* With the paper stack hidden, the tab joins the message surface itself. */
+.user-message-toggle[aria-expanded="true"] {
+  z-index: 2;
+}
+
+.user-message-toggle[aria-expanded="true"] .user-message-pull-tab {
+  background-color: var(--style-message, color-mix(in srgb, hsl(var(--secondary)) 70%, hsl(var(--background))));
+  border-color: hsl(var(--border) / 0.75);
+}
+
+.user-message-pull-tab {
+  position: relative;
+  z-index: 1;
+  height: 1.25rem;
+  margin-top: -1px;
+  padding-inline: 0.75rem;
+  border-inline: 1px solid var(--user-message-sheet-border-2);
+  border-bottom: 1px solid var(--user-message-sheet-border-2);
+  border-bottom-left-radius: 0.625rem;
+  border-bottom-right-radius: 0.625rem;
+  background-color: var(--user-message-sheet-bg-2);
+  color: hsl(var(--foreground) / 0.72);
+}
+
+/* Cover the paper edge even at fractional zoom and mid-transition. */
+.user-message-pull-tab::before {
+  content: "";
+  position: absolute;
+  inset: -2px 0 auto;
+  height: 3px;
+  background-color: inherit;
+}
+
+.dark .user-message-pull-tab {
+  color: hsl(var(--foreground) / 0.8);
+}
+
+.user-message-pull-label-wrap {
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  margin-inline-end: 0;
+}
+
+.user-message-pull-label {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Touch / no-hover devices show the concise label directly in the compact pull-tab. */
+@media (hover: none) {
+  .user-message-pull-tab {
+    padding-inline: 0.625rem 0.5rem;
+    color: hsl(var(--foreground) / 0.86);
+  }
+  .user-message-pull-label-wrap {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    margin-inline-end: 0.25rem;
+  }
+}
+
+/* Tactile hover unfolding tendency on hover-capable devices: stacked sheets fan downward & pull-tab unfurls label. */
+@media (hover: hover) {
+  .user-message-toggle:hover .user-message-stack-sheet-first {
+    border-color: hsl(var(--foreground) / 0.18);
+    box-shadow: 0 4px 10px -3px hsl(var(--composer-shadow-color) / 0.16);
+  }
+
+  .user-message-toggle:hover {
+    --user-message-sheet-border-2: hsl(var(--foreground) / 0.16);
+    --user-message-sheet-bg-1: color-mix(in srgb, var(--user-message-paper) 84%, hsl(var(--background)));
+    --user-message-sheet-bg-2: color-mix(in srgb, var(--user-message-paper) 68%, hsl(var(--background)));
+  }
+
+  .dark .user-message-toggle:hover .user-message-stack-sheet-first {
+    border-color: hsl(0 0% 100% / 0.22);
+    box-shadow: 0 4px 12px -3px rgb(0 0 0 / 0.45);
+  }
+
+  .dark .user-message-toggle:hover {
+    --user-message-sheet-border-2: hsl(0 0% 100% / 0.18);
+  }
+
+  :where(.dark:not([data-theme-style])) .user-message-toggle:hover {
+    --user-message-sheet-bg-1: hsl(0 0% 25.5%);
+    --user-message-sheet-bg-2: hsl(0 0% 23.5%);
+  }
+
+  .user-message-toggle:hover .user-message-pull-tab {
+    padding-inline: 0.625rem 0.5rem;
+    color: hsl(var(--foreground));
+  }
+
+  .user-message-toggle:hover .user-message-pull-label-wrap {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    margin-inline-end: 0.25rem;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  [data-user-text-bubble][data-user-message-collapsed="true"] .user-message-toggle:hover .user-message-stack-sheet-first {
+    transform: translateY(3.5px) scaleX(1.014);
+  }
+  [data-user-text-bubble][data-user-message-collapsed="true"] .user-message-toggle:hover .user-message-stack-sheet-second {
+    transform: translateY(7.5px) scaleX(1.028);
+    transition-delay: 20ms;
+  }
+  [data-user-text-bubble][data-user-message-collapsed="true"] .user-message-toggle:hover .user-message-pull-tab {
+    transform: translateY(7.5px);
+    transition-delay: 20ms;
+  }
+  [data-user-text-bubble][data-user-message-collapsed="true"] .user-message-toggle:active .user-message-stack-sheet-first {
+    transform: translateY(5px) scaleX(1.018);
+  }
+  [data-user-text-bubble][data-user-message-collapsed="true"] .user-message-toggle:active .user-message-stack-sheet-second {
+    transform: translateY(10px) scaleX(1.032);
+  }
+  [data-user-text-bubble][data-user-message-collapsed="true"] .user-message-toggle:active .user-message-pull-tab {
+    transform: translateY(10px) scale(0.98);
+  }
+  .user-message-toggle:hover .user-message-toggle-chevron {
+    transform: translateY(1px);
+  }
+  .user-message-toggle[aria-expanded="true"]:hover .user-message-toggle-chevron {
+    transform: rotate(180deg) translateY(1px);
+  }
+}
+
+/* Keyboard focus mirrors the reveal cleanly without gating on pointer hover. */
+:where(:root:not([data-focus-modality="pointer"])) .user-message-toggle:focus-visible .user-message-pull-tab {
+  padding-inline: 0.625rem 0.5rem;
+  color: hsl(var(--foreground));
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+:where(:root:not([data-focus-modality="pointer"])) .user-message-toggle:focus-visible .user-message-pull-label-wrap {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  margin-inline-end: 0.25rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-focus-modality="pointer"])) [data-user-text-bubble][data-user-message-collapsed="true"] .user-message-toggle:focus-visible .user-message-stack-sheet-first {
+    transform: translateY(3.5px) scaleX(1.014);
+  }
+  :where(:root:not([data-focus-modality="pointer"])) [data-user-text-bubble][data-user-message-collapsed="true"] .user-message-toggle:focus-visible .user-message-stack-sheet-second {
+    transform: translateY(7.5px) scaleX(1.028);
+  }
+  :where(:root:not([data-focus-modality="pointer"])) [data-user-text-bubble][data-user-message-collapsed="true"] .user-message-toggle:focus-visible .user-message-pull-tab {
+    transform: translateY(7.5px);
+  }
+}
+
+@media (pointer: coarse) {
+  .user-message-toggle.touch-target {
+    min-height: 2rem;
+    min-width: 2.75rem;
+  }
+  .user-message-toggle.touch-target::before {
+    inset: -0.75rem 0 -0.75rem;
+  }
+}
+
+.user-message-toggle[aria-expanded="true"]::before {
+  top: 0;
+}
+
+@media (forced-colors: active) {
+  .user-message-surface-dashed { outline-style: dashed; }
+  .user-message-collapsible-masked {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .user-message-pull-tab {
+    border: 1px solid ButtonBorder;
+    background-color: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+  .user-message-stack-sheet {
+    border-color: CanvasText;
+  }
+}
+
+html[data-custom-background] .user-message-stack:not([data-temporary="true"]) .user-message-stack-sheet-first {
+  background-color: hsl(var(--settings-surface) / 0.68);
+  backdrop-filter: blur(10px);
+}
+
+html[data-custom-background] .user-message-toggle:not([data-temporary="true"]) {
+  --user-message-sheet-bg-2: hsl(var(--settings-surface));
+}
+
+.user-message-sending-indicator {
+  opacity: 0;
+  animation: pending-edge-fade-in 180ms ease-out 180ms forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .user-message-sending-indicator {
+    opacity: 1;
+    animation: none;
+  }
+}

@@ -1,0 +1,1230 @@
+import { describe, expect, test } from "bun:test"
+import { createTestRenderer } from "@opentui/core/testing"
+
+import {
+  decodeSettingsPayload,
+  type ChannelFeatureInfo,
+  type ProviderModelsResult,
+  type SettingsPayloadSnapshot,
+} from "../../client"
+import { DARK, configEditorTheme } from "../../app/theme"
+import { ConfigEditor } from "./config-editor"
+import { decodeChannelValidationResult } from "./drafts"
+import { buildCustomProviderRows, buildSetupConnectRows } from "./pages/models-providers"
+import type { ConfigEditorOptions } from "./types"
+
+// Deliberately vary the order to check that the picker follows the gateway.
+const customApis = ["responses", "anthropic_messages", "chat_completions"]
+
+function rawSettingsFixture(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    agent: {
+      model: "claude-sonnet-4-5",
+      provider: "anthropic",
+      resolved_provider: "anthropic",
+      model_preset: "sonnet",
+      max_tokens: 8192,
+      context_window_tokens: 200_000,
+      temperature: 0.1,
+      supports_images: true,
+      reasoning_effort: null,
+      timezone: "UTC",
+      tool_hint_max_length: 40,
+    },
+    providers: [
+      {
+        name: "openai_codex",
+        label: "OpenAI Codex",
+        is_custom: false,
+        configured: true,
+        auth_type: "oauth",
+        is_local: false,
+        api_key_required: false,
+        api_base_required: false,
+        api_key_hint: null,
+        api_base: null,
+        default_api_base: null,
+        model_selectable: true,
+        model_catalog: "hybrid",
+        request_apis: ["responses"],
+        adapter_request_apis: ["responses"],
+        api: null,
+        provider_api_configurable: false,
+        codex_fast_mode_supported: true,
+        codex_ultrafast_models: ["gpt-5.3-codex-spark"],
+        advanced_fields: ["extra_body", "use_proxy"],
+        extra_headers: null,
+        extra_body: null,
+        extra_query: null,
+        thinking_style: null,
+        region: null,
+        profile: null,
+        use_proxy: false,
+        oauth_account: "user@example.com",
+        oauth_expires_at: Date.now() + 3600_000,
+        oauth_login_supported: true,
+      },
+      {
+        name: "github_copilot",
+        label: "GitHub Copilot",
+        is_custom: false,
+        configured: false,
+        auth_type: "oauth",
+        is_local: false,
+        api_key_required: false,
+        api_base_required: false,
+        api_key_hint: null,
+        api_base: null,
+        default_api_base: null,
+        model_selectable: true,
+        model_catalog: "hybrid",
+        request_apis: ["chat_completions", "responses"],
+        adapter_request_apis: ["chat_completions", "responses"],
+        api: null,
+        provider_api_configurable: false,
+        codex_fast_mode_supported: false,
+        advanced_fields: [],
+        extra_headers: null,
+        extra_body: null,
+        extra_query: null,
+        thinking_style: null,
+        region: null,
+        profile: null,
+        use_proxy: false,
+        oauth_account: null,
+        oauth_expires_at: null,
+        oauth_login_supported: true,
+      },
+      {
+        name: "xai_grok",
+        label: "xAI Grok",
+        is_custom: false,
+        configured: true,
+        auth_type: "oauth",
+        is_local: false,
+        api_key_required: false,
+        api_base_required: false,
+        api_key_hint: null,
+        api_base: null,
+        default_api_base: null,
+        model_selectable: true,
+        model_catalog: "hybrid",
+        request_apis: ["responses"],
+        adapter_request_apis: ["responses"],
+        api: null,
+        provider_api_configurable: false,
+        codex_fast_mode_supported: false,
+        advanced_fields: ["extra_body", "use_proxy"],
+        extra_headers: null,
+        extra_body: null,
+        extra_query: null,
+        thinking_style: null,
+        region: null,
+        profile: null,
+        use_proxy: false,
+        oauth_account: "grok-user",
+        oauth_expires_at: Date.now() + 3600_000,
+        oauth_login_supported: true,
+      },
+      {
+        name: "openai",
+        label: "OpenAI",
+        is_custom: false,
+        configured: false,
+        auth_type: "api_key",
+        is_local: false,
+        api_key_required: true,
+        api_base_required: false,
+        api_key_hint: null,
+        api_base: null,
+        default_api_base: "https://api.openai.com/v1",
+        model_selectable: true,
+        model_catalog: "official",
+        request_apis: ["chat_completions", "responses"],
+        adapter_request_apis: ["chat_completions", "responses"],
+        api: null,
+        provider_api_configurable: true,
+        codex_fast_mode_supported: false,
+        advanced_fields: ["extra_headers", "extra_body", "extra_query", "use_proxy"],
+        extra_headers: null,
+        extra_body: null,
+        extra_query: null,
+        thinking_style: null,
+        region: null,
+        profile: null,
+        use_proxy: false,
+      },
+      {
+        name: "anthropic",
+        label: "Anthropic",
+        is_custom: false,
+        configured: true,
+        auth_type: "api_key",
+        is_local: false,
+        api_key_required: true,
+        api_base_required: false,
+        api_key_hint: "sk-a••••1234",
+        api_base: null,
+        default_api_base: "https://api.anthropic.com",
+        model_selectable: true,
+        model_catalog: "official",
+        request_apis: ["messages"],
+        adapter_request_apis: ["messages"],
+        api: null,
+        provider_api_configurable: false,
+        codex_fast_mode_supported: false,
+        advanced_fields: ["extra_headers", "extra_body", "extra_query", "use_proxy"],
+        extra_headers: null,
+        extra_body: null,
+        extra_query: null,
+        thinking_style: null,
+        region: null,
+        profile: null,
+        use_proxy: false,
+      },
+      {
+        name: "ollama",
+        label: "Ollama",
+        is_custom: false,
+        configured: false,
+        auth_type: "api_key",
+        is_local: true,
+        api_key_required: false,
+        api_base_required: false,
+        api_key_hint: null,
+        api_base: null,
+        default_api_base: "http://localhost:11434/v1",
+        model_selectable: true,
+        model_catalog: "local",
+        request_apis: ["chat_completions"],
+        adapter_request_apis: ["chat_completions"],
+        api: null,
+        provider_api_configurable: false,
+        codex_fast_mode_supported: false,
+        advanced_fields: ["extra_headers", "extra_body", "extra_query", "use_proxy"],
+        extra_headers: null,
+        extra_body: null,
+        extra_query: null,
+        thinking_style: null,
+        region: null,
+        profile: null,
+        use_proxy: false,
+      },
+      { name: "custom", adapter_request_apis: customApis },
+    ],
+    model_presets: [
+      {
+        name: "default",
+        model: "claude-sonnet-4-5",
+        provider: "anthropic",
+        resolved_provider: "anthropic",
+        active: false,
+        is_default: true,
+        max_tokens: 8192,
+        context_window_tokens: 200_000,
+        temperature: 0.1,
+        supports_images: true,
+        reasoning_effort: null,
+        reasoning_effort_values: ["", "low", "medium", "high"],
+      },
+      {
+        name: "sonnet",
+        model: "claude-sonnet-4-5",
+        provider: "anthropic",
+        resolved_provider: "anthropic",
+        active: true,
+        is_default: false,
+        max_tokens: 8192,
+        context_window_tokens: 200_000,
+        temperature: 0.1,
+        supports_images: true,
+        reasoning_effort: "medium",
+        reasoning_effort_values: ["", "low", "medium", "high"],
+      },
+      {
+        name: "backup",
+        model: "gpt-5-mini",
+        provider: "openai_codex",
+        resolved_provider: "openai_codex",
+        active: false,
+        is_default: false,
+        max_tokens: 4096,
+        context_window_tokens: 128_000,
+        temperature: 0.2,
+        supports_images: true,
+        reasoning_effort: "low",
+        reasoning_effort_values: ["", "low", "medium", "high"],
+      },
+    ],
+    model_call_order: ["sonnet", "backup"],
+    model_call_order_editable: true,
+    model_configuration_migratable: false,
+    model_api_resolution_supported: true,
+    provider_api_configuration_supported: true,
+    requires_restart: false,
+    restart_required_sections: [],
+    restart_required_reasons: [],
+    web_search: {
+      provider: "duckduckgo",
+      api_key_hint: null,
+      base_url: null,
+      max_results: 5,
+      timeout: 15,
+      providers: [
+        { name: "duckduckgo", label: "DuckDuckGo", credential: "none" },
+        { name: "tavily", label: "Tavily", credential: "api_key" },
+        { name: "searxng", label: "SearXNG", credential: "base_url" },
+      ],
+    },
+    web: { enable: true, use_proxy: false, user_agent: null, fetch: { use_jina_reader: false } },
+    image_generation: {
+      enabled: false,
+      provider: "openai",
+      provider_configured: false,
+      model: "gpt-image-1",
+      default_aspect_ratio: "1:1",
+      default_image_size: "1K",
+      max_images_per_turn: 1,
+      save_dir: "generated_images",
+      providers: [{ name: "openai", label: "OpenAI", configured: false, models: ["gpt-image-1"], default_model: "gpt-image-1" }],
+    },
+    transcription: {
+      enabled: false,
+      provider: "openai",
+      provider_configured: false,
+      model: "gpt-transcribe",
+      language: "",
+      providers: [{ name: "openai", label: "OpenAI", configured: false }],
+    },
+    runtime_config: {
+      "tools.restrict_to_workspace": true,
+      "tools.exec.enable": true,
+      "tools.exec.sandbox": "",
+      "network.proxy": null,
+      "agents.defaults.timezone_mode": "auto",
+      "agents.defaults.timezone": "UTC",
+      "agents.defaults.provider_retry_mode": "standard",
+      "agents.defaults.max_tool_iterations": 40,
+      "agents.defaults.langfuse_enabled": false,
+      "agents.defaults.dream.enabled": false,
+      "gateway.host": "127.0.0.1",
+      "gateway.port": 18790,
+      "gateway.restart_mode": "auto",
+      "tools.image_generation.save_dir": "generated_images",
+    },
+    runtime: {
+      config_path: "/tmp/config.json",
+      workspace_path: "/tmp/ws",
+      gateway_host: "127.0.0.1",
+      gateway_port: 18790,
+    },
+    advanced: {
+      restrict_to_workspace: true,
+      webui_default_access_mode: "restricted",
+      webui_allow_local_service_access: false,
+      mcp_server_count: 0,
+      exec_enabled: true,
+      exec_sandbox: null,
+    },
+    ...overrides,
+  }
+}
+
+function channelFixture(): ChannelFeatureInfo[] {
+  return [{
+    name: "telegram",
+    displayName: "Telegram",
+    enabled: false,
+    running: false,
+    runtimeError: null,
+    configured: false,
+    installed: true,
+    installSupported: true,
+    restartPending: false,
+    settingsVisible: true,
+    alwaysEnabled: false,
+    dependencies: [],
+    configValues: {},
+    configuredFields: [],
+    setupFields: [
+      { key: "channels.telegram.token", field: "token", kind: "secret", choices: [], required: true, defaultValue: null },
+    ],
+    verifiesConnection: true,
+    officialUrl: "https://core.telegram.org/bots",
+  }]
+}
+
+async function mountEditor(overrides: Partial<ConfigEditorOptions> = {}, initial = rawSettingsFixture()) {
+  const setup = await createTestRenderer({ width: 92, height: 28 })
+  const mutations: Array<{ action: string; payload: Record<string, unknown> }> = []
+  const providerModelCalls: Array<{ provider: string; refresh: boolean }> = []
+  let currentRaw = initial
+  const openedUrls: string[] = []
+  const copied: string[] = []
+  const updatedSettings: SettingsPayloadSnapshot[] = []
+
+  const editor = new ConfigEditor(setup.renderer, configEditorTheme(DARK), {
+    apiUrl: () => "http://127.0.0.1:18790",
+    loadSettings: async () => decodeSettingsPayload(structuredClone(currentRaw)),
+    loadProviderModels: async (provider, refresh = false): Promise<ProviderModelsResult> => {
+      providerModelCalls.push({ provider, refresh })
+      if (provider === "xai_grok") {
+        return {
+          status: "available",
+          source: "fallback",
+          errorKind: "auth_required",
+          models: [],
+          message: "OAuth session expired.",
+        }
+      }
+      return {
+        status: "available",
+        source: "remote",
+        errorKind: null,
+        models: [
+          {
+            id: `${provider}/model-pro`,
+            label: "Model Pro",
+            description: "Flagship reasoning model",
+            ownedBy: provider,
+            contextWindow: 256_000,
+            maxOutputTokens: 4096,
+            inputModalities: ["text", "image"],
+            reasoningEfforts: ["low", "medium", "high"],
+            defaultReasoningEffort: "medium",
+          },
+        ],
+        message: null,
+      }
+    },
+    loadChannels: async () => channelFixture(),
+    requestMutation: async <T = unknown>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
+      mutations.push({ action, payload })
+      if (action === "settings.provider.test") {
+        // A public catalog succeeds even without credentials.
+        return { ok: true, verification: payload.api_key ? "reachable" : null, model_count: 12, message: "Connected." } as T
+      }
+      if (action === "settings.provider.update") {
+        const providers = (currentRaw.providers as Array<Record<string, unknown>>).map((p) =>
+          p.name === payload.provider
+            ? { ...p, configured: true, api_base: payload.api_base ?? p.api_base, api_key_hint: payload.api_key ? "sk-t••••9999" : p.api_key_hint }
+            : p,
+        )
+        currentRaw = { ...currentRaw, providers }
+        return structuredClone(currentRaw) as T
+      }
+      if (action === "settings.provider.create") {
+        const createdKey = "custom-my-gw"
+        const providers = [
+          ...(currentRaw.providers as Array<Record<string, unknown>>),
+          {
+            ...(currentRaw.providers as Array<Record<string, unknown>>).find((p) => p.name === "openai")!,
+            name: createdKey,
+            label: String(payload.name),
+            is_custom: true,
+            configured: true,
+            api_base: payload.api_base,
+          },
+        ]
+        currentRaw = { ...currentRaw, providers }
+        return { ...structuredClone(currentRaw), created_provider: createdKey } as T
+      }
+      if (action === "settings.model_configuration.create") {
+        const name = String(payload.name)
+        const presets = [
+          ...(currentRaw.model_presets as Array<Record<string, unknown>>),
+          {
+            name,
+            model: payload.model,
+            provider: payload.provider,
+            resolved_provider: payload.provider,
+            active: false,
+            is_default: false,
+            max_tokens: payload.max_tokens,
+            context_window_tokens: payload.context_window_tokens,
+            temperature: payload.temperature,
+            supports_images: payload.supports_images !== false,
+            reasoning_effort: payload.reasoning_effort || null,
+            reasoning_effort_values: ["", "low", "medium", "high"],
+          },
+        ]
+        const order = [...(currentRaw.model_call_order as string[]), name]
+        currentRaw = { ...currentRaw, model_presets: presets, model_call_order: order }
+        return { ...structuredClone(currentRaw), created_model_preset: name } as T
+      }
+      if (action === "settings.model_call_order.update") {
+        const order = JSON.parse(String(payload.order)) as string[]
+        currentRaw = { ...currentRaw, model_call_order: order }
+        return structuredClone(currentRaw) as T
+      }
+      if (action === "settings.model.probe") {
+        return { status: "ok", message: "Hello there!", elapsed_seconds: 0.7 } as T
+      }
+      if (action === "settings.channel.validate") {
+        return {
+          name: String(payload.name ?? "telegram"),
+          status: "connected",
+          checks: [
+            { id: "field:token", label: "Token", status: "pass", message: "Configured." },
+            { id: "get_me", label: "Bot identity", status: "pass", message: "Telegram accepted the bot token." },
+          ],
+          identity: { name: "demo_bot", account: "12345" },
+          missing_fields: [],
+          can_enable: true,
+          requires_restart: false,
+          checked_at: "2026-12-17T00:00:00+00:00",
+          message: "Connection verified.",
+        } as T
+      }
+      if (action === "settings.channel.configure") {
+        return { name: payload.name, saved: true } as T
+      }
+      if (action === "settings.provider.test") {
+        return { provider: payload.provider, status: "ok", ok: true, model_count: 12, message: "Connected" } as T
+      }
+      if (action === "settings.web_search.update") {
+        currentRaw = {
+          ...currentRaw,
+          web_search: {
+            ...(currentRaw.web_search as Record<string, unknown>),
+            provider: payload.provider,
+            ...(payload.api_key ? { api_key_hint: "tvly••••9999" } : {}),
+            ...(payload.base_url ? { base_url: payload.base_url } : {}),
+          },
+        }
+        return structuredClone(currentRaw) as T
+      }
+      if (action === "settings.sandbox.check") {
+        return {
+          sandbox: {
+            state: "passed",
+            reason: "",
+            launcher: "/usr/bin/bwrap",
+            revision: "rev-bwrap-1",
+            supported_backend: "bwrap",
+          },
+        } as T
+      }
+      if (action === "settings.runtime_config.update") {
+        const values = payload.values as Record<string, unknown>
+        currentRaw = {
+          ...currentRaw,
+          runtime_config: { ...(currentRaw.runtime_config as Record<string, unknown>), ...values },
+        }
+        return structuredClone(currentRaw) as T
+      }
+      return structuredClone(currentRaw) as T
+    },
+    openUrl: (url) => { openedUrls.push(url); return true },
+    copyText: (text) => { copied.push(text) },
+    onSettingsUpdated: (s) => updatedSettings.push(s),
+    ...overrides,
+  })
+  setup.renderer.root.add(editor.root)
+  editor.resize(92)
+  setup.renderer.keyInput.on("keypress", (key) => {
+    if (editor.visible) editor.handleKey(key)
+  })
+  return { setup, editor, mutations, providerModelCalls, openedUrls, copied, updatedSettings }
+}
+
+async function flush(setup: Awaited<ReturnType<typeof createTestRenderer>>, ms = 25) {
+  await Bun.sleep(ms)
+  await setup.renderOnce()
+}
+
+async function waitForFrame(
+  setup: Awaited<ReturnType<typeof createTestRenderer>>,
+  predicate: (frame: string) => boolean,
+  label = "frame condition",
+  timeout = 1_000,
+): Promise<string> {
+  const deadline = Date.now() + timeout
+  while (Date.now() < deadline) {
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    if (predicate(frame)) return frame
+    await Bun.sleep(10)
+  }
+  await setup.renderOnce()
+  const last = setup.captureCharFrame()
+  throw new Error(`Timed out waiting for ${label}. Last frame:\n${last}`)
+}
+
+describe("ConfigEditor WebUI-parity flows", () => {
+  test("renders first-frame waiting state, WebUI-native OAuth catalog checks, and Models call-order shortcuts", async () => {
+    const { setup, editor, mutations, providerModelCalls } = await mountEditor()
+    try {
+      editor.showWaitingForGateway()
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).toContain("Configuration   Quick start")
+      expect(setup.captureCharFrame()).toContain("Starting local gateway")
+
+      await editor.open(false)
+      await flush(setup)
+      const home = setup.captureCharFrame()
+      expect(home).toContain("Continue chatting")
+      expect(home).toContain("Models & presets")
+      expect(home).toContain("Channels")
+      expect(home).toContain("Capabilities")
+      expect(home).toContain("Runtime & security")
+
+      // Live OAuth account checks run via WebUI's /api/settings/provider-models?refresh=1.
+      const checks = providerModelCalls.filter((call) => call.refresh)
+      expect(checks.map((c) => c.provider).sort()).toEqual(["openai_codex", "xai_grok"])
+
+      // Open Providers (row index 2) and verify live OAuth badges from the catalog response.
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      const providersFrame = await waitForFrame(
+        setup,
+        (frame) => frame.includes("Configuration   Providers")
+          && frame.includes("Available")
+          && frame.includes("Sign in again"),
+        "providers with live OAuth status",
+      )
+      expect(providersFrame).toContain("OpenAI Codex")
+      expect(providersFrame).toContain("xAI Grok")
+      setup.mockInput.pressEscape()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"))
+
+      // Open Models & presets (row index 1) and verify primary promotion & fallback ordering.
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      const modelsFrame = setup.captureCharFrame()
+      expect(modelsFrame).toContain("1. Primary   sonnet")
+      expect(modelsFrame).toContain("2. Fallback   backup")
+
+      // Move down to backup preset and press 'p' to promote it to primary.
+      setup.mockInput.pressArrow("down") // sonnet
+      setup.mockInput.pressArrow("down") // backup
+      await setup.mockInput.typeText("p")
+      await flush(setup)
+      expect(mutations.some((m) => m.action === "settings.model_call_order.update")).toBe(true)
+      expect(setup.captureCharFrame()).toContain("1. Primary   backup")
+
+      // Press 't' to run live 256-token model reply probe right from Models list.
+      await setup.mockInput.typeText("t")
+      await flush(setup)
+      expect(mutations.some((m) => m.action === "settings.model.probe")).toBe(true)
+      expect(setup.captureCharFrame()).toContain("Hello there!")
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+
+  test("Quick Start checks the chosen region and warns when the key is unverified", async () => {
+    const provider = {
+      name: "minimax", label: "MiniMax", connection_test_supported: true,
+      default_api_base: "https://api.minimax.io/v1",
+      endpoint_presets: { require_selection: true, choices: [
+        { region: "global", api_base: "https://api.minimax.io/v1" },
+        { region: "cn", api_base: "https://api.minimax.cn/v1" },
+      ] },
+    }
+    const { setup, editor, mutations } = await mountEditor({}, rawSettingsFixture({ providers: [provider] }))
+    try {
+      await editor.open(true)
+      editor.openProviderConnect(provider.name, { fromQuickStart: true, returnPage: "setup-provider" })
+      await flush(setup)
+      expect(setup.captureCharFrame()).toContain("Choose an endpoint")
+      expect(setup.captureCharFrame()).not.toContain("api.minimax.io")
+
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await setup.mockInput.typeText("regional-test-key")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      const testConnection = () => editor.runProviderConnectionTest(editor.findProvider(provider.name)!, editor.providerDraft!)
+      await testConnection()
+      await editor.saveCurrentProvider()
+      expect(mutations).toHaveLength(0)
+
+      setup.mockInput.pressArrow("up")
+      setup.mockInput.pressArrow("left")
+      await flush(setup)
+      expect(setup.captureCharFrame()).toContain("Mainland China")
+      expect(setup.captureCharFrame()).not.toContain("regional-test-key")
+      const pending = testConnection()
+      setup.mockInput.pressArrow("right")
+      await pending
+      expect(editor.providerTestNotice).toBeNull()
+
+      setup.mockInput.pressArrow("left")
+      await testConnection()
+      await flush(setup)
+      expect(setup.captureCharFrame()).toContain("key unverified")
+      expect(setup.captureCharFrame()).not.toContain("Connected")
+      setup.mockInput.pressKey("s", { ctrl: true })
+      await flush(setup)
+      expect(mutations.map((m) => m.action)).toEqual([
+        "settings.provider.test", "settings.provider.test", "settings.provider.update",
+      ])
+      for (const { payload } of mutations) {
+        expect(payload).toMatchObject({ provider: "minimax", api_base: "https://api.minimax.cn/v1", api_key: "regional-test-key" })
+      }
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+
+  test("editing either provider form invalidates completed and pending connection tests", async () => {
+    const { setup, editor } = await mountEditor()
+    try {
+      await editor.open(false)
+      const context = { fromQuickStart: false, returnPage: "models" } as const
+      for (const custom of [false, true]) {
+        if (custom) editor.openCustomProviderForm(context)
+        else editor.openProviderConnect("openai", context)
+        const draft = editor.providerDraft!
+        draft.apiBase = "https://gw.example.com/v1"
+        draft.showAdvanced = true
+        const probe = () => editor.runProviderConnectionTest(custom ? null : editor.findProvider("openai")!, draft)
+        const edit = (field: string) => {
+          const rows = custom ? buildCustomProviderRows(editor) : buildSetupConnectRows(editor)
+          const id = `${custom ? "custom" : "connect"}-${field}`
+          const row = rows.find((r) => r.kind === "action" && r.id === id)
+          if (row?.kind !== "action") throw new Error(`missing row ${id}`)
+          row.run()
+        }
+        // Change the protocol before the response arrives. A late success must not reappear.
+        const pending = probe()
+        edit("api")
+        await pending
+        expect(editor.providerTestNotice).toBeNull()
+        const fields = ["proxy", "headers", "query"]
+        if (!custom) fields.push("opt:openai_search")
+        for (const field of fields) {
+          await probe()
+          expect(editor.providerTestNotice).not.toBeNull()
+          edit(field)
+          if (field === "headers" || field === "query") {
+            await setup.mockInput.typeText('{"X-Test":"1"}')
+            setup.mockInput.pressEnter()
+          }
+          expect(editor.providerTestNotice).toBeNull()
+        }
+      }
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+
+  test("local provider persists default API base, auto-fills model metadata, and probes preset", async () => {
+    const { setup, editor, mutations } = await mountEditor()
+    try {
+      await editor.open(true)
+      await flush(setup)
+
+      // Navigate to "Connect a local model" -> Ollama.
+      for (let i = 0; i < 5; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      expect(setup.captureCharFrame()).toContain("Ollama")
+
+      // Select Ollama.
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      expect(setup.captureCharFrame()).toContain("http://localhost:11434/v1")
+
+      // Press Ctrl+S to save Ollama with its pre-filled default API base (Bug #3 fix!).
+      setup.mockInput.pressKey("s", { ctrl: true })
+      await flush(setup)
+      const saveProvider = mutations.find((m) => m.action === "settings.provider.update")
+      expect(saveProvider?.payload.provider).toBe("ollama")
+      expect(saveProvider?.payload.api_base).toBe("http://localhost:11434/v1")
+
+      // Now in Step 3/4 Configure preset: select Model row -> pick "Model Pro".
+      setup.mockInput.pressArrow("down") // Provider
+      setup.mockInput.pressArrow("down") // Model
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      expect(setup.captureCharFrame()).toContain("Model Pro")
+      expect(setup.captureCharFrame()).toContain("256k")
+
+      setup.mockInput.pressEnter() // picks Model Pro
+      await flush(setup)
+      const presetFrame = setup.captureCharFrame()
+      // Auto-suggested preset name, 256k context, and capped 4096 max tokens!
+      expect(presetFrame).toContain("model-pro")
+      expect(presetFrame).toContain("256k")
+      expect(presetFrame).toContain("4096")
+
+      // Save preset via Ctrl+S -> transitions to 4/4 Test & chat.
+      setup.mockInput.pressKey("s", { ctrl: true })
+      await flush(setup)
+      const created = mutations.find((m) => m.action === "settings.model_configuration.create")
+      expect(created?.payload.name).toBe("model-pro")
+      expect(created?.payload.context_window_tokens).toBe(256_000)
+      expect(created?.payload.max_tokens).toBe(4096)
+      expect(setup.captureCharFrame()).toContain("4/4 Test & chat")
+
+      // Run test message on done page.
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      expect(setup.captureCharFrame()).toContain("Reply (0.7s): Hello there!")
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+
+  test("OAuth Copilot device code flow opens browser, copies code, and cancels cleanly on Esc", async () => {
+    const { setup, editor, mutations, openedUrls, copied } = await mountEditor({
+      requestMutation: async <T = unknown>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
+        mutations.push({ action, payload })
+        if (action === "settings.provider.oauth_login") {
+          return {
+            status: "authorization_required",
+            provider: "github_copilot",
+            flow_id: "flow-copilot-1",
+            authorization_url: "https://github.com/login/device",
+            user_code: "WXYZ-1234",
+            expires_in: 900,
+            completion_input: "device_code",
+          } as T
+        }
+        if (action === "settings.provider.oauth_complete") {
+          return (payload.cancel ? { status: "cancelled" } : { status: "pending" }) as T
+        }
+        return rawSettingsFixture() as T
+      },
+    })
+    try {
+      await editor.open(true)
+      await flush(setup)
+      // Open "Sign in with an account"
+      for (let i = 0; i < 3; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      // Filter for copilot
+      await setup.mockInput.typeText("copilot")
+      await flush(setup)
+      expect(setup.captureCharFrame()).toContain("GitHub Copilot")
+
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      // Move down past "Account status" to "Sign in to GitHub Copilot"
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      expect(openedUrls).toEqual(["https://github.com/login/device"])
+      expect(setup.captureCharFrame()).toContain("WXYZ-1234")
+
+      // First row is Device code -> Enter copies it!
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      expect(copied).toEqual(["WXYZ-1234"])
+
+      // Esc cancels OAuth flow cleanly with cancel: true!
+      setup.mockInput.pressEscape()
+      await waitForFrame(setup, (frame) => frame.includes("Sign-in cancelled"))
+      expect(mutations.some((m) =>
+        m.action === "settings.provider.oauth_complete"
+        && m.payload.flow_id === "flow-copilot-1"
+        && m.payload.cancel === true,
+      )).toBe(true)
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+
+  test("Runtime & security groups and / global search preserve navigation hierarchy and clean footers across resize", async () => {
+    const { setup, editor, mutations } = await mountEditor()
+    try {
+      await editor.open(false)
+      await flush(setup)
+      // Press / to open Global Search from Home.
+      await setup.mockInput.typeText("/")
+      await flush(setup)
+      expect(setup.captureCharFrame()).toContain("Configuration   Search")
+      expect(setup.captureCharFrame()).toContain("type filter")
+
+      // Filter for port -> finds Gateway health port from validated runtime_config.
+      await setup.mockInput.typeText("port")
+      await flush(setup)
+      expect(setup.captureCharFrame()).toContain("Gateway health port")
+
+      // Escape returns cleanly to Home and restores Home footer across resize.
+      setup.mockInput.pressEscape()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"))
+      editor.resize(64)
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).toContain("Configuration   Overview")
+      expect(setup.captureCharFrame()).toContain("esc back/close")
+
+      // Open Runtime & security -> Gateway & storage -> edit Gateway health port -> saves via runtime_config.update.
+      for (let i = 0; i < 9; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Runtime & security"), "runtime hub")
+      // 4 quick controls + 6 preceding groups = 11 downs to Gateway & storage.
+      for (let i = 0; i < 11; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Runtime & security   Gateway & storage"), "gateway group")
+      setup.mockInput.pressArrow("down") // Gateway bind host
+      setup.mockInput.pressArrow("down") // Gateway health port
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      for (let i = 0; i < 8; i += 1) setup.mockInput.pressBackspace()
+      await setup.mockInput.typeText("19000")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Gateway health port saved"), "runtime port saved")
+      expect(mutations.some((m) =>
+        m.action === "settings.runtime_config.update"
+        && (m.payload.values as Record<string, unknown>)["gateway.port"] === 19000,
+      )).toBe(true)
+      setup.mockInput.pressEscape()
+      await waitForFrame(
+        setup,
+        (frame) => frame.includes("Configuration   Runtime & security")
+          && !frame.includes("Runtime & security   Gateway & storage"),
+        "back to runtime hub",
+      )
+      setup.mockInput.pressEscape()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"), "back to home")
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+
+  test("custom provider tests connection before create, and channels/capabilities/runtime hubs apply live", async () => {
+    const { setup, editor, mutations } = await mountEditor()
+    try {
+      await editor.open(false)
+      await flush(setup)
+
+      // 1. Open "Add a custom provider" (index 6 in Home when model is configured).
+      for (let i = 0; i < 6; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Add custom provider"))
+
+      // Fill Display name & API base URL.
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      await setup.mockInput.typeText("My Gateway")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      await setup.mockInput.typeText("https://gw.example.com/v1")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down") // API protocol
+      setup.mockInput.pressArrow("right")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      expect(setup.captureCharFrame()).toMatch(/API protocol +Messages/)
+
+      setup.mockInput.pressArrow("down")
+      setup.mockInput.pressArrow("down") // Test connection
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Connected (12 models available)"))
+      const tested = mutations.find((m) =>
+        m.action === "settings.provider.test"
+        && m.payload.provider === "custom"
+        && m.payload.api_base === "https://gw.example.com/v1",
+      )?.payload
+      expect(tested).toBeDefined()
+      expect(JSON.parse(String(tested?.api))).toEqual({ supported_apis: customApis, preferred_api: "anthropic_messages" })
+      expect(tested?.extra_headers).toBe("")
+      expect(tested?.extra_query).toBe("")
+
+      setup.mockInput.pressArrow("up")
+      setup.mockInput.pressArrow("up") // API protocol
+      setup.mockInput.pressArrow("right") // Messages -> Chat Completions
+      await flush(setup)
+      expect(setup.captureCharFrame()).toMatch(/API protocol +Chat Completions/)
+      expect(setup.captureCharFrame()).not.toContain("Connected (12 models available)")
+
+      // Create custom provider via Ctrl+S -> transitions into preset creation.
+      setup.mockInput.pressKey("s", { ctrl: true })
+      await waitForFrame(setup, (frame) => frame.includes("Configure preset"))
+      const created = mutations.find((m) => m.action === "settings.provider.create")!.payload
+      expect(created.name).toBe("My Gateway")
+      expect(JSON.parse(String(created.api))).toEqual({ supported_apis: customApis, preferred_api: "chat_completions" })
+
+      // Esc returns straight back to Home (does not jump to unvisited provider picker!).
+      setup.mockInput.pressEscape()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"), "back to home after custom provider")
+
+      // 2. Open Channels -> Telegram -> Validate credentials -> Save & enable.
+      for (let i = 0; i < 7; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Telegram"))
+      setup.mockInput.pressArrow("down") // Telegram
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Channels   Telegram"))
+      setup.mockInput.pressArrow("down") // token field
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      await setup.mockInput.typeText("12345:SECRET")
+      setup.mockInput.pressEnter()
+      await flush(setup)
+      // Masked secret never appears in plain text!
+      expect(setup.captureCharFrame()).not.toContain("12345:SECRET")
+      setup.mockInput.pressArrow("down") // Validate credentials
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Connected as demo_bot."))
+      setup.mockInput.pressKey("s", { ctrl: true })
+      await waitForFrame(setup, (frame) => frame.includes("Telegram saved and enabled"))
+      expect(mutations.some((m) => m.action === "settings.channel.configure" && m.payload.name === "telegram")).toBe(true)
+
+      // Back to Home -> Capabilities -> switch DuckDuckGo to Tavily (prompts for masked API key!).
+      setup.mockInput.pressEscape()
+      await waitForFrame(
+        setup,
+        (frame) => frame.includes("Configuration   Channels") && !frame.includes("Channels   Telegram"),
+        "back to channels",
+      )
+      setup.mockInput.pressEscape()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"), "back to home from channels")
+      for (let i = 0; i < 8; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Capabilities"))
+      setup.mockInput.pressArrow("down") // Web search & fetch
+      setup.mockInput.pressArrow("down") // Search provider
+      setup.mockInput.pressEnter() // Cycles to Tavily -> opens masked key input!
+      await waitForFrame(setup, (frame) => frame.includes("Tavily API key"))
+      await setup.mockInput.typeText("tvly-secret-key")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Web search provider: Tavily"))
+      expect(setup.captureCharFrame()).not.toContain("tvly-secret-key")
+      expect(mutations.some((m) =>
+        m.action === "settings.web_search.update"
+        && m.payload.provider === "tavily"
+        && m.payload.api_key === "tvly-secret-key",
+      )).toBe(true)
+
+      // Back to Home -> Runtime & security -> cycle Shell sandbox to bwrap -> run live sandbox check!
+      setup.mockInput.pressEscape()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"))
+      for (let i = 0; i < 9; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Runtime & security"))
+      for (let i = 0; i < 3; i += 1) setup.mockInput.pressArrow("down") // Shell sandbox
+      setup.mockInput.pressEnter() // switches to bwrap
+      await waitForFrame(setup, (frame) => frame.includes("Check sandbox readiness"))
+      setup.mockInput.pressArrow("down") // Check sandbox readiness
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Sandbox check passed (/usr/bin/bwrap)"))
+      expect(mutations.some((m) => m.action === "settings.sandbox.check")).toBe(true)
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+
+  test("decodes gateway channel validation payloads and maps missing_fields/checks onto setup field keys", () => {
+    const slackFields = [
+      { key: "channels.slack.appToken", field: "appToken", kind: "secret", choices: [], required: true, defaultValue: null },
+      { key: "channels.slack.botToken", field: "botToken", kind: "secret", choices: [], required: true, defaultValue: null },
+      { key: "channels.slack.dm.enabled", field: "dm.enabled", kind: "bool", choices: [], required: false, defaultValue: "true" },
+    ]
+
+    expect(decodeChannelValidationResult({
+      name: "slack",
+      status: "needs_setup",
+      checks: [
+        { id: "field:appToken", label: "App Token", status: "fail", message: "Required." },
+        { id: "field:botToken", label: "Bot Token", status: "pass", message: "Configured." },
+      ],
+      identity: {},
+      missing_fields: ["appToken", "dm.enabled"],
+      can_enable: false,
+      requires_restart: false,
+      message: "Required setup is missing.",
+    }, slackFields)).toEqual({
+      ok: false,
+      message: "Required setup is missing.",
+      fieldErrors: {
+        "channels.slack.appToken": "Required.",
+        "channels.slack.dm.enabled": "Required.",
+      },
+    })
+
+    expect(decodeChannelValidationResult({
+      name: "telegram",
+      status: "invalid",
+      checks: [
+        { id: "field:token", label: "Token", status: "pass", message: "Configured." },
+        { id: "token_format", label: "Token format", status: "fail", message: "Telegram tokens look like 123456:ABC..." },
+      ],
+      identity: {},
+      missing_fields: [],
+      can_enable: false,
+      requires_restart: false,
+      message: "Configuration was checked and looks invalid.",
+    }, [
+      { key: "channels.telegram.token", field: "token", kind: "secret", choices: [], required: true, defaultValue: null },
+    ])).toEqual({
+      ok: false,
+      message: "Telegram tokens look like 123456:ABC...",
+      fieldErrors: {},
+    })
+
+    expect(decodeChannelValidationResult({
+      name: "feishu",
+      status: "configured",
+      checks: [{ id: "field:appId", label: "App ID", status: "pass", message: "Configured." }],
+      identity: { name: "Feishu assistant" },
+      missing_fields: [],
+      can_enable: true,
+      requires_restart: false,
+      message: "Configuration is present, but full verification was not possible.",
+    }, [])).toEqual({
+      ok: true,
+      message: "Configuration is present, but full verification was not possible.",
+      fieldErrors: {},
+    })
+
+    // Phantom legacy payload without gateway status is rejected.
+    expect(decodeChannelValidationResult({
+      ok: true,
+      field_errors: { "channels.slack.appToken": "legacy" },
+    }, slackFields)).toEqual({
+      ok: false,
+      message: "Unexpected validation response.",
+      fieldErrors: {},
+    })
+  })
+
+  test("surfaces inline channel missing_fields errors and failing sandbox checks against real gateway payloads", async () => {
+    const matrixChannel: ChannelFeatureInfo = {
+      name: "matrix",
+      displayName: "Matrix",
+      enabled: false,
+      running: false,
+      runtimeError: null,
+      configured: false,
+      installed: true,
+      installSupported: true,
+      restartPending: false,
+      settingsVisible: true,
+      alwaysEnabled: false,
+      dependencies: [],
+      configValues: { "channels.matrix.homeserver": "https://matrix.org" },
+      configuredFields: ["channels.matrix.homeserver"],
+      setupFields: [
+        { key: "channels.matrix.homeserver", field: "homeserver", kind: "string", choices: [], required: true, defaultValue: "https://matrix.org" },
+        { key: "channels.matrix.userId", field: "userId", kind: "string", choices: [], required: true, defaultValue: null },
+        { key: "channels.matrix.password", field: "password", kind: "secret", choices: [], required: false, defaultValue: null },
+      ],
+      verifiesConnection: true,
+      officialUrl: "https://matrix.org/ecosystem/clients/",
+    }
+    const { setup, editor } = await mountEditor({
+      loadChannels: async () => [...channelFixture(), matrixChannel],
+      requestMutation: async <T = unknown>(action: string, payload: Record<string, unknown> = {}): Promise<T> => {
+        if (action === "settings.channel.validate" && payload.name === "telegram") {
+          return {
+            name: "telegram",
+            status: "needs_setup",
+            checks: [{ id: "field:token", label: "Token", status: "fail", message: "Required." }],
+            identity: {},
+            missing_fields: ["token"],
+            can_enable: false,
+            requires_restart: false,
+            message: "Required setup is missing.",
+          } as T
+        }
+        if (action === "settings.channel.validate" && payload.name === "matrix") {
+          return {
+            name: "matrix",
+            status: "needs_setup",
+            checks: [
+              { id: "field:userId", label: "User Id", status: "fail", message: "Required." },
+              { id: "requirement:0", label: "Required setup", status: "fail", message: "Complete one of: Password or Access Token + Device ID." },
+            ],
+            identity: {},
+            missing_fields: ["userId", "password"],
+            can_enable: false,
+            requires_restart: false,
+            message: "Required setup is missing.",
+          } as T
+        }
+        if (action === "settings.sandbox.check") {
+          return {
+            sandbox: {
+              state: "unavailable",
+              reason: "probe_failed",
+              launcher: "/usr/bin/bwrap",
+              revision: "rev-bwrap-fail",
+              supported_backend: "bwrap",
+            },
+          } as T
+        }
+        return structuredClone(rawSettingsFixture({
+          runtime_config: {
+            ...(rawSettingsFixture().runtime_config as Record<string, unknown>),
+            ...((payload.values as Record<string, unknown> | undefined) ?? {}),
+          },
+        })) as T
+      },
+    })
+    try {
+      await editor.open()
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Overview"))
+
+      // 1. Validate Telegram with empty token -> inline "(Required.)" on channels.telegram.token.
+      for (let i = 0; i < 7; i += 1) setup.mockInput.pressArrow("down")
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Telegram"))
+      setup.mockInput.pressArrow("down") // Matrix (sorted before Telegram)
+      setup.mockInput.pressArrow("down") // Telegram
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Channels   Telegram"))
+      setup.mockInput.pressArrow("down") // channels.telegram.token
+      setup.mockInput.pressArrow("down") // Validate credentials
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Required setup is missing."))
+      expect(editor.channelDraft?.fieldErrors).toEqual({ "channels.telegram.token": "Required." })
+      expect(setup.captureCharFrame()).toContain("(Required.)")
+
+      // 2. Validate Matrix with optional composite-requirement field error -> auto-expands optional fields.
+      editor.openChannelDetail(matrixChannel)
+      await editor.validateChannel(matrixChannel, editor.channelDraft!)
+      expect(editor.channelDraft?.showAdvanced).toBe(true)
+      expect(editor.channelDraft?.fieldErrors).toEqual({
+        "channels.matrix.userId": "Required.",
+        "channels.matrix.password": "Required.",
+      })
+      expect(editor.channelValidation).toEqual({
+        ok: false,
+        message: "Complete one of: Password or Access Token + Device ID.",
+        fieldErrors: {
+          "channels.matrix.userId": "Required.",
+          "channels.matrix.password": "Required.",
+        },
+      })
+      await waitForFrame(setup, (frame) => frame.includes("channels.matrix.password"))
+
+      // 3. Failing sandbox check reports real SandboxCheck reason instead of legacy fallback.
+      editor.navigate("runtime")
+      await waitForFrame(setup, (frame) => frame.includes("Configuration   Runtime & security"))
+      for (let i = 0; i < 3; i += 1) setup.mockInput.pressArrow("down") // Shell sandbox
+      setup.mockInput.pressEnter() // switches to bwrap
+      await waitForFrame(setup, (frame) => frame.includes("Check sandbox readiness"))
+      setup.mockInput.pressArrow("down") // Check sandbox readiness
+      setup.mockInput.pressEnter()
+      await waitForFrame(setup, (frame) => frame.includes("Sandbox isolation test failed."))
+      expect(editor.sandboxCheckNotice).toEqual({
+        tone: "error",
+        text: "Sandbox isolation test failed. Check launcher installation and host limits.",
+      })
+    } finally {
+      editor.destroy()
+      setup.renderer.destroy()
+    }
+  })
+})

@@ -1,88 +1,35 @@
 import { expect, test } from "@playwright/test";
 
-test("sidebar cat follows the chosen app theme without moving or losing the draft", async ({ page }) => {
+test("the home mark stays visible and in place when switching themes", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-  await page.addInitScript(() => {
-    localStorage.setItem("nanobot.locale", "en");
-    if (!localStorage.getItem("nanobot-webui.theme")) localStorage.setItem("nanobot-webui.theme", "light");
-  });
-  await page.goto("/browser/fixture.html?case=theme-toggle&chat");
-  const mark = page.getByTestId("sidebar-brand-mark");
-  const day = mark.locator("img").nth(0);
-  const night = mark.locator("img").nth(1);
-  await expect.poll(() => mark.locator("img").evaluateAll(elements => elements.every(element => {
-    const image = element as HTMLImageElement;
-    return image.complete && image.naturalWidth === 759 && image.naturalHeight === 718;
-  }))).toBe(true);
-  await expect(day).toHaveCSS("opacity", "1");
-  await expect(night).toHaveCSS("opacity", "0");
-  const before = (await mark.boundingBox())!;
-  const draft = page.getByRole("textbox");
-  await draft.fill("Keep this draft while the cat gets sleepy");
-  await page.getByRole("button", { name: "Toggle theme from header", exact: true }).click();
-  await expect(night).toHaveCSS("opacity", "1");
-  await expect(day).toHaveCSS("opacity", "0");
-  expect(await mark.boundingBox()).toEqual(before);
-  await expect(draft).toHaveValue("Keep this draft while the cat gets sleepy");
-  await page.reload();
-  await expect(night).toHaveCSS("opacity", "1");
-  await page.getByRole("button", { name: "Toggle theme from header", exact: true }).click();
-  await expect(day).toHaveCSS("opacity", "1");
-  await expect(night).toHaveCSS("opacity", "0");
-});
-
-test("the sidebar night mark follows live System theme changes", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  await page.addInitScript(() => {
-    localStorage.setItem("nanobot.locale", "en");
-    localStorage.setItem("nanobot-webui.theme", "system");
-  });
-  await page.goto("/browser/fixture.html?case=theme-toggle&chat");
-  const images = page.getByTestId("sidebar-brand-mark").locator("img");
-  await expect(images.nth(0)).toHaveCSS("opacity", "1");
-  await expect(images.nth(1)).toHaveCSS("opacity", "0");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(images.nth(1)).toHaveCSS("opacity", "1");
-  await expect(images.nth(0)).toHaveCSS("opacity", "0");
-});
-
-test("paired artwork blends in place without native snapshots", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
     localStorage.setItem("nanobot.locale", "en");
     localStorage.setItem("nanobot-webui.theme", "light");
-    Object.defineProperty(document, "startViewTransition", { value: undefined });
   });
-  await page.goto("/browser/fixture.html?case=theme-toggle&chat");
-  const mark = page.getByTestId("sidebar-brand-mark");
-  const box = await mark.boundingBox();
-  const draft = page.getByRole("textbox");
-  await draft.fill("A draft survives the artwork transition");
-  await expect(mark.locator("img").first()).toHaveCSS("opacity", "1");
-  // Hold each real opacity transition when it starts, not after a protocol round trip.
-  await page.evaluate(() => document.addEventListener("transitionrun", event => {
-    const image = event.target as HTMLElement;
-    if (!image.matches(".theme-art") || event.propertyName !== "opacity") return;
-    for (const fade of image.getAnimations()) { fade.pause(); fade.currentTime = 100; }
-  }));
-  for (const target of ["dark", "light"]) {
-    await page.getByRole("button", { name: "Toggle theme from header", exact: true }).click();
-    await expect(mark.locator("img").first()).toHaveCSS("opacity", "0.5");
-    const middle = await mark.evaluate(element => {
-      const images = Array.from(element.querySelectorAll("img"));
-      const fades = images.flatMap(image => image.getAnimations());
-      const result = { theme: document.documentElement.className, count: fades.length, opacity: images.map(image => Number(getComputedStyle(image).opacity)) };
-      for (const fade of fades) fade.finish();
-      return result;
+  await page.goto("/browser/fixture.html?case=theme-toggle");
+  const logo = page.getByRole("button", { name: "Home", exact: true }).locator("img");
+  await expect(logo).toBeVisible();
+  const before = await logo.boundingBox();
+  await page.getByTestId("topbar-global-menu").click();
+  await page.getByRole("menuitem", { name: "Switch to dark mode" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect(logo).toHaveAttribute("src", "/brand/nanobot_mark.svg");
+  await expect(logo).toHaveCSS("opacity", "1");
+  await expect.poll(() => logo.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(759);
+  expect(await logo.boundingBox()).toEqual(before);
+
+  const [stripe, face] = await logo.evaluate((image) => {
+    const img = image as HTMLImageElement;
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    // Magnify the same strip across the forehead and the face to locate the light/dark split.
+    return [200, 350].map((y) => {
+      ctx.drawImage(img, img.naturalWidth / 2 - 4, y, 8, 1, 0, 0, 64, 8);
+      const row = ctx.getImageData(0, 4, 64, 1).data;
+      const midpoint = (row[0] + row[63 * 4]) / 2;
+      return row.findIndex((red, i) => i % 4 === 0 && red < midpoint) / 4;
     });
-    expect(middle.count).toBe(2);
-    expect(middle.theme.includes("dark")).toBe(target === "dark");
-    for (const opacity of middle.opacity) expect(opacity).toBeCloseTo(0.5);
-    await expect(mark.locator("img").nth(target === "dark" ? 1 : 0)).toHaveCSS("opacity", "1");
-    expect(await mark.boundingBox()).toEqual(box);
-    await expect(draft).toHaveValue("A draft survives the artwork transition");
-    await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
-  }
+  });
+  expect(face).toBeGreaterThan(0);
+  expect(Math.abs(stripe - face)).toBeLessThanOrEqual(1);
 });

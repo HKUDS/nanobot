@@ -8,9 +8,11 @@ import uuid
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import quote
 
 from nanobot.config.paths import get_media_dir
 from nanobot.utils.helpers import detect_image_mime, ensure_dir
+from nanobot.utils.image_dimensions import record_image_dimensions
 
 _DATA_IMAGE_RE = re.compile(r"^data:(image/[A-Za-z0-9.+-]+);base64,(.*)$", re.DOTALL)
 _MIME_EXTENSIONS = {
@@ -87,6 +89,7 @@ def store_generated_image_artifact(
     metadata_path = day_dir / f"{artifact_id}.json"
 
     image_path.write_bytes(raw)
+    record_image_dimensions(image_path)
     metadata: dict[str, Any] = {
         "id": artifact_id,
         "path": str(image_path),
@@ -104,17 +107,18 @@ def store_generated_image_artifact(
     return metadata
 
 
-def generated_image_tool_result(artifacts: list[dict[str, Any]]) -> str:
-    """Return the compact structured result exposed to the LLM."""
-    return json.dumps(
-        {
-            "artifacts": artifacts,
-            "next_step": (
-                "Use these artifact paths as reference_images for follow-up edits. "
-                "Call the message tool with the artifact paths in the media parameter "
-                "to deliver the images to the user. Keep raw paths internal unless the "
-                "user asks for debug details."
-            ),
-        },
-        ensure_ascii=False,
-    )
+def generated_image_tool_result(artifacts: list[dict[str, Any]], *, text: str = "") -> str:
+    """Return saved images and a reply hint for built-in and MCP tools."""
+    payload: dict[str, Any] = {
+        "artifacts": [
+            {**artifact, "markdown_path": quote(Path(artifact["path"]).as_posix(), safe="/:")}
+            for artifact in artifacts
+        ],
+        "next_step": (
+            "Include selected images in your final reply as ![description](<markdown_path>) "
+            "using each artifact's markdown_path verbatim. Do not also send them with message."
+        ),
+    }
+    if text:
+        payload["text"] = text
+    return json.dumps(payload, ensure_ascii=False)

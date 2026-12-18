@@ -40,6 +40,7 @@ from nanobot.security.workspace_access import current_scope_allows_loopback, cur
 from nanobot.security.workspace_policy import is_path_within
 
 _IS_WINDOWS = sys.platform == "win32"
+_UNIX_EXEC_PATH = "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin"
 
 
 _WORKSPACE_BOUNDARY_NOTE = (
@@ -118,7 +119,7 @@ def _exec_parameters(config: ExecToolConfig) -> dict[str, Any]:
 
 class ExecTool(Tool):
     """Tool to execute shell commands."""
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
 
     config_key = "exec"
 
@@ -314,6 +315,8 @@ class ExecTool(Tool):
                 stdin=(asyncio.subprocess.DEVNULL if yield_time_ms is None else asyncio.subprocess.PIPE),
                 idle_timeout=self._exec_config.idle_timeout,
                 idle_action=self._exec_config.idle_action,
+                # start() registers the launch before yielding, so owner cleanup
+                # either sees it or has already revoked this registry's key.
                 owner_session_key=current_request_session_key(),
                 max_output_chars=clamp_session_int(
                     max_output_chars,
@@ -417,6 +420,14 @@ class ExecTool(Tool):
         shell_program, shell_error = self._resolve_shell(shell)
         if shell_error:
             return shell_error
+
+        # Bash's fallback PATH may include "." and isn't exported to child processes.
+        if isinstance(command, str) and not _IS_WINDOWS and not login and "PATH" not in env:
+            if self.sandbox:
+                # Apply the default inside the sandbox, after its bootstrap shell starts.
+                command = f"export PATH={_UNIX_EXEC_PATH}; {command}"
+            else:
+                env["PATH"] = _UNIX_EXEC_PATH
 
         if self.sandbox:
             if _IS_WINDOWS:

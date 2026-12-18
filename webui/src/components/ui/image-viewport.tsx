@@ -1,8 +1,9 @@
-import { surfaceFocusProps } from "@/lib/surface-focus";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { RollingNumber } from "@/components/ui/motion-primitives";
+import { markKeyboardFocus } from "@/lib/focus-modality";
 import { cn } from "@/lib/utils";
 
 type Point = { x: number; y: number };
@@ -14,7 +15,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export interface ImageViewportProps {
+interface ImageViewportProps {
   src: string;
   alt: string;
   /** Styles for the bounded viewport; controls are a separate sibling. */
@@ -119,11 +120,12 @@ export function ImageViewport({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     setDragging(pointers.current.size > 0);
   };
-  const buttonClass = "grid size-9 shrink-0 place-items-center rounded-full transition-colors hover:text-foreground disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const zoomPercent = Math.round(view.scale * 100);
+  const buttonClass = "icon-action grid size-9 shrink-0 place-items-center rounded-full transition-[color,scale] duration-150 motion-reduce:transition-none hover:text-foreground disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return <>
-    <div ref={viewport} data-testid={testId} {...surfaceFocusProps} tabIndex={0} role="group" aria-label={t("lightbox.gestures")}
-      className={cn("flex min-h-0 min-w-0 touch-none select-none items-center justify-center overflow-hidden outline-none data-[keyboard-focus]:ring-1 data-[keyboard-focus]:ring-ring", view.scale > 1 ? dragging ? "cursor-grabbing" : "cursor-grab" : "cursor-zoom-in", className)}
+    <div ref={viewport} data-testid={testId} tabIndex={0} role="group" aria-label={t("lightbox.gestures")}
+      className={cn("flex min-h-0 min-w-0 touch-none select-none items-center justify-center overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-ring", view.scale > 1 ? dragging ? "cursor-grabbing" : "cursor-grab" : "cursor-zoom-in", className)}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPointer} onPointerCancel={endPointer} onLostPointerCapture={endPointer}
       onDoubleClick={(event) => zoom(viewRef.current.scale > 1 ? 1 : 2, { x: event.clientX, y: event.clientY })}
       onKeyDown={(event) => {
@@ -137,18 +139,23 @@ export function ImageViewport({
         else if (panWithArrows && event.key === "ArrowUp") apply({ ...current, y: current.y + PAN_STEP });
         else if (panWithArrows && event.key === "ArrowDown") apply({ ...current, y: current.y - PAN_STEP });
         else return;
+        markKeyboardFocus(event.currentTarget.ownerDocument);
         event.preventDefault();
         event.stopPropagation();
       }}>
       <img ref={image} src={src} alt={alt} decoding="async" draggable={false} onLoad={() => apply(viewRef.current)}
-        className={cn("max-h-full max-w-full select-none object-contain", imageClassName)}
+        className={cn(
+          "max-h-full max-w-full select-none object-contain",
+          !dragging && "transition-transform duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          imageClassName,
+        )}
         style={{ transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})` }} />
     </div>
     <div className={cn("flex items-center justify-center gap-1 rounded-full p-1 text-muted-foreground", controlsClassName)}>
       <button type="button" aria-label={t("lightbox.zoomOut")} title={t("lightbox.zoomOut")} disabled={view.scale <= 1} className={buttonClass} onClick={() => zoom(viewRef.current.scale / 1.5)}><Minus className="size-4" aria-hidden /></button>
       <button type="button" aria-label={t("lightbox.resetZoom")} title={t("lightbox.resetZoom")}
-        className="h-9 min-w-14 rounded-full px-2 text-xs font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => apply(FIT)}>
-        {Math.round(view.scale * 100)}%
+        className="h-9 min-w-14 rounded-full px-2 text-xs font-medium tabular-nums transition-[color,transform] duration-150 motion-safe:active:scale-95 motion-reduce:transition-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => apply(FIT)}>
+        <RollingNumber value={`${zoomPercent}%`} numericValue={zoomPercent} />
       </button>
       <button type="button" aria-label={t("lightbox.zoomIn")} title={t("lightbox.zoomIn")} disabled={view.scale >= MAX_SCALE} className={buttonClass} onClick={() => zoom(viewRef.current.scale * 1.5)}><Plus className="size-4" aria-hidden /></button>
     </div>

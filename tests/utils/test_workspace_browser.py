@@ -6,7 +6,22 @@ from pathlib import Path
 import pytest
 
 from nanobot.security.workspace_access import WorkspaceScopeError
-from nanobot.webui.workspace_browser import browse_workspace_directories
+from nanobot.webui.workspace_browser import browse_workspace_directories, workspace_locations
+
+
+def test_locations_use_the_host_desktop_without_creating_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    desktop = tmp_path / "Synced Desktop"
+    monkeypatch.setattr("nanobot.webui.workspace_browser.user_desktop_path", lambda: desktop)
+    assert workspace_locations()["desktop"] is None
+    desktop.mkdir()
+    assert workspace_locations()["desktop"] == str(desktop)
+    assert workspace_locations()["home"] == str(Path.home())
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires the Windows drive inventory")
+def test_locations_include_the_windows_system_drive() -> None:
+    system_drive = Path(os.environ["SystemRoot"]).anchor
+    assert any(drive["path"] == system_drive and drive["fixed"] for drive in workspace_locations()["drives"])
 
 
 def test_directory_browser_filters_folders_and_exposes_navigation(tmp_path: Path) -> None:

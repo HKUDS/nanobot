@@ -20,7 +20,8 @@ export function SharedProxySetupDialog({ onClose, onSave, busy }: {
   const title = t("settings.runtimeConfig.fields.network_proxy.label");
   useEffect(() => { if (error && !saving) input.current?.focus(); }, [error, saving]);
   const save = async () => {
-    if (saving || busy || !address.trim()) return;
+    if (saving || busy) return;
+    if (!address.trim()) { setError(t("settings.network.addressRequired", "Enter a proxy address.")); return; }
     setSaving(true);
     setError("");
     try {
@@ -46,7 +47,7 @@ export function SharedProxySetupDialog({ onClose, onSave, busy }: {
         onPointerDownOutside={(event) => { if (saving) event.preventDefault(); }}>
         <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <DialogHeader>
-            <DialogTitle className="pr-6 text-base">
+            <DialogTitle className="text-base">
               <SettingsHint description={t("settings.runtimeConfig.fields.network_proxy.help")}>{title}</SettingsHint>
             </DialogTitle>
             <DialogDescription>{t("settings.network.sharedProxyScope")}</DialogDescription>
@@ -59,7 +60,7 @@ export function SharedProxySetupDialog({ onClose, onSave, busy }: {
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={saving} onClick={onClose}>{t("settings.actions.cancel")}</Button>
-            <Button type="submit" disabled={saving || busy || !address.trim()}>{saving ? t("settings.actions.saving") : t("settings.actions.save")}</Button>
+            <Button type="submit" disabled={saving || busy}>{saving ? t("settings.actions.saving") : t("settings.actions.save")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

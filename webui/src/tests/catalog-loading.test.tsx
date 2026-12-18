@@ -9,6 +9,8 @@ import {
   installSettingsViewTestHooks,
   jsonResponse,
   renderSettingsView,
+  selectToolType,
+  showOnlyReadyTools,
   settingsPayload,
 } from "@/tests/settings-test-utils";
 
@@ -57,25 +59,32 @@ describe("catalog loading", () => {
     cleanup();
     fetch.mockClear();
     renderSettingsView({ client, initialSettings: settingsPayload() });
+    await selectToolType("CLI Apps");
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
+    await selectToolType("Agent Plugins");
+    await showOnlyReadyTools(false);
     expect(screen.getByRole("heading", { name: "Computer Use" })).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Loading apps…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.filter(([url]) => String(url).match(/cli-apps|mcp-presets/))).toHaveLength(0);
     cleanup();
     refresh = true;
     const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + TOOLS_CATALOG_TTL_MS + 1);
     try {
       renderSettingsView({ client, initialSettings: settingsPayload() });
+      await selectToolType("CLI Apps");
       expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
+      await selectToolType("Agent Plugins");
+      await showOnlyReadyTools(false);
       expect(screen.getByRole("heading", { name: "Computer Use" })).toBeInTheDocument();
-      expect(screen.queryByRole("status", { name: "Loading apps…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
       expect(fetch.mock.calls.filter(([url]) => String(url).match(/cli-apps|mcp-presets/))).toHaveLength(2);
       await act(async () => {
         cli.resolve(jsonResponse({ apps: [{ ...app, display_name: "Updated app" }], installed_count: 1 }));
         mcp.resolve(jsonResponse({ presets: [{ ...plugin, display_name: "Updated plugin" }], installed_count: 1 }));
       });
-      expect(screen.getByRole("heading", { name: "Updated app" })).toBeInTheDocument();
       expect(screen.getByRole("heading", { name: "Updated plugin" })).toBeInTheDocument();
+      await selectToolType("CLI Apps");
+      expect(screen.getByRole("heading", { name: "Updated app" })).toBeInTheDocument();
     } finally {
       now.mockRestore();
     }
@@ -124,7 +133,7 @@ describe("catalog loading", () => {
     expect(screen.getByRole("heading", { name: "Refreshed app" })).toBeInTheDocument();
   });
 
-  it("keeps loaded Apps rows visible while waiting for Agent Plugins", async () => {
+  it("replaces the initial placeholders with ready MCP tools before CLI apps arrive", async () => {
     const cli = deferred<Response>();
     const mcp = deferred<Response>();
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
@@ -134,14 +143,21 @@ describe("catalog loading", () => {
       return Promise.resolve(jsonResponse(settingsPayload()));
     }));
     renderSettingsView({ initialSettings: settingsPayload() });
-    expect(screen.getByRole("status", { name: "Loading apps…" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "Loading apps" })).toHaveAttribute("aria-busy", "true");
+
+    const linear: McpPresetInfo = {
+      name: "linear", display_name: "Linear", category: "Workflow", description: "Track issues.",
+      transport: "streamableHttp", install_supported: true, installed: true, configured: true,
+      available: true, status: "configured", runtime_status: "connected", required_fields: [],
+      docs_url: "", note: "", requires: "", connection_summary: "",
+    };
+    await act(async () => { mcp.resolve(jsonResponse({ presets: [linear], installed_count: 1 })); });
+    expect(screen.getByRole("button", { name: "Manage Linear" })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
 
     await act(async () => { cli.resolve(jsonResponse({ apps: [app], installed_count: 1 })); });
+    expect(screen.getByRole("button", { name: "Manage Linear" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Loading apps…" })).toBeInTheDocument();
-    await act(async () => { mcp.resolve(jsonResponse({ presets: [plugin], installed_count: 1 })); });
-    expect(screen.getByRole("heading", { name: "Computer Use" })).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Loading apps…" })).not.toBeInTheDocument();
   });
 
   it("searches MCP independently and waits for Apps only after switching tabs", async () => {
@@ -156,21 +172,22 @@ describe("catalog loading", () => {
     }));
     renderSettingsView({ initialSettings: settingsPayload() });
     await act(async () => {});
-    expect(screen.getByRole("status", { name: "Loading apps…" })).toBeInTheDocument();
-    expect(screen.queryByText("No apps available.")).not.toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading apps" })).toBeInTheDocument();
+    expect(screen.queryByText("No tools available")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "MCP" }));
-    expect(screen.getByText("No MCP tools available.")).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Loading apps…" })).not.toBeInTheDocument();
+    await selectToolType("MCP");
+    await showOnlyReadyTools(false);
+    expect(screen.getByText("No MCP tools available")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("Search tools"), { target: { value: "AnyGen" } });
-    expect(screen.getByText("No tools match your search.")).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Loading apps…" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Apps" }));
-    expect(screen.getByRole("status", { name: "Loading apps…" })).toBeInTheDocument();
-    expect(screen.queryByText("No tools match your search.")).not.toBeInTheDocument();
+    expect(await screen.findByText("No tools match your search")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
+    await selectToolType("CLI Apps");
+    expect(screen.getByRole("status", { name: "Loading apps" })).toBeInTheDocument();
+    expect(screen.queryByText("No tools match your search")).not.toBeInTheDocument();
     await act(async () => { cli.resolve(jsonResponse({ apps: [app], installed_count: 1 })); });
     expect(screen.getByRole("heading", { name: "AnyGen" })).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Loading apps…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading apps" })).not.toBeInTheDocument();
   });
 
   it.each(["apps", "channels"] as const)("reports a failed %s read without claiming an empty catalog", async (section) => {
@@ -183,8 +200,8 @@ describe("catalog loading", () => {
     renderSettingsView({ initialSection: section, initialSettings: settingsPayload() });
     expect(await screen.findByText("Catalog offline")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: /Loading (apps|channels)/ })).not.toBeInTheDocument();
-    expect(screen.queryByText("No apps available.")).not.toBeInTheDocument();
-    expect(screen.queryByText("No channels match this filter.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No tools available")).not.toBeInTheDocument();
+    expect(screen.queryByText("No channels match this filter")).not.toBeInTheDocument();
   });
 
   it("shows Channels placeholders until the first response and preserves rows on a focus refresh", async () => {
@@ -196,19 +213,19 @@ describe("catalog loading", () => {
         ? fetchFeatures() : Promise.resolve(jsonResponse(settingsPayload()))
     )));
     renderSettingsView({ initialSection: "channels", initialSettings: settingsPayload() });
-    expect(screen.getByRole("status", { name: "Loading channels…" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "Loading channels" })).toHaveAttribute("aria-busy", "true");
     fireEvent.change(screen.getByRole("searchbox", { name: "Search channels" }), {
       target: { value: "discord" },
     });
     await act(async () => { initial.resolve(jsonResponse({ features: [channel], enabled_count: 0 })); });
     expect(screen.getByRole("button", { name: "View Discord settings" })).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Loading channels…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading channels" })).not.toBeInTheDocument();
 
     act(() => { window.dispatchEvent(new Event("focus")); });
     expect(fetchFeatures).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("button", { name: "View Discord settings" })).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Loading channels…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading channels" })).not.toBeInTheDocument();
     await act(async () => { refresh.resolve(jsonResponse({ features: [], enabled_count: 0 })); });
-    expect(screen.getByText("No channels match this filter.")).toBeInTheDocument();
+    expect(screen.getByText("No channels match this filter")).toBeInTheDocument();
   });
 });

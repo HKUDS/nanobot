@@ -40,7 +40,11 @@
         "placeholder": "ID người dùng Linear, phân tách bằng dấu phẩy"
       },
       "showReasoning": {
-        "label": "Hiện suy luận"
+        "label": "Hiện suy luận",
+        "choices": {
+          "true": "Bật",
+          "false": "Tắt"
+        }
       }
     }
   },
@@ -94,7 +98,17 @@
     "resetInspectFailed": "Không thể xác minh các kết nối. Cấu hình ứng dụng được giữ lại.",
     "resetChanged": "Một không gian khác vừa được kết nối. Kiểm tra rồi thử lại.",
     "resetStopFailed": "Không thể dừng kênh Linear. Cấu hình được giữ lại.",
-    "resetSaveFailed": "Không thể xóa cấu hình ứng dụng. Hãy thử lại."
+    "resetSaveFailed": "Không thể xóa cấu hình ứng dụng. Hãy thử lại.",
+    "requiredScopes": "phạm vi quyền cần thiết",
+    "webhookUrl": "URL webhook",
+    "redirectUri": "URL gọi lại OAuth",
+    "copyUrl": "Sao chép",
+    "copyWebhookUrl": "Sao chép URL webhook",
+    "copyRedirectUri": "Sao chép URL gọi lại OAuth",
+    "unsavedSecretTitle": "Bản nháp khóa bí mật chưa lưu",
+    "unsavedSecretDescription": "Bạn đã nhập khóa bí mật nhưng chưa lưu. Ở lại để lưu hoặc bỏ bản nháp.",
+    "keepEditing": "Tiếp tục chỉnh sửa",
+    "discardDraft": "Bỏ bản nháp"
   },
   "members": {
     "title": "Quyền truy cập của thành viên",
@@ -105,7 +119,7 @@
     "working": "Đang lưu…",
     "saved": "Đã lưu",
     "retry": "Làm mới danh sách để kiểm tra trạng thái hiện tại rồi thử lại.",
-    "empty": "Không có thành viên đang hoạt động phù hợp.",
+    "empty": "Không có thành viên đang hoạt động phù hợp",
     "allow": "Cho phép {{name}} dùng nanobot",
     "saveUnconfirmed": "Chưa xác nhận được quyền. Hãy làm mới danh sách trước khi thử lại.",
     "guide": "Dùng Quyền truy cập của thành viên để phê duyệt đồng nghiệp không cần mã. Phê duyệt cũ vẫn có hiệu lực trừ khi bị tắt. Kết nối Linear MCP để tìm hoặc sửa issue.",

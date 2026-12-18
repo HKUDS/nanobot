@@ -60,6 +60,7 @@
   "custom": {
     "qrAlt": "微信登入QR Code",
     "scanTitle": "使用微信掃描 QR Code",
+    "scanDescription": "使用微信掃一掃連線。",
     "waiting": "等待使用微信掃描 QR Code…",
     "connected": "微信已連接。",
     "stopped": "微信登入已停止。",
@@ -70,6 +71,7 @@
     "expired": "微信登入已過期，請重新掃碼連線。",
     "failed": "無法連接微信，請重試。",
     "verifyPlaceholder": "驗證碼",
-    "verifySubmit": "驗證"
+    "verifySubmit": "驗證",
+    "switchAccount": "切換帳號 / 重新連線"
   }
 }

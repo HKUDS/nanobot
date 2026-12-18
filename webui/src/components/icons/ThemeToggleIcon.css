@@ -1,45 +1,42 @@
-.theme-toggle-mask {
-  mask-type: luminance;
-  forced-color-adjust: none;
+.theme-toggle-moon,
+.theme-toggle-sun {
+  transform-box: view-box;
+  transform-origin: center;
 }
 
-.theme-toggle-core {
-  r: 5px;
-}
-
-.theme-toggle-cutout {
-  transform: translate(0, 0);
-}
-
-.theme-toggle-rays {
-  transform-origin: 12px 12px;
-  transform: rotate(0deg) scale(1);
+.theme-toggle-icon[data-theme="light"] .theme-toggle-moon {
   opacity: 1;
+  transform: rotate(0deg) scale(1);
 }
 
-.theme-toggle-icon[data-theme="light"] .theme-toggle-core {
-  r: 8px;
-}
-
-.theme-toggle-icon[data-theme="light"] .theme-toggle-cutout {
-  transform: translate(-7px, 11px);
-}
-
-.theme-toggle-icon[data-theme="light"] .theme-toggle-rays {
-  transform: rotate(-30deg) scale(0.6);
+.theme-toggle-icon[data-theme="light"] .theme-toggle-sun {
   opacity: 0;
+  transform: rotate(-35deg) scale(0.65);
+}
+
+.theme-toggle-icon[data-theme="dark"] .theme-toggle-moon {
+  opacity: 0;
+  transform: rotate(35deg) scale(0.65);
+}
+
+.theme-toggle-icon[data-theme="dark"] .theme-toggle-sun {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .theme-toggle-core {
-    transition: r 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  .theme-toggle-moon,
+  .theme-toggle-sun {
+    transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms ease-out;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .icon-action:not(:disabled):hover .theme-toggle-icon[data-theme="light"] .theme-toggle-moon {
+    transform: rotate(-12deg) scale(1.04);
   }
 
-  .theme-toggle-cutout {
-    transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-
-  .theme-toggle-rays {
-    transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 160ms ease-out;
+  .icon-action:not(:disabled):hover .theme-toggle-icon[data-theme="dark"] .theme-toggle-sun {
+    transform: rotate(24deg) scale(1.04);
   }
 }

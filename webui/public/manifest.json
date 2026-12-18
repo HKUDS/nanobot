@@ -10,7 +10,6 @@
     "background_color": "#303030",
     "theme_color": "#303030"
   },
-  "orientation": "any",
   "icons": [
     {
       "src": "/brand/nanobot_apple_touch.png",
@@ -28,7 +27,7 @@
       "type": "image/png"
     },
     {
-      "src": "/brand/nanobot_icon_maskable.png",
+      "src": "/brand/nanobot_icon_maskable.png?v=9d2a440b",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

@@ -25,7 +25,10 @@ const VOICE_MIME_CANDIDATES = [
   "audio/ogg;codecs=opus",
 ] as const;
 
-export type VoiceRecorderState = "idle" | "recording" | "transcribing";
+export interface VoiceRecording {
+  startedAt: number;
+  audio: Pick<VoiceAudioState, "analyser" | "context"> | null;
+}
 export type VoiceRecorderErrorKey =
   | "failed"
   | "insecureContext"
@@ -38,7 +41,6 @@ export type VoiceRecorderErrorKey =
 
 interface VoiceRecorderOptions {
   disabled?: boolean;
-  onClearError: () => void;
   onError: (key: VoiceRecorderErrorKey) => void;
   onTranscript: (text: string) => void;
   onTranscribeAudio?: (dataUrl: string, options?: { durationMs?: number }) => Promise<string>;
@@ -48,7 +50,6 @@ interface VoiceRecorderOptions {
 
 export function useVoiceRecorder({
   disabled,
-  onClearError,
   onError,
   onTranscript,
   onTranscribeAudio,
@@ -58,7 +59,6 @@ export function useVoiceRecorder({
   const chunksRef = useRef<BlobPart[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<VoiceAudioState | null>(null);
-  const startedAtRef = useRef(0);
   const maxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdActiveRef = useRef(false);
@@ -67,9 +67,12 @@ export function useVoiceRecorder({
   const suppressClickRef = useRef(false);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shortcutActiveRef = useRef(false);
-  const [state, setState] = useState<VoiceRecorderState>("idle");
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const [levels, setLevels] = useState<number[]>(VOICE_WAVEFORM_IDLE_LEVELS);
+  const mountedRef = useRef(true);
+  const runIdRef = useRef(0);
+  const disabledRef = useRef(Boolean(disabled));
+  disabledRef.current = Boolean(disabled);
+  const [session, setSession] = useState<"idle" | "transcribing" | VoiceRecording>("idle");
+  const state = typeof session === "string" ? session : "recording" as const;
 
   const clearSuppressClickTimer = useCallback(() => clearTimer(suppressClickTimerRef), []);
 
@@ -86,7 +89,6 @@ export function useVoiceRecorder({
     const audio = audioRef.current;
     audioRef.current = null;
     if (!audio) return;
-    if (audio.frame !== null) cancelAnimationFrame(audio.frame);
     audio.source.disconnect();
     audio.analyser.disconnect();
     void audio.context.close().catch(() => undefined);
@@ -94,9 +96,8 @@ export function useVoiceRecorder({
 
   const startWaveform = useCallback((stream: MediaStream) => {
     const AudioContextCtor = audioContextConstructor();
-    if (!AudioContextCtor) return;
+    if (!AudioContextCtor) return null;
     stopWaveform();
-    setLevels(VOICE_WAVEFORM_IDLE_LEVELS);
     try {
       const context = new AudioContextCtor();
       const source = context.createMediaStreamSource(stream);
@@ -104,34 +105,13 @@ export function useVoiceRecorder({
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.68;
       source.connect(analyser);
-      const audio: VoiceAudioState = {
-        analyser,
-        context,
-        data: new Uint8Array(analyser.fftSize),
-        frame: null,
-        source,
-      };
-      const tick = () => {
-        const current = audioRef.current;
-        if (!current) return;
-        if (current.context.state !== "running") {
-          void current.context.resume().catch(() => undefined);
-          current.frame = requestAnimationFrame(tick);
-          return;
-        }
-        current.analyser.getByteTimeDomainData(current.data);
-        const level = voiceLevelFromSamples(current.data);
-        setLevels((currentLevels) => [
-          ...currentLevels.slice(1),
-          waveformHeightFromLevel(level),
-        ]);
-        current.frame = requestAnimationFrame(tick);
-      };
+      const audio = { analyser, context, source };
       audioRef.current = audio;
       void context.resume().catch(() => undefined);
-      audio.frame = requestAnimationFrame(tick);
+      return audio;
     } catch {
       stopWaveform();
+      return null;
     }
   }, [stopWaveform]);
 
@@ -139,12 +119,38 @@ export function useVoiceRecorder({
     clearTimer(holdTimerRef);
     clearTimer(maxTimerRef);
     stopWaveform();
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (recorder) {
+      recorder.ondataavailable = null;
+      recorder.onstop = null;
+      if (recorder.state !== "inactive") {
+        try {
+          recorder.stop();
+        } catch {
+          // Recorder may already have stopped.
+        }
+      }
+    }
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
-    mediaRecorderRef.current = null;
+    chunksRef.current = [];
     startPendingRef.current = false;
+    stopAfterStartRef.current = false;
+    holdActiveRef.current = false;
     shortcutActiveRef.current = false;
   }, [stopWaveform]);
+
+  const cancelPress = useCallback(() => {
+    clearTimer(holdTimerRef);
+    holdActiveRef.current = false;
+  }, []);
+
+  const cancelRecording = useCallback(() => {
+    runIdRef.current += 1;
+    cleanupRecording();
+    if (mountedRef.current) setSession("idle");
+  }, [cleanupRecording]);
 
   const stopRecording = useCallback(() => {
     const recorder = mediaRecorderRef.current;
@@ -162,8 +168,7 @@ export function useVoiceRecorder({
   }, [stopRecording]);
 
   const startRecording = useCallback(async () => {
-    if (!onTranscribeAudio || state !== "idle" || startPendingRef.current) return;
-    onClearError();
+    if (disabled || disabledRef.current || !onTranscribeAudio || state !== "idle" || startPendingRef.current) return;
     if (window.isSecureContext === false) {
       onError("insecureContext");
       return;
@@ -174,54 +179,70 @@ export function useVoiceRecorder({
       onError("unsupported");
       return;
     }
+    const runId = ++runIdRef.current;
     startPendingRef.current = true;
     try {
       const stream = await mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current || runId !== runIdRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const recorder = new MediaRecorderCtor(stream, mediaRecorderOptions(MediaRecorderCtor));
       chunksRef.current = [];
       streamRef.current = stream;
       mediaRecorderRef.current = recorder;
-      startedAtRef.current = Date.now();
-      setElapsedMs(0);
-      startWaveform(stream);
+      const startedAt = Date.now();
+      const audio = startWaveform(stream);
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunksRef.current.push(event.data);
       };
       recorder.onstop = () => {
+        if (!mountedRef.current || runId !== runIdRef.current) return;
         const chunks = chunksRef.current.splice(0);
-        const durationMs = Math.max(0, Date.now() - startedAtRef.current);
+        const durationMs = Math.max(0, Date.now() - startedAt);
         const mimeType = recorder.mimeType || "audio/webm";
         cleanupRecording();
         if (chunks.length === 0) {
-          setState("idle");
+          setSession("idle");
           return;
         }
         if (durationMs < VOICE_RECORDING_MIN_MS) {
-          setState("idle");
+          setSession("idle");
           onError("tooShort");
           return;
         }
-        setState("transcribing");
+        setSession("transcribing");
         const blob = new Blob(chunks, { type: mimeType });
         const audioPromise = wantsWav ? convertBlobToWav(blob) : blobToDataUrl(blob);
         void audioPromise
-          .then((dataUrl) => onTranscribeAudio(dataUrl, { durationMs }))
-          .then(onTranscript)
-          .catch((error) => onError(transcriptionErrorKey(error)))
-          .finally(() => setState("idle"));
+          .then((dataUrl) => {
+            if (!mountedRef.current || runId !== runIdRef.current) return null;
+            return onTranscribeAudio(dataUrl, { durationMs });
+          })
+          .then((transcript) => {
+            if (transcript === null || !mountedRef.current || runId !== runIdRef.current) return;
+            onTranscript(transcript);
+          })
+          .catch((error) => {
+            if (!mountedRef.current || runId !== runIdRef.current) return;
+            onError(transcriptionErrorKey(error));
+          })
+          .finally(() => {
+            if (mountedRef.current && runId === runIdRef.current) setSession("idle");
+          });
       };
       recorder.start();
-      setState("recording");
-      onClearError();
+      setSession({ startedAt, audio });
       maxTimerRef.current = setTimeout(stopRecording, VOICE_RECORDING_MAX_MS);
     } catch (error) {
+      if (!mountedRef.current || runId !== runIdRef.current) return;
       cleanupRecording();
-      setState("idle");
+      setSession("idle");
       onError(recordingErrorKey(error));
     }
   }, [
     cleanupRecording,
-    onClearError,
+    disabled,
     onError,
     onTranscribeAudio,
     onTranscript,
@@ -251,6 +272,7 @@ export function useVoiceRecorder({
     }
     holdTimerRef.current = setTimeout(() => {
       holdTimerRef.current = null;
+      if (disabledRef.current) return;
       holdActiveRef.current = true;
       suppressNextClick();
       startRecordingWithDeferredStop();
@@ -276,8 +298,8 @@ export function useVoiceRecorder({
   const handleClick = useCallback(() => {
     if (consumeSuppressedClick()) return;
     if (state === "recording") stopRecording();
-    else void startRecording();
-  }, [consumeSuppressedClick, startRecording, state, stopRecording]);
+    else if (!disabled && state === "idle") void startRecording();
+  }, [consumeSuppressedClick, disabled, startRecording, state, stopRecording]);
 
   const beginShortcutHold = useCallback(() => {
     if (!onTranscribeAudio || disabled || state !== "idle" || shortcutActiveRef.current) return;
@@ -292,32 +314,29 @@ export function useVoiceRecorder({
   }, [stopRecordingWhenReady]);
 
   useEffect(() => {
-    if (state !== "recording") {
-      setElapsedMs(0);
-      return;
-    }
-    const updateElapsed = () => {
-      setElapsedMs(Math.max(0, Date.now() - startedAtRef.current));
+    if (disabled) cancelPress();
+  }, [cancelPress, disabled]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      runIdRef.current += 1;
+      cleanupRecording();
     };
-    updateElapsed();
-    const interval = window.setInterval(updateElapsed, 250);
-    return () => window.clearInterval(interval);
-  }, [state]);
-
-  useEffect(() => cleanupRecording, [cleanupRecording]);
+  }, [cleanupRecording]);
   useEffect(() => () => clearSuppressClickTimer(), [clearSuppressClickTimer]);
 
   return {
     beginShortcutHold,
     beginPress,
-    buttonDisabled: disabled || state === "transcribing",
+    buttonDisabled: (Boolean(disabled) && state === "idle") || state === "transcribing",
+    cancelPress,
+    cancelRecording,
     consumeSuppressedClick,
-    elapsedLabel: formatVoiceElapsed(elapsedMs),
     endShortcutHold,
     endPress,
     handleClick,
-    isRecording: state === "recording",
-    levels,
+    recording: typeof session === "string" ? null : session,
     state,
   };
 }
@@ -325,9 +344,36 @@ export function useVoiceRecorder({
 interface VoiceAudioState {
   analyser: AnalyserNode;
   context: AudioContext;
-  data: Uint8Array<ArrayBuffer>;
-  frame: number | null;
   source: MediaStreamAudioSourceNode;
+}
+
+/** The visual meter samples the active analyser; its frames do not update the composer. */
+export function useVoiceRecordingMeter({ audio, startedAt }: VoiceRecording) {
+  const [levels, setLevels] = useState(VOICE_WAVEFORM_IDLE_LEVELS);
+  const [elapsedLabel, setElapsedLabel] = useState(() => formatVoiceElapsed(Date.now() - startedAt));
+  useEffect(() => {
+    const interval = window.setInterval(() => setElapsedLabel(formatVoiceElapsed(Date.now() - startedAt)), 250);
+    return () => window.clearInterval(interval);
+  }, [startedAt]);
+  useEffect(() => {
+    if (!audio) return;
+    const data = new Uint8Array(audio.analyser.fftSize);
+    let frame: number;
+    const tick = () => {
+      if (audio.context.state === "closed") return;
+      if (audio.context.state === "running") {
+        audio.analyser.getByteTimeDomainData(data);
+        const height = waveformHeightFromLevel(voiceLevelFromSamples(data));
+        setLevels(previous => [...previous.slice(1), height]);
+      } else {
+        void audio.context.resume().catch(() => undefined);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [audio]);
+  return { levels, elapsedLabel };
 }
 
 function clearTimer(ref: { current: ReturnType<typeof setTimeout> | null }) {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, Loader2, ShieldCheck } from "lucide-react";
+import { LoadingRing } from "@/components/ui/loading-ring";
+import { CircleAlert, ShieldCheck } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
@@ -7,6 +8,7 @@ import { SettingsGroup, SettingsRow, SettingsSectionTitle, StatusPill } from "@/
 import { SettingsAdvancedOptions } from "@/components/settings/shared/SettingsFeature";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { checkSandboxSettings } from "@/lib/api";
@@ -15,15 +17,16 @@ import { sandboxLauncherDisplay } from "@/lib/sandbox-display";
 import type { SandboxCheck, SettingsPayload } from "@/lib/types";
 import type { RuntimeConfigController } from "./RuntimeConfigSettings";
 import type { SettingsFocusTarget } from "@/components/settings/contracts";
-import { RUNTIME_CONFIG_FIELDS } from "./runtime-config-fields";
+import { RUNTIME_CONFIG_FIELDS, SANDBOX_LAUNCHER_GROUP } from "./runtime-config-fields";
 
-export function SandboxSettings({ settings, state, client, isRestarting, children, focusTarget }: {
+export function SandboxSettings({ settings, state, client, isRestarting, children, focusTarget, advancedOpenSignal }: {
   settings: SettingsPayload;
   state: RuntimeConfigController;
   client: NanobotClient;
   isRestarting: boolean;
   children: ReactNode;
   focusTarget?: SettingsFocusTarget;
+  advancedOpenSignal?: number;
 }) {
   const { t } = useTranslation();
   const saved = settings.advanced.exec_sandbox_status!;
@@ -56,10 +59,16 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
   const launcherField = field("tools.exec.sandbox_launcher");
   const enabled = state.value(enabledField.path) !== false;
   const backend = String(state.value(sandboxField.path));
-  const dirty = RUNTIME_CONFIG_FIELDS.some((item) => (item.group === "shell" || item.path === enabledField.path) && state.dirty(item));
+  const dirty = RUNTIME_CONFIG_FIELDS.some((item) =>
+    (item.group === "shell" || item.group === SANDBOX_LAUNCHER_GROUP || item.path === enabledField.path) && state.dirty(item),
+  );
+  const launcherDirty = state.dirty(launcherField);
   const busy = state.saving !== null || isRestarting || checking;
+  const launcherDisabled = !enabled || busy;
   const status = dirty ? "unchecked" : checking ? "checking" : result?.revision === saved.revision ? result.state : saved.state;
-  const error = state.errors.shell;
+  const sandboxBackendError = state.invalidField === sandboxField.path ? state.errors.shell : "";
+  const launcherError = state.errors[SANDBOX_LAUNCHER_GROUP] ?? "";
+  const launcherInvalid = Boolean(launcherError);
   const reason = dirty ? "" : result?.revision === saved.revision ? result.reason : saved.reason;
   const launcher = result?.revision === saved.revision ? result.launcher : saved.launcher;
   const options = [{ name: "none", label: tx("off") }];
@@ -90,7 +99,13 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
       </SettingsRow>
       <SettingsRow title={tx("method")}>
         <ProviderPicker providers={options} value={backend || "none"} emptyLabel={tx("off")}
-          triggerProps={{ id: "runtime-tools.exec.sandbox", "aria-label": t("settings.runtimeConfig.fields.tools_exec_sandbox.label"), disabled: busy || !enabled }}
+          triggerProps={{
+            id: "runtime-tools.exec.sandbox",
+            "aria-label": t("settings.runtimeConfig.fields.tools_exec_sandbox.label"),
+            "aria-invalid": Boolean(sandboxBackendError) || undefined,
+            "aria-describedby": sandboxBackendError ? "sandbox-settings-error" : undefined,
+            disabled: busy || !enabled,
+          }}
           onChange={(value) => {
             if (value === "none" && backend) setConfirmDisable(true);
             else state.commit(sandboxField, value === "none" ? "" : value);
@@ -101,28 +116,53 @@ export function SandboxSettings({ settings, state, client, isRestarting, childre
       </SettingsRow>
       <div className="settings-list-inset pb-4 pt-1" aria-live="polite">
         <div className="flex items-start gap-2 text-ui leading-6 text-muted-foreground">
-          {checking ? <Loader2 className="mt-1 h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
-            : status === "passed" ? <ShieldCheck className="mt-1 h-4 w-4 shrink-0" aria-hidden /> : <CircleAlert className="mt-1 h-4 w-4 shrink-0" aria-hidden />}
-          <p>{!saved.supported_backend && enabled ? tx("help.unsupported") : reason ? t(`settings.sandbox.reasons.${reason}`, { launcher: launcherName, defaultValue: tx("reasons.unknown") }) : tx(`help.${dirty ? "unsaved" : status}`)}</p>
+          <BlurMorph contentKey={checking ? "checking" : status === "passed" ? "passed" : "alert"} variant="icon" className="mt-1 shrink-0">
+            {checking ? <LoadingRing className="h-4 w-4" />
+              : status === "passed" ? <ShieldCheck className="h-4 w-4" aria-hidden /> : <CircleAlert className="h-4 w-4" aria-hidden />}
+          </BlurMorph>
+          <BlurMorph contentKey={`${!saved.supported_backend && enabled ? "unsupported" : dirty ? "unsaved" : `${status}:${reason}`}`} variant="block" className="min-w-0">
+            <p>{!saved.supported_backend && enabled ? tx("help.unsupported") : reason ? t(`settings.sandbox.reasons.${reason}`, { launcher: launcherName, defaultValue: tx("reasons.unknown") }) : tx(`help.${dirty ? "unsaved" : status}`)}</p>
+          </BlurMorph>
         </div>
         {launcher ? <p className="mt-2 break-all font-mono text-caption text-muted-foreground">{launcher}</p> : null}
         <p className="mt-2 text-caption leading-5 text-muted-foreground">{tx("scope")}</p>
         {saved.supported_backend && enabled && backend ? <Button variant="outline" size="sm" className="mt-3 rounded-full" disabled={busy || dirty} onClick={() => void check()}>{tx(checking ? "checking" : "check")}</Button> : null}
-        {checkError ? <p role="alert" className="mt-2 text-caption text-destructive">{tx("checkError")}</p> : null}
-        {error ? <p id="sandbox-settings-error" role="alert" className="mt-2 text-caption text-destructive">{error}</p> : null}
+        <AnimatedPresencePanel open={checkError}>
+          <p role="alert" className="mt-2 text-caption text-destructive">{tx("checkError")}</p>
+        </AnimatedPresencePanel>
+        <AnimatedPresencePanel open={Boolean(sandboxBackendError)}>
+          {sandboxBackendError ? <p id="sandbox-settings-error" role="alert" className="mt-2 text-caption text-destructive">{sandboxBackendError}</p> : null}
+        </AnimatedPresencePanel>
       </div>
-      <SettingsAdvancedOptions initialOpen={focusTarget === "sandbox-launcher"}>
-        {saved.supported_backend ? <div className="settings-list-inset pb-4 pt-2">
+      <SettingsAdvancedOptions initialOpen={focusTarget === "sandbox-launcher"} openSignal={advancedOpenSignal}>
+        {saved.supported_backend ? <form
+          noValidate
+          className="settings-list-inset pb-4 pt-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!launcherDisabled && launcherDirty) void state.save(SANDBOX_LAUNCHER_GROUP);
+          }}
+        >
           <label htmlFor="runtime-tools.exec.sandbox_launcher" className="text-control-label">{tx("path")}</label>
           <p id="sandbox-launcher-help" className="mb-3 mt-1 text-caption leading-5 text-muted-foreground">{tx("pathHelp")}</p>
           <div className="flex flex-wrap items-center gap-2">
-            <Input ref={launcherInput} id="runtime-tools.exec.sandbox_launcher" className="min-w-0 flex-1 basis-56 text-ui" value={String(state.value(launcherField.path))}
-              aria-invalid={state.invalidField === launcherField.path || undefined}
-              aria-describedby={state.invalidField === launcherField.path ? "sandbox-launcher-help sandbox-settings-error" : "sandbox-launcher-help"}
-              placeholder={tx("automatic")} disabled={busy} onChange={(event) => state.change(launcherField, event.target.value)} />
-            <Button variant="outline" size="sm" disabled={busy || !state.dirty(launcherField)} onClick={() => void state.save("shell")}>{t("settings.actions.save")}</Button>
+            <Input ref={launcherInput} id="runtime-tools.exec.sandbox_launcher"
+              className="min-w-0 flex-1 basis-56 text-ui aria-[invalid=true]:border-destructive"
+              value={String(state.value(launcherField.path))}
+              aria-invalid={launcherInvalid || undefined}
+              aria-describedby={launcherError ? "sandbox-launcher-help sandbox-launcher-error" : "sandbox-launcher-help"}
+              placeholder={tx("automatic")} disabled={launcherDisabled}
+              onChange={(event) => state.change(launcherField, event.target.value)} />
+            {launcherDirty ? (
+              <Button type="button" variant="ghost" size="sm" disabled={busy}
+                onClick={() => state.discard(SANDBOX_LAUNCHER_GROUP)}>{t("settings.actions.cancel")}</Button>
+            ) : null}
+            <Button type="submit" variant="outline" size="sm" disabled={launcherDisabled || !launcherDirty}>{t("settings.actions.save")}</Button>
           </div>
-        </div> : null}
+          <AnimatedPresencePanel open={Boolean(launcherError)}>
+            {launcherError ? <p id="sandbox-launcher-error" role="alert" className="mt-2 text-caption text-destructive">{launcherError}</p> : null}
+          </AnimatedPresencePanel>
+        </form> : null}
         {children}
       </SettingsAdvancedOptions>
     </SettingsGroup>

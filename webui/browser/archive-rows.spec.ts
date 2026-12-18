@@ -1,0 +1,102 @@
+import { expect, test } from "@playwright/test";
+import { installArchiveCatalog } from "./archive-rows-fixture";
+
+test.describe("touch topic actions", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+
+  test("keeps batch actions in one row of named icons on narrow screens", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await installArchiveCatalog(page);
+    await page.goto("/#/overview");
+    await page.getByRole("button", { name: "Select: Check the illustrations" }).tap();
+    await page.getByRole("button", { name: "Select: Review the outline" }).tap();
+
+    const bar = page.getByTestId("mission-control-batch-bar");
+    expect(await bar.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    const actions = bar.getByRole("button");
+    expect(await actions.evaluateAll(buttons => new Set(buttons.map(b => b.getBoundingClientRect().top)).size)).toBe(1);
+    for (const name of ["Select all", "Archive", "Delete", "Clear selection"]) {
+      await expect(bar.getByRole("button", { name, exact: true }).locator("svg")).toBeInViewport({ ratio: 1 });
+    }
+    await bar.getByRole("button", { name: "Select all" }).tap();
+    const clear = bar.getByRole("button", { name: "Clear", exact: true });
+    await expect(clear).toBeVisible();
+    await expect.poll(() => clear.evaluate(button => button.getAnimations().length)).toBe(0);
+    await expect(clear).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await bar.getByRole("button", { name: "Clear selection" }).tap();
+    await expect(bar).toBeHidden();
+  });
+
+  test("keeps the mobile toolbar usable between archive and Undo", async ({ page }) => {
+    await page.clock.install();
+    await installArchiveCatalog(page);
+    await page.goto("/#/overview");
+    const title = "Check the illustrations";
+    const topic = page.getByRole("button", { name: title, exact: true });
+    await page.getByRole("button", { name: `Topic actions for ${title}` }).tap();
+    await page.getByRole("menuitem", { name: "Archive", exact: true }).tap();
+    await expect(topic).toHaveCount(0);
+    const topbar = (await page.getByTestId("workspace-top-bar").boundingBox())!;
+    const toast = page.locator(".toast-card").filter({ hasText: title });
+    expect((await toast.boundingBox())!.y).toBeGreaterThanOrEqual(topbar.y + topbar.height);
+    await page.getByTestId("topbar-global-menu").tap();
+    await page.getByRole("menuitem").first().tap({ trial: true });
+    await page.clock.fastForward(9_000);
+    await page.keyboard.press("Escape");
+    await toast.getByRole("button", { name: "Undo", exact: true }).tap();
+    await expect(topic).toBeVisible();
+  });
+});
+
+test("a topic's hover actions take clicks where its timestamp was", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-01-01T10:14:00Z"));
+  await installArchiveCatalog(page);
+  await page.goto("/#/overview");
+  await page.getByRole("button", { name: "Check the illustrations", exact: true }).hover();
+  const actions = page.getByRole("button", { name: "Topic actions for Check the illustrations" });
+  // Once the fade finishes, the invisible timestamp must not cover the button again.
+  await expect.poll(() => actions.evaluate(el => getComputedStyle(el.parentElement!).opacity)).toBe("1");
+  await actions.click();
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+});
+
+for (const reduced of [false, true]) {
+  test(`archiving settles only siblings and leaves keyboard and Undo available (reduce=${reduced})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+    await installArchiveCatalog(page);
+    await page.goto("/#/overview");
+    const row = (i: number) => page.locator(`[data-mission-session-row="websocket:sample-${i}"]`);
+    await row(1).focus();
+    await page.keyboard.press("Shift+Tab");
+    const select = page.getByRole("button", { name: "Select: Check the illustrations" });
+    await expect(select).toBeFocused();
+    const marker = select.locator(":scope > span");
+    expect(await marker.evaluate(el => {
+      const style = getComputedStyle(el);
+      return style.boxShadow !== "none" && !/(all|box-shadow)/.test(style.transitionProperty);
+    })).toBe(true);
+    await page.keyboard.press("Tab");
+    await expect(row(1)).toBeFocused();
+    // Arm the observer before sending the key; [] is a valid sample only after removal.
+    const sample = await row(1).evaluateHandle(archived => {
+      const result = { moving: null as string[] | null };
+      const observer = new MutationObserver(() => {
+        if (archived.isConnected) return;
+        observer.disconnect();
+        result.moving = [...document.querySelectorAll("li")].filter(li => li.getAnimations().length)
+          .map(li => li.querySelector<HTMLElement>("[data-mission-session-row]")?.dataset.missionSessionRow ?? "");
+      });
+      observer.observe(archived.closest("ul")!, { childList: true });
+      return result;
+    });
+    await page.keyboard.press("e");
+    await expect(row(1)).toHaveCount(0);
+    await expect.poll(() => sample.evaluate(result => result.moving)).toEqual(reduced ? [] : ["websocket:sample-2", "websocket:sample-3"]);
+    await sample.dispose();
+    await expect(row(2)).toBeFocused();
+    await page.keyboard.press("j");
+    await expect(row(3)).toBeFocused();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(row(1)).toBeVisible();
+  });
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useClient } from "@/providers/ClientProvider";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { readPairReturn } from "@/lib/remote-pair-return";
@@ -99,11 +99,17 @@ export function useHostSessions() {
     }
     if (changed) publish();
   }, [publish, setPendingSwitch]);
+  const [namePreview, setNamePreview] = useState<PendingSwitch | null>(null);
   const rename = useCallback(async (id: string, name: string) => {
-    const next = await remoteAction<RemoteDirectory>(client, "rename", { id, name });
-    // Discard health reads begun before the save completed.
-    directoryGeneration.current += 1;
-    if (mounted.current) applyDirectory(next);
+    const intent = { id, name };
+    setNamePreview(intent);
+    try {
+      const next = await remoteAction<RemoteDirectory>(client, "rename", intent);
+      directoryGeneration.current += 1;
+      if (mounted.current) applyDirectory(next);
+    } finally {
+      if (mounted.current) setNamePreview(current => current === intent ? null : current);
+    }
   }, [applyDirectory, client]);
   const readDirectory = useCallback(function read(ids: string[] = [], wanted: () => boolean = () => true): Promise<RemoteDirectory> {
     if (!mounted.current || !wanted()) return Promise.resolve(directoryRef.current || { available: false, profiles: [] });
@@ -339,6 +345,16 @@ export function useHostSessions() {
       window.removeEventListener("pageshow", wake);
     };
   }, [healthTargets, observing, pageVisible, pending?.id, readDirectory, selected?.id]);
-  return { directory, directoryError, refresh, watchDirectory, rename, selected, recentIds, frames, pending,
+  // Only the display name is speculative; retain iframe identity, health and persisted host selection.
+  const display = useMemo(() => {
+    if (!namePreview) return { directory, selected, frames, pending };
+    const group = directory?.profiles.find(profile => profile.id === namePreview.id)?.instance_id;
+    const ids = new Set([namePreview.id, ...(directory?.profiles.filter(profile => group && profile.instance_id === group).map(profile => profile.id) ?? [])]);
+    const named = <T extends { id: string; name: string }>(value: T) => ids.has(value.id) ? { ...value, name: namePreview.name } : value;
+    return { directory: directory && { ...directory, profiles: directory.profiles.map(named) },
+      selected: selected && named(selected), pending: pending && named(pending),
+      frames: frames.map(frame => ids.has(frame.connection.id) ? { ...frame, connection: named(frame.connection) } : frame) };
+  }, [directory, frames, namePreview, pending, selected]);
+  return { ...display, directoryError, refresh, watchDirectory, rename, recentIds,
     error: failure?.code || "", errorId: failure?.id, clearError, connect, cancel, local, reveal, disconnect, remove, loaded };
 }

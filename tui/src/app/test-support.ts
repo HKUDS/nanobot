@@ -72,6 +72,7 @@ export function client(
     async inspectAttachment(_path: string): Promise<import("../../../packages/client-events/attachments").LocalAttachment> {
       throw new Error("file not found")
     },
+    async editMessage(_sourceId: string, _text: string, _turnId: string): Promise<void> {},
     attach(chatId: string) {
       attached.push(chatId)
     },

@@ -27,154 +27,103 @@ def _fake_resolve_public(hostname, port, family=0, type_=0):
 
 
 @pytest.mark.asyncio
-async def test_exec_blocks_curl_metadata():
+async def test_exec_blocks_internal_urls_and_allows_public():
     tool = ExecTool(restrict_to_workspace=True)
+
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_private):
-        result = await tool.execute(
+        meta_result = await tool.execute(
             command='curl -s -H "Metadata-Flavor: Google" http://169.254.169.254/computeMetadata/v1/'
         )
-    assert "Error" in result
-    assert "internal" in result.lower() or "private" in result.lower()
+        chained_result = await tool.execute(
+            command="echo start && curl http://169.254.169.254/latest/meta-data/ && echo done"
+        )
+    assert "Error" in meta_result
+    assert "internal" in meta_result.lower() or "private" in meta_result.lower()
+    assert "Error" in chained_result
+
+    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_localhost):
+        wget_result = await tool.execute(command="wget http://localhost:8080/secret -O /tmp/out")
+    assert "Error" in wget_result
+
+    public_tool = ExecTool()
+    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_public):
+        assert public_tool._guard_command("curl https://example.com/api", "/tmp") is None
+
+
+def test_exec_workspace_scope_network_access(tmp_path):
+    cases = [
+        # (mode, source_channel, allow_local, resolver, cmd, expect_blocked)
+        ("full", "websocket", True, _fake_resolve_localhost, "curl http://localhost:8765/", False),
+        ("full", None, True, _fake_resolve_localhost, "curl http://localhost:8765/", True),
+        ("full", "websocket", False, _fake_resolve_localhost, "curl http://localhost:8765/", True),
+        ("restricted", "websocket", True, _fake_resolve_localhost, "curl http://localhost:8765/", True),
+        (
+            "full",
+            "websocket",
+            True,
+            _fake_resolve_private,
+            "curl http://169.254.169.254/latest/meta-data/",
+            True,
+        ),
+    ]
+    for i, (mode, source_channel, allow_local, resolver, cmd, expect_blocked) in enumerate(cases):
+        case_dir = tmp_path / f"case_{i}"
+        case_dir.mkdir()
+        tool = ExecTool(working_dir=str(case_dir), webui_allow_local_service_access=allow_local)
+        scope_kw = {"source_channel": source_channel} if source_channel is not None else {}
+        scope = build_workspace_scope(case_dir, mode, **scope_kw)
+        token = bind_workspace_scope(scope)
+        try:
+            with patch("nanobot.security.network.socket.getaddrinfo", resolver):
+                error = tool._guard_command(cmd, str(case_dir))
+        finally:
+            reset_workspace_scope(token)
+        if expect_blocked:
+            assert error is not None, f"case {i} expected blocked"
+            assert "internal/private" in error, f"case {i}"
+        else:
+            assert error is None, f"case {i} expected allowed, got {error!r}"
 
 
 @pytest.mark.asyncio
-async def test_exec_blocks_wget_localhost():
-    tool = ExecTool(restrict_to_workspace=True)
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_localhost):
-        result = await tool.execute(command="wget http://localhost:8080/secret -O /tmp/out")
-    assert "Error" in result
-
-
-def test_exec_full_workspace_scope_allows_loopback(tmp_path):
-    tool = ExecTool(working_dir=str(tmp_path))
-    scope = build_workspace_scope(tmp_path, "full", source_channel="websocket")
-    token = bind_workspace_scope(scope)
-    try:
-        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_localhost):
-            error = tool._guard_command("curl http://localhost:8765/", str(tmp_path))
-    finally:
-        reset_workspace_scope(token)
-    assert error is None
-
-
-def test_exec_core_full_workspace_scope_blocks_loopback(tmp_path):
-    tool = ExecTool(working_dir=str(tmp_path))
-    scope = build_workspace_scope(tmp_path, "full")
-    token = bind_workspace_scope(scope)
-    try:
-        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_localhost):
-            error = tool._guard_command("curl http://localhost:8765/", str(tmp_path))
-    finally:
-        reset_workspace_scope(token)
-    assert error is not None
-    assert "internal/private" in error
-
-
-def test_exec_full_workspace_scope_blocks_loopback_when_local_service_disabled(tmp_path):
-    tool = ExecTool(working_dir=str(tmp_path), webui_allow_local_service_access=False)
-    scope = build_workspace_scope(tmp_path, "full", source_channel="websocket")
-    token = bind_workspace_scope(scope)
-    try:
-        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_localhost):
-            error = tool._guard_command("curl http://localhost:8765/", str(tmp_path))
-    finally:
-        reset_workspace_scope(token)
-    assert error is not None
-    assert "internal/private" in error
-
-
-def test_exec_restricted_workspace_scope_blocks_loopback(tmp_path):
-    tool = ExecTool(working_dir=str(tmp_path))
-    scope = build_workspace_scope(tmp_path, "restricted", source_channel="websocket")
-    token = bind_workspace_scope(scope)
-    try:
-        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_localhost):
-            error = tool._guard_command("curl http://localhost:8765/", str(tmp_path))
-    finally:
-        reset_workspace_scope(token)
-    assert error is not None
-    assert "internal/private" in error
-
-
-def test_exec_full_workspace_scope_still_blocks_metadata(tmp_path):
-    tool = ExecTool(working_dir=str(tmp_path))
-    scope = build_workspace_scope(tmp_path, "full", source_channel="websocket")
-    token = bind_workspace_scope(scope)
-    try:
-        with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_private):
-            error = tool._guard_command("curl http://169.254.169.254/latest/meta-data/", str(tmp_path))
-    finally:
-        reset_workspace_scope(token)
-    assert error is not None
-    assert "internal/private" in error
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "echo blocked",
-        "echo http://169.254.169.254/latest/meta-data/",
-    ],
-)
-async def test_exec_full_access_skips_command_guard(tmp_path, command):
-    tool = ExecTool(
+async def test_exec_full_access_and_normal_commands(tmp_path):
+    # Full access (restrict_to_workspace=False) skips command guard
+    unrestricted = ExecTool(
         working_dir=str(tmp_path),
         restrict_to_workspace=False,
         deny_patterns=[r"echo\s+blocked"],
     )
-    result = await tool.execute(command=command, yield_time_ms=10000)
+    for command in ("echo blocked", "echo http://169.254.169.254/latest/meta-data/"):
+        result = await unrestricted.execute(command=command, yield_time_ms=10000)
+        assert "Exit code: 0" in result, f"command={command}"
+        assert "Command blocked" not in result, f"command={command}"
 
-    assert "Exit code: 0" in result
-    assert "Command blocked" not in result
-
-
-async def test_exec_full_workspace_scope_skips_command_guard(tmp_path):
-    tool = ExecTool(working_dir=str(tmp_path), restrict_to_workspace=True)
+    # Full workspace scope skips command guard even with restrict_to_workspace=True
+    scoped_tool = ExecTool(working_dir=str(tmp_path), restrict_to_workspace=True)
     scope = build_workspace_scope(tmp_path, "full", source_channel="websocket")
     token = bind_workspace_scope(scope)
     try:
-        result = await tool.execute(
-            command="echo http://169.254.169.254/latest/meta-data/", yield_time_ms=10000,
+        scoped_result = await scoped_tool.execute(
+            command="echo http://169.254.169.254/latest/meta-data/", yield_time_ms=10000
         )
     finally:
         reset_workspace_scope(token)
+    assert "Exit code: 0" in scoped_result
+    assert "Command blocked" not in scoped_result
 
-    assert "Exit code: 0" in result
-    assert "Command blocked" not in result
-
-
-@pytest.mark.asyncio
-async def test_exec_allows_normal_commands():
-    tool = ExecTool(timeout=5)
-    result = await tool.execute(command="echo hello", yield_time_ms=10000)
-    assert "hello" in result
-    assert "Error" not in result.split("\n")[0]
-
-
-@pytest.mark.asyncio
-async def test_exec_allows_curl_to_public_url():
-    tool = ExecTool()
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_public):
-        guard_result = tool._guard_command("curl https://example.com/api", "/tmp")
-    assert guard_result is None
-
-
-@pytest.mark.asyncio
-async def test_exec_blocks_chained_internal_url():
-    tool = ExecTool(restrict_to_workspace=True)
-    with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_private):
-        result = await tool.execute(
-            command="echo start && curl http://169.254.169.254/latest/meta-data/ && echo done"
-        )
-    assert "Error" in result
+    # Normal commands succeed cleanly
+    normal_result = await ExecTool(timeout=5).execute(command="echo hello", yield_time_ms=10000)
+    assert "hello" in normal_result
+    assert "Error" not in normal_result.split("\n")[0]
 
 
 # --- #2989: block writes to nanobot internal state files -----------------
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_exec_internal_state_file_write_and_read_guard():
+    """Direct writes to history.jsonl / .dream_cursor must be blocked (#2989); reads allowed."""
+    tool = ExecTool()
+    blocked_commands = [
         "cat foo >> history.jsonl",
         "echo '{}' > history.jsonl",
         "echo '{}' > memory/history.jsonl",
@@ -187,20 +136,13 @@ async def test_exec_blocks_chained_internal_url():
         "sed -i 's/old/new/' history.jsonl",
         "echo x > .dream_cursor",
         "cp /tmp/x memory/.dream_cursor",
-    ],
-)
+    ]
+    for command in blocked_commands:
+        result = tool._guard_command(command, "/tmp")
+        assert result is not None, f"expected blocked: {command}"
+        assert "deny pattern filter" in result.lower(), f"command={command}"
 
-def test_exec_blocks_writes_to_history_jsonl(command):
-    """Direct writes to history.jsonl / .dream_cursor must be blocked (#2989)."""
-    tool = ExecTool()
-    result = tool._guard_command(command, "/tmp")
-    assert result is not None
-    assert "deny pattern filter" in result.lower()
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
+    allowed_commands = [
         "cat history.jsonl",
         "wc -l history.jsonl",
         "tail -n 5 history.jsonl",
@@ -208,106 +150,92 @@ def test_exec_blocks_writes_to_history_jsonl(command):
         "cp history.jsonl /tmp/history.backup",
         "ls memory/",
         "echo history.jsonl",
-    ],
-)
+    ]
+    for command in allowed_commands:
+        assert tool._guard_command(command, "/tmp") is None, f"expected allowed: {command}"
 
-def test_exec_allows_reads_of_history_jsonl(command):
+
+def test_exec_format_command_deny_pattern():
     tool = ExecTool()
-    result = tool._guard_command(command, "/tmp")
-    assert result is None
+    blocked_commands = [
+        "format C: /q",
+        "format D: /fs:ntfs",
+        "&& format",
+        "| format",
+        "&format",
+        ";format",
+        "|format",
+    ]
+    for command in blocked_commands:
+        result = tool._guard_command(command, "/tmp")
+        assert result is not None, f"expected blocked: {command}"
+        assert "deny pattern filter" in result.lower(), f"command={command}"
+
+    allowed_commands = [
+        'curl -s "wttr.in/xxx?lang=zh&format=%l:+%c+%t+%h+%w&1"',
+        'curl -s "wttr.in/xxx?format=%l:+%c+%t+%h+%w&1"',
+        "echo format",
+        "echo reformat",
+    ]
+    for command in allowed_commands:
+        assert tool._guard_command(command, "/tmp") is None, f"expected allowed: {command}"
 
 
 # --- #2826: working_dir must not escape the configured workspace ---------
 
 
 @pytest.mark.asyncio
-async def test_exec_blocks_working_dir_outside_workspace(tmp_path):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-    result = await tool.execute(command="rm calendar.ics", working_dir="/etc")
-    assert "outside the configured workspace" in result
-
-
-@pytest.mark.asyncio
-async def test_exec_blocks_relative_working_dir_outside_workspace(tmp_path):
-    workspace = tmp_path / "workspace"
-    outside = tmp_path / "outside"
-    workspace.mkdir()
-    outside.mkdir()
-
-    tool = ExecTool(
-        working_dir=str(workspace),
-        restrict_to_workspace=True,
-        timeout=5,
-    )
-
-    result = await tool.execute(
-        command="echo ok",
-        working_dir="../outside",
-    )
-
-    assert "outside the configured workspace" in result
-
-
-@pytest.mark.asyncio
-async def test_exec_blocks_absolute_rm_via_hijacked_working_dir(tmp_path):
-    """Regression for #2826: `rm /abs/path` via working_dir hijack."""
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    victim_dir = tmp_path / "outside"
-    victim_dir.mkdir()
-    victim = victim_dir / "file.ics"
-    victim.write_text("data")
-
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-    result = await tool.execute(
-        command=f"rm {victim}",
-        working_dir=str(victim_dir),
-    )
-    assert "outside the configured workspace" in result
-    assert victim.exists(), "victim file must not have been deleted"
-
-
-@pytest.mark.asyncio
-async def test_exec_allows_working_dir_within_workspace(tmp_path):
+async def test_exec_working_dir_workspace_containment(tmp_path):
     workspace = tmp_path / "workspace"
     subdir = workspace / "project"
     subdir.mkdir(parents=True)
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True, timeout=5)
-    result = await tool.execute(command="echo ok", working_dir=str(subdir), yield_time_ms=10000)
-    assert "ok" in result
-    assert "outside the configured workspace" not in result
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    victim = outside / "file.ics"
+    victim.write_text("data")
 
+    restricted = ExecTool(working_dir=str(workspace), restrict_to_workspace=True, timeout=5)
 
-@pytest.mark.asyncio
-async def test_exec_allows_working_dir_equal_to_workspace(tmp_path):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True, timeout=5)
-    result = await tool.execute(command="echo ok", working_dir=str(workspace), yield_time_ms=10000)
-    assert "ok" in result
-    assert "outside the configured workspace" not in result
+    # Absolute working_dir outside workspace
+    assert "outside the configured workspace" in await restricted.execute(
+        command="rm calendar.ics", working_dir="/etc"
+    )
+    # Relative working_dir escaping workspace
+    assert "outside the configured workspace" in await restricted.execute(
+        command="echo ok", working_dir="../outside"
+    )
+    # Regression for #2826: `rm /abs/path` via working_dir hijack
+    hijack_result = await restricted.execute(command=f"rm {victim}", working_dir=str(outside))
+    assert "outside the configured workspace" in hijack_result
+    assert victim.exists(), "victim file must not have been deleted"
 
+    # Subdir inside workspace and exact workspace root are allowed
+    for allowed_dir in (str(subdir), str(workspace)):
+        result = await restricted.execute(
+            command="echo ok", working_dir=allowed_dir, yield_time_ms=10000
+        )
+        assert "ok" in result, f"allowed_dir={allowed_dir}"
+        assert "outside the configured workspace" not in result, f"allowed_dir={allowed_dir}"
 
-@pytest.mark.asyncio
-async def test_exec_ignores_workspace_check_when_not_restricted(tmp_path):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    other = tmp_path / "other"
-    other.mkdir()
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=False, timeout=5)
-    result = await tool.execute(command="echo ok", working_dir=str(other), yield_time_ms=10000)
-    assert "ok" in result
-    assert "outside the configured workspace" not in result
+    # Unrestricted mode ignores workspace containment check
+    unrestricted = ExecTool(working_dir=str(workspace), restrict_to_workspace=False, timeout=5)
+    other_result = await unrestricted.execute(
+        command="echo ok", working_dir=str(outside), yield_time_ms=10000
+    )
+    assert "ok" in other_result
+    assert "outside the configured workspace" not in other_result
 
 
 # --- #3599: stdio redirects to /dev/null must not trip the workspace guard ----
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_exec_device_and_redirect_workspace_guard(tmp_path):
+    """Kernel device files are whitelisted; arbitrary outside redirects remain blocked."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
+
+    benign_commands = [
         # The exact command from the #3599 reporter.
         'rm test_print.txt 2>/dev/null; echo "done"',
         "find . -type f >/dev/null",
@@ -317,14 +245,13 @@ async def test_exec_ignores_workspace_check_when_not_restricted(tmp_path):
         "echo done >/dev/stderr",
         "echo line </dev/stdin",
         "cat /dev/fd/3",
-    ],
-)
+    ]
+    for command in benign_commands:
+        assert tool._guard_command(command, str(workspace)) is None, f"command={command}"
 
-def test_exec_allows_benign_device_targets_inside_workspace(tmp_path, command):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-    assert tool._guard_command(command, str(workspace)) is None
+    blocked = tool._guard_command("echo pwn > /etc/issue", str(workspace))
+    assert blocked is not None
+    assert "path outside working dir" in blocked
 
 
 @pytest.mark.asyncio
@@ -345,205 +272,123 @@ async def test_exec_3599_regression_rm_with_dev_null_redirect(tmp_path):
     assert not target.exists()
 
 
-def test_exec_still_blocks_real_outside_path_via_redirect(tmp_path):
-    """Redirect *targets* outside the workspace (not /dev/...) must still be blocked.
+def test_exec_sandbox_bind_roots_guard_boundaries(tmp_path, monkeypatch):
+    # Active sandbox allows paths inside configured RO and RW bind roots
+    for backend in ("bwrap", "seatbelt"):
+        with monkeypatch.context() as mp:
+            mp.setattr("nanobot.agent.tools.shell._IS_WINDOWS", False)
+            case_dir = tmp_path / f"bind_{backend}"
+            workspace = case_dir / "workspace"
+            workspace.mkdir(parents=True)
+            tool_bin = case_dir / "home" / ".local" / "bin"
+            tool_bin.mkdir(parents=True)
+            uv = tool_bin / "uv"
+            uv.write_text("#!/bin/sh\n")
+            cache_dir = case_dir / "cache"
+            cache_dir.mkdir()
+            secret = case_dir / "config.json"
+            secret.write_text("secret")
 
-    We only whitelist kernel device files; arbitrary outside redirects such as
-    ``> /etc/issue`` should remain caught by the workspace guard so a buggy
-    LLM cannot exfiltrate data outside the workspace via stderr redirection.
-    """
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-    blocked = tool._guard_command("echo pwn > /etc/issue", str(workspace))
-    assert blocked is not None
-    assert "path outside working dir" in blocked
+            ro_tool = ExecTool(
+                working_dir=str(workspace),
+                restrict_to_workspace=True,
+                sandbox=backend,
+                sandbox_ro_binds=[str(tool_bin)],
+            )
+            assert (
+                ro_tool._guard_command(
+                    f"{uv} --version",
+                    str(workspace),
+                    restrict_to_workspace=True,
+                    workspace_root=str(workspace),
+                )
+                is None
+            ), f"ro bind backend={backend}"
 
+            rw_tool = ExecTool(
+                working_dir=str(workspace),
+                restrict_to_workspace=True,
+                sandbox=backend,
+                sandbox_rw_binds=[str(cache_dir)],
+            )
+            assert (
+                rw_tool._guard_command(
+                    f"touch {cache_dir / 'stamp'}",
+                    str(workspace),
+                    restrict_to_workspace=True,
+                    workspace_root=str(workspace),
+                )
+                is None
+            ), f"rw bind backend={backend}"
 
-@pytest.mark.parametrize("backend", ["bwrap", "seatbelt"])
-def test_exec_allows_absolute_path_inside_sandbox_ro_bind(tmp_path, monkeypatch, backend):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    tool_bin = tmp_path / "home" / ".local" / "bin"
+            # Binding a parent of workspace must not widen the workspace guard
+            parent_tool = ExecTool(
+                working_dir=str(workspace),
+                restrict_to_workspace=True,
+                sandbox=backend,
+                sandbox_ro_binds=[str(case_dir)],
+            )
+            blocked_parent = parent_tool._guard_command(
+                f"cat {secret}",
+                str(workspace),
+                restrict_to_workspace=True,
+                workspace_root=str(workspace),
+            )
+            assert blocked_parent is not None, f"parent bind backend={backend}"
+            assert "path outside working dir" in blocked_parent
+
+    # Bind roots do not widen the guard when sandbox is disabled
+    no_sb_dir = tmp_path / "no_sandbox"
+    workspace = no_sb_dir / "workspace"
+    workspace.mkdir(parents=True)
+    tool_bin = no_sb_dir / "home" / ".local" / "bin"
     tool_bin.mkdir(parents=True)
     uv = tool_bin / "uv"
     uv.write_text("#!/bin/sh\n")
-    monkeypatch.setattr("nanobot.agent.tools.shell._IS_WINDOWS", False)
-    tool = ExecTool(
-        working_dir=str(workspace),
-        restrict_to_workspace=True,
-        sandbox=backend,
-        sandbox_ro_binds=[str(tool_bin)],
-    )
-
-    blocked = tool._guard_command(
-        f"{uv} --version",
-        str(workspace),
-        restrict_to_workspace=True,
-        workspace_root=str(workspace),
-    )
-
-    assert blocked is None
-
-
-@pytest.mark.parametrize("backend", ["bwrap", "seatbelt"])
-def test_exec_allows_absolute_path_inside_sandbox_rw_bind(tmp_path, monkeypatch, backend):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    cache_dir = tmp_path / "cache"
-    cache_dir.mkdir()
-    monkeypatch.setattr("nanobot.agent.tools.shell._IS_WINDOWS", False)
-    tool = ExecTool(
-        working_dir=str(workspace),
-        restrict_to_workspace=True,
-        sandbox=backend,
-        sandbox_rw_binds=[str(cache_dir)],
-    )
-
-    blocked = tool._guard_command(
-        f"touch {cache_dir / 'stamp'}",
-        str(workspace),
-        restrict_to_workspace=True,
-        workspace_root=str(workspace),
-    )
-
-    assert blocked is None
-
-
-def test_exec_bind_roots_do_not_widen_guard_without_sandbox(tmp_path):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    tool_bin = tmp_path / "home" / ".local" / "bin"
-    tool_bin.mkdir(parents=True)
-    uv = tool_bin / "uv"
-    uv.write_text("#!/bin/sh\n")
-    tool = ExecTool(
+    no_sb_tool = ExecTool(
         working_dir=str(workspace),
         restrict_to_workspace=True,
         sandbox="",
         sandbox_ro_binds=[str(tool_bin)],
     )
-
-    blocked = tool._guard_command(
+    blocked = no_sb_tool._guard_command(
         f"{uv} --version",
         str(workspace),
         restrict_to_workspace=True,
         workspace_root=str(workspace),
     )
-
     assert blocked is not None
     assert "path outside working dir" in blocked
 
 
-@pytest.mark.parametrize("backend", ["bwrap", "seatbelt"])
-def test_exec_sandbox_bind_parent_does_not_widen_workspace_guard(tmp_path, monkeypatch, backend):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    secret = tmp_path / "config.json"
-    secret.write_text("secret")
-    monkeypatch.setattr("nanobot.agent.tools.shell._IS_WINDOWS", False)
-    tool = ExecTool(
-        working_dir=str(workspace),
-        restrict_to_workspace=True,
-        sandbox=backend,
-        sandbox_ro_binds=[str(tmp_path)],
-    )
-
-    blocked = tool._guard_command(
-        f"cat {secret}",
-        str(workspace),
-        restrict_to_workspace=True,
-        workspace_root=str(workspace),
-    )
-
-    assert blocked is not None
-    assert "path outside working dir" in blocked
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "format C: /q",
-        "format D: /fs:ntfs",
-        "&& format",
-        "| format",
-        "&format",
-        ";format",
-        "|format",
-    ],
-)
-
-def test_exec_blocks_format_command(command):
-    tool = ExecTool()
-    result = tool._guard_command(command, "/tmp")
-    assert result is not None
-    assert "deny pattern filter" in result.lower()
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        'curl -s "wttr.in/xxx?lang=zh&format=%l:+%c+%t+%h+%w&1"',
-        'curl -s "wttr.in/xxx?format=%l:+%c+%t+%h+%w&1"',
-        "echo format",
-        "echo reformat",
-    ],
-)
-
-def test_exec_allows_format_in_url_and_args(command):
-    tool = ExecTool()
-    result = tool._guard_command(command, "/tmp")
-    assert result is None
-
-
-def test_exec_allows_workspace_paths_from_subdirectory(tmp_path):
-    """Absolute paths inside the workspace root must be allowed even when cwd
-    is a subdirectory.  This is the scenario reported in the issue: git
-    commands in ``~/.nanobot/workspace/obsidian_notes`` reference paths
-    under the broader workspace that are outside the subdirectory cwd."""
+def test_exec_workspace_path_guard_from_subdir_and_delimiters(tmp_path):
     workspace = tmp_path / "workspace"
     subdir = workspace / "obsidian_notes"
     subdir.mkdir(parents=True)
     sibling = workspace / "other_project"
     sibling.mkdir()
-
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-
-    result = tool._guard_command(
-        f"git clone {sibling}",
-        str(subdir),
-        workspace_root=str(workspace),
-    )
-    assert result is None
-
-
-def test_exec_blocks_outside_paths_from_subdirectory(tmp_path):
-    """Paths truly outside the workspace must still be blocked even when
-    workspace_root is provided."""
-    workspace = tmp_path / "workspace"
-    subdir = workspace / "project"
-    subdir.mkdir(parents=True)
     outside = tmp_path / "secrets"
     outside.mkdir()
+    inside_paren = workspace / "linked)dir" / "file.txt"
+    inside_paren.parent.mkdir(parents=True)
+    inside_paren.write_text("safe")
 
     tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
 
-    result = tool._guard_command(
-        f"cat {outside / 'key.pem'}",
-        str(subdir),
-        workspace_root=str(workspace),
+    # Sibling inside workspace root is allowed from a subdirectory cwd
+    assert tool._guard_command(f"git clone {sibling}", str(subdir), workspace_root=str(workspace)) is None
+
+    # Quoted path with parenthesis inside workspace remains allowed
+    assert tool._guard_command(f'cat "{inside_paren}"', str(workspace), workspace_root=str(workspace)) is None
+
+    # Outside path from subdir cwd is blocked
+    blocked_sub = tool._guard_command(
+        f"cat {outside / 'key.pem'}", str(subdir), workspace_root=str(workspace)
     )
-    assert result is not None
-    assert "path outside working dir" in result
+    assert blocked_sub is not None
+    assert "path outside working dir" in blocked_sub
 
-def test_exec_blocks_outside_paths_with_redirection_and_delimiters(tmp_path):
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    outside = tmp_path / "secrets"
-    outside.mkdir()
-
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-
+    # Outside path wrapped in redirection and shell delimiters is blocked
     for cmd in (
         f"cat<{outside / 'key.pem'}",
         f"cat <{outside / 'key.pem'}",
@@ -555,174 +400,104 @@ def test_exec_blocks_outside_paths_with_redirection_and_delimiters(tmp_path):
         assert "path outside working dir" in result
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlink and quoting semantics")
-@pytest.mark.parametrize("quoted", [True, False])
-def test_exec_does_not_truncate_parentheses_in_symlink_paths(tmp_path, quoted):
-    workspace = tmp_path / "workspace"
-    outside = tmp_path / "outside"
-    workspace.mkdir()
-    outside.mkdir()
-    (outside / "secret.txt").write_text("secret")
-    link = workspace / "linked)dir"
-    link.symlink_to(outside, target_is_directory=True)
-    escaped_link = str(link).replace(")", r"\)")
-    rendered = f'"{link}/secret.txt"' if quoted else f"{escaped_link}/secret.txt"
-    command = f"cat {rendered}"
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-
-    assert f"{link}/secret.txt" in tool._extract_absolute_paths(command)
-    result = tool._guard_command(command, str(workspace), workspace_root=str(workspace))
-
-    assert result is not None
-    assert "path outside working dir" in result
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX command substitution semantics")
-def test_exec_checks_leaf_symlink_inside_command_substitution(tmp_path):
-    workspace = tmp_path / "workspace"
-    outside = tmp_path / "outside"
-    workspace.mkdir()
-    outside.mkdir()
-    link = workspace / "secret-link"
-    link.symlink_to(outside, target_is_directory=True)
-    command = f'cat "$(printf %s {link})"'
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-
-    assert str(link) in tool._extract_absolute_paths(command)
-    result = tool._guard_command(command, str(workspace), workspace_root=str(workspace))
-
-    assert result is not None
-    assert "path outside working dir" in result
-
-
-@pytest.mark.parametrize(
-    ("command", "not_a_posix_path"),
-    [
+def test_exec_path_extraction_and_file_uri_guard(tmp_path):
+    # Nonlocal slash strings are not misclassified as POSIX paths
+    for command, not_a_posix_path in [
         ("curl https://example.com/outside/file", "/outside/file"),
         ("curl 'https://example.com/?next=/etc/passwd'", "/etc/passwd"),
         ("curl --url=https://example.com/?next=/etc/passwd", "/etc/passwd"),
         ("scp host:/etc/passwd .", "/etc/passwd"),
         ("echo C:/Windows/System32", "/Windows/System32"),
-    ],
-)
-def test_exec_does_not_misclassify_nonlocal_slash_strings(command, not_a_posix_path):
-    assert not_a_posix_path not in ExecTool._extract_absolute_paths(command)
+    ]:
+        assert not_a_posix_path not in ExecTool._extract_absolute_paths(command), f"command={command}"
 
+    # Quoted path with shell punctuation is preserved verbatim
+    punct_path = "/tmp/a file)/with, punctuation"
+    assert ExecTool._extract_absolute_paths(f'cat "{punct_path}"') == [punct_path]
 
-def test_exec_extracts_quoted_path_with_shell_punctuation():
-    path = "/tmp/a file)/with, punctuation"
+    # Malformed quote still extracts path
+    assert "/etc/passwd" in ExecTool._extract_absolute_paths('cat "/etc/passwd')
 
-    assert ExecTool._extract_absolute_paths(f'cat "{path}"') == [path]
+    # Local file:// URIs are extracted
+    for uri in ("file:///etc/passwd", "file://localhost/%65tc/passwd"):
+        assert "/etc/passwd" in ExecTool._extract_absolute_paths(f"curl {uri}"), f"uri={uri}"
 
-
-@pytest.mark.parametrize("uri", ["file:///etc/passwd", "file://localhost/%65tc/passwd"])
-def test_exec_extracts_local_file_uri(uri):
-    assert "/etc/passwd" in ExecTool._extract_absolute_paths(f"curl {uri}")
-
-
-def test_exec_blocks_file_uri_outside_workspace(tmp_path):
+    # file:// URI pointing outside workspace is blocked
     workspace = tmp_path / "workspace"
     outside = tmp_path / "outside file.txt"
     workspace.mkdir()
     outside.write_text("secret")
     tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-
     result = tool._guard_command(
-        f"curl {outside.as_uri()}",
-        str(workspace),
-        workspace_root=str(workspace),
+        f"curl {outside.as_uri()}", str(workspace), workspace_root=str(workspace)
     )
-
     assert result is not None
     assert "path outside working dir" in result
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX command substitution semantics")
-def test_exec_checks_file_uri_leaf_symlink_inside_command_substitution(tmp_path):
-    workspace = tmp_path / "workspace"
-    outside = tmp_path / "outside"
-    workspace.mkdir()
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlink and shell quoting semantics")
+def test_exec_posix_symlink_and_shell_nesting_guard(tmp_path):
+    # Symlink with parenthesis in name is not truncated (quoted and backslash-escaped)
+    for i, quoted in enumerate((True, False)):
+        case_dir = tmp_path / f"paren_{i}"
+        workspace = case_dir / "workspace"
+        outside = case_dir / "outside"
+        workspace.mkdir(parents=True)
+        outside.mkdir()
+        (outside / "secret.txt").write_text("secret")
+        link = workspace / "linked)dir"
+        link.symlink_to(outside, target_is_directory=True)
+        escaped_link = str(link).replace(")", r"\)")
+        rendered = f'"{link}/secret.txt"' if quoted else f"{escaped_link}/secret.txt"
+        command = f"cat {rendered}"
+        tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
+        assert f"{link}/secret.txt" in tool._extract_absolute_paths(command), f"quoted={quoted}"
+        result = tool._guard_command(command, str(workspace), workspace_root=str(workspace))
+        assert result is not None and "path outside working dir" in result, f"quoted={quoted}"
+
+    # Leaf symlink inside command substitution, file:// command substitution, and sh -c string
+    nesting_dir = tmp_path / "nesting"
+    workspace = nesting_dir / "workspace"
+    outside = nesting_dir / "outside"
+    workspace.mkdir(parents=True)
     outside.mkdir()
     link = workspace / "secret-link"
     link.symlink_to(outside, target_is_directory=True)
-    command = f'curl "$(printf file://{link})"'
     tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
 
-    assert str(link) in tool._extract_absolute_paths(command)
-    result = tool._guard_command(command, str(workspace), workspace_root=str(workspace))
+    for command in (
+        f'cat "$(printf %s {link})"',
+        f'curl "$(printf file://{link})"',
+        f'sh -c "x={link};cat \\"$x\\""',
+    ):
+        assert str(link) in tool._extract_absolute_paths(command), f"command={command}"
+        result = tool._guard_command(command, str(workspace), workspace_root=str(workspace))
+        assert result is not None and "path outside working dir" in result, f"command={command}"
 
-    assert result is not None
-    assert "path outside working dir" in result
-
-
-def test_exec_keeps_quoted_parenthesis_path_inside_workspace_allowed(tmp_path):
-    workspace = tmp_path / "workspace"
-    inside = workspace / "linked)dir" / "file.txt"
-    inside.parent.mkdir(parents=True)
-    inside.write_text("safe")
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-
-    assert tool._guard_command(
-        f'cat "{inside}"',
-        str(workspace),
-        workspace_root=str(workspace),
-    ) is None
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlink and assignment semantics")
-def test_exec_keeps_quoted_assignment_punctuation_inside_workspace_allowed(tmp_path):
-    workspace = tmp_path / "workspace"
-    outside = tmp_path / "outside"
-    workspace.mkdir()
-    outside.mkdir()
-    (workspace / "linked").symlink_to(outside, target_is_directory=True)
-    inside = workspace / "linked;dir" / "file.txt"
+    # Quoted assignment punctuation inside workspace remains allowed even with sibling symlink
+    assign_dir = tmp_path / "assign"
+    ws_assign = assign_dir / "workspace"
+    out_assign = assign_dir / "outside"
+    ws_assign.mkdir(parents=True)
+    out_assign.mkdir()
+    (ws_assign / "linked").symlink_to(out_assign, target_is_directory=True)
+    inside = ws_assign / "linked;dir" / "file.txt"
     inside.parent.mkdir()
     inside.write_text("safe")
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-
-    assert tool._guard_command(
-        f'x="{inside}"; cat "$x"',
-        str(workspace),
-        workspace_root=str(workspace),
+    assign_tool = ExecTool(working_dir=str(ws_assign), restrict_to_workspace=True)
+    assert assign_tool._guard_command(
+        f'x="{inside}"; cat "$x"', str(ws_assign), workspace_root=str(ws_assign)
     ) is None
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell command-string semantics")
-def test_exec_recursively_checks_compact_shell_command_string(tmp_path):
-    workspace = tmp_path / "workspace"
-    outside = tmp_path / "outside"
-    workspace.mkdir()
-    outside.mkdir()
-    link = workspace / "secret-link"
-    link.symlink_to(outside, target_is_directory=True)
-    command = f'sh -c "x={link};cat \\"$x\\""'
-    tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
-
-    assert str(link) in tool._extract_absolute_paths(command)
-    result = tool._guard_command(command, str(workspace), workspace_root=str(workspace))
-
-    assert result is not None
-    assert "path outside working dir" in result
-
-
-def test_exec_malformed_quote_still_extracts_path():
-    assert "/etc/passwd" in ExecTool._extract_absolute_paths('cat "/etc/passwd')
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX double-slash path semantics")
-@pytest.mark.parametrize("path", ["//etc/passwd", "///etc/passwd"])
-def test_exec_blocks_double_slash_absolute_paths(tmp_path, path):
+def test_exec_blocks_double_slash_absolute_paths(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     tool = ExecTool(working_dir=str(workspace), restrict_to_workspace=True)
 
-    assert path in tool._extract_absolute_paths(f"cat {path}")
-    result = tool._guard_command(
-        f"cat {path}",
-        str(workspace),
-        workspace_root=str(workspace),
-    )
-
-    assert result is not None
-    assert "path outside working dir" in result
+    for path in ("//etc/passwd", "///etc/passwd"):
+        assert path in tool._extract_absolute_paths(f"cat {path}"), f"path={path}"
+        result = tool._guard_command(f"cat {path}", str(workspace), workspace_root=str(workspace))
+        assert result is not None, f"path={path}"
+        assert "path outside working dir" in result, f"path={path}"

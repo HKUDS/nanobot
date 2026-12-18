@@ -32,7 +32,6 @@ export interface ThreadProjectionState {
   activitySegmentId: string | null;
   fileEditSegmentId: string | null;
   activitySegmentCounter: number;
-  suppressUntilTurnEnd: boolean;
   closedTurnIds: Set<string>;
   turnAliases: Map<string, string>;
 }
@@ -84,54 +83,6 @@ function positionedTurnFields(
 ): UIMessageTurnFields & Pick<UIMessage, "projectionStartSeq"> {
   const start = target?.projectionStartSeq ?? target?.turnSeq ?? options.startSeq ?? turn.turnSeq;
   return { ...turn, ...(start !== undefined ? { projectionStartSeq: start } : {}) };
-}
-
-/** Find a still-open streamed assistant turn. Closed stream segments stay visible
- * as streaming until ``turn_end`` for visual continuity, but they must not
- * receive later delta segments. */
-function findStreamingAssistantIndex(
-  prev: UIMessage[],
-  closedStreamIds: ReadonlySet<string>,
-  turn: UIMessageTurnFields = {},
-  streamId?: string,
-  lookup?: ThreadProjectionIndex,
-): number | null {
-  if (streamId && lookup) {
-    let target: number | null = null;
-    for (const index of lookup.answer("")) {
-      const row = prev[index];
-      if (index > lookup.lastUser && row.kind !== "trace" && row.isStreaming
-        && !closedStreamIds.has(row.id) && matchesTurn(row, turn)
-        && (target === null || index > target)) target = index;
-    }
-    return target;
-  }
-  for (let i = prev.length - 1; i >= 0; i -= 1) {
-    const m = prev[i];
-    if (m.kind === "trace") continue;
-    if (
-      m.role === "assistant"
-      && m.isStreaming
-      && !closedStreamIds.has(m.id)
-      && (!streamId || !m.streamId || m.streamId === streamId)
-      && matchesTurn(m, turn)
-    ) return i;
-    if (m.role === "user") break;
-  }
-  return null;
-}
-
-function findActiveAssistantPlaceholderIndex(
-  prev: UIMessage[],
-  turn: UIMessageTurnFields = {},
-): number | null {
-  const last = prev[prev.length - 1];
-  if (!last) return null;
-  if (last.role !== "assistant" || last.kind === "trace") return null;
-  if (last.content.length > 0) return null;
-  if (!last.isStreaming) return null;
-  if (!matchesTurn(last, turn)) return null;
-  return prev.length - 1;
 }
 
 function replaceMessageAt(
@@ -424,7 +375,6 @@ export function createThreadProjectionState(
     activitySegmentId: null,
     fileEditSegmentId: null,
     activitySegmentCounter: 0,
-    suppressUntilTurnEnd: false,
     closedTurnIds: new Set(),
     turnAliases: new Map(),
   };
@@ -561,15 +511,13 @@ function answerStreamIndex(
       if (message.role === "assistant" && message.streamId === streamId && matchesTurn(message, turn)) return index;
     }
   }
-  const active = activeAssistantIndex(state, turn, lookup);
-  if (active !== null && (!streamId || !state.messages[active].streamId || state.messages[active].streamId === streamId)) {
-    return active;
-  }
-  const placeholder = findActiveAssistantPlaceholderIndex(state.messages, turn);
-  if (placeholder !== null && (!streamId || !state.messages[placeholder].streamId || state.messages[placeholder].streamId === streamId)) {
-    return placeholder;
-  }
-  return findStreamingAssistantIndex(state.messages, state.closedAssistantIds, turn, streamId, lookup);
+  // Earlier reasoning rows can stay marked streaming until turn_end. Without a cursor,
+  // only the tail can be a placeholder or a partial answer restored from history.
+  const index = activeAssistantIndex(state, turn, lookup) ?? state.messages.length - 1;
+  const row = state.messages[index];
+  if (!row?.isStreaming || row.role !== "assistant" || row.kind === "trace" || !matchesTurn(row, turn)) return null;
+  if (state.closedAssistantIds.has(row.id) || (streamId && row.streamId && row.streamId !== streamId)) return null;
+  return index;
 }
 
 function appendAnswerText(
@@ -600,7 +548,7 @@ function appendAnswerText(
   const target = state.messages[targetIndex];
   const merged: UIMessage = {
     ...target,
-    content: target.content + event.text,
+    content: event.text_from_seq !== undefined ? event.text : target.content + event.text,
     isStreaming: true,
     ...positionedTurnFields(target, turn, options),
     ...(event.stream_id ? { streamId: event.stream_id } : {}),
@@ -635,7 +583,8 @@ function attachProjectedReasoning(
     const separator = target.reasoning && !target.reasoningStreaming ? "\n\n" : "";
     state.messages = replaceMessageAt(state.messages, streamIndex, {
       ...target,
-      reasoning: event.event === "reasoning_end" ? text : (target.reasoning ?? "") + separator + text,
+      reasoning: event.event === "reasoning_end" || event.text_from_seq !== undefined
+        ? text : (target.reasoning ?? "") + separator + text,
       reasoningStreaming: event.event === "reasoning_delta" || target.reasoningStreaming,
       ...(!target.content ? positionedTurnFields(target, turn, options) : {}),
     });
@@ -677,7 +626,7 @@ function attachProjectedReasoning(
         ?? ensureProjectionActivitySegment(state);
       state.messages = replaceMessageAt(state.messages, index, {
         ...candidate,
-        reasoning: (candidate.reasoning ?? "") + text,
+        reasoning: event.text_from_seq !== undefined ? text : (candidate.reasoning ?? "") + text,
         reasoningStreaming: true,
         activitySegmentId,
         ...positionedTurnFields(candidate, turn, options),
@@ -941,8 +890,8 @@ function reduceThreadEvent(
       const existing = state.messages.findIndex((message) => message.role === "user" && message.turnId === event.turn_id);
       if (existing >= 0) {
         if (!options.persisted && event.media_urls?.length) {
-          const message = state.messages[existing];
           const media = event.media_urls.map((item) => toMediaAttachment(item));
+          const message = state.messages[existing];
           state.messages = replaceMessageAt(state.messages, existing, {
             ...message,
             media,
@@ -994,7 +943,7 @@ function reduceThreadEvent(
   }
 
   if (event.event === "delta") {
-    if (!state.suppressUntilTurnEnd && event.text) {
+    if (event.text) {
       state.activitySegmentId = null;
       state.fileEditSegmentId = null;
       appendAnswerText(state, event, options);
@@ -1003,7 +952,6 @@ function reduceThreadEvent(
   }
 
   if (event.event === "stream_end") {
-    if (state.suppressUntilTurnEnd) return state;
     const turn = turnFieldsForProjection(state, event, "answer");
     const mergeNext = event.resuming === true && event.merge_next === true;
     const streamKey = answerStreamKey(turn, event.stream_id);
@@ -1076,14 +1024,13 @@ function reduceThreadEvent(
   }
 
   if (event.event === "reasoning_delta") {
-    if (!state.suppressUntilTurnEnd && event.text) {
+    if (event.text) {
       attachProjectedReasoning(state, event, event.text, options);
     }
     return state;
   }
 
   if (event.event === "reasoning_end") {
-    if (state.suppressUntilTurnEnd) return state;
     if (event.text) attachProjectedReasoning(state, event, event.text, options);
     state.messages = closeReasoningStream(
       state.messages,
@@ -1134,10 +1081,6 @@ function reduceThreadEvent(
   }
 
   if (event.event === "message") {
-    if (
-      state.suppressUntilTurnEnd
-      && (event.kind === "tool_hint" || event.kind === "progress" || event.kind === "reasoning")
-    ) return state;
     if (event.kind === "reasoning") {
       if (event.text) {
         attachProjectedReasoning(state, {
@@ -1161,21 +1104,23 @@ function reduceThreadEvent(
     const latencyMs = typeof event.latency_ms === "number" && event.latency_ms >= 0
       ? Math.round(event.latency_ms)
       : undefined;
+    const sideChannel = event.side_channel === true || options.sideChannel;
     const projected = {
       content: event.text,
       ...(event.render_as === "text" ? { renderAs: event.render_as } : {}),
+      ...(event.side_channel === true ? { sideChannel: true as const } : {}),
       ...(media?.length ? { media } : {}),
       ...(latencyMs !== undefined ? { latencyMs } : {}),
       ...(event.source ? { source: event.source } : {}),
       ...(event.response_sources !== undefined ? { responseSources: event.response_sources } : {}),
       ...(event.response_input_ids !== undefined ? { responseInputIds: event.response_input_ids } : {}),
       ...positionedTurnFields(
-        options.sideChannel ? undefined : state.messages.find((message) => message.id === state.activeAssistantId),
+        sideChannel ? undefined : state.messages.find((message) => message.id === state.activeAssistantId),
         turnFieldsForProjection(state, event, "answer"),
         options,
       ),
     };
-    if (options.sideChannel) {
+    if (sideChannel) {
       absorbProjectedAssistantMessage(state, event, projected, options);
       return state;
     }
@@ -1191,7 +1136,6 @@ function reduceThreadEvent(
     absorbProjectedAssistantMessage(state, event, projected, options);
     state.activitySegmentId = null;
     state.fileEditSegmentId = null;
-    if (media?.length) state.suppressUntilTurnEnd = true;
     return state;
   }
 
@@ -1200,8 +1144,10 @@ function reduceThreadEvent(
     return state;
   }
 
+  const stoppedId = event.outcome === "cancelled" && !options.sideChannel && event.turn_id
+    ? `turn-stopped:${event.turn_id}:${event.turn_seq ?? ""}` : null;
+  if (stoppedId && state.messages.some((row) => row.id === stoppedId)) return state;
   const turn = turnFieldsForProjection(state, event, "complete");
-  state.suppressUntilTurnEnd = false;
   state.activitySegmentId = null;
   state.fileEditSegmentId = null;
   state.messages = finalizeStreamedTurn(state.messages);
@@ -1233,6 +1179,18 @@ function reduceThreadEvent(
     },
     turn.turnId,
   );
+  if (stoppedId) {
+    const notice: UIMessage = {
+      id: stoppedId, role: "system", kind: "turn_stopped", content: "", ...turn,
+      createdAt: projectionCreatedAt(event, options), ...(!options.persisted && { announceStop: true }),
+    };
+    // A newer prompt can already be visible when the stopped turn settles.
+    let after = state.messages.length;
+    while (after > 0 && state.messages[after - 1].turnId !== turn.turnId) after--;
+    state.messages = after === 0 || after === state.messages.length ? [...state.messages, notice]
+      : [...state.messages.slice(0, after), notice, ...state.messages.slice(after)];
+    options.effects?.bodyWrites.add(stoppedId);
+  }
   state.activeAssistantId = null;
   state.closedAssistantIds = new Set();
   state.closedAnswerStreamIds = new Set();

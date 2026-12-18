@@ -165,7 +165,7 @@ async def search_marketplace_skills(
 ) -> dict[str, Any]:
     """Search one or all catalogs and annotate locally installed results."""
     normalized = " ".join(query.split())
-    if len(normalized) < 2:
+    if not normalized or (len(normalized) < 2 and normalized.isascii()):
         raise SkillsMarketplaceError("search query must contain at least 2 characters")
     if len(normalized) > 100:
         raise SkillsMarketplaceError("search query is too long")
@@ -699,7 +699,7 @@ def _skillhub_client() -> httpx.AsyncClient:
 def _installed_skill_origins(workspace_path: Path) -> dict[str, tuple[str, str] | None]:
     """Read optional installation receipts, never infer origin from a skill name."""
     installed: dict[str, tuple[str, str] | None] = {}
-    for entry in SkillsLoader(workspace_path).list_skills(filter_unavailable=False):
+    for entry in SkillsLoader(workspace_path, installed_only=True).list_skills(filter_unavailable=False):
         name = entry["name"]
         installed[name] = None
         if entry["source"] != "workspace":

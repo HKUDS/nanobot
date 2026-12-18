@@ -124,7 +124,8 @@ def _agent_webhook(*, action: str = "created", signal: str = "") -> dict[str, An
     }
 
 
-def test_linear_config_requires_public_https_origin() -> None:
+def test_config_oauth_url_and_state_store(tmp_path: Path) -> None:
+    # Public HTTPS origin validation and callback path overlap rejection
     assert validate_public_base_url("https://nanobot.example.com") == "https://nanobot.example.com"
     assert LinearConfig(public_base_url="  https://nanobot.example.com/  ").public_base_url == (
         "https://nanobot.example.com"
@@ -140,16 +141,13 @@ def test_linear_config_requires_public_https_origin() -> None:
         with pytest.raises(ValueError):
             validate_public_base_url(value)
 
-
-def test_linear_config_rejects_overlapping_callback_paths() -> None:
     with pytest.raises(ValueError, match="must be different"):
         LinearConfig(
             webhook_path="/linear/events/",
             oauth_callback_path="/linear/events",
         )
 
-
-def test_oauth_authorization_uses_app_actor_pkce_and_agent_scopes() -> None:
+    # OAuth authorization URL uses app actor, PKCE, and agent scopes
     flow = OAUTH_FLOWS.create()
     try:
         parsed = urlparse(authorization_url(_config(), flow))
@@ -163,8 +161,7 @@ def test_oauth_authorization_uses_app_actor_pkce_and_agent_scopes() -> None:
     finally:
         OAUTH_FLOWS.remove(flow)
 
-
-def test_state_store_persists_installations_and_deduplicates_webhooks(tmp_path: Path) -> None:
+    # State store persists installations and deduplicates webhooks
     store = LinearStateStore(tmp_path / "linear.sqlite3")
     installation = _installation()
     store.save_installation(installation)
@@ -192,12 +189,11 @@ def test_state_store_persists_installations_and_deduplicates_webhooks(tmp_path: 
     assert store.enqueue_webhook("delivery-1", _agent_webhook()) is False
 
 
-def test_webhook_server_verifies_signature_deduplicates_and_ignores_comments(
-    tmp_path: Path,
-) -> None:
+def test_http_server_webhooks_and_oauth_callbacks(tmp_path: Path) -> None:
+    # Webhook signature verification, deduplication, comment ignoring, stale & wrong-app rejection
     port = _free_port()
     config = _config(port)
-    store = LinearStateStore(tmp_path / "linear.sqlite3")
+    store = LinearStateStore(tmp_path / "webhooks.sqlite3")
     lease = acquire_http_server(config, store)
     try:
         status, _ = _post_webhook(port, _agent_webhook(), signature="invalid")
@@ -215,18 +211,10 @@ def test_webhook_server_verifies_signature_deduplicates_and_ignores_comments(
         status, body = _post_webhook(port, comment, delivery="comment-1")
         assert status == 200
         assert b"ignored" in body
-    finally:
-        lease.close()
 
-
-def test_webhook_server_rejects_stale_or_wrong_app_events(tmp_path: Path) -> None:
-    port = _free_port()
-    store = LinearStateStore(tmp_path / "linear.sqlite3")
-    lease = acquire_http_server(_config(port), store)
-    try:
         stale = _agent_webhook()
         stale["webhookTimestamp"] = int((time.time() - 120) * 1000)
-        assert _post_webhook(port, stale)[0] == 401
+        assert _post_webhook(port, stale, delivery="stale-1")[0] == 401
 
         other_app = _agent_webhook()
         other_app["oauthClientId"] = "other-client"
@@ -234,19 +222,16 @@ def test_webhook_server_rejects_stale_or_wrong_app_events(tmp_path: Path) -> Non
     finally:
         lease.close()
 
-
-def test_oauth_callback_completes_only_registered_state(tmp_path: Path) -> None:
+    # OAuth callbacks: registered state completes, cancelled authorization not reported connected
     port = _free_port()
-    lease = acquire_http_server(
-        _config(port),
-        LinearStateStore(tmp_path / "linear.sqlite3"),
-    )
-    flow = OAUTH_FLOWS.create()
+    lease = acquire_http_server(_config(port), LinearStateStore(tmp_path / "oauth.sqlite3"))
+    flow_ok = OAUTH_FLOWS.create()
+    flow_cancel = OAUTH_FLOWS.create()
     try:
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
         connection.request(
             "GET",
-            f"/linear/oauth/callback?state={flow.state}&code=authorization-code",
+            f"/linear/oauth/callback?state={flow_ok.state}&code=authorization-code",
         )
         response = connection.getresponse()
         body = response.read()
@@ -254,26 +239,12 @@ def test_oauth_callback_completes_only_registered_state(tmp_path: Path) -> None:
         assert response.status == 200
         assert b"Authorization received" in body
         assert b"Linear connected" not in body
-        assert flow.code == "authorization-code"
-    finally:
-        OAUTH_FLOWS.remove(flow)
-        lease.close()
+        assert flow_ok.code == "authorization-code"
 
-
-def test_oauth_callback_does_not_report_cancelled_authorization_as_connected(
-    tmp_path: Path,
-) -> None:
-    port = _free_port()
-    lease = acquire_http_server(
-        _config(port),
-        LinearStateStore(tmp_path / "linear.sqlite3"),
-    )
-    flow = OAUTH_FLOWS.create()
-    try:
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
         connection.request(
             "GET",
-            f"/linear/oauth/callback?state={flow.state}&error=access_denied",
+            f"/linear/oauth/callback?state={flow_cancel.state}&error=access_denied",
         )
         response = connection.getresponse()
         body = response.read()
@@ -283,71 +254,113 @@ def test_oauth_callback_does_not_report_cancelled_authorization_as_connected(
         assert b"Linear connected" not in body
         assert b"Existing workspace connections are unchanged" in body
         assert b"leave Linear disconnected" not in body
-        assert flow.error == "access_denied"
+        assert flow_cancel.error == "access_denied"
     finally:
-        OAUTH_FLOWS.remove(flow)
+        OAUTH_FLOWS.remove(flow_ok)
+        OAUTH_FLOWS.remove(flow_cancel)
         lease.close()
 
 
-@pytest.mark.parametrize("concurrent, close_fails_once", [(False, False), (True, False), (False, True)])
-async def test_successful_authorization_survives_repeated_polls(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, concurrent: bool, close_fails_once: bool,
+@pytest.mark.asyncio
+async def test_connect_store_authorization_polling_and_expiry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
-    lease = Mock(spec=LinearServerLease)
-    if close_fails_once:
-        lease.close.side_effect = [RuntimeError("listener close failed"), None]
-
-    async def exchange_code(_code: str, _verifier: str) -> LinearInstallation:
-        await asyncio.sleep(0)
-        installation = _installation()
-        state.save_installation(installation)
-        return installation
-
-    client = Mock(spec=LinearClient)
-    client.exchange_code = AsyncMock(side_effect=exchange_code)
-    client.close = AsyncMock()
-    monkeypatch.setattr(linear_connect, "_load_linear_config", _config)
-    monkeypatch.setattr(linear_connect, "LinearStateStore", lambda: state)
-    monkeypatch.setattr(linear_connect, "LinearClient", lambda *_args: client)
-    monkeypatch.setattr(linear_connect, "acquire_http_server", lambda *_args: lease)
-    store = linear_connect.LinearConnectStore()
-    started_at = time.monotonic()
-    started = await store.handle("start", {})
-    assert store.has_pending_work is True
-    session_id = started["session_id"]
-    query = {"session_id": [session_id]}
-    oauth_state = parse_qs(urlparse(started["authorization_url"]).query)["state"][0]
-    try:
-        assert OAUTH_FLOWS.complete(oauth_state, code="authorization-code", error=None)
+    # Successful authorization survives repeated, concurrent, and close-retry polls
+    for i, (concurrent, close_fails_once) in enumerate([
+        (False, False),
+        (True, False),
+        (False, True),
+    ]):
+        case_dir = tmp_path / f"poll_{i}"
+        case_dir.mkdir()
+        state = LinearStateStore(case_dir / "linear.sqlite3")
+        lease = Mock(spec=LinearServerLease)
         if close_fails_once:
-            with pytest.raises(RuntimeError, match="listener close failed"):
-                await store.handle("poll", query)
-            assert store.has_pending_work is True
-        if concurrent:
-            first, repeated = await asyncio.gather(
-                store.handle("poll", query), store.handle("poll", query),
-            )
-        else:
-            first = await store.handle("poll", query)
-            repeated = await store.handle("poll", query)
-        assert first["status"] == "succeeded"
-        assert store.has_pending_work is False
-        assert repeated == first
-        assert (await store.handle("poll", query)) == first
-        assert state.has_installations("client-id")
-        client.exchange_code.assert_awaited_once()
-        assert lease.close.call_count == (2 if close_fails_once else 1)
-        assert (await store.handle("poll", {"session_id": ["unknown"]}))["status"] == "expired"
+            lease.close.side_effect = [RuntimeError("listener close failed"), None]
 
-        monkeypatch.setattr(
-            linear_connect, "time",
-            SimpleNamespace(monotonic=lambda: started_at + linear_connect.FLOW_TTL_SECONDS + 10),
-        )
-        assert (await store.handle("poll", query))["status"] == "expired"
-        assert state.has_installations("client-id")
-    finally:
-        await store.cancel(session_id)
+        async def exchange_code(
+            _code: str,
+            _verifier: str,
+            *,
+            target_state: LinearStateStore = state,
+        ) -> LinearInstallation:
+            await asyncio.sleep(0)
+            installation = _installation()
+            target_state.save_installation(installation)
+            return installation
+
+        client = Mock(spec=LinearClient)
+        client.exchange_code = AsyncMock(side_effect=exchange_code)
+        client.close = AsyncMock()
+        with monkeypatch.context() as mp:
+            mp.setattr(linear_connect, "_load_linear_config", _config)
+            mp.setattr(linear_connect, "LinearStateStore", lambda s=state: s)
+            mp.setattr(linear_connect, "LinearClient", lambda *_args, c=client: c)
+            mp.setattr(linear_connect, "acquire_http_server", lambda *_args, lse=lease: lse)
+            store = linear_connect.LinearConnectStore()
+            started_at = time.monotonic()
+            started = await store.handle("start", {})
+            assert store.has_pending_work is True
+            session_id = started["session_id"]
+            query = {"session_id": [session_id]}
+            oauth_state = parse_qs(urlparse(started["authorization_url"]).query)["state"][0]
+            try:
+                assert OAUTH_FLOWS.complete(oauth_state, code="authorization-code", error=None)
+                if close_fails_once:
+                    with pytest.raises(RuntimeError, match="listener close failed"):
+                        await store.handle("poll", query)
+                    assert store.has_pending_work is True
+                if concurrent:
+                    first, repeated = await asyncio.gather(
+                        store.handle("poll", query),
+                        store.handle("poll", query),
+                    )
+                else:
+                    first = await store.handle("poll", query)
+                    repeated = await store.handle("poll", query)
+                assert first["status"] == "succeeded", f"case={(concurrent, close_fails_once)}"
+                assert store.has_pending_work is False
+                assert repeated == first
+                assert (await store.handle("poll", query)) == first
+                assert state.has_installations("client-id")
+                client.exchange_code.assert_awaited_once()
+                assert lease.close.call_count == (2 if close_fails_once else 1)
+                assert (await store.handle("poll", {"session_id": ["unknown"]}))["status"] == "expired"
+
+                mp.setattr(
+                    linear_connect,
+                    "time",
+                    SimpleNamespace(
+                        monotonic=lambda sa=started_at: sa + linear_connect.FLOW_TTL_SECONDS + 10
+                    ),
+                )
+                assert (await store.handle("poll", query))["status"] == "expired"
+                assert state.has_installations("client-id")
+            finally:
+                await store.cancel(session_id)
+
+    # Abandoned authorization releases listener without poll
+    abandoned_dir = tmp_path / "abandoned"
+    abandoned_dir.mkdir()
+    state = LinearStateStore(abandoned_dir / "linear.sqlite3")
+    lease = Mock(spec=LinearServerLease)
+    with monkeypatch.context() as mp:
+        mp.setattr(linear_connect, "_load_linear_config", _config)
+        mp.setattr(linear_connect, "LinearStateStore", lambda: state)
+        mp.setattr(linear_connect, "acquire_http_server", lambda *_args: lease)
+        mp.setattr("nanobot.channels.linear.oauth.FLOW_TTL_SECONDS", 0.02)
+        store = linear_connect.LinearConnectStore()
+        started = await store.start()
+        task = store._sessions[started["session_id"]].expiry_task
+        assert task is not None
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=1)
+            assert store.has_pending_work is False
+            assert not store._sessions
+            lease.close.assert_called_once()
+        finally:
+            await store.close()
 
 
 @pytest.mark.asyncio
@@ -417,99 +430,84 @@ async def test_connect_shutdown_joins_real_webhook_writer(tmp_path, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_abandoned_authorization_releases_listener_without_poll(tmp_path, monkeypatch) -> None:
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
-    lease = Mock(spec=LinearServerLease)
-    monkeypatch.setattr(linear_connect, "_load_linear_config", _config)
-    monkeypatch.setattr(linear_connect, "LinearStateStore", lambda: state)
-    monkeypatch.setattr(linear_connect, "acquire_http_server", lambda *_args: lease)
-    monkeypatch.setattr("nanobot.channels.linear.oauth.FLOW_TTL_SECONDS", 0.02)
-    store = linear_connect.LinearConnectStore()
-    started = await store.start()
-    task = store._sessions[started["session_id"]].expiry_task
-    assert task is not None
-    try:
-        await asyncio.wait_for(asyncio.shield(task), timeout=1)
-        assert store.has_pending_work is False
-        assert not store._sessions
-        lease.close.assert_called_once()
-    finally:
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_connect_store_lists_and_disconnects_workspaces(
+async def test_connect_store_inspect_and_disconnect_workspaces(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
+    # Lists, disconnects, and detects missing scopes
+    ok_dir = tmp_path / "disconnect_ok"
+    ok_dir.mkdir()
+    state = LinearStateStore(ok_dir / "linear.sqlite3")
     installation = _installation()
     state.save_installation(installation)
-    monkeypatch.setattr(linear_connect, "_load_linear_config", _config)
-    monkeypatch.setattr(linear_connect, "LinearStateStore", lambda: state)
     client = SimpleNamespace(revoke_installation=AsyncMock(), close=AsyncMock())
-    monkeypatch.setattr(linear_connect, "LinearClient", lambda *_args: client)
-    store = linear_connect.LinearConnectStore()
+    with monkeypatch.context() as mp:
+        mp.setattr(linear_connect, "_load_linear_config", _config)
+        mp.setattr(linear_connect, "LinearStateStore", lambda: state)
+        mp.setattr(linear_connect, "LinearClient", lambda *_args: client)
+        store = linear_connect.LinearConnectStore()
 
-    inspected = await store.handle("start", {"operation": ["inspect"]})
-    assert inspected["status"] == "inspected"
-    assert inspected["installations"] == [{
-        "organization_id": "org-1",
-        "organization_name": "Example",
-        "scopes": ["read", "write", "app:mentionable", "app:assignable"],
-        "authorization_status": "authorized",
-        "missing_scopes": [],
-    }]
+        inspected = await store.handle("start", {"operation": ["inspect"]})
+        assert inspected["status"] == "inspected"
+        assert inspected["installations"] == [{
+            "organization_id": "org-1",
+            "organization_name": "Example",
+            "scopes": ["read", "write", "app:mentionable", "app:assignable"],
+            "authorization_status": "authorized",
+            "missing_scopes": [],
+        }]
 
-    disconnected = await store.handle(
-        "start",
-        {"operation": ["disconnect"], "organization_id": ["org-1"]},
-    )
-    assert disconnected["status"] == "disconnected"
-    assert disconnected["installations"] == []
-    assert state.installation("org-1") is None
-    client.revoke_installation.assert_awaited_once_with(installation)
-
-    state.save_installation(replace(_installation(), scope=("read", "write", "app:mentionable")))
-    outdated = await store.handle("start", {"operation": ["inspect"]})
-    assert outdated["installations"][0]["authorization_status"] == "missing_scopes"
-    assert outdated["installations"][0]["missing_scopes"] == ["app:assignable"]
-
-
-@pytest.mark.asyncio
-async def test_disconnect_keeps_local_installation_when_revocation_fails(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
-    installation = _installation()
-    state.save_installation(installation)
-    state.set_member_access(installation.oauth_client_id, installation.organization_id,
-                            "user-1", allowed=True)
-    monkeypatch.setattr(linear_connect, "_load_linear_config", _config)
-    monkeypatch.setattr(linear_connect, "LinearStateStore", lambda: state)
-    client = SimpleNamespace(
-        revoke_installation=AsyncMock(side_effect=LinearApiError("network unavailable")),
-        close=AsyncMock(),
-    )
-    monkeypatch.setattr(linear_connect, "LinearClient", lambda *_args: client)
-
-    with pytest.raises(linear_connect.ChannelConnectError, match="Unable to revoke"):
-        await linear_connect.LinearConnectStore().handle(
+        disconnected = await store.handle(
             "start",
             {"operation": ["disconnect"], "organization_id": ["org-1"]},
         )
+        assert disconnected["status"] == "disconnected"
+        assert disconnected["installations"] == []
+        assert state.installation("org-1") is None
+        client.revoke_installation.assert_awaited_once_with(installation)
 
+        state.save_installation(replace(_installation(), scope=("read", "write", "app:mentionable")))
+        outdated = await store.handle("start", {"operation": ["inspect"]})
+        assert outdated["installations"][0]["authorization_status"] == "missing_scopes"
+        assert outdated["installations"][0]["missing_scopes"] == ["app:assignable"]
+
+    # Disconnect keeps local installation and member access when revocation fails
+    fail_dir = tmp_path / "disconnect_fail"
+    fail_dir.mkdir()
+    state = LinearStateStore(fail_dir / "linear.sqlite3")
+    installation = _installation()
+    state.save_installation(installation)
+    state.set_member_access(
+        installation.oauth_client_id,
+        installation.organization_id,
+        "user-1",
+        allowed=True,
+    )
+    failing_client = SimpleNamespace(
+        revoke_installation=AsyncMock(side_effect=LinearApiError("network unavailable")),
+        close=AsyncMock(),
+    )
+    with monkeypatch.context() as mp:
+        mp.setattr(linear_connect, "_load_linear_config", _config)
+        mp.setattr(linear_connect, "LinearStateStore", lambda: state)
+        mp.setattr(linear_connect, "LinearClient", lambda *_args: failing_client)
+        with pytest.raises(linear_connect.ChannelConnectError, match="Unable to revoke"):
+            await linear_connect.LinearConnectStore().handle(
+                "start",
+                {"operation": ["disconnect"], "organization_id": ["org-1"]},
+            )
     assert state.installation("org-1") == installation
     assert state.member_access(installation.oauth_client_id, "org-1", "user-1") is True
-    client.close.assert_awaited_once()
+    failing_client.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_oauth_exchange_saves_workspace_app_identity_and_required_scopes(
+async def test_client_oauth_exchange_graphql_errors_and_token_refresh(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    # OAuth exchange saves workspace app identity and required scopes
+    def exchange_ok_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/oauth/token":
             return httpx.Response(
                 200,
@@ -532,22 +530,18 @@ async def test_oauth_exchange_saves_workspace_app_identity_and_required_scopes(
             },
         )
 
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    client = LinearClient(_config(), state, http)
+    state = LinearStateStore(tmp_path / "exchange_ok.sqlite3")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(exchange_ok_handler))
     try:
-        installation = await client.exchange_code("code", "verifier")
+        installation = await LinearClient(_config(), state, http).exchange_code("code", "verifier")
     finally:
         await http.aclose()
-
     assert installation.app_user_id == "app-user-1"
     assert installation.organization_id == "org-1"
     assert state.installation("org-1") == installation
 
-
-@pytest.mark.asyncio
-async def test_oauth_exchange_rejects_missing_mention_scope(tmp_path: Path) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    # OAuth exchange rejects missing mention scope
+    def exchange_missing_scope(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/oauth/token":
             return httpx.Response(
                 200,
@@ -570,46 +564,33 @@ async def test_oauth_exchange_rejects_missing_mention_scope(tmp_path: Path) -> N
             },
         )
 
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    client = LinearClient(_config(), state, http)
+    state = LinearStateStore(tmp_path / "exchange_missing.sqlite3")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(exchange_missing_scope))
     try:
         with pytest.raises(LinearApiError, match="app:mentionable"):
-            await client.exchange_code("code", "verifier")
+            await LinearClient(_config(), state, http).exchange_code("code", "verifier")
     finally:
         await http.aclose()
-
     assert state.has_installations() is False
 
-
-@pytest.mark.asyncio
-async def test_graphql_non_json_server_error_is_retryable(tmp_path: Path) -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(503, text="temporarily unavailable")
-
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
+    # GraphQL non-JSON server error is retryable
+    state = LinearStateStore(tmp_path / "server_error.sqlite3")
     state.save_installation(_installation())
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    client = LinearClient(_config(), state, http)
+    http = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _r: httpx.Response(503, text="temporarily unavailable"))
+    )
     try:
         with pytest.raises(LinearApiError) as error:
-            await client.graphql("org-1", "query Test { viewer { id } }", {})
+            await LinearClient(_config(), state, http).graphql("org-1", "query Test { viewer { id } }", {})
     finally:
         await http.aclose()
-
     assert error.value.retryable is True
 
-
-@pytest.mark.asyncio
-async def test_graphql_rate_limit_error_is_retryable(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+    # GraphQL rate limit error is retryable with computed retry_after
     now = 1_800_000_000.0
     reset_at = int((now + 60) * 1000)
-    monkeypatch.setattr(linear_client, "time", SimpleNamespace(time=lambda: now + 12.5))
 
-    def handler(_request: httpx.Request) -> httpx.Response:
+    def rate_limit_handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             400,
             headers={"X-RateLimit-Requests-Reset": str(reset_at)},
@@ -621,26 +602,26 @@ async def test_graphql_rate_limit_error_is_retryable(
             },
         )
 
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
+    state = LinearStateStore(tmp_path / "rate_limit.sqlite3")
     state.save_installation(replace(_installation(), expires_at=now + 3600))
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    client = LinearClient(_config(), state, http)
-    try:
-        with pytest.raises(LinearApiError, match="Request limit exceeded") as error:
-            await client.graphql("org-1", "query Test { viewer { id } }", {})
-    finally:
-        await http.aclose()
-
+    http = httpx.AsyncClient(transport=httpx.MockTransport(rate_limit_handler))
+    with monkeypatch.context() as mp:
+        mp.setattr(linear_client, "time", SimpleNamespace(time=lambda: now + 12.5))
+        try:
+            with pytest.raises(LinearApiError, match="Request limit exceeded") as error:
+                await LinearClient(_config(), state, http).graphql(
+                    "org-1", "query Test { viewer { id } }", {}
+                )
+        finally:
+            await http.aclose()
     assert error.value.retryable is True
     assert error.value.retry_after is not None
     assert error.value.retry_after == 47.5
 
-
-@pytest.mark.asyncio
-async def test_expired_workspace_token_is_refreshed_and_rotated(tmp_path: Path) -> None:
+    # Expired workspace token is refreshed and rotated
     seen_refresh_form: dict[str, list[str]] = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def refresh_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/oauth/token":
             seen_refresh_form.update(parse_qs(request.content.decode()))
             return httpx.Response(
@@ -655,15 +636,15 @@ async def test_expired_workspace_token_is_refreshed_and_rotated(tmp_path: Path) 
         assert request.headers["Authorization"] == "Bearer rotated-access"
         return httpx.Response(200, json={"data": {"viewer": {"id": "app-user-1"}}})
 
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
+    state = LinearStateStore(tmp_path / "refresh.sqlite3")
     state.save_installation(replace(_installation(), expires_at=time.time() - 1))
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    client = LinearClient(_config(), state, http)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(refresh_handler))
     try:
-        data = await client.graphql("org-1", "query Test { viewer { id } }", {})
+        data = await LinearClient(_config(), state, http).graphql(
+            "org-1", "query Test { viewer { id } }", {}
+        )
     finally:
         await http.aclose()
-
     assert data["viewer"] == {"id": "app-user-1"}
     assert seen_refresh_form["grant_type"] == ["refresh_token"]
     assert seen_refresh_form["refresh_token"] == ["refresh"]
@@ -674,15 +655,16 @@ async def test_expired_workspace_token_is_refreshed_and_rotated(tmp_path: Path) 
 
 
 @pytest.mark.asyncio
-async def test_client_uploads_attachment_with_linear_presigned_headers(
+async def test_client_attachments_and_token_revocation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Uploads attachment with Linear presigned headers
     attachment = tmp_path / "report.txt"
     attachment.write_text("report body", encoding="utf-8")
     seen_put = False
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def upload_handler(request: httpx.Request) -> httpx.Response:
         nonlocal seen_put
         if request.url.host == "api.linear.app":
             return httpx.Response(200, json={"data": {"fileUpload": {
@@ -700,63 +682,50 @@ async def test_client_uploads_attachment_with_linear_presigned_headers(
         assert request.headers["cache-control"] == "public, max-age=31536000"
         return httpx.Response(200)
 
-    monkeypatch.setattr(linear_client, "validate_url_target", lambda _url: (True, ""))
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
+    state = LinearStateStore(tmp_path / "upload.sqlite3")
     state.save_installation(_installation())
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    client = LinearClient(_config(), state, http)
-    try:
-        asset_url = await client.upload_file("org-1", attachment)
-    finally:
-        await http.aclose()
-
+    http = httpx.AsyncClient(transport=httpx.MockTransport(upload_handler))
+    with monkeypatch.context() as mp:
+        mp.setattr(linear_client, "validate_url_target", lambda _url: (True, ""))
+        try:
+            asset_url = await LinearClient(_config(), state, http).upload_file("org-1", attachment)
+        finally:
+            await http.aclose()
     assert seen_put is True
     assert asset_url == "https://uploads.linear.app/assets/report.txt"
 
-
-@pytest.mark.asyncio
-async def test_client_downloads_private_linear_attachment_with_workspace_token(
-    tmp_path: Path,
-) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
+    # Downloads private attachment with workspace token
+    def download_handler(request: httpx.Request) -> httpx.Response:
         assert request.url.host == "uploads.linear.app"
         assert request.headers["Authorization"] == "Bearer access"
         return httpx.Response(200, headers={"Content-Type": "image/png"}, content=b"png")
 
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
+    state = LinearStateStore(tmp_path / "download.sqlite3")
     state.save_installation(_installation())
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    client = LinearClient(_config(), state, http)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(download_handler))
     try:
-        body, content_type = await client.download_file(
+        body, content_type = await LinearClient(_config(), state, http).download_file(
             "org-1", "https://uploads.linear.app/private/image"
         )
     finally:
         await http.aclose()
-
     assert body == b"png"
     assert content_type == "image/png"
 
-
-@pytest.mark.asyncio
-async def test_client_revokes_access_and_refresh_tokens_before_disconnect(
-    tmp_path: Path,
-) -> None:
+    # Revokes both access and refresh tokens before disconnect
     requests: list[dict[str, list[str]]] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def revoke_handler(request: httpx.Request) -> httpx.Response:
         assert request.url == "https://api.linear.app/oauth/revoke"
         requests.append(parse_qs(request.content.decode()))
         return httpx.Response(200 if len(requests) == 1 else 400)
 
-    state = LinearStateStore(tmp_path / "linear.sqlite3")
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    client = LinearClient(_config(), state, http)
+    state = LinearStateStore(tmp_path / "revoke.sqlite3")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(revoke_handler))
     try:
-        await client.revoke_installation(_installation())
+        await LinearClient(_config(), state, http).revoke_installation(_installation())
     finally:
         await http.aclose()
-
     assert requests == [
         {"token": ["access"], "token_type_hint": ["access_token"]},
         {"token": ["refresh"], "token_type_hint": ["refresh_token"]},
@@ -823,10 +792,15 @@ def _runtime(tmp_path: Path) -> tuple[LinearChannel, _FakeLinearClient]:
 
 
 @pytest.mark.asyncio
-async def test_created_agent_session_publishes_only_the_mention_prompt(tmp_path: Path) -> None:
-    channel, client = _runtime(tmp_path)
+async def test_inbound_agent_sessions_issue_context_and_signals(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Created agent session publishes mention prompt and starting thought
+    created_dir = tmp_path / "created"
+    created_dir.mkdir()
+    channel, client = _runtime(created_dir)
     await channel._process_webhook("delivery-1", _agent_webhook())  # pyright: ignore[reportPrivateUsage]
-
     inbound = await channel.bus.consume_inbound()
     assert inbound.content == "please investigate this issue"
     assert inbound.sender_id == "user-1"
@@ -835,28 +809,28 @@ async def test_created_agent_session_publishes_only_the_mention_prompt(tmp_path:
     assert inbound.metadata["linear"]["issue_id"] == "issue-1"
     assert client.activities[0]["content"] == {"type": "thought", "body": "Starting…"}
 
+    # Followup after pairing includes current issue details
+    paired_dir = tmp_path / "paired"
+    paired_dir.mkdir()
+    channel, _ = _runtime(paired_dir)
+    with monkeypatch.context() as mp:
+        mp.setattr(channel, "is_allowed", lambda _sender: False)
+        await channel._process_webhook("unpaired", _agent_webhook())  # pyright: ignore[reportPrivateUsage]
+        assert channel.bus.inbound.empty()
 
-@pytest.mark.asyncio
-async def test_followup_after_pairing_includes_current_issue(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    channel, _ = _runtime(tmp_path)
-    monkeypatch.setattr(channel, "is_allowed", lambda _sender: False)
-    await channel._process_webhook("unpaired", _agent_webhook())  # pyright: ignore[reportPrivateUsage]
-    assert channel.bus.inbound.empty()
-
-    monkeypatch.setattr(channel, "is_allowed", lambda _sender: True)
-    payload = _agent_webhook(action="prompted")
-    payload.pop("promptContext")
-    payload["agentSession"].pop("issueId")
-    payload["agentSession"]["issue"] = {
-        "id": "issue-1", "identifier": "CHE-6", "title": "Update documentation",
-        "description": "Document webhook delivery setup.",
-        "url": "https://linear.app/example/issue/CHE-6",
-    }
-    payload["agentActivity"]["body"] = "What is the current task?"
-    await channel._process_webhook("paired-followup", payload)  # pyright: ignore[reportPrivateUsage]
-
+        mp.setattr(channel, "is_allowed", lambda _sender: True)
+        payload = _agent_webhook(action="prompted")
+        payload.pop("promptContext")
+        payload["agentSession"].pop("issueId")
+        payload["agentSession"]["issue"] = {
+            "id": "issue-1",
+            "identifier": "CHE-6",
+            "title": "Update documentation",
+            "description": "Document webhook delivery setup.",
+            "url": "https://linear.app/example/issue/CHE-6",
+        }
+        payload["agentActivity"]["body"] = "What is the current task?"
+        await channel._process_webhook("paired-followup", payload)  # pyright: ignore[reportPrivateUsage]
     inbound = await channel.bus.consume_inbound()
     assert "CHE-6" in inbound.content
     assert "Update documentation" in inbound.content
@@ -864,23 +838,21 @@ async def test_followup_after_pairing_includes_current_issue(
     assert inbound.content.endswith("What is the current task?")
     assert inbound.metadata["linear"]["issue_id"] == "issue-1"
 
+    # Issue ID remains visible without structured details for both created and prompted actions
+    for action in ("created", "prompted"):
+        action_dir = tmp_path / f"issue_id_only_{action}"
+        action_dir.mkdir()
+        channel, _ = _runtime(action_dir)
+        payload = _agent_webhook(action=action)
+        payload.pop("promptContext")
+        await channel._process_webhook("issue-id-only", payload)  # pyright: ignore[reportPrivateUsage]
+        inbound = await channel.bus.consume_inbound()
+        assert '"id": "issue-1"' in inbound.content, f"action={action}"
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("action", ["created", "prompted"])
-async def test_issue_id_remains_visible_without_structured_details(
-    tmp_path: Path, action: str,
-) -> None:
-    channel, _ = _runtime(tmp_path)
-    payload = _agent_webhook(action=action)
-    payload.pop("promptContext")
-    await channel._process_webhook("issue-id-only", payload)  # pyright: ignore[reportPrivateUsage]
-    inbound = await channel.bus.consume_inbound()
-    assert '"id": "issue-1"' in inbound.content
-
-
-@pytest.mark.asyncio
-async def test_followups_only_repeat_issue_context_when_it_changes(tmp_path: Path) -> None:
-    channel, _ = _runtime(tmp_path)
+    # Followups only repeat issue context when it changes or starts in another session
+    repeat_dir = tmp_path / "repeat"
+    repeat_dir.mkdir()
+    channel, _ = _runtime(repeat_dir)
     payload = _agent_webhook(action="prompted")
     payload["agentSession"]["issue"] = {"id": "issue-1", "title": "Original title"}
     payload["agentActivity"]["body"] = "Continue"
@@ -898,39 +870,10 @@ async def test_followups_only_repeat_issue_context_when_it_changes(tmp_path: Pat
     await channel._process_webhook("another", payload)  # pyright: ignore[reportPrivateUsage]
     assert "Updated title" in (await channel.bus.consume_inbound()).content
 
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("notify", [False, True])
-@pytest.mark.parametrize("idle", [True, False])
-@pytest.mark.parametrize("phase", ["succeeded", "failed", "cancelled"])
-async def test_compaction_restores_issue_context_on_next_message(
-    tmp_path: Path, idle: bool, phase: Literal["succeeded", "failed", "cancelled"],
-    notify: bool,
-) -> None:
-    channel, _ = _runtime(tmp_path)
-    payload = _agent_webhook()
-    await channel._process_webhook("created", payload)  # pyright: ignore[reportPrivateUsage]
-    inbound = await channel.bus.consume_inbound()
-    followup = _agent_webhook(action="prompted")
-    followup["agentActivity"]["body"] = "Continue"
-    await channel._process_webhook("before", followup)  # pyright: ignore[reportPrivateUsage]
-    assert (await channel.bus.consume_inbound()).content == "Continue"
-
-    await channel.send(outbound_message_for_event(
-        channel="linear", chat_id=inbound.chat_id,
-        metadata={} if idle else inbound.metadata,
-        event=ContextCompactionEvent(compaction_id="compact", phase=phase, notify=notify),
-    ))
-    for delivery, include_context in (("after", phase == "succeeded"), ("again", False)):
-        await channel._process_webhook(delivery, followup)  # pyright: ignore[reportPrivateUsage]
-        content = (await channel.bus.consume_inbound()).content
-        assert ("Current Linear issue:" in content) is include_context
-        assert content.endswith("Continue")
-
-
-@pytest.mark.asyncio
-async def test_followup_slash_command_is_not_wrapped_in_issue_context(tmp_path: Path) -> None:
-    channel, _ = _runtime(tmp_path)
+    # Followup slash command is not wrapped in issue context, subsequent message still gets it
+    slash_dir = tmp_path / "slash"
+    slash_dir.mkdir()
+    channel, _ = _runtime(slash_dir)
     payload = _agent_webhook(action="prompted")
     payload["agentActivity"]["body"] = "/help"
     await channel._process_webhook("command", payload)  # pyright: ignore[reportPrivateUsage]
@@ -939,123 +882,135 @@ async def test_followup_slash_command_is_not_wrapped_in_issue_context(tmp_path: 
     await channel._process_webhook("after-command", payload)  # pyright: ignore[reportPrivateUsage]
     assert "Current Linear issue:" in (await channel.bus.consume_inbound()).content
 
+    # Prompted stop signal becomes priority /stop command without activity
+    stop_dir = tmp_path / "stop"
+    stop_dir.mkdir()
+    channel, client = _runtime(stop_dir)
+    await channel._process_webhook(  # pyright: ignore[reportPrivateUsage]
+        "delivery-2",
+        _agent_webhook(action="prompted", signal="stop"),
+    )
+    inbound = await channel.bus.consume_inbound()
+    assert inbound.content == "/stop"
+    assert inbound.metadata["linear"]["signal"] == "stop"
+    assert client.activities == []
+
+    # App-authored activity is not echoed back
+    echo_dir = tmp_path / "echo"
+    echo_dir.mkdir()
+    channel, _ = _runtime(echo_dir)
+    payload = _agent_webhook(action="prompted")
+    payload["agentActivity"]["userId"] = "app-user-1"
+    await channel._process_webhook("delivery-3", payload)  # pyright: ignore[reportPrivateUsage]
+    assert channel.bus.inbound.empty()
+
 
 @pytest.mark.asyncio
-async def test_created_session_downloads_private_linear_attachments(
+async def test_inbound_attachments_download_ordering_pairing_and_limits(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    channel, client = _runtime(tmp_path)
-    media_dir = tmp_path / "media"
+    # Downloads private attachments into media dir
+    dl_dir = tmp_path / "download"
+    dl_dir.mkdir()
+    channel, client = _runtime(dl_dir)
+    media_dir = dl_dir / "media"
     media_dir.mkdir()
-    monkeypatch.setattr(linear_runtime, "get_media_dir", lambda _channel: media_dir)
-    payload = _agent_webhook()
-    payload["promptContext"] = (
-        "Review ![checkout.png](https://uploads.linear.app/private/image-1)"
-    )
-
-    await channel._process_webhook("delivery-media", payload)  # pyright: ignore[reportPrivateUsage]
-
+    with monkeypatch.context() as mp:
+        mp.setattr(linear_runtime, "get_media_dir", lambda _channel: media_dir)
+        payload = _agent_webhook()
+        payload["promptContext"] = (
+            "Review ![checkout.png](https://uploads.linear.app/private/image-1)"
+        )
+        await channel._process_webhook("delivery-media", payload)  # pyright: ignore[reportPrivateUsage]
     inbound = await channel.bus.consume_inbound()
     assert client.downloads == ["https://uploads.linear.app/private/image-1"]
     assert len(inbound.media) == 1
     assert Path(inbound.media[0]).name == "delivery-media_1_checkout.png"
     assert Path(inbound.media[0]).read_bytes() == b"image"
 
-
-@pytest.mark.asyncio
-async def test_same_named_attachments_keep_distinct_contents(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    channel, client = _runtime(tmp_path)
-    monkeypatch.setattr(linear_runtime, "get_media_dir", lambda _channel: tmp_path)
-    monkeypatch.setattr(client, "download_file", AsyncMock(side_effect=[
-        (b"first image", "image/png"), (b"second image", "image/png"),
-    ]))
-    payload = _agent_webhook()
-    payload["promptContext"] = (
-        "Compare ![image.png](https://uploads.linear.app/private/one) "
-        "with ![image.png](https://uploads.linear.app/private/two)"
-    )
-
-    await channel._process_webhook("same-names", payload)  # pyright: ignore[reportPrivateUsage]
-
+    # Same-named attachments keep distinct contents
+    same_dir = tmp_path / "same_names"
+    same_dir.mkdir()
+    channel, client = _runtime(same_dir)
+    with monkeypatch.context() as mp:
+        mp.setattr(linear_runtime, "get_media_dir", lambda _channel: same_dir)
+        mp.setattr(client, "download_file", AsyncMock(side_effect=[
+            (b"first image", "image/png"),
+            (b"second image", "image/png"),
+        ]))
+        payload = _agent_webhook()
+        payload["promptContext"] = (
+            "Compare ![image.png](https://uploads.linear.app/private/one) "
+            "with ![image.png](https://uploads.linear.app/private/two)"
+        )
+        await channel._process_webhook("same-names", payload)  # pyright: ignore[reportPrivateUsage]
     inbound = await channel.bus.consume_inbound()
     assert len(set(inbound.media)) == 2
     assert [Path(path).read_bytes() for path in inbound.media] == [b"first image", b"second image"]
 
-
-@pytest.mark.asyncio
-async def test_start_activity_precedes_blocked_attachment_download(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    channel, client = _runtime(tmp_path)
-    monkeypatch.setattr(linear_runtime, "get_media_dir", lambda _channel: tmp_path)
+    # Starting thought activity precedes blocked attachment download
+    order_dir = tmp_path / "order"
+    order_dir.mkdir()
+    channel, client = _runtime(order_dir)
     download_started = asyncio.Event()
     release_download = asyncio.Event()
 
-    async def download(*_args: object, **_kwargs: object) -> tuple[bytes, str]:
+    async def slow_download(*_args: object, **_kwargs: object) -> tuple[bytes, str]:
         download_started.set()
         await release_download.wait()
         return b"image", "image/png"
 
-    monkeypatch.setattr(client, "download_file", download)
-    payload = _agent_webhook()
-    payload["promptContext"] = "Review https://uploads.linear.app/private/image"
-    task = asyncio.create_task(
-        channel._process_webhook("slow-download", payload)  # pyright: ignore[reportPrivateUsage]
-    )
-    try:
-        await asyncio.wait_for(download_started.wait(), timeout=5)
-        assert client.activities[0]["content"] == {"type": "thought", "body": "Starting…"}
-        assert channel.bus.inbound.empty()
-    finally:
-        release_download.set()
-        await asyncio.wait_for(task, timeout=5)
-
+    with monkeypatch.context() as mp:
+        mp.setattr(linear_runtime, "get_media_dir", lambda _channel: order_dir)
+        mp.setattr(client, "download_file", slow_download)
+        payload = _agent_webhook()
+        payload["promptContext"] = "Review https://uploads.linear.app/private/image"
+        task = asyncio.create_task(
+            channel._process_webhook("slow-download", payload)  # pyright: ignore[reportPrivateUsage]
+        )
+        try:
+            await asyncio.wait_for(download_started.wait(), timeout=5)
+            assert client.activities[0]["content"] == {"type": "thought", "body": "Starting…"}
+            assert channel.bus.inbound.empty()
+        finally:
+            release_download.set()
+            await asyncio.wait_for(task, timeout=5)
     assert len((await channel.bus.consume_inbound()).media) == 1
 
-
-@pytest.mark.asyncio
-async def test_unpaired_session_does_not_download_private_attachments(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    channel, client = _runtime(tmp_path)
+    # Unpaired session does not download private attachments
+    unpaired_dir = tmp_path / "unpaired"
+    unpaired_dir.mkdir()
+    channel, client = _runtime(unpaired_dir)
     channel.config.allow_from = []
-    monkeypatch.setattr(channel, "is_allowed", lambda _sender_id: False)
-    media_dir = tmp_path / "media"
+    media_dir = unpaired_dir / "media"
     media_dir.mkdir()
-    monkeypatch.setattr(linear_runtime, "get_media_dir", lambda _channel: media_dir)
-    payload = _agent_webhook()
-    payload["promptContext"] = "Review https://uploads.linear.app/private/image-1"
-
-    await channel._process_webhook("delivery-unpaired", payload)  # pyright: ignore[reportPrivateUsage]
-
+    with monkeypatch.context() as mp:
+        mp.setattr(channel, "is_allowed", lambda _sender_id: False)
+        mp.setattr(linear_runtime, "get_media_dir", lambda _channel: media_dir)
+        payload = _agent_webhook()
+        payload["promptContext"] = "Review https://uploads.linear.app/private/image-1"
+        await channel._process_webhook("delivery-unpaired", payload)  # pyright: ignore[reportPrivateUsage]
     assert client.downloads == []
     assert list(media_dir.iterdir()) == []
     assert client.activities[0]["content"]["type"] == "response"
     assert "pairing" in client.activities[0]["content"]["body"].lower()
 
-
-@pytest.mark.asyncio
-async def test_inbound_attachments_share_one_total_download_budget(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    channel, client = _runtime(tmp_path)
-    media_dir = tmp_path / "media"
+    # Inbound attachments share one total download budget
+    budget_dir = tmp_path / "budget"
+    budget_dir.mkdir()
+    channel, client = _runtime(budget_dir)
+    media_dir = budget_dir / "media"
     media_dir.mkdir()
-    monkeypatch.setattr(linear_runtime, "get_media_dir", lambda _channel: media_dir)
-    monkeypatch.setattr(linear_runtime, "MAX_DOWNLOAD_BYTES", 7)
-    payload = _agent_webhook()
-    payload["promptContext"] = (
-        "Review https://uploads.linear.app/private/one "
-        "and https://uploads.linear.app/private/two"
-    )
-
-    await channel._process_webhook("delivery-budget", payload)  # pyright: ignore[reportPrivateUsage]
-
+    with monkeypatch.context() as mp:
+        mp.setattr(linear_runtime, "get_media_dir", lambda _channel: media_dir)
+        mp.setattr(linear_runtime, "MAX_DOWNLOAD_BYTES", 7)
+        payload = _agent_webhook()
+        payload["promptContext"] = (
+            "Review https://uploads.linear.app/private/one "
+            "and https://uploads.linear.app/private/two"
+        )
+        await channel._process_webhook("delivery-budget", payload)  # pyright: ignore[reportPrivateUsage]
     inbound = await channel.bus.consume_inbound()
     assert len(inbound.media) == 1
     assert client.downloads == [
@@ -1064,66 +1019,38 @@ async def test_inbound_attachments_share_one_total_download_budget(
     ]
     assert "[Attachment unavailable: two]" in inbound.content
 
-
-@pytest.mark.asyncio
-async def test_inbound_attachments_enforce_the_count_limit(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    channel, client = _runtime(tmp_path)
-    media_dir = tmp_path / "media"
+    # Inbound attachments enforce the count limit
+    count_dir = tmp_path / "count"
+    count_dir.mkdir()
+    channel, client = _runtime(count_dir)
+    media_dir = count_dir / "media"
     media_dir.mkdir()
-    monkeypatch.setattr(linear_runtime, "get_media_dir", lambda _channel: media_dir)
-    monkeypatch.setattr(linear_runtime, "MAX_PROMPT_ATTACHMENTS", 1)
-    payload = _agent_webhook()
-    payload["promptContext"] = (
-        "Review https://uploads.linear.app/private/one "
-        "and https://uploads.linear.app/private/two"
-    )
-
-    await channel._process_webhook("delivery-count", payload)  # pyright: ignore[reportPrivateUsage]
-
+    with monkeypatch.context() as mp:
+        mp.setattr(linear_runtime, "get_media_dir", lambda _channel: media_dir)
+        mp.setattr(linear_runtime, "MAX_PROMPT_ATTACHMENTS", 1)
+        payload = _agent_webhook()
+        payload["promptContext"] = (
+            "Review https://uploads.linear.app/private/one "
+            "and https://uploads.linear.app/private/two"
+        )
+        await channel._process_webhook("delivery-count", payload)  # pyright: ignore[reportPrivateUsage]
     inbound = await channel.bus.consume_inbound()
     assert client.downloads == ["https://uploads.linear.app/private/one"]
     assert "[Only the first 1 attachments were accepted.]" in inbound.content
 
 
 @pytest.mark.asyncio
-async def test_prompted_stop_signal_becomes_priority_stop_command(tmp_path: Path) -> None:
-    channel, client = _runtime(tmp_path)
-    await channel._process_webhook(  # pyright: ignore[reportPrivateUsage]
-        "delivery-2",
-        _agent_webhook(action="prompted", signal="stop"),
-    )
-
-    inbound = await channel.bus.consume_inbound()
-    assert inbound.content == "/stop"
-    assert inbound.metadata["linear"]["signal"] == "stop"
-    assert client.activities == []
-
-
-@pytest.mark.asyncio
-async def test_app_authored_activity_is_not_echoed_back(tmp_path: Path) -> None:
-    channel, _ = _runtime(tmp_path)
-    payload = _agent_webhook(action="prompted")
-    payload["agentActivity"]["userId"] = "app-user-1"
-
-    await channel._process_webhook("delivery-3", payload)  # pyright: ignore[reportPrivateUsage]
-
-    assert channel.bus.inbound.empty()
-
-
-@pytest.mark.asyncio
-async def test_outbound_response_and_tool_progress_use_native_activity_shapes(
+async def test_outbound_activities_media_elicitation_redaction_and_reasoning(
     tmp_path: Path,
 ) -> None:
-    channel, client = _runtime(tmp_path)
     metadata = {
-        "linear": {
-            "organization_id": "org-1",
-            "agent_session_id": "session-1",
-        }
+        "linear": {"organization_id": "org-1", "agent_session_id": "session-1"}
     }
+
+    # Response idempotency and native tool progress activity shapes
+    shapes_dir = tmp_path / "shapes"
+    shapes_dir.mkdir()
+    channel, client = _runtime(shapes_dir)
     response = OutboundMessage(
         channel="linear",
         chat_id="session-1",
@@ -1150,17 +1077,16 @@ async def test_outbound_response_and_tool_progress_use_native_activity_shapes(
         ),
     )
     await ChannelManager._send_once(channel, channel.prepare_tool_events(tool))
-
     assert client.activities[0]["content"] == {"type": "response", "body": "Done"}
     assert client.activities[1]["activity_id"] == activity_id
     assert client.activities[2]["content"]["type"] == "action"
     assert client.activities[2]["content"]["action"] == "Linear Get Issue"
 
-
-@pytest.mark.asyncio
-async def test_outbound_buttons_keep_media_in_linear_select_elicitation(tmp_path: Path) -> None:
-    channel, client = _runtime(tmp_path)
-    attachment = tmp_path / "choice.png"
+    # Buttons keep media in Linear select elicitation
+    buttons_dir = tmp_path / "buttons"
+    buttons_dir.mkdir()
+    channel, client = _runtime(buttons_dir)
+    attachment = buttons_dir / "choice.png"
     attachment.write_bytes(b"png")
     await channel.send(OutboundMessage(
         channel="linear",
@@ -1168,11 +1094,8 @@ async def test_outbound_buttons_keep_media_in_linear_select_elicitation(tmp_path
         content="Choose a priority",
         media=[str(attachment)],
         buttons=[["High", "Low"]],
-        metadata={
-            "linear": {"organization_id": "org-1", "agent_session_id": "session-1"}
-        },
+        metadata=metadata,
     ))
-
     assert client.activities[0]["content"] == {
         "type": "elicitation",
         "body": (
@@ -1188,22 +1111,19 @@ async def test_outbound_buttons_keep_media_in_linear_select_elicitation(tmp_path
         ]
     }
 
-
-@pytest.mark.asyncio
-async def test_outbound_local_media_is_uploaded_and_linked(tmp_path: Path) -> None:
-    channel, client = _runtime(tmp_path)
-    attachment = tmp_path / "diagram.png"
+    # Local media is uploaded and linked in response
+    media_out_dir = tmp_path / "media_out"
+    media_out_dir.mkdir()
+    channel, client = _runtime(media_out_dir)
+    attachment = media_out_dir / "diagram.png"
     attachment.write_bytes(b"png")
     await channel.send(OutboundMessage(
         channel="linear",
         chat_id="session-1",
         content="Here is the diagram.",
         media=[str(attachment)],
-        metadata={
-            "linear": {"organization_id": "org-1", "agent_session_id": "session-1"}
-        },
+        metadata=metadata,
     ))
-
     assert client.activities[0]["content"] == {
         "type": "response",
         "body": (
@@ -1212,58 +1132,41 @@ async def test_outbound_local_media_is_uploaded_and_linked(tmp_path: Path) -> No
         ),
     }
 
-
-@pytest.mark.asyncio
-async def test_tool_activities_redact_credentials_and_make_start_ephemeral(
-    tmp_path: Path,
-) -> None:
-    channel, client = _runtime(tmp_path)
-    metadata = {
-        "linear": {"organization_id": "org-1", "agent_session_id": "session-1"}
-    }
+    # Tool activities redact credentials and mark start ephemeral
+    redact_dir = tmp_path / "redact"
+    redact_dir.mkdir()
+    channel, client = _runtime(redact_dir)
     send = AsyncMock(wraps=channel.send)
     channel.send = send
-    msg = OutboundMessage(
-        channel="linear",
-        chat_id="session-1",
-        content="",
-        metadata=metadata,
-        event=ProgressEvent(tool_hint=True, tool_events=[{
+    for event in (
+        ProgressEvent(tool_hint=True, tool_events=[{
             "phase": "start",
             "call_id": "call-secret",
             "name": "call_api",
             "arguments": {"api_key": "secret-value", "query": "safe"},
         }]),
-    )
-    await ChannelManager._send_once(channel, channel.prepare_tool_events(msg))
-    msg = OutboundMessage(
-        channel="linear",
-        chat_id="session-1",
-        content="",
-        metadata=metadata,
-        event=ProgressEvent(tool_events=[{
+        ProgressEvent(tool_events=[{
             "phase": "error",
             "call_id": "call-secret",
             "name": "call_api",
             "error": "Authorization: Bearer plaintext-secret",
         }]),
-    )
-    await ChannelManager._send_once(channel, channel.prepare_tool_events(msg))
-    msg = OutboundMessage(
-        channel="linear",
-        chat_id="session-1",
-        content="",
-        metadata=metadata,
-        event=ProgressEvent(tool_events=[{
+        ProgressEvent(tool_events=[{
             "phase": "end",
             "call_id": "call-secret",
             "name": "call_api",
             "arguments": {"api_key": "secret-value"},
             "result": {"token": "result-secret", "status": "ok"},
         }]),
-    )
-    await ChannelManager._send_once(channel, channel.prepare_tool_events(msg))
-
+    ):
+        msg = OutboundMessage(
+            channel="linear",
+            chat_id="session-1",
+            content="",
+            metadata=metadata,
+            event=event,
+        )
+        await ChannelManager._send_once(channel, channel.prepare_tool_events(msg))
     assert send.await_count == 3
     assert all(call.args[0].content == "" for call in send.await_args_list)
     assert client.activities[0]["ephemeral"] is True
@@ -1273,83 +1176,113 @@ async def test_tool_activities_redact_credentials_and_make_start_ephemeral(
     assert "plaintext-secret" not in client.activities[1]["content"]["result"]
     assert "result-secret" not in client.activities[2]["content"]["result"]
 
-
-@pytest.mark.parametrize(
-    "value",
-    [
+    # Tool result text redacts common credential assignments
+    for value in (
         "token=plain-secret",
         "client_secret=plain-secret",
         "cookie=session-secret",
         "credential: plain-secret",
         "OPENAI_API_KEY=plain-secret",
-    ],
-)
-def test_tool_result_text_redacts_common_credential_assignments(value: str) -> None:
-    result = linear_runtime._compact_result(value)  # pyright: ignore[reportPrivateUsage]
+    ):
+        result = linear_runtime._compact_result(value)  # pyright: ignore[reportPrivateUsage]
+        assert "plain-secret" not in result, f"value={value}"
+        assert "session-secret" not in result, f"value={value}"
+        assert "[redacted]" in result, f"value={value}"
 
-    assert "plain-secret" not in result
-    assert "session-secret" not in result
-    assert "[redacted]" in result
-
-
-@pytest.mark.asyncio
-async def test_reasoning_can_be_hidden_for_linear(tmp_path: Path) -> None:
-    channel, client = _runtime(tmp_path)
+    # Reasoning can be hidden for Linear
+    reasoning_dir = tmp_path / "reasoning"
+    reasoning_dir.mkdir()
+    channel, client = _runtime(reasoning_dir)
     channel.config.show_reasoning = False
-    metadata = {
-        "linear": {"organization_id": "org-1", "agent_session_id": "session-1"}
-    }
-
     await channel.send_reasoning_delta("session-1", "private thought", metadata)
     await channel.send_reasoning_end("session-1", metadata)
-
     assert client.activities == []
 
 
-@pytest.mark.parametrize("include_start", [True, False])
-@pytest.mark.parametrize("phase", ["succeeded", "failed", "cancelled"])
-async def test_compaction_uses_temporary_progress_and_a_persistent_outcome(
-    tmp_path: Path,
-    include_start: bool,
-    phase: Literal["succeeded", "failed", "cancelled"],
-) -> None:
-    channel, client = _runtime(tmp_path)
-    metadata: dict[str, Any] = {
-        "linear": {"organization_id": "org-1", "agent_session_id": "session-1"},
-    }
-    if include_start:
-        await channel.send(outbound_message_for_event(
-            channel="linear",
-            chat_id="session-1",
-            metadata=metadata,
-            event=ContextCompactionEvent(
-                compaction_id="compaction-1", phase="started", notify=True,
-            ),
-        ))
-        assert client.activities[0]["content"] == {
-            "type": "thought", "body": "Compressing context\u2026",
-        }
-        assert client.activities[0]["ephemeral"] is True
-
-    outcome = outbound_message_for_event(
-        channel="linear",
-        chat_id="session-1",
-        metadata=metadata,
-        event=ContextCompactionEvent(compaction_id="compaction-1", phase=phase, notify=True),
+@pytest.mark.asyncio
+async def test_compaction_context_restoration_and_activity_lifecycle(tmp_path: Path) -> None:
+    phases: tuple[Literal["succeeded", "failed", "cancelled"], ...] = (
+        "succeeded",
+        "failed",
+        "cancelled",
     )
-    await channel.send(outcome)
-    assert client.activities[-1]["content"] == {"type": "thought", "body": outcome.content}
-    assert client.activities[-1]["ephemeral"] is False
 
-    await channel.send(OutboundMessage(
-        channel="linear", chat_id="session-1", content="Done", metadata=outcome.metadata,
-    ))
-    assert client.activities[-1]["content"] == {"type": "response", "body": "Done"}
-    assert len({activity["activity_id"] for activity in client.activities}) == len(client.activities)
+    # Compaction restores issue context on next message only when compaction succeeds
+    for phase in phases:
+        for idle in (True, False):
+            for notify in (False, True):
+                case_dir = tmp_path / f"restore_{phase}_{idle}_{notify}"
+                case_dir.mkdir()
+                channel, _ = _runtime(case_dir)
+                payload = _agent_webhook()
+                await channel._process_webhook("created", payload)  # pyright: ignore[reportPrivateUsage]
+                inbound = await channel.bus.consume_inbound()
+                followup = _agent_webhook(action="prompted")
+                followup["agentActivity"]["body"] = "Continue"
+                await channel._process_webhook("before", followup)  # pyright: ignore[reportPrivateUsage]
+                assert (await channel.bus.consume_inbound()).content == "Continue"
 
+                await channel.send(outbound_message_for_event(
+                    channel="linear",
+                    chat_id=inbound.chat_id,
+                    metadata={} if idle else inbound.metadata,
+                    event=ContextCompactionEvent(
+                        compaction_id="compact", phase=phase, notify=notify,
+                    ),
+                ))
+                for delivery, include_context in (("after", phase == "succeeded"), ("again", False)):
+                    await channel._process_webhook(delivery, followup)  # pyright: ignore[reportPrivateUsage]
+                    content = (await channel.bus.consume_inbound()).content
+                    assert ("Current Linear issue:" in content) is include_context, (
+                        f"phase={phase}, idle={idle}, notify={notify}, delivery={delivery}"
+                    )
+                    assert content.endswith("Continue")
 
-async def test_idle_compaction_does_not_reactivate_a_completed_agent_session(tmp_path: Path) -> None:
-    channel, client = _runtime(tmp_path)
+    # Compaction uses temporary progress and a persistent outcome with unique activity IDs
+    for phase in phases:
+        for include_start in (True, False):
+            case_dir = tmp_path / f"outcome_{phase}_{include_start}"
+            case_dir.mkdir()
+            channel, client = _runtime(case_dir)
+            metadata: dict[str, Any] = {
+                "linear": {"organization_id": "org-1", "agent_session_id": "session-1"},
+            }
+            if include_start:
+                await channel.send(outbound_message_for_event(
+                    channel="linear",
+                    chat_id="session-1",
+                    metadata=metadata,
+                    event=ContextCompactionEvent(
+                        compaction_id="compaction-1", phase="started", notify=True,
+                    ),
+                ))
+                assert client.activities[0]["content"] == {
+                    "type": "thought", "body": "Compressing context\u2026",
+                }
+                assert client.activities[0]["ephemeral"] is True
+
+            outcome = outbound_message_for_event(
+                channel="linear",
+                chat_id="session-1",
+                metadata=metadata,
+                event=ContextCompactionEvent(
+                    compaction_id="compaction-1", phase=phase, notify=True,
+                ),
+            )
+            await channel.send(outcome)
+            assert client.activities[-1]["content"] == {"type": "thought", "body": outcome.content}
+            assert client.activities[-1]["ephemeral"] is False
+
+            await channel.send(OutboundMessage(
+                channel="linear", chat_id="session-1", content="Done", metadata=outcome.metadata,
+            ))
+            assert client.activities[-1]["content"] == {"type": "response", "body": "Done"}
+            assert len({a["activity_id"] for a in client.activities}) == len(client.activities)
+
+    # Idle compaction does not reactivate a completed agent session
+    idle_dir = tmp_path / "idle_completed"
+    idle_dir.mkdir()
+    channel, client = _runtime(idle_dir)
     await channel._process_webhook("delivery-1", _agent_webhook())  # pyright: ignore[reportPrivateUsage]
     inbound = await channel.bus.consume_inbound()
     factory = TurnDeliveryFactory(channel.bus)
@@ -1360,17 +1293,25 @@ async def test_idle_compaction_does_not_reactivate_a_completed_agent_session(tmp
     ))
     activity_count = len(client.activities)
 
-    idle_events = factory.session_events(inbound.session_key, session_metadata, generation="generation")
-    for phase in ("started", "succeeded"):
-        await idle_events.emit(ContextCompactionEvent(compaction_id="idle-1", phase=phase))
+    idle_events = factory.session_events(
+        inbound.session_key, session_metadata, generation="generation",
+    )
+    for idle_phase in ("started", "succeeded"):
+        await idle_events.emit(ContextCompactionEvent(compaction_id="idle-1", phase=idle_phase))
         await channel.send(await channel.bus.consume_outbound())
 
     assert len(client.activities) == activity_count
     assert client.activities[-1]["content"] == {"type": "response", "body": "Done"}
 
 
-def test_revocation_removes_workspace_installation(tmp_path: Path) -> None:
-    channel, _ = _runtime(tmp_path)
+def test_oauth_revocation_lifecycle_and_boundaries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Revocation removes workspace installation
+    remove_dir = tmp_path / "remove"
+    remove_dir.mkdir()
+    channel, _ = _runtime(remove_dir)
     channel._process_lifecycle_event(  # pyright: ignore[reportPrivateUsage]
         {
             "type": "OAuthApp",
@@ -1381,9 +1322,10 @@ def test_revocation_removes_workspace_installation(tmp_path: Path) -> None:
     )
     assert channel._state.installation("org-1") is None  # pyright: ignore[reportPrivateUsage]
 
-
-def test_delayed_revocation_does_not_remove_new_authorization(tmp_path: Path) -> None:
-    channel, _ = _runtime(tmp_path)
+    # Delayed revocation does not remove new authorization
+    delayed_dir = tmp_path / "delayed"
+    delayed_dir.mkdir()
+    channel, _ = _runtime(delayed_dir)
     state = channel._state  # pyright: ignore[reportPrivateUsage]
     state.delete_installation("org-1")
     revoked_at = datetime.now(timezone.utc).isoformat()
@@ -1401,39 +1343,43 @@ def test_delayed_revocation_does_not_remove_new_authorization(tmp_path: Path) ->
     assert current.access_token == "new-access"
     assert state.member_access("client-id", "org-1", "user-1") is False
 
+    # Revocation boundary changes only for new grants (reauthorize=False vs True)
+    for reauthorize in (False, True):
+        case_dir = tmp_path / f"boundary_{reauthorize}"
+        case_dir.mkdir()
+        store = LinearStateStore(case_dir / "state.sqlite3")
+        with monkeypatch.context() as mp:
+            mp.setattr(time, "time", lambda: 1000.0)
+            store.save_installation(_installation())
+            store.set_member_access("client-id", "org-1", "user-1", allowed=False)
+            mp.setattr(time, "time", lambda: 3000.0)
+            store.save_installation(
+                replace(_installation(), access_token="renewed"), reauthorize=reauthorize,
+            )
+            removed = store.delete_installation("org-1", oauth_client_id="client-id", revoked_at=2000)
+        assert removed is not reauthorize, f"reauthorize={reauthorize}"
+        assert (store.installation("org-1") is not None) is reauthorize
+        assert store.member_access("client-id", "org-1", "user-1") is (False if reauthorize else None)
 
-@pytest.mark.parametrize("reauthorize", [False, True])
-def test_revocation_boundary_changes_only_for_new_grants(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reauthorize: bool,
-) -> None:
-    store = LinearStateStore(tmp_path / "state.sqlite3")
-    monkeypatch.setattr(time, "time", lambda: 1000.0)
-    store.save_installation(_installation())
-    store.set_member_access("client-id", "org-1", "user-1", allowed=False)
-    monkeypatch.setattr(time, "time", lambda: 3000.0)
-    store.save_installation(
-        replace(_installation(), access_token="renewed"), reauthorize=reauthorize,
-    )
-    removed = store.delete_installation("org-1", oauth_client_id="client-id", revoked_at=2000)
-    assert removed is not reauthorize
-    assert (store.installation("org-1") is not None) is reauthorize
-    assert store.member_access("client-id", "org-1", "user-1") is (False if reauthorize else None)
-
-
-def test_revocation_cannot_remove_a_different_app(tmp_path: Path) -> None:
-    store = LinearStateStore(tmp_path / "state.sqlite3")
+    # Revocation cannot remove a different app
+    other_dir = tmp_path / "other_app"
+    other_dir.mkdir()
+    store = LinearStateStore(other_dir / "state.sqlite3")
     store.save_installation(_installation())
     assert not store.delete_installation(
         "org-1", oauth_client_id="other-app", revoked_at=time.time() + 10,
     )
     assert store.installation("org-1") is not None
 
-
-@pytest.mark.parametrize("created_at", [None, "invalid", "2026-09-26T11:00:00"])
-def test_malformed_revocation_does_not_remove_authorization(tmp_path: Path, created_at: str | None) -> None:
-    channel, _ = _runtime(tmp_path)
-    with pytest.raises(linear_runtime.LinearPayloadError, match="createdAt"):
-        channel._process_lifecycle_event({  # pyright: ignore[reportPrivateUsage]
-            "action": "revoked", "organizationId": "org-1", "createdAt": created_at,
-        })
-    assert channel._state.installation("org-1") is not None  # pyright: ignore[reportPrivateUsage]
+    # Malformed revocation timestamps do not remove authorization
+    for i, created_at in enumerate((None, "invalid", "2026-09-26T11:00:00")):
+        case_dir = tmp_path / f"malformed_{i}"
+        case_dir.mkdir()
+        channel, _ = _runtime(case_dir)
+        with pytest.raises(linear_runtime.LinearPayloadError, match="createdAt"):
+            channel._process_lifecycle_event({  # pyright: ignore[reportPrivateUsage]
+                "action": "revoked", "organizationId": "org-1", "createdAt": created_at,
+            })
+        assert channel._state.installation("org-1") is not None, (  # pyright: ignore[reportPrivateUsage]
+            f"created_at={created_at!r}"
+        )

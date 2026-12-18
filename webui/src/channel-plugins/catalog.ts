@@ -5,11 +5,7 @@ export type ChannelPresentation = {
   initials: string;
   color: string;
   icon?: ComponentType<{ className?: string; strokeWidth?: string | number }>;
-  logoUrl?: string;
-  /** Official site favicon to use when the primary asset is hosted on a CDN. */
-  logoFallbackUrl?: string;
-  /** The primary asset already includes its own background and safe area. */
-  logoLayout?: "tile";
+  logoUrl?: `/brand/${string}`;
   setup?: ChannelCatalogSetupPresentation;
 };
 
@@ -44,7 +40,10 @@ type ChannelCatalogSetupPresentation = {
 export type ChannelFieldPresentation = {
   key: string;
   section?: string;
-  control?: "switch";
+  control?: "switch" | "select";
+  choiceLabels?: Record<string, string>;
+  primaryWhen?: (values: Record<string, string>) => boolean;
+  visibleWhen?: (values: Record<string, string>) => boolean;
 };
 
 export type ChannelFieldSection =
@@ -78,17 +77,15 @@ export type ChannelProviderPreset = {
   values: Record<string, string>;
 };
 
-export type ChannelConfigField = {
-  key: string;
+export type ChannelConfigField = ChannelFieldPresentation & {
   label: string;
   placeholder?: string;
+  description?: string;
   secret?: boolean;
   optional?: boolean;
   inputType?: "text" | "number" | "url" | "email" | "tel";
-  kind?: "string" | "secret" | "int" | "bool" | "list" | "enum" | string;
-  section?: string;
+  kind?: "string" | "secret" | "int" | "float" | "bool" | "list" | "enum" | "json" | string;
   defaultValue?: string;
-  control?: "switch";
   options?: ChannelConfigOption[];
 };
 
@@ -96,6 +93,24 @@ type ChannelConfigOption = {
   value: string;
   label: string;
 };
+
+export function channelFieldInputType(
+  field: string,
+  kind: string,
+): ChannelConfigField["inputType"] {
+  if (kind === "int" || kind === "float") return "number";
+  if (kind !== "string") return undefined;
+  const normalized = field.toLowerCase();
+  if (normalized === "url" || normalized.endsWith("url")) return "url";
+  if (
+    (normalized.includes("email") && !normalized.includes("mailbox"))
+    || normalized.endsWith("address")
+  ) {
+    return "email";
+  }
+  if (normalized.includes("phone")) return "tel";
+  return undefined;
+}
 
 const NANOBOT_DOCS_URL = "https://nanobot.wiki/docs/latest";
 const CHAT_APPS_DOCS_URL = `${NANOBOT_DOCS_URL}/getting-started/chat-apps`;

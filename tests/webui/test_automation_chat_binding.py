@@ -2,16 +2,16 @@ import asyncio
 import json
 import socket
 import uuid
-from contextlib import suppress
 from dataclasses import asdict
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
 import websockets
+from agent.session_helpers import make_agent_loop, run_cron_job
 
-from nanobot.agent.loop import AgentLoop
-from nanobot.agent.tools.context import current_request_context
+from nanobot.agent.turn_delivery import TurnDeliveryFactory
+from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketChannel, WebSocketConfig
 from nanobot.config.schema import Config
@@ -19,12 +19,14 @@ from nanobot.cron.binding import CronBinding, binding_revision
 from nanobot.cron.bound_runner import run_bound_cron_job
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronRunRecord, CronSchedule
-from nanobot.providers.base import GenerationSettings, LLMResponse, ToolCallRequest
+from nanobot.providers.base import GenerationSettings, LLMResponse
 from nanobot.session.manager import SessionManager
 from nanobot.webui.automation_chats import automation_chats
 from nanobot.webui.automation_results import cron_run_response
+from nanobot.webui.automation_routes import WebUIAutomationRoutes
 from nanobot.webui.gateway_services import build_gateway_services
 from nanobot.webui.session_automations import serialize_automation_jobs
+from nanobot.webui.settings_contracts import MutationParams
 from nanobot.webui.workspaces import WebUIWorkspaceController
 
 
@@ -56,6 +58,44 @@ def seed(tmp_path):
         session_key="websocket:source", origin_channel="websocket", origin_chat_id="source",
     )
     return sessions, cron, job
+
+
+@pytest.mark.parametrize("manual", [False, True])
+async def test_pending_job_blocks_run_and_move_until_finished(tmp_path, manual):
+    sessions, cron, job = seed(tmp_path)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def run(_job):
+        started.set()
+        await release.wait()
+
+    cron.on_job = run
+    routes = WebUIAutomationRoutes(session_manager=sessions, workspaces=MagicMock(), cron_service=cron,
+                                   local_trigger_store=None, pending_automations_for_session=None,
+                                   channel_runtime_status=None)
+    params = MutationParams({"id": job.id})
+    await cron.start()
+    try:
+        if manual:
+            response = await routes.mutate(params, "run")
+            assert response.result["jobs"][0]["state"]["pending"]
+        else:
+            cron.get_job(job.id).state.next_run_at_ms = 1
+            cron._save_store()
+            await cron._on_timer()
+        await asyncio.wait_for(started.wait(), 3)
+        assert routes._automations_payload()["jobs"][0]["state"]["pending"]
+        assert routes.session_payload("websocket:source")["jobs"][0]["state"]["pending"]
+        assert (await routes.mutate(params, "run")).status_code == 409
+        move = MutationParams({"id": job.id, "values": {"target_id": "new", "revision": "x", "message": "hi"}})
+        assert (await routes.mutate(move, "change-chat")).message == "automation_chat_busy"
+    finally:
+        release.set()
+        async with asyncio.timeout(3):
+            while cron._active_executions:
+                await asyncio.sleep(0.01)
+        cron.stop()
+    assert not routes._automations_payload()["jobs"][0]["state"]["pending"]
 
 
 def target_binding():
@@ -108,7 +148,7 @@ async def test_running_job_cannot_move(tmp_path):
         await release.wait()
     cron.on_job = execute
     await cron.start()
-    task = asyncio.create_task(cron.run_job(job.id))
+    task = asyncio.create_task(run_cron_job(cron, job.id))
     try:
         await asyncio.wait_for(entered.wait(), 3)
         with pytest.raises(ValueError, match="busy"):
@@ -182,7 +222,7 @@ async def test_untitled_chat_uses_message_preview_until_renamed(tmp_path):
     chats = await automation_chats(job, sessions, workspaces, {})
     choice = next(item for item in chats if item.binding.session_key == chat.key)
     assert choice.public_payload()["title"] == "十分钟后提醒我喝水"
-    await sessions.state.update_metadata(chat.key, {"title": "My reminders", "title_user_edited": True})
+    await sessions.state.update_metadata(chat.key, {"title": "My reminders"})
     renamed = next(item for item in await automation_chats(job, sessions, workspaces, {})
                    if item.binding.session_key == chat.key)
     assert renamed.id == choice.id
@@ -220,7 +260,7 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
         return LLMResponse(content="Synthetic result")
     provider.chat_stream_with_retry = reply
     bus = MessageBus()
-    agent = AgentLoop(bus=bus, provider=provider, workspace=tmp_path / "workspace",
+    agent = make_agent_loop(bus=bus, provider=provider, workspace=tmp_path / "workspace",
         model="test-model", session_manager=sessions, tools_config=Config().tools)
     agent.tools.get_definitions = MagicMock(return_value=[])
     async def execute(job):
@@ -240,7 +280,15 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
     server = asyncio.create_task(channel.start())
     client = None
     try:
-        assert await cron.run_job(job.id)
+        async def run_and_report():
+            assert await run_cron_job(cron, job.id)
+            notice = await asyncio.wait_for(bus.consume_inbound(), 3)
+            await agent._dispatch_inbound(notice)
+            async with asyncio.timeout(5):
+                while notice.session_key in agent._pending_queues:
+                    await asyncio.sleep(.01)
+
+        await run_and_report()
         old = cron.get_job(job.id)
         old_run = old.state.run_history[-1]
         token = gateway.tokens.issue_token(60, audience="webui")
@@ -287,7 +335,8 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
         assert moved.state.next_run_at_ms == old.state.next_run_at_ms
         assert cron_run_response(cron.store_path.parent / "runs", moved, old_run) == "Synthetic result"
         assert not (await mutate(client, values, job.id))["ok"]
-        assert await cron.run_job(job.id)
+        await run_and_report()
+        assert target["title"] not in json.dumps(requests[-2])  # isolated child
         assert target["title"] in json.dumps(requests[-1])
         assert "Daily report" not in json.dumps(requests[-1])
         outgoing = []
@@ -324,7 +373,7 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
                 request_id = str(uuid.uuid4())
                 await client.send(json.dumps({"type": "webui_request", "request_id": request_id,
                     "action": "session.delete", "payload": {
-                        "key": "websocket:destination", "delete_automations": confirm,
+                        "key": "websocket:destination", "confirmed_automation_ids": [job.id] if confirm else [],
                     }}))
                 async with asyncio.timeout(5):
                     while True:
@@ -340,7 +389,7 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
             assert cron.get_job(job.id) is None
             assert sessions.read_session_file("websocket:destination") is None
             assert sessions.read_session_file("websocket:source") is not None
-            assert not await cron.run_job(job.id)
+            assert not await run_cron_job(cron, job.id)
             return
         cron.change_binding(job.id, revision=binding_revision(moved),
                             binding=CronBinding("websocket:source", "websocket", "source", {}), message="Back")
@@ -355,66 +404,24 @@ async def test_real_gateway_move_run_reload_and_previous_result(tmp_path, target
         await agent.aclose()
 
 
-@pytest.mark.asyncio
-async def test_late_subagent_result_stays_with_moved_task(tmp_path, monkeypatch):
-    monkeypatch.setattr("nanobot.agent.loop._SUBAGENT_TERMINAL_WAIT_SECONDS", 0.02)
-    # Real session writes are part of this routing check, not a latency requirement.
-    timeout = 30
+async def test_move_to_linear_keeps_only_the_destination_across_restart(tmp_path):
     sessions, cron, job = seed(tmp_path)
-    release = asyncio.Event()
-    entered = asyncio.Event()
-    started = False
-    provider = MagicMock(aclose=AsyncMock())
-    provider.get_default_model.return_value = "test-model"
-    provider.generation = GenerationSettings(max_tokens=100)
-    provider.can_resume_conversation_state.return_value = False
-    provider.estimate_prompt_tokens.return_value = (100, "test")
-    async def reply(**kwargs):
-        nonlocal started
-        ctx = current_request_context()
-        assert ctx is not None
-        if ctx.session_key.startswith("subagent:"):
-            entered.set()
-            await release.wait()
-            return LLMResponse(content="37 items completed")
-        assert ctx.session_key == "telegram:-100:topic:42"
-        if ctx.sender_id == "subagent":
-            return LLMResponse(content="Final report: 37 items completed")
-        if not started:
-            started = True
-            return LLMResponse(content=None, tool_calls=[ToolCallRequest(
-                id="background-report", name="subagent", arguments={
-                    "action": "create", "task": "Prepare the report", "wait": False,
-                },
-            )], finish_reason="tool_calls")
-        return LLMResponse(content="Preparing the report")
-    provider.chat_stream_with_retry = reply
-    bus = MessageBus()
-    agent = AgentLoop(bus=bus, provider=provider, workspace=tmp_path / "workspace",
-        model="test-model", session_manager=sessions, tools_config=Config().tools)
-    consumer = asyncio.create_task(agent.run())
+    workspaces = WebUIWorkspaceController(session_manager=sessions,
+        default_workspace=tmp_path / "workspace", default_restrict_to_workspace=False)
+    address = {"organization_id": "org", "agent_session_id": "target"}
+    session = sessions.get_or_create("linear:target")
+    msg = InboundMessage(channel="linear", sender_id="user", chat_id="target", content="hi",
+                         metadata={"linear": {**address, "delivery_id": "old"}})
+    TurnDeliveryFactory(MessageBus()).create(msg, session.key).remember_session_route(session.metadata)
+    session.add_message("user", "hi")
+    sessions.save(session)
+    chats = await automation_chats(job, sessions, workspaces, {"linear": {"running": True}})
+    target = next(chat for chat in chats if chat.binding.channel == "linear")
     await cron.start()
     try:
-        moved = cron.change_binding(job.id, revision=binding_revision(job),
-                                    binding=target_binding(), message="Prepare the report")
-        await asyncio.wait_for(run_bound_cron_job(moved, agent=agent, cron=cron), timeout)
-        await asyncio.wait_for(entered.wait(), timeout)
-        release.set()
-        delivered = []
-        async with asyncio.timeout(timeout):
-            while not any(msg.content.startswith("Final report:") for msg in delivered):
-                msg = await bus.consume_outbound()
-                if msg.event is None and msg.content:
-                    delivered.append(msg)
-        assert [(msg.channel, msg.chat_id) for msg in delivered] == [("telegram", "-100")] * 2
-        assert "Final report: 37 items completed" in json.dumps(
-            sessions.read_session_file("telegram:-100:topic:42"))
-        assert "37 items completed" not in json.dumps(sessions.read_session_file("websocket:source"))
+        cron.change_binding(job.id, revision=binding_revision(cron.get_job(job.id)),
+                            binding=target.binding, message="Check CI")
     finally:
-        release.set()
-        cron.stop()
-        agent.stop()
-        consumer.cancel()
-        with suppress(asyncio.CancelledError):
-            await consumer
-        await agent.aclose()
+        await cron.aclose()
+    saved = CronService(cron.store_path).get_job(job.id)
+    assert saved.payload.origin_metadata == {"linear": address}
