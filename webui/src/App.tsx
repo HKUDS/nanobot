@@ -1223,6 +1223,7 @@ function Shell({
       <ChannelPairingProvider>
       <StarPrompt ready={localActive && !managingConnections && !loading && !sidebarStateLoading} />
       <div
+        data-workspace-shell=""
         className={cn(
           "relative flex h-full w-full flex-col overflow-hidden",
           showHostChrome && "host-window-shell",
