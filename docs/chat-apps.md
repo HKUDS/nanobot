@@ -53,6 +53,46 @@ The sections below explain what each chat platform requires and provide manual c
 >
 > Replace `<channel>` with names such as `telegram`, `slack`, `feishu`, `dingtalk`, `matrix`, `qq`, `napcat`, `weixin`, `wecom`, `msteams`, or `whatsapp_agent`. To turn a channel off later, run `nanobot plugins disable <channel>`. nanobot keeps the saved settings, but stops loading that channel after the next restart.
 
+## A2A (agent-to-agent)
+
+Run `nanobot plugins enable a2a` to install the official A2A v0.3 SDK.
+Merge this example into `~/.nanobot/config.json`, then start `nanobot gateway`:
+
+```json
+{
+  "channels": {
+    "a2a": {
+      "enabled": true,
+      "port": 8000,
+      "agentName": "My agent",
+      "agentUrl": "https://agent.example.org/",
+      "allowFrom": ["research-agent"],
+      "taskRetentionDays": 14
+    }
+  }
+}
+```
+
+The channel listens on loopback. Route `agentUrl` to this listener through an
+authenticating reverse proxy that **removes incoming `X-User-Id` and sets it
+from its verified principal**. Local processes with listener access are trusted.
+`allowFrom: []` denies every RPC; `["*"]` accepts every identified caller.
+Message metadata cannot grant access. The discovery card is public at
+`/.well-known/agent-card.json`.
+
+POST JSON-RPC requests to `/`. For example, through your authenticated proxy:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":"m1","role":"user","parts":[{"kind":"text","text":"Hello!"}]},"configuration":{"blocking":false}}}
+```
+
+Poll `tasks/get` with the returned task ID or use `message/stream` for live
+status, artifact and completion events. Send a new message with the returned
+`contextId` to continue the caller's conversation. `tasks/cancel` stops A2A
+delivery; it does not undo work already handed to the agent. Tasks are stored
+in memory and lost on restart; terminal tasks expire after the retention period.
+Push notifications are not supported.
+
 ## Manual Setup Pattern
 
 <details>

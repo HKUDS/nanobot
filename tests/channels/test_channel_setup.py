@@ -13,6 +13,7 @@ from nanobot.channels.plugin import ChannelPlugin, load_channel_package
 from nanobot.channels.registry import channel_default_enabled, discover_plugins
 
 EXPECTED_CHANNELS = {
+    "a2a",
     "dingtalk",
     "discord",
     "email",

@@ -20,6 +20,7 @@ def make_manager(*, config_path=None):
     channel.send = AsyncMock()
     channel.stop = AsyncMock()
     channel.has_pending_delivery = False
+    channel.preserve_turn_failure_event = False
     manager.channels["websocket"] = channel
     return manager, channel
 
