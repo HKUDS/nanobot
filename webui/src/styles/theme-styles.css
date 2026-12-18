@@ -84,8 +84,12 @@
     --style-accent: #ef9847;
   }
 
-  /* Each pane has its own reading column. Keep artwork in the margins once messages arrive. */
-  html[data-theme-style] :is(.thread-viewport, [data-workspace-stage]:has([data-mission-header]))::before {
+  /* Each pane has its own reading column; full-stage pages share one backdrop that reaches the top edge. */
+  html[data-theme-style] :is(
+    .thread-viewport,
+    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
+    [data-testid="remote-management-surface"]
+  )::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -93,10 +97,12 @@
     background: var(--style-art);
     opacity: 0.3;
     --art-margin: max(0px, (100% - var(--content-column-width)) / 2);
+    -webkit-mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
     mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
   }
 
   html[data-theme-style] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
+    -webkit-mask-image: none;
     mask-image: none;
     opacity: 1;
   }
@@ -190,11 +196,38 @@
   @media (max-width: 639px) {
     html:is([data-theme-style="sunset"], [data-theme-style="custom"]) .thread-viewport:has(.thread-layout[data-layout="hero"])::before,
     html[data-theme-style="sunset"] .thread-viewport:has(.thread-layout[data-layout="hero"]) > .theme-hero-scene {
+      -webkit-mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
       mask-image: linear-gradient(to top, transparent 2.5rem, black 9rem);
     }
   }
 
-  html[data-theme-style] [data-testid="mission-control-view"] { background: transparent; }
+  html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) [data-workspace-stage],
+  html[data-theme-style] [data-testid="mission-control-view"],
+  html[data-theme-style] .bg-settings-canvas {
+    background-color: transparent;
+  }
+
+  html[data-theme-style] [data-workspace-topbar]:not([data-topbar-overlay]) {
+    background-image: none;
+    background-color: transparent;
+  }
+
+  html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) :is([data-testid="mission-control-view"], [data-settings-scrollport]) {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
+    mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
+  }
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    html[data-theme-style] [data-workspace-topbar]:not([data-topbar-overlay]) {
+      background-color: hsl(var(--background));
+    }
+
+    html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) :is([data-testid="mission-control-view"], [data-settings-scrollport]) {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+  }
+
   html[data-theme-style] .user-message-surface { background-color: var(--style-message); }
   html[data-theme-style] .thread-composer-surface { caret-color: var(--style-accent); }
   html[data-theme-style] .composer-primary-action[data-accent]:enabled {
