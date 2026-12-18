@@ -201,9 +201,9 @@ export function MessageBlockMenuActions({
       </div>
       {sheet && fallbackSources}
       {!isTurnStreaming && (time || automationKind) && (
-        <div data-message-block-metadata className={cn("leading-4 text-muted-foreground", sheet
-          ? "mt-0.5 w-full border-t border-border/45 px-2 pt-1 text-xs"
-          : "flex max-w-full items-center gap-1 ps-[calc((var(--message-block-action-width)-0.875rem)/2)] text-ui-label")}>
+        <div data-message-block-metadata className={cn("text-muted-foreground", sheet
+          ? "mt-0.5 w-full border-t border-border/45 px-2 pt-1 text-xs leading-4"
+          : "flex max-w-full items-center gap-0.5 ps-[calc((var(--message-block-action-width)-0.875rem)/2)] text-ui-label leading-4")}>
           {time && !sheet ? <HoverHint content={fmtDateTime(timestamp)}>{time}</HoverHint> : time}
           {automationKind && (sheet
             ? (
@@ -222,9 +222,9 @@ export function MessageBlockMenuActions({
                   tabIndex={0}
                   role="img"
                   aria-label={automationSourceLabel}
-                  className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-mark text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex h-3.5 w-3.5 shrink-0 -translate-y-[0.5px] items-center justify-center rounded-mark text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <AutomationIcon className="h-3.5 w-3.5" />
+                  <AutomationIcon className="h-3 w-3" />
                 </span>
               </HoverHint>
             ))}
