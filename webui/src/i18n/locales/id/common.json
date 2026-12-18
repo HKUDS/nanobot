@@ -2582,7 +2582,6 @@
     "cliActivityRanOne": "{{name}}",
     "cliActivityFailedOne": "{{name}} gagal",
     "automationSourceFallback": "Otomatisasi",
-    "automationTriggered": "Dipicu otomatis",
     "activityLive": {
       "thinking": "Berpikir",
       "reading": "Membaca",

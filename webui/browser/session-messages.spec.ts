@@ -160,7 +160,25 @@ test("triggered replies keep the ordinary reply column with and without side act
   expect(fork.right).toBeLessThanOrEqual(rail.x + rail.width);
   expect(rail.x + rail.width).toBeLessThanOrEqual(left);
   expect((await triggered.boundingBox())!.x).toBeCloseTo(left, 0);
-  await side.locator("[data-automation-trigger]").focus();
+  const indicator = side.locator("[data-automation-trigger]");
+  await expect(indicator).toHaveAccessibleName("Release monitor");
+  await expect(indicator).toHaveText("");
+  await expect(indicator.locator('svg[data-icon="trigger"]')).toBeVisible();
+  const timeBox = (await side.getByRole("time").boundingBox())!;
+  const indicatorBox = (await indicator.boundingBox())!;
+  expect(Math.abs((indicatorBox.y + indicatorBox.height / 2) - (timeBox.y + timeBox.height / 2))).toBeLessThan(1.5);
+  expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(rail.x + rail.width + 0.5);
+  await indicator.focus();
+  await expect(page.getByRole("tooltip")).toHaveText("Release monitor");
+
+  await page.goto("/browser/fixture.html?case=session-messages&automationKind=cron");
+  await pane.evaluate(node => { node.style.maxWidth = "1000px"; });
+  await triggered.hover();
+  await expect(side).toHaveCSS("opacity", "1");
+  await expect(indicator).toHaveAccessibleName("Release monitor");
+  await expect(indicator).toHaveText("");
+  await expect(indicator.locator('svg[data-icon="scheduled-automation"]')).toBeVisible();
+  await indicator.focus();
   await expect(page.getByRole("tooltip")).toHaveText("Release monitor");
 });
 

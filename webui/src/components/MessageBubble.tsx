@@ -17,6 +17,8 @@ import {
   EditIcon,
   ForkArrow,
   Quote,
+  ScheduledAutomationIcon,
+  TriggerIcon,
   Wrench,
 } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -135,10 +137,14 @@ export function MessageBlockMenuActions({
   const timestampLabel = typeof timestamp === "number" && Number.isFinite(timestamp)
     ? (sheet ? formatMessageEndTime(timestamp) : formatMessageHoverTime(timestamp))
     : "";
-  const automationSourceLabel = message.role === "assistant"
-    && ["cron", "local_trigger", "trigger"].includes(message.source?.kind ?? "")
+  const automationKind = message.role === "assistant"
+    && (message.source?.kind === "cron" || message.source?.kind === "local_trigger" || message.source?.kind === "trigger")
+    ? message.source.kind
+    : null;
+  const automationSourceLabel = automationKind
     ? message.source?.label?.trim() || t("message.automationSourceFallback")
     : "";
+  const AutomationIcon = automationKind === "cron" ? ScheduledAutomationIcon : TriggerIcon;
 
   const fallbackSources = (
     <FallbackResponseSources
@@ -147,7 +153,6 @@ export function MessageBlockMenuActions({
       badgeClassName={cn("h-[var(--message-block-control-size)] min-h-[var(--message-block-control-size)]", !sheet && "min-w-8 gap-0.5 px-0")}
     />
   );
-  const automation = automationSourceLabel && `${t("message.automationTriggered")} ${automationSourceLabel}`;
   const time = timestampLabel && (
     <time data-message-timestamp data-message-hover-time={!sheet || undefined}
       data-message-created-at={message.role === "user" || undefined}
@@ -195,16 +200,34 @@ export function MessageBlockMenuActions({
         ) : null}
       </div>
       {sheet && fallbackSources}
-      {!isTurnStreaming && (time || automation) && (
+      {!isTurnStreaming && (time || automationKind) && (
         <div data-message-block-metadata className={cn("leading-4 text-muted-foreground", sheet
           ? "mt-0.5 w-full border-t border-border/45 px-2 pt-1 text-xs"
           : "flex max-w-full items-center gap-1 ps-[calc((var(--message-block-action-width)-0.875rem)/2)] text-ui-label")}>
           {time && !sheet ? <HoverHint content={fmtDateTime(timestamp)}>{time}</HoverHint> : time}
-          {automation && (sheet
-            ? <span data-automation-trigger className="flex min-h-[var(--message-block-control-size)] items-center break-words">{automation}</span>
-            : <HoverHint content={automationSourceLabel}>
-                <span data-automation-trigger tabIndex={0} className="truncate rounded-mark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t("message.automationTriggered")}</span>
-              </HoverHint>)}
+          {automationKind && (sheet
+            ? (
+              <span
+                data-automation-trigger
+                className="flex min-h-[var(--message-block-control-size)] items-center gap-2 break-words"
+              >
+                <AutomationIcon className="h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 break-words">{automationSourceLabel}</span>
+              </span>
+            )
+            : (
+              <HoverHint content={automationSourceLabel}>
+                <span
+                  data-automation-trigger
+                  tabIndex={0}
+                  role="img"
+                  aria-label={automationSourceLabel}
+                  className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-mark text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <AutomationIcon className="h-3.5 w-3.5" />
+                </span>
+              </HoverHint>
+            ))}
         </div>
       )}
     </div>

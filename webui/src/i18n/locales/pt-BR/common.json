@@ -2546,7 +2546,6 @@
     "fileEditPreparing": "Preparando a edição do arquivo",
     "openLink": "Abrir link: {{label}}",
     "automationSourceFallback": "Automação",
-    "automationTriggered": "Acionada automaticamente",
     "addQuote": "Adicionar citação e continuar lendo",
     "quoteCount": "Citações ({{count}})",
     "quoteUnavailable": "Trecho original indisponível",

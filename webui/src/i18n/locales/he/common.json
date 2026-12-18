@@ -2551,7 +2551,6 @@
     "fileEditPreparing": "מכין את עריכת הקובץ",
     "openLink": "פתיחת קישור: {{label}}",
     "automationSourceFallback": "אוטומציה",
-    "automationTriggered": "מופעל אוטומטית",
     "addQuote": "הוספת ציטוט והמשך קריאה",
     "quoteCount": "ציטוטים ({{count}})",
     "quoteUnavailable": "הקטע המקורי אינו זמין",
