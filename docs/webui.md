@@ -223,6 +223,8 @@ Create automations from the topic where you want replies delivered. Local trigge
 
 ## Settings and Updates
 
+In the desktop app, open **Settings → System → Local data → Choose source** to copy data from another local nanobot installation. Only new chats are selected by default. You can also copy model settings and API keys if you have not configured a model yet. The current installation and sources with nothing new are excluded, including when you choose a folder manually. Browser tabs and remote connections do not offer this action.
+
 Saving settings does not restart the gateway or disconnect your chat. Run limits apply to newly started work; web search, fetching, and image generation can pick up changes without restarting nanobot. If a setting still needs a restart (for example, a new gateway port or freshly installed channel dependencies), restart when convenient. You can keep using unrelated channels and settings in the meantime. Reverting a pending configuration change clears its notice. Editing the same runtime fields in the gateway’s configuration file uses the same rules.
 
 - **Appearance:** Choose **System**, **Light**, or **Dark** theme, pick a reading text size (Small, Standard, Large, or custom 14–28 px), or choose how much activity/diff detail to show.

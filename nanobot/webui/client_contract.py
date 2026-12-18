@@ -15,6 +15,7 @@ WEBUI_PROTOCOL = 1
 CORE_CAPABILITY = "webui.core.v1"
 LINK_PREVIEW_CAPABILITY = "webui.link-preview.v1"
 GATEWAY_STOP_CAPABILITY = "webui.gateway-stop.v1"
+PROFILE_IMPORT_CAPABILITY = "webui.profile-import.v1"
 BINARY_ATTACHMENTS_CAPABILITY = "webui.attachments.binary.v1"
 UPDATE_PLAN_CAPABILITY = "webui.update-plans.v1"
 UPDATE_JOB_CAPABILITY = "webui.update-jobs.read.v1"
@@ -37,7 +38,7 @@ class Compatibility(TypedDict):
     host_version: str
 
 
-def webui_contract(*, can_stop_gateway: bool = False) -> dict[str, object]:
+def webui_contract(*, can_stop_gateway: bool = False, can_import_profile: bool = False) -> dict[str, object]:
     return {
         "version": __version__,
         "min_protocol": WEBUI_PROTOCOL,
@@ -51,14 +52,20 @@ def webui_contract(*, can_stop_gateway: bool = False) -> dict[str, object]:
             SANDBOX_SETTINGS_CAPABILITY, MODEL_OPTIONS_CAPABILITY,
             SUBAGENT_CAPABILITY, SUBAGENT_HISTORY_CAPABILITY,
             *([GATEWAY_STOP_CAPABILITY] if can_stop_gateway else []),
+            *([PROFILE_IMPORT_CAPABILITY] if can_import_profile else []),
         ],
     }
 
 
-def gateway_identity(gateway_id: str, *, can_stop_gateway: bool = False) -> dict[str, object]:
+def gateway_identity(
+    gateway_id: str, *, can_stop_gateway: bool = False, can_import_profile: bool = False,
+) -> dict[str, object]:
     # protocolVersion belongs to the pre-existing terminal transport contract.
     # Do not overload it with the version of the independently shipped WebUI.
-    return {"protocolVersion": 1, "gatewayId": gateway_id, "webui": webui_contract(can_stop_gateway=can_stop_gateway)}
+    return {
+        "protocolVersion": 1, "gatewayId": gateway_id,
+        "webui": webui_contract(can_stop_gateway=can_stop_gateway, can_import_profile=can_import_profile),
+    }
 
 
 def assess_webui_contract(value: object) -> Compatibility:

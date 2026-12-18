@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "其他来源",
+    "section": "本机数据",
+    "skipped": "已存在 {{total}} 个对话，将跳过",
+    "source": "数据来源",
+    "saved": "导入完成。",
+    "title": "导入 nanobot 数据",
+    "summary": "从本机复制历史对话或模型配置。",
+    "chooseSource": "选择来源",
+    "action": "导入",
+    "hint": "请选择可信的 nanobot 数据来源。原数据保留，已有内容不会被覆盖。",
+    "chats": "历史对话（{{total}}）",
+    "models": "模型配置和 API 密钥",
+    "browse": "选择数据文件夹",
+    "empty": "未找到可导入的数据。请选择包含 config.json 的文件夹。",
+    "done": "已导入，新增 {{total}} 个对话。",
+    "failed": "导入未完成，请刷新后重试。"
+  },
   "updates": {
     "guide": {
       "entry": "通过{{method}}更新",

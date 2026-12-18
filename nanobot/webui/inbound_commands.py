@@ -1143,6 +1143,10 @@ class WebUICommandRouter:
             return
 
         payload = cast(dict[str, Any], payload)
+        # Recheck locality before consulting the reconnect/replay cache.
+        if action.startswith("profile_import.") and not self._http_router.allow_profile_import(connection):
+            await self.send_webui_response(connection, request_id, status=403, message="access_denied")
+            return
         if action == "attachment.inspect":
             # Read-only and connection-scoped: never retain filesystem results in
             # the mutation replay cache. Send admission always checks again.
@@ -1450,7 +1454,7 @@ class WebUICommandRouter:
                     elif action == "sessions.archive":
                         await self._dialogues.changed(payload["keys"], confirmed_removal=payload["archived"])
                         await self.broadcast_webui_event("sessions_changed")
-                    elif (action in {"settings.feature.enable", "settings.feature.disable"}
+                    elif (action in {"settings.feature.enable", "settings.feature.disable", "profile_import.apply"}
                           or (action == "settings.channel.configure" and payload.get("enable"))
                           or (action.startswith("settings.channel.connect.") and response.result
                               and response.result.get("status") == "succeeded")):

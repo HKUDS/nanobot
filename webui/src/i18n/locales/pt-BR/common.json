@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "Outras fontes",
+    "section": "Dados locais",
+    "skipped": "Já existem: {{total}}",
+    "source": "Origem dos dados",
+    "saved": "Importação concluída.",
+    "title": "Importar dados do nanobot",
+    "summary": "Copie conversas ou configurações de modelos deste computador.",
+    "chooseSource": "Escolher origem",
+    "action": "Importar",
+    "hint": "Escolha um perfil confiável do nanobot. Os dados existentes serão mantidos.",
+    "chats": "Conversas: {{total}}",
+    "models": "Configurações dos modelos e chaves de API",
+    "browse": "Escolher pasta de dados",
+    "empty": "Não há dados para importar. Escolha a pasta que contém config.json.",
+    "done": "Importação concluída. Novas conversas: {{total}}.",
+    "failed": "A importação não foi concluída. Atualize e tente novamente."
+  },
   "updates": {
     "guide": {
       "entry": "Atualizar via {{method}}",

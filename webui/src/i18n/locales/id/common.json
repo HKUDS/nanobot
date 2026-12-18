@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "Sumber lain",
+    "section": "Data lokal",
+    "skipped": "Sudah ada: {{total}}",
+    "source": "Sumber data",
+    "saved": "Impor selesai.",
+    "title": "Impor data nanobot",
+    "summary": "Salin riwayat obrolan atau pengaturan model dari komputer ini.",
+    "chooseSource": "Pilih sumber",
+    "action": "Impor",
+    "hint": "Pilih profil nanobot tepercaya. Data yang sudah ada tidak akan ditimpa.",
+    "chats": "Percakapan: {{total}}",
+    "models": "Pengaturan model dan kunci API",
+    "browse": "Pilih folder data",
+    "empty": "Tidak ada data untuk diimpor. Pilih folder yang berisi config.json.",
+    "done": "Impor selesai. Percakapan baru: {{total}}.",
+    "failed": "Impor belum selesai. Muat ulang lalu coba lagi."
+  },
   "updates": {
     "guide": {
       "entry": "Perbarui melalui {{method}}",

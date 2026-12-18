@@ -1,4 +1,22 @@
 {
+  "profileImport": {
+    "other": "其他來源",
+    "section": "本機資料",
+    "skipped": "已有 {{total}} 個對話，將略過",
+    "source": "資料來源",
+    "saved": "匯入完成。",
+    "title": "匯入 nanobot 資料",
+    "summary": "從這台電腦複製對話紀錄或模型設定。",
+    "chooseSource": "選擇來源",
+    "action": "匯入",
+    "hint": "請選擇可信任的 nanobot 資料來源。保留原始資料，不覆寫現有內容。",
+    "chats": "歷史對話（{{total}}）",
+    "models": "模型設定及 API 金鑰",
+    "browse": "選取資料夾",
+    "empty": "找不到可匯入的資料。請選取包含 config.json 的資料夾。",
+    "done": "匯入完成，新增 {{total}} 個對話。",
+    "failed": "匯入未完成，請重新整理後再試。"
+  },
   "updates": {
     "guide": {
       "entry": "透過{{method}}更新",
