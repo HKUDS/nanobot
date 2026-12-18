@@ -617,7 +617,7 @@ def _run_claimed_gateway(
     cron.on_job = on_cron_job
 
     def _webui_runtime_model_name() -> str | None:
-        return agent.model.strip() or None
+        return agent.runtime_resolver.runtime.model.strip() or None
 
     def _webui_refresh_runtime_config() -> None:
         agent.refresh_runtime_config()
@@ -672,7 +672,7 @@ def _run_claimed_gateway(
     )
 
     async def _config_file_changed() -> None:
-        agent.invalidate_runtime_config()
+        agent.runtime_resolver.invalidate()
         try:
             await apply_state.file_changed(load_saved_config, _webui_image_generation_reload)
         except Exception:

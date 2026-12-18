@@ -229,7 +229,7 @@ class TestRestartCommand:
         loop.runtime_resolver._runtime = replace(
             runtime, model="replacement-model", context_window_tokens=10, model_preset=None,
         )
-        loop.provider.generation = SimpleNamespace(
+        loop.runtime_resolver.runtime.provider.generation = SimpleNamespace(
             temperature=1.0,
             max_tokens=1,
             reasoning_effort=None,
@@ -340,7 +340,7 @@ class TestRestartCommand:
                 "nanobot.agent.runner.estimate_message_tokens",
                 lambda _message: 7,
             )
-            loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
                 LLMResponse(content="first", usage=LLMUsage.reported(input_tokens=9, output_tokens=4)),
                 LLMResponse(content="second", usage=None),
             ])

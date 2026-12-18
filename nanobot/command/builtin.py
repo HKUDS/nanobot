@@ -196,7 +196,7 @@ def _format_preset_names(names: list[str]) -> str:
 
 
 def _model_preset_names(loop: AgentLoop) -> list[str]:
-    names = set(loop.model_presets)
+    names = set(loop.runtime_resolver.model_presets)
     names.add("default")
     return ["default", *sorted(name for name in names if name != "default")]
 

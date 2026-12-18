@@ -27,7 +27,11 @@ def register_default_tools(
     provider_snapshot_loader: Callable[..., ProviderSnapshot] | None = None,
 ) -> list[str]:
     loop.register_runtime_context_provider(session_message_runtime_context)
-    runtime_control = AgentRuntimeControl(loop, tools_config=tools_config)
+    runtime_control = AgentRuntimeControl(
+        loop,
+        runtime_resolver=loop.runtime_resolver,
+        tools_config=tools_config,
+    )
     loop.register_runtime_context_provider(runtime_control.workspace_context)
     loop.register_runtime_context_provider(
         partial(turn_continuation.iteration_limit_context, loop.sessions.state),

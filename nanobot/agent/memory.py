@@ -1166,7 +1166,12 @@ class Consolidator:
         if self._resolve_prompt_context is not None:
             channel, workspace = self._resolve_prompt_context(session)
         build = partial(
-            self._build_messages, channel=channel, workspace=workspace, current_message=None, session_key=session.key,
+            self._build_messages,
+            channel=channel,
+            workspace=workspace,
+            current_message=None,
+            session_key=session.key,
+            runtime=runtime,
         )
         for row, position in zip(history, positions, strict=True):
             row["_source_index"] = position
@@ -1347,6 +1352,7 @@ class Consolidator:
             current_message="[token-probe]",
             channel=channel,
             session_summary=summary,
+            runtime=runtime,
         )
         return estimate_prompt_tokens_chain(
             runtime.provider,

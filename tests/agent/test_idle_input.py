@@ -108,7 +108,7 @@ async def test_shutdown_joins_preparation_and_restart_replays_its_journal(loop, 
     reopened = SessionManager(loop.workspace, sessions_root=tmp_path / "sessions")
     bus = MessageBus()
     recovery = RecoveryCoordinator(reopened, bus)
-    restarted = make_agent_loop(bus=bus, provider=loop.provider, model="test-model", workspace=loop.workspace,
+    restarted = make_agent_loop(bus=bus, provider=loop.runtime_resolver.runtime.provider, model="test-model", workspace=loop.workspace,
                           session_manager=reopened, recovery_admission=recovery)
     try:
         await recovery.scan()
@@ -116,7 +116,7 @@ async def test_shutdown_joins_preparation_and_restart_replays_its_journal(loop, 
         assert (replay.content, replay.media, replay.timestamp) == (msg.content, msg.media, msg.timestamp)
         await restarted._enqueue_session_message(replay)
         await drain(restarted)
-        restarted.provider.chat_stream_with_retry.assert_awaited_once()
+        restarted.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
         saved = await reopened.state.read(msg.session_key)
         assert saved.messages[0]["content"][0]["type"] == "image_attachment"
         assert saved.messages[-1]["content"] == "answer"

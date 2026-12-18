@@ -260,7 +260,7 @@ def test_from_config_composes_mcp_image_and_model_selectors(tmp_path, monkeypatc
         model="openai/gpt-4.1-mini",
     )
     assert override_bot.runtime.model == "openai/gpt-4.1-mini"
-    assert override_bot._loop.model_preset is None
+    assert override_bot._loop.runtime_resolver.model_preset is None
 
     # Default model preset
     preset_dir = _case_dir(tmp_path, "model_preset")
@@ -277,7 +277,7 @@ def test_from_config_composes_mcp_image_and_model_selectors(tmp_path, monkeypatc
     )
     preset_bot = Nanobot.from_config(preset_config, workspace=preset_dir, model_preset="fast")
     assert preset_bot.runtime.model == "openai/gpt-4.1-mini"
-    assert preset_bot._loop.model_preset == "fast"
+    assert preset_bot._loop.runtime_resolver.model_preset == "fast"
 
     # Mutually exclusive model selectors rejected
     reject_dir = _case_dir(tmp_path, "model_reject")
@@ -1042,7 +1042,7 @@ async def test_run_model_selector_overrides_and_validation(tmp_path):
         config=bot._config,
     )
     assert bot._loop.runtime_resolver.runtime is original_runtime
-    assert bot._loop.model_preset is None
+    assert bot._loop.runtime_resolver.model_preset is None
 
     # Mutually exclusive selectors rejected on run()
     d3 = _case_dir(tmp_path, "reject_selectors")
@@ -1742,7 +1742,7 @@ async def test_memory_runtime_helpers_and_lifecycle_cleanup(tmp_path):
     snapshot = await bot.runtime.compact_session("sdk:history")
     assert snapshot.key == "sdk:history"
     compact_session.assert_awaited_once_with("sdk:history", runtime=runtime)
-    assert bot.runtime.model == bot._loop.model
+    assert bot.runtime.model == bot._loop.runtime_resolver.runtime.model
     assert bot.runtime.workspace == d2
 
     bot._loop.consolidator.compact_idle_session = AsyncMock(return_value="Summary.")

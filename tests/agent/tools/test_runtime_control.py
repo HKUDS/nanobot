@@ -156,7 +156,7 @@ async def test_registry_exposes_inspection_without_runtime_writes(tmp_path: Path
     for key, value in [("model_preset", "other"), ("max_iterations", 1), ("note", "temporary")]:
         rejected = await loop.tools.execute(tool.name, {"action": "set", "key": key, "value": value})
         assert rejected.is_error
-    assert loop.model_preset is None
+    assert loop.runtime_resolver.model_preset is None
     assert loop.settings_store.current.max_tool_iterations != 1
     assert (await loop.tools.execute(tool.name, {"key": "note"})).is_error
 
@@ -280,10 +280,10 @@ async def test_workspace_context_scope_isolation_escaping_and_tool_independence(
     root = tmp_path / "without-inspector"
     loop = _make_loop(root)
     loop.tools.unregister("learn_about_runtime")
-    loop.provider.generation = GenerationSettings()
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
+    loop.runtime_resolver.runtime.provider.generation = GenerationSettings()
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
     await loop.process_direct("Read the current project", ephemeral=True)
-    message = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]
+    message = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]
     assert f"Current project (JSON path): {json.dumps(str(root.resolve()), ensure_ascii=False)}" in message["content"]
 
 
@@ -295,7 +295,7 @@ async def test_selected_chat_inspection_and_scope_changes_preserve_wire_prefix(t
     project.mkdir(parents=True)
     (project / "marker.txt").write_text("selected project", encoding="utf-8")
     loop = _make_loop(insp_dir / "agent")
-    provider = loop.provider
+    provider = loop.runtime_resolver.runtime.provider
     provider.generation = GenerationSettings()
     provider.estimate_prompt_tokens.return_value = (100, "test")
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
@@ -346,7 +346,7 @@ async def test_selected_chat_inspection_and_scope_changes_preserve_wire_prefix(t
     chg_other = chg_dir / "other"
     chg_other.mkdir()
     chg_loop = _make_loop(chg_dir / "agent")
-    chg_provider = chg_loop.provider
+    chg_provider = chg_loop.runtime_resolver.runtime.provider
     chg_provider.generation = GenerationSettings()
     chg_provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
     chg_session = await chg_loop.sessions.state.get("websocket:scope-changes")
@@ -394,8 +394,8 @@ async def test_followup_scope_matching_and_transient_retry_wire_stability(
         project.mkdir(parents=True)
         (project / "marker.txt").write_text("active project", encoding="utf-8")
         loop = _make_loop(case_dir / "agent")
-        loop.provider.generation = GenerationSettings()
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        loop.runtime_resolver.runtime.provider.generation = GenerationSettings()
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(content=None, tool_calls=[
                 ToolCallRequest(id="read", name="read_file", arguments={"path": "marker.txt"}),
             ]),
@@ -413,7 +413,7 @@ async def test_followup_scope_matching_and_transient_retry_wire_stability(
             runtime=loop.llm_runtime(), session=session, pending_queue=pending,
             request_context=RequestContext("websocket", "chat", session_key=session.key),
         )
-        calls = loop.provider.chat_stream_with_retry.await_args_list
+        calls = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list
         context = calls[0].kwargs["messages"][-1]["content"]
         if same_scope:
             assert json.dumps(str(project.resolve())) in context
@@ -445,8 +445,8 @@ async def test_followup_scope_matching_and_transient_retry_wire_stability(
     with monkeypatch.context() as mp:
         mp.setattr(provider, "chat_stream_with_context", respond)
         mp.setattr(provider, "_sleep_with_heartbeat", AsyncMock())
-        retry_loop.provider.chat_stream_with_retry = provider.chat_stream_with_retry
-        retry_loop.provider.generation = GenerationSettings()
+        retry_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = provider.chat_stream_with_retry
+        retry_loop.runtime_resolver.runtime.provider.generation = GenerationSettings()
         result = await retry_loop.process_direct("Check access", session_key="cli:retry")
         provider._sleep_with_heartbeat.assert_awaited_once()
 
@@ -464,7 +464,7 @@ async def test_workspace_context_compaction_reuses_serialized_prefix(tmp_path: P
     for trigger in ("idle", "new", "pressure"):
         case_dir = tmp_path / f"compact_{trigger}"
         loop = _make_loop(case_dir)
-        provider = loop.provider
+        provider = loop.runtime_resolver.runtime.provider
         provider.generation = GenerationSettings(max_tokens=100)
         provider.estimate_prompt_tokens.return_value = (100, "test")
         provider.can_resume_conversation_state.return_value = False

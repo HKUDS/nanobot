@@ -89,7 +89,7 @@ class TestToolEventProgress:
                 LLMResponse(content="", tool_calls=[tool_call]),
                 LLMResponse(content="Done", tool_calls=[]),
             ])
-            loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, c=calls, **kw: next(c))
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, c=calls, **kw: next(c))
             file_events: list[dict] = []
 
             async def on_progress(
@@ -153,7 +153,7 @@ class TestToolEventProgress:
             LLMResponse(content="", tool_calls=[tool_call]),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
         loop.tools.prepare_call = MagicMock(
             return_value=(tool, {"path": "foo.txt", "content": "new\n"}, None),
@@ -194,7 +194,7 @@ class TestToolEventProgress:
             LLMResponse(content="", tool_calls=[exec_call]),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        exec_loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(exec_calls))
+        exec_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(exec_calls))
         exec_loop.tools.get_definitions = MagicMock(return_value=[])
         exec_loop.tools.prepare_call = MagicMock(
             return_value=(None, {"command": "printf hi > foo.txt"}, None),
@@ -233,7 +233,7 @@ class TestToolEventProgress:
             LLMResponse(content="", tool_calls=[tool_call]),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        loop1.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop1.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop1.tools.get_definitions = MagicMock(return_value=[])
         loop1.tools.prepare_call = MagicMock(return_value=(None, {"command": "ls"}, None))
         loop1.tools.execute = AsyncMock(return_value="file.txt")
@@ -656,7 +656,7 @@ class TestToolEventProgress:
                     await on_content_delta(answer)
                 return LLMResponse(content=answer, finish_reason="stop")
 
-            loop.provider.chat_stream_with_retry = chat
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
             try:
                 await run_session(loop, InboundMessage(
                     channel="websocket", sender_id="u", chat_id="test", content="old question",

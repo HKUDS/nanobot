@@ -87,7 +87,7 @@ async def test_new_command_resets_idle_queued_and_active_sessions(tmp_path):
         session.add_message("user", "old message")
         session.last_archived = len(session.messages)
         loop.sessions.save(session)
-        loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="fresh reply"))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="fresh reply"))
         worker = asyncio.create_task(loop.run())
         try:
             await loop.bus.publish_inbound(InboundMessage(
@@ -130,7 +130,7 @@ async def test_new_command_resets_idle_queued_and_active_sessions(tmp_path):
             return result
 
         loop._cancel_active_tasks = blocked_cancel
-        loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="fresh reply"))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="fresh reply"))
         worker = asyncio.create_task(loop.run())
         try:
             await loop.bus.publish_inbound(InboundMessage(
@@ -173,7 +173,7 @@ async def test_new_command_resets_idle_queued_and_active_sessions(tmp_path):
             finally:
                 cancelled.set()
 
-        loop.provider.chat_stream_with_retry = chat
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
         loop.consolidator.archive_session = AsyncMock()
         worker = asyncio.create_task(loop.run())
         try:
@@ -223,7 +223,7 @@ async def test_followup_workspace_authority_and_rejected_input_isolation(tmp_pat
                             await asyncio.sleep(0)
                 return LLMResponse(content="done")
 
-            loop.provider.chat_stream_with_retry = chat
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
             loop.runner.run = AsyncMock(wraps=loop.runner.run)
             worker = asyncio.create_task(loop.run())
             try:
@@ -275,7 +275,7 @@ async def test_followup_workspace_authority_and_rejected_input_isolation(tmp_pat
                     assert release_readers.wait(5)
                     return original_list(**filters)
 
-                loop.provider.chat_stream_with_retry = chat_reject
+                loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_reject
                 if rejection == "idle":
                     loop.settings_store.update(session_ttl_minutes=15)
                     original_check = loop.auto_compact.check_expired
@@ -341,7 +341,7 @@ async def test_automation_deferral_pending_tracking_and_notice_failure(tmp_path)
     async with _open_loop(tmp_path / "notice_fail") as loop:
         msg = _trigger("unavailable")
         msg.channel = "telegram"
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=RuntimeError("turn failed"))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=RuntimeError("turn failed"))
 
         def reject_notice(outbound):
             if isinstance(outbound.event, TurnFailureNotice):
@@ -429,7 +429,7 @@ async def test_automation_independent_completion_and_cancelled_session_waiters(t
                     raise RuntimeError("second task failed")
                 return LLMResponse(content="second response")
 
-            loop.provider.chat_stream_with_retry = chat
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
             first_msg = _trigger("first", turn_id="shared")
             second_msg = _trigger("second")
             pending = loop.pending_automations_for_session
@@ -484,7 +484,7 @@ async def test_automation_independent_completion_and_cancelled_session_waiters(t
             started.set()
             await asyncio.Event().wait()
 
-        loop.provider.chat_stream_with_retry = chat_block
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_block
         worker = asyncio.create_task(run_session(loop, InboundMessage(
             channel="websocket", sender_id="u", chat_id="test", content="user request",
         )))
@@ -711,7 +711,7 @@ async def test_stop_and_queue_cancellation_handoff_do_not_strand_automation(tmp_
                 await release.wait()
                 return await terminate_by_owner(key)
 
-            loop.provider.chat_stream_with_retry = chat
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
             mp.setattr(loop, "_dispatch_one", observe_dispatch)
             mp.setattr(loop._exec_session_manager, "terminate_by_owner", blocked_cleanup)
             dispatcher = asyncio.create_task(loop.run())
@@ -760,7 +760,7 @@ async def test_shutdown_coordination_and_pre_execution_automation_cancellation(t
                     await release.wait()
             return LLMResponse(content="too late to start")
 
-        loop.provider.chat_stream_with_retry = chat
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
         await loop._enqueue_session_message(InboundMessage(
             channel="websocket", sender_id="user", chat_id="already-active", content="original turn",
         ))
@@ -799,7 +799,7 @@ async def test_shutdown_coordination_and_pre_execution_automation_cancellation(t
                 closing_resources.set()
                 await close_exec_sessions()
 
-            loop.provider.chat_stream_with_retry = chat_cancel
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_cancel
             mp.setattr(loop._exec_session_manager, "close_all", observe_close)
             dispatcher = asyncio.create_task(loop.run())
             close = None
@@ -868,7 +868,7 @@ async def test_shutdown_coordination_and_pre_execution_automation_cancellation(t
     # Cancel before worker runs completes queued automation with CancelledError.
     for action in ("stop", "close"):
         async with _open_loop(tmp_path / f"cancel_before_worker_{action}") as loop:
-            loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unused"))
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unused"))
             submit = asyncio.create_task(loop.submit_automation_turn(_trigger("queued")))
             try:
                 await asyncio.sleep(0)
@@ -879,7 +879,7 @@ async def test_shutdown_coordination_and_pre_execution_automation_cancellation(t
                     await loop.aclose()
                 with pytest.raises(AutomationTurnError, match="CancelledError"):
                     await asyncio.wait_for(submit, timeout=15)
-                loop.provider.chat_stream_with_retry.assert_not_awaited()
+                loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
                 assert "websocket:test" not in loop._pending_queues
                 assert loop.pending_automations_for_session("websocket:test") == set()
             finally:
@@ -900,7 +900,7 @@ async def test_shutdown_coordination_and_pre_execution_automation_cancellation(t
             else:
                 blocker = loop._get_session_lock(key)
             await blocker.acquire()
-            loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unused"))
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unused"))
             submitted = asyncio.create_task(loop.submit_automation_turn(_trigger("waiting")))
             try:
                 async with asyncio.timeout(15):
@@ -912,7 +912,7 @@ async def test_shutdown_coordination_and_pre_execution_automation_cancellation(t
                     await loop.aclose()
                 with pytest.raises(AutomationTurnError, match="CancelledError"):
                     await asyncio.wait_for(asyncio.shield(submitted), timeout=1)
-                loop.provider.chat_stream_with_retry.assert_not_awaited()
+                loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
             finally:
                 blocker.release()
                 if not submitted.done():
@@ -994,7 +994,7 @@ async def test_session_worker_sharing_and_turn_scoped_cron_restriction(tmp_path)
                     await release.wait()
                 return LLMResponse(content="done")
 
-            loop.provider.chat_stream_with_retry = chat
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
             report = InboundMessage(
                 channel="system", sender_id="subagent", chat_id="websocket:test", content="Report the result",
                 session_key_override="websocket:test",
@@ -1058,7 +1058,7 @@ async def test_active_goal_followup_priority_origin_tracking_and_obsolete_genera
                 assert len(requests) <= 3
                 return LLMResponse(content="One more check is needed.")
 
-            loop.provider.chat_stream_with_retry = chat
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
             loop.runner.run = AsyncMock(wraps=loop.runner.run)
             run_task = asyncio.create_task(loop.run())
             try:
@@ -1128,7 +1128,7 @@ async def test_active_goal_followup_priority_origin_tracking_and_obsolete_genera
                 ToolCallRequest(id=f"call-{len(requests)}", name="noop", arguments={}),
             ])
 
-        loop.provider.chat_stream_with_retry = chat_origin
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_origin
         worker = asyncio.create_task(loop.run())
         try:
             await loop.bus.publish_inbound(InboundMessage(
@@ -1181,7 +1181,7 @@ async def test_active_goal_followup_priority_origin_tracking_and_obsolete_genera
                     await release.wait()
                 return LLMResponse(content="New turn handled.", finish_reason="content_filter")
 
-            loop.provider.chat_stream_with_retry = chat_obsolete
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_obsolete
             worker = asyncio.create_task(loop.run())
             try:
                 await loop.bus.publish_inbound(InboundMessage(
@@ -1230,7 +1230,7 @@ async def test_automation_settles_on_session_conflict_early_exit_and_dispatch_er
                 await release.wait()
                 return LLMResponse(content="stale automation reply")
 
-            loop.provider.chat_stream_with_retry = chat_conflict
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_conflict
             task = asyncio.create_task(loop.submit_automation_turn(_trigger("conflict")))
             try:
                 await asyncio.wait_for(started.wait(), timeout=5)
@@ -1262,24 +1262,24 @@ async def test_automation_settles_on_session_conflict_early_exit_and_dispatch_er
         session = await loop.sessions.state.get(key)
         stale_generation = session.generation
         await loop.sessions.state.reset(key)
-        loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unused"))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unused"))
         msg = _trigger("stale-gen")
         msg.session_generation = stale_generation
         with pytest.raises(AutomationTurnError, match="session generation"):
             await asyncio.wait_for(loop.submit_automation_turn(msg), timeout=5)
-        loop.provider.chat_stream_with_retry.assert_not_awaited()
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
         assert loop.pending_automations_for_session(key) == set()
 
     # 3. Recovery admission rejection settles instead of returning silently.
     async with _open_loop(tmp_path / "recovery_rejected") as loop:
         key = "websocket:test"
         loop._recovery_admission = RecoveryCoordinator(loop.sessions, loop.bus)
-        loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unused"))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="unused"))
         msg = _trigger("stale-recovery")
         msg.metadata[RECOVERY_INBOUND_METADATA_KEY] = "stale-recovery-id"
         with pytest.raises(AutomationTurnError, match="recovery admission"):
             await asyncio.wait_for(loop.submit_automation_turn(msg), timeout=5)
-        loop.provider.chat_stream_with_retry.assert_not_awaited()
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
         assert loop.pending_automations_for_session(key) == set()
 
     # 4. Exceptions escaping _dispatch_one settle the turn and keep the session worker moving.
@@ -1294,7 +1294,7 @@ async def test_automation_settles_on_session_conflict_early_exit_and_dispatch_er
                 await original_dispatch(msg, pending)
 
             mp.setattr(loop, "_dispatch_one", failing_first_dispatch)
-            loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="recovered"))
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="recovered"))
             with pytest.raises(AutomationTurnError, match="dispatch boundary failed"):
                 await asyncio.wait_for(
                     loop.submit_automation_turn(_trigger("boom")),
@@ -1319,7 +1319,7 @@ async def test_automation_settles_on_session_conflict_early_exit_and_dispatch_er
                 await release.wait()
                 return LLMResponse(content="stale")
 
-            loop.provider.chat_stream_with_retry = chat_conflict_err
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_conflict_err
             task = asyncio.create_task(loop.submit_automation_turn(_trigger("conflict-io")))
             try:
                 await asyncio.wait_for(started.wait(), timeout=5)

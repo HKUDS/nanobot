@@ -3,11 +3,7 @@ from datetime import datetime
 from nanobot.providers.base import ProviderConversationState
 from nanobot.providers.model_options import ModelOptions
 from nanobot.session.manager import Session, SessionManager
-from nanobot.session.model_selection import (
-    SESSION_MODEL_OPTIONS_METADATA_KEY,
-    SESSION_MODEL_PRESET_METADATA_KEY,
-    SessionModelPreset,
-)
+from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 
 
@@ -28,9 +24,11 @@ def test_manager_roundtrips_full_history_and_private_state(tmp_path):
 def test_rename_model_preset_is_atomic(tmp_path, monkeypatch):
     manager = SessionManager(tmp_path)
     choices = ModelOptions("low", False)
-    manager.save(Session(key="cli:one", metadata={
-        SESSION_MODEL_PRESET_METADATA_KEY: "old", SESSION_MODEL_OPTIONS_METADATA_KEY: choices.to_dict(),
-    }))
+    assert SessionModelPreset.from_metadata({
+        "_nanobot_model_preset": "old",
+        "_nanobot_model_options": choices.to_dict(),
+    }) == SessionModelPreset()
+    manager.save(Session(key="cli:one", metadata=SessionModelPreset("old", choices).metadata_update()))
     manager.save(Session(key="cli:two", metadata=SessionModelPreset("old", choices).metadata_update()))
     original = manager._store.replace_metadata
     def fail_second(key, values, **kwargs):

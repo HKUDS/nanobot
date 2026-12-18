@@ -20,7 +20,7 @@ from nanobot.providers.oauth_model_catalog import OAuthModelCatalogSnapshot
 from nanobot.providers.registry import ProviderModelSpec, find_by_name
 from nanobot.providers.routing import resolve_provider_route
 from nanobot.session.manager import SessionManager
-from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY, SessionModelPreset
+from nanobot.session.model_selection import SessionModelPreset
 from nanobot.webui.settings_api import (
     WebUISettingsError,
     _oauth_provider_status,
@@ -814,7 +814,7 @@ def test_update_and_delete_model_configuration_lifecycle(
             sessions_root=tmp_path / "rename_refs" / "sessions",
         )
         session = session_manager.get_or_create("websocket:selected")
-        session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "openai"
+        session.metadata.update(SessionModelPreset("openai").metadata_update())
         session_manager.save(session)
 
         payload = update_model_configuration(

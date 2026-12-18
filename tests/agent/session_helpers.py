@@ -45,7 +45,6 @@ class _LoopServices(TypedDict, total=False):
     hook_factories: list[AgentTurnHookFactory] | None
     hooks: list[AgentHook] | None
     recovery_admission: RecoveryAdmission | None
-    runtime_model_publisher: Callable[[str, str | None], None]
     turn_delivery_factory: TurnDeliveryFactory
 
 

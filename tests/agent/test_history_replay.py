@@ -68,18 +68,18 @@ def test_explicit_message_limit_still_starts_at_user_turn() -> None:
 @pytest.mark.asyncio
 async def test_process_message_hands_complete_replay_to_runner(tmp_path: Path) -> None:
     loop = _make_loop(tmp_path, context_window_tokens=32_768)
-    loop.provider.chat_stream_with_retry = AsyncMock(
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="ok", tool_calls=[], usage=None)
     )
     loop.tools.get_definitions = MagicMock(return_value=[])
 
     session = await loop.sessions.state.import_messages("cli:test", _populated_session(30).messages)
     expected_history = session.get_history()
-    loop.provider.aclose = AsyncMock()
+    loop.runtime_resolver.runtime.provider.aclose = AsyncMock()
     result = await loop.process_direct("hello", session_key="cli:test")
 
     assert result is not None
-    sent = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+    sent = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
     assert sent[1:-1] == expected_history
     assert sent[-1]["content"].startswith("hello\n\n")
     await loop.aclose()
@@ -88,10 +88,10 @@ async def test_process_message_hands_complete_replay_to_runner(tmp_path: Path) -
 @pytest.mark.asyncio
 async def test_runner_checkpoint_keeps_current_user_as_replay_boundary(tmp_path: Path) -> None:
     loop = _make_loop(tmp_path, context_window_tokens=8_000)
-    loop.provider.estimate_prompt_tokens.side_effect = (
+    loop.runtime_resolver.runtime.provider.estimate_prompt_tokens.side_effect = (
         lambda messages, tools, model: (100 * len(messages), "test")
     )
-    loop.provider.chat_stream_with_retry = AsyncMock(
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="ok", tool_calls=[], usage=None)
     )
     loop.tools.get_definitions = MagicMock(return_value=[])
@@ -114,7 +114,7 @@ async def test_runner_checkpoint_keeps_current_user_as_replay_boundary(tmp_path:
     )
 
     assert result is not None
-    sent_messages = loop.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+    sent_messages = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
     sent_text = "\n".join(str(message.get("content")) for message in sent_messages)
     assert "new question" in sent_text
     assert [message["role"] for message in sent_messages] == ["system", "user"]
