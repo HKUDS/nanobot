@@ -772,6 +772,9 @@ async def test_persistent_budget_survives_tool_and_native_compaction(transport, 
         reminder = last["input"][-1]["content"]
         assert "Finish by " in reminder and "{{ deadline }}" not in reminder
         assert reminder.split("Finish by ")[1] == first["input"][-1]["content"].split("Finish by ")[1]
+        from nanobot.providers.codex_persistent import is_time_reminder
+
+        assert sum(1 for item in last["input"] if is_time_reminder(item)) == 1
         assert "clock.curr_time" not in last["instructions"]
         outputs = [item["output"] for item in last["input"] if item.get("type") == "function_call_output"]
         assert len(outputs) == 1 and "UTC" in outputs[0]
@@ -828,3 +831,75 @@ async def test_clock_stays_available_across_effort_changes(transport, tmp_path, 
             assert ("Finish by " in json.dumps(bodies[0]["input"])) == (effort == "persistent")
     finally:
         await loop.aclose()
+
+
+async def test_persistent_works_via_extra_body_and_fallback_and_excludes_dream(
+    transport, tmp_path, persistent_catalog,
+):
+    from nanobot.providers.fallback_provider import FallbackProvider
+
+    bodies, behavior = transport
+    # 1. Preset opting into persistent via extra_body still receives policy and budget.
+    extra_provider = OpenAICodexProvider(extra_body={"reasoning": {"effort": "persistent"}})
+    extra_loop = make_agent_loop(
+        bus=MessageBus(), provider=extra_provider, workspace=tmp_path, model=extra_provider.default_model,
+    )
+    try:
+        await extra_loop.process_direct("Check extra_body", session_key="cli:extra")
+        assert "<persistent_mode>" in bodies[0]["instructions"]
+        assert "Finish by " in json.dumps(bodies[0]["input"])
+        assert bodies[0]["reasoning"]["effort"] == "disabled"
+    finally:
+        await extra_loop.aclose()
+
+    # 2. Dream runs never receive persistent guidance, deadlines, or clock even on Codex Persistent.
+    bodies.clear()
+    dream_provider = OpenAICodexProvider()
+    dream_provider.generation = GenerationSettings(reasoning_effort="persistent")
+    dream_loop = make_agent_loop(
+        bus=MessageBus(), provider=dream_provider, workspace=tmp_path, model=dream_provider.default_model,
+    )
+    try:
+        await dream_loop.process_direct("Consolidate memory", session_key="dream:20261218-100000-test", ephemeral=True)
+        assert "<persistent_mode>" not in bodies[0]["instructions"]
+        assert "Finish by " not in json.dumps(bodies[0]["input"])
+        assert not any(tool.get("name") == "clock" for tool in bodies[0]["tools"])
+    finally:
+        await dream_loop.aclose()
+
+    # 3. Failing over from a non-Codex primary to a Codex Persistent preset keeps one turn budget across tool calls.
+    bodies.clear()
+    behavior["tool_call"] = ToolCallRequest("time-fb", "clock", {})
+
+    class _FailingPrimary(LLMProvider):
+        def __init__(self) -> None:
+            super().__init__(provider_name="anthropic")
+
+        def get_default_model(self) -> str:
+            return "claude-primary"
+
+        async def chat(self, messages, **_kwargs):
+            return LLMResponse(content="quota exceeded", finish_reason="error", error_status_code=402, error_should_retry=False)
+
+    fallback_preset = ModelPresetConfig(
+        provider="openai_codex", model="openai-codex/gpt-5.6-sol", reasoning_effort="persistent",
+    )
+    fallback_provider = FallbackProvider(
+        primary=_FailingPrimary(),
+        fallback_presets=[fallback_preset],
+        provider_factory=lambda preset: OpenAICodexProvider(default_model=preset.model),
+        fallback_preset_names=["codex-persistent"],
+    )
+    fb_loop = make_agent_loop(
+        bus=MessageBus(), provider=fallback_provider, workspace=tmp_path, model="claude-primary",
+    )
+    try:
+        await fb_loop.process_direct("Check fallback", session_key="cli:fallback")
+        assert len(bodies) == 2
+        assert "<persistent_mode>" in bodies[0]["instructions"]
+        assert bodies[0]["instructions"] == bodies[1]["instructions"]
+        d0 = bodies[0]["input"][-1]["content"].split("Finish by ")[1]
+        d1 = bodies[1]["input"][-1]["content"].split("Finish by ")[1]
+        assert d0 == d1
+    finally:
+        await fb_loop.aclose()

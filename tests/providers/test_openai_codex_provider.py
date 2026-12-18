@@ -1484,3 +1484,38 @@ def test_codex_budget_fields_are_optional_and_cannot_renew_by_accident():
         assert TurnBudget.parse({**fields, "budget_seconds": seconds}) is None
     mode = PersistentMode.parse({"persistent_instructions": "", "persistent_turn_budget": {}})
     assert mode.instructions == "" and mode.budget is None
+
+
+def test_responses_state_before_input_skips_persistent_time_reminders():
+    from nanobot.providers.openai_responses.state import (
+        build_responses_state,
+        responses_state_before_input,
+        responses_state_items,
+    )
+
+    state = build_responses_state(
+        provider="openai_codex:test",
+        model="gpt-6.3-astra",
+        input_items=[
+            {"role": "user", "content": [{"type": "input_text", "text": "first"}]},
+            {"role": "developer", "content": "<current_time_reminder>2026-01-01 00:00:00 UTC</current_time_reminder>"},
+            {"type": "reasoning", "encrypted_content": "enc_1"},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "reply 1"}], "status": "completed"},
+            {"role": "user", "content": [{"type": "input_text", "text": "second"}]},
+            {"role": "developer", "content": "<current_time_reminder>2026-01-01 00:05:00 UTC</current_time_reminder>"},
+        ],
+        output_items=[
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "reply 2"}], "status": "completed"},
+        ],
+    )
+    messages = [
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "reply 1"},
+        {"role": "user", "content": "second"},
+        {"role": "assistant", "content": "reply 2"},
+    ]
+    rewound = responses_state_before_input(state, messages, boundary=2)
+    assert rewound is not None
+    items = responses_state_items(rewound)
+    assert items is not None and len(items) == 4
+    assert items[-1]["role"] == "assistant"

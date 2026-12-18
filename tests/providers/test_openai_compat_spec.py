@@ -1047,10 +1047,20 @@ async def test_persistent_reasoning_accepts_another_capable_catalog_model():
         client = factory.return_value
         client.base_url = "https://api.openai.com/v1/"
         client.responses.create = AsyncMock(return_value=_fake_responses_response())
-        result = await provider.chat([{"role": "user", "content": "test"}])
+        result = await provider.chat(
+            [{"role": "user", "content": "test"}],
+            tools=[
+                {"type": "function", "function": {"name": "clock", "parameters": {"type": "object"}}},
+                {"type": "function", "function": {"name": "local_check", "parameters": {"type": "object"}}},
+            ],
+        )
         client.responses.create.assert_awaited_once()
         body = client.responses.create.call_args.kwargs
-        assert body["model"] == model.id and body["tools"] == [{"type": "clock"}]
+        assert body["model"] == model.id
+        assert body["tools"] == [
+            {"type": "function", "name": "local_check", "description": "", "parameters": {"type": "object"}, "strict": False},
+            {"type": "clock"},
+        ]
         client.chat.completions.create.assert_not_called()
     assert result.content == "ok"
 
