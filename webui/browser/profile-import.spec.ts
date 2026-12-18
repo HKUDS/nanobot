@@ -30,7 +30,7 @@ test.describe("desktop import", () => {
   });
 
   for (const width of [1160, 390]) {
-    test(`changing the source resets sensitive selections at ${width}px`, async ({ page }) => {
+    test(`changing the source resets sensitive selections at ${width}px`, async ({ page, browserName }) => {
       await page.setViewportSize({ width, height: 740 });
       await page.goto(fixture);
       if (width === 390) await page.evaluate(() => document.documentElement.classList.add("dark"));
@@ -59,7 +59,9 @@ test.describe("desktop import", () => {
       await expect(dialog.getByText(/Already present: 6/)).toBeVisible();
       const details = dialog.getByRole("button", { name: "Data source", exact: true });
       await expect(source(page)).toBeFocused();
-      await page.keyboard.press("Shift+Tab");
+      // macOS WebKit requires Option to include buttons in keyboard navigation.
+      const option = browserName === "webkit" && process.platform === "darwin";
+      await page.keyboard.press(option ? "Alt+Shift+Tab" : "Shift+Tab");
       await expect(details).toBeFocused();
       const location = page.getByRole("tooltip");
       await expect(location).toBeVisible();

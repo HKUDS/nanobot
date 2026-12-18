@@ -161,16 +161,21 @@ async def test_changed_workspace_requires_a_fresh_preview(src, dst, profiles):
 async def test_refresh_cannot_expand_an_earlier_selection(src, dst, profiles):
     old = Session("websocket:old")
     src.save(old)
-    src.save(Session("websocket:new"))
+    src.save(Session("websocket:new", metadata={"title": "New chat"}))
     dst.save(Session(old.key, generation=old.generation))
     [before] = profiles.preview("")
     assert before["chats"] == 1
 
     assert await dst.state.delete(old.key)
+    request = {"id": before["id"], "parts": ["chats"]}
+    assert (await profiles.apply(request))["chats"] == 1  # never restore the excluded chat
+    [copied] = await dst.state.list_metadata()
+    assert (await dst.state.read(copied["key"])).metadata["title"] == "New chat"
+    assert await dst.state.delete(copied["key"])
     [after] = profiles.preview("")
     assert after["chats"] == 2
     with pytest.raises(ValueError, match="Preview required"):
-        await profiles.apply({"id": before["id"], "parts": ["chats"]})
+        await profiles.apply(request)
     assert (await profiles.apply({"id": after["id"], "parts": ["chats"]}))["chats"] == 2
 
 

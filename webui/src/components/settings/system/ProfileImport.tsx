@@ -23,9 +23,9 @@ type Profile = {
   existing: number;
   models: boolean;
 };
-type Preview = { profiles: Profile[]; path?: string };
 const parts = ["chats", "models"] as const;
 type Part = typeof parts[number];
+type Preview = { profiles: Profile[]; path?: string; source?: Profile; selected: Part[] };
 
 function location(profile: Profile) {
   return [profile.path, profile.workspace].filter(Boolean).join(", ");
@@ -41,25 +41,22 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
   const [browsing, setBrowsing] = useState(false);
   const [preview, setPreview] = useState<Preview>();
   const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
-  const [source, setSource] = useState<Profile>();
-  const [selected, setSelected] = useState<Part[]>([]);
-  const { profiles = [], path } = preview ?? {};
+  const { profiles = [], path, source, selected = [] } = preview ?? {};
 
-  function select(profile?: Profile) {
-    setSource(profile);
-    setSelected(profile?.chats ? ["chats"] : []);
+  function showPreview(profiles: Profile[], path?: string, source?: Profile) {
+    setPreview({ profiles, path, source, selected: source?.chats ? ["chats"] : [] });
   }
 
   async function run(action: "preview" | "refresh" | "apply", folder?: string) {
     setBusy(action === "apply" ? "apply" : "preview");
     try {
       if (action !== "apply") {
-        setPreview({ profiles: [], path: folder });
-        select();
-        const { profiles } = await client.requestMutation<Preview>("profile_import.preview", { path: folder }, 30_000);
-        setPreview({ profiles, path: folder });
-        select(action === "refresh" ? profiles.find(p => p.id === source?.id)
-          : profiles.find(p => !p.other || (folder && profiles.length === 1)));
+        showPreview([], folder);
+        const { profiles } = await client.requestMutation<{ profiles: Profile[] }>("profile_import.preview", { path: folder }, 30_000);
+        const suggestion = action === "refresh"
+          ? profiles.find(p => p.id === source?.id)
+          : profiles.find(p => !p.other || (folder && profiles.length === 1));
+        showPreview(profiles, folder, suggestion);
       } else if (source && selected.length) {
         const result = await client.requestMutation<{ chats: number; models: boolean }>(
           "profile_import.apply", { id: source.id, parts: selected }, 300_000,
@@ -70,8 +67,7 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
           ? t("profileImport.done", { total: result.chats }) : t("profileImport.saved") });
       }
     } catch {
-      select();
-      setPreview({ profiles: [], path: folder });
+      showPreview([], folder);
       toast?.({ tone: "error", message: t("profileImport.failed"), dedupeKey: "profile-import" });
     } finally {
       setBusy(null);
@@ -81,7 +77,7 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
   function changeSource(id: string) {
     if (id === ":browse") setBrowsing(true);
     else if (id === ":auto") void run("preview");
-    else select(profiles.find(p => p.id === id));
+    else showPreview(profiles, path, profiles.find(p => p.id === id));
   }
 
   const names = new Map<string, number>();
@@ -139,12 +135,14 @@ export function ProfileImport({ onModelsImported }: { onModelsImported: () => vo
                   initialPath={path ?? source?.path ?? "~"} onChoose={folder => void run("preview", folder)}
                   onBrowseDirectories={browseWorkspaceDirectories} onLoadProjects={loadWorkspaceProjects} />
               </SettingsRow>
-              {source && parts.map(part => {
+              {preview && source && parts.map(part => {
                 if (!source[part]) return null;
                 const name = t(`profileImport.${part}`, { total: source[part] });
                 return <SettingsRow key={part} title={name}>
                   <ToggleButton label={name} checked={selected.includes(part)} disabled={!!busy}
-                    onChange={checked => setSelected(prev => checked ? [...prev, part] : prev.filter(p => p !== part))} />
+                    onChange={checked => setPreview({
+                      ...preview, selected: checked ? [...selected, part] : selected.filter(p => p !== part),
+                    })} />
                 </SettingsRow>;
               })}
             </SettingsGroup>

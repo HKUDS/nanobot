@@ -15,7 +15,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
-from itertools import islice
+from itertools import compress, islice
 from pathlib import Path
 from typing import Any, cast
 from uuid import NAMESPACE_URL, uuid5
@@ -110,10 +110,11 @@ def _models(config: Path) -> tuple[Config | None, bytes | None]:
             "providers": raw.get("providers", {}),
             "modelPresets": raw.get("modelPresets", raw.get("model_presets", {})),
         }
-        if "${" not in json.dumps(data):
+        encoded = json.dumps(data, sort_keys=True).encode()
+        if b"${" not in encoded:
             source = _FileConfig.model_validate(data)
             if source.model_presets or source.providers != ProvidersConfig():
-                return source, hashlib.sha256(source.model_dump_json().encode()).digest()
+                return source, hashlib.sha256(encoded).digest()
     return None, None
 
 
@@ -145,7 +146,7 @@ def _import_key(row: sqlite3.Row) -> str:
 
 def _workspaces(
     root: Path, known: set[str],
-) -> Iterator[tuple[Path | None, Path, list[sqlite3.Row], dict[str, str]]]:
+) -> Iterator[tuple[Path | None, Path, list[sqlite3.Row], bytes]]:
     sessions = root / "sessions"
     found = False
     folders = sessions.glob("*") if _local(sessions) else ()
@@ -154,12 +155,13 @@ def _workspaces(
             continue
         with suppress(OSError, RuntimeError, ValueError, sqlite3.Error):
             workspace, rows = _chats(folder)
-            keys = {r["key"]: key for r in rows if (key := _import_key(r)) not in known}
-            if keys:
+            # Freeze the selection, not a pair of chat IDs per row. Apply checks the same ordered rows.
+            selected = bytes(not known or _import_key(row) not in known for row in rows)
+            if any(selected):
                 found = True
-                yield folder, workspace, rows, keys
+                yield folder, workspace, rows, selected
     if not found:  # Offer installation-wide model settings once, not once per empty workspace.
-        yield None, root / "workspace", [], {}
+        yield None, root / "workspace", [], b""
 
 
 def _chats(folder: Path, snapshot: SqliteSessionStore | None = None) -> tuple[Path, list[sqlite3.Row]]:
@@ -185,8 +187,8 @@ class Choice:
     root: Path
     config: Path
     folder: Path | None
-    keys: dict[str, str]
-    chats: bytes
+    selected: bytes
+    revision: bytes
     models: bytes | None
 
 
@@ -231,19 +233,20 @@ class LocalProfiles:
                 models = _models(config)[1] if allow_models else None
             except (OSError, RuntimeError, ValueError):
                 continue
-            for folder, workspace, rows, keys in _workspaces(root, known):
-                if not keys and not models:
+            for folder, workspace, rows, selected in _workspaces(root, known):
+                if not selected and not models:
                     continue
                 seen.add(root)
-                choice = Choice(root, config, folder, keys, _revision(workspace, rows), models)
+                choice = Choice(root, config, folder, selected, _revision(workspace, rows), models)
                 token = hmac.digest(self._secret, repr(choice).encode(), "sha256").hex()
                 choices[token] = choice
                 default = workspace == root / "workspace"
+                count = sum(selected)
                 results.append({
                     "id": token, "path": str(root), "workspace": "" if default else str(workspace),
                     "name": names.get(root, root.name) if default else workspace.name,
                     "other": _secondary(root) or _secondary(workspace),
-                    "chats": len(keys), "existing": len(rows) - len(keys), "models": models is not None,
+                    "chats": count, "existing": len(rows) - count, "models": models is not None,
                     "latest": max((row["updated_at"] for row in rows), default=""),
                 })
         self._choices = choices
@@ -254,26 +257,32 @@ class LocalProfiles:
         if not isinstance(token, str) or token not in self._choices or not isinstance(parts, list) or not parts:
             raise ValueError("Preview required")
         choice = self._choices[token]
-        available = {"chats": choice.keys, "models": choice.models}
+        available = {"chats": choice.selected, "models": choice.models}
         if any(not isinstance(part, str) or not available.get(part) for part in cast(list[object], parts)):
             raise ValueError("Invalid selection")
         with tempfile.TemporaryDirectory() as tmp:
             snapshot = SqliteSessionStore(Path(tmp)) if "chats" in parts else None
-            models = await asyncio.to_thread(self._stage, choice, snapshot, "models" in parts)
+            keys, models = await asyncio.to_thread(self._stage, choice, snapshot, "models" in parts)
             count = await self.manager.state.import_conversations(
-                snapshot, choice.keys, history_projection=session_display_facts,
+                snapshot, keys, history_projection=session_display_facts,
             ) if snapshot else 0
             if models:
                 await asyncio.to_thread(self.settings.update, lambda config: _install_models(config, models))
             return {"chats": count, "models": models is not None}
 
-    def _stage(self, choice: Choice, snapshot: SqliteSessionStore | None, with_models: bool) -> Config | None:
+    def _stage(
+        self, choice: Choice, snapshot: SqliteSessionStore | None, with_models: bool,
+    ) -> tuple[dict[str, str], Config | None]:
         self._check_source(choice.root, choice.config)
-        if snapshot and (not choice.folder or _revision(*_chats(choice.folder, snapshot)) != choice.chats):
-            raise ValueError("Preview changed")
+        keys: dict[str, str] = {}
+        if snapshot and choice.folder:
+            workspace, rows = _chats(choice.folder, snapshot)
+            if _revision(workspace, rows) != choice.revision:
+                raise ValueError("Preview changed")
+            keys = {row["key"]: _import_key(row) for row in compress(rows, choice.selected)}
         if not with_models:
-            return None
+            return keys, None
         models, revision = _models(choice.config)
         if revision != choice.models or not _empty(self.settings.load()):
             raise ValueError("Preview changed")
-        return models
+        return keys, models
