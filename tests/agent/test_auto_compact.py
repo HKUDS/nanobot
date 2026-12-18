@@ -309,7 +309,7 @@ async def test_turn_resuming_during_archive_commits_reply(tmp_path, monkeypatch)
                     await _ac.wait()
                 return LLMResponse(content="new reply")
 
-            loop.provider.chat_stream_with_retry.side_effect = respond
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.side_effect = respond
             turn = None
             compact_task = None
             try:
@@ -404,7 +404,7 @@ async def test_idle_compaction_rechecks_settled_activity(tmp_path, monkeypatch):
                     _r.set()
                 await asyncio.wait_for(_s.wait(), 5)
 
-            loop.provider.chat_stream_with_retry.side_effect = respond
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.side_effect = respond
             loop.consolidator.archive_session = archive
             try:
                 if ordering == "archive_queued_before_turn":
@@ -642,7 +642,7 @@ class TestAutoCompactEdgeCases:
             _add_turns(s, 6, prefix="thanks")
             s.updated_at = datetime.now() - timedelta(minutes=20)
             loop1.sessions.save(s)
-            loop1.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="(nothing)", tool_calls=[]))
+            loop1.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="(nothing)", tool_calls=[]))
             await loop1.auto_compact._archive("cli:test", runtime=loop1.llm_runtime())
             after = loop1.sessions.get_or_create("cli:test")
             assert len(after.messages) == 13 and after.get_history(max_messages=12) == []
@@ -657,7 +657,7 @@ class TestAutoCompactEdgeCases:
             _add_turns(s, 6, prefix="important")
             s.updated_at = datetime.now() - timedelta(minutes=20)
             loop2.sessions.save(s)
-            loop2.provider.chat_stream_with_retry = AsyncMock(side_effect=Exception("API down"))
+            loop2.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=Exception("API down"))
             await loop2.auto_compact._archive("cli:test", runtime=loop2.llm_runtime())
             after = loop2.sessions.get_or_create("cli:test")
             assert after.messages == s.messages and len(after.get_history()) == 12
@@ -713,7 +713,7 @@ class TestAutoCompactIntegration:
             s.updated_at = datetime.now() - timedelta(minutes=20)
             loop1.sessions.save(s)
 
-            loop1.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content=overview, tool_calls=[]))
+            loop1.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content=overview, tool_calls=[]))
             await loop1.auto_compact._archive("cli:test", runtime=loop1.llm_runtime())
 
             response = await loop1._process_message(InboundMessage(
@@ -721,7 +721,7 @@ class TestAutoCompactIntegration:
                 content="Let's continue, teach me present perfect",
             ))
             after = loop1.sessions.get_or_create("cli:test")
-            resumed_sys = loop1.provider.chat_stream_with_retry.await_args_list[-1].kwargs["messages"][0]["content"]
+            resumed_sys = loop1.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list[-1].kwargs["messages"][0]["content"]
             assert any("past tense is used" in str(m.get("content", "")).lower() for m in after.messages)
             assert not any("past tense is used" in str(m.get("content", "")).lower()
                            for m in after.get_history(max_messages=len(after.messages)))
@@ -775,8 +775,8 @@ class TestProactiveAutoCompact:
         def estimate(messages, _tools, _model):
             return 100 + 70_000 * sum(m["role"] == "assistant" for m in messages), "test"
 
-        loop.provider.estimate_prompt_tokens.side_effect = estimate
-        loop.provider.chat_stream_with_retry.return_value = LLMResponse(content="Idle summary.")
+        loop.runtime_resolver.runtime.provider.estimate_prompt_tokens.side_effect = estimate
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry.return_value = LLMResponse(content="Idle summary.")
         await self._run_check_expired(loop)
         saved = await loop.sessions.state.get(session.key)
         assert saved.metadata["_last_summary"]["text"] == "Idle summary."
@@ -787,11 +787,11 @@ class TestProactiveAutoCompact:
         async with aclosing(_make_loop(tmp_path)) as loop:
             key = await self._archive_idle_prefix(loop)
             await self._run_check_expired(loop)
-            loop.provider.chat_stream_with_retry.assert_awaited_once()
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
 
         async with aclosing(_make_loop(tmp_path)) as loop:
             await self._run_check_expired(loop)
-            loop.provider.chat_stream_with_retry.assert_not_awaited()
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
 
             session = await loop.sessions.state.get(key)
             last_active = session.updated_at
@@ -799,12 +799,12 @@ class TestProactiveAutoCompact:
             session.updated_at = last_active
             await loop.sessions.state.finish_turn(session)
             await self._run_check_expired(loop)
-            loop.provider.chat_stream_with_retry.assert_awaited_once()
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
 
     async def test_explicit_compact_replaces_idle_summary_on_next_turn(self, tmp_path):
         async with aclosing(_make_loop(tmp_path)) as loop:
             key = await self._archive_idle_prefix(loop)
-            chat = loop.provider.chat_stream_with_retry
+            chat = loop.runtime_resolver.runtime.provider.chat_stream_with_retry
             chat.return_value = LLMResponse(content="Updated summary.")
             await RuntimeClient(loop).compact_session(key)
             assert any(m["content"] == "msg assistant 1" for m in chat.await_args.kwargs["messages"])

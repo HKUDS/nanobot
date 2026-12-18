@@ -80,7 +80,7 @@ export function AuthForm({ onSecret, sessionExpired = false }: {
               lastHelpTriggerRef.current.focus();
             }}
           >
-            <DialogTitle className="pe-8 leading-snug">{helpTitle}</DialogTitle>
+            <DialogTitle className="pe-9 leading-snug">{helpTitle}</DialogTitle>
             <div className="min-w-0 space-y-4 text-sm leading-6 text-muted-foreground">
               <div>
                 <DialogDescription className="leading-6">{t("app.auth.helpLoginLink")}</DialogDescription>

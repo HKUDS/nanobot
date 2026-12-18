@@ -77,7 +77,7 @@ export function HostCompatibilityDialog({ profile, clientVersion, onClose }: {
   const compatible = status === "compatible";
   return <Dialog open={!!profile} onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent className="remote-dialog max-w-md overflow-y-auto outline-none">
-      <DialogHeader className="pr-5 text-left">
+      <DialogHeader>
         <DialogTitle className="text-balance leading-snug">{t("remote.compatibility.title")}</DialogTitle>
         <DialogDescription className="text-pretty [overflow-wrap:anywhere]"><span className="block font-medium">{displayedProfile?.name}</span>{" "}<span className="block font-mono text-xs">{displayedProfile?.host}</span></DialogDescription>
       </DialogHeader>
@@ -106,7 +106,7 @@ export function HostCompatibilityDialog({ profile, clientVersion, onClose }: {
         />
       )}
       <div className={report && !compatible ? "remote-dialog-actions" : "flex justify-end"}>
-        <Button className="remote-action" variant="ghost" onClick={onClose}>{t("common.close")}</Button>
+        <Button className="remote-action" variant={report && !compatible ? "ghost" : "secondary"} onClick={onClose}>{t("common.close")}</Button>
         {report && !compatible && <Button asChild className="remote-action gap-2">
           <a href="https://github.com/HKUDS/nanobot/blob/main/docs/quick-start.md#updating" target="_blank" rel="noopener noreferrer">
             {t("remote.compatibility.guide")}<ExternalLink aria-hidden className="h-3.5 w-3.5" />

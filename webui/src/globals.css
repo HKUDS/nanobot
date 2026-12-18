@@ -199,8 +199,19 @@
   }
 
   :focus-visible {
+    outline: none;
+  }
+
+  :where(:root:not([data-focus-modality="pointer"])) :focus-visible {
     outline: 2px solid hsl(var(--ring) / 0.85);
     outline-offset: 2px;
+  }
+
+  @media (prefers-contrast: more), (forced-colors: active) {
+    :focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
   }
 
   *,
@@ -296,17 +307,25 @@
 }
 
 /* Restore visible keyboard focus indicators where local rows or composite inputs clear native outlines. */
-:root:not([data-focus-modality="pointer"]) .settings-list-row:focus-visible {
+:where(:root:not([data-focus-modality="pointer"])) .settings-list-row:focus-visible {
   outline: 2px solid hsl(var(--ring) / 0.85);
   outline-offset: -2px;
 }
 
-:where(div):not(.session-search-input):has(> input.touch-text-input:not(.glass-field, .appearance-size-input):focus-visible) {
+:where(:root:not([data-focus-modality="pointer"])) :where(div):has(> input.touch-text-input:not(.glass-field, .appearance-size-input):focus-visible) {
   box-shadow: inset 0 0 0 2px hsl(var(--ring) / 0.75);
 }
 
-:root:not([data-focus-modality="pointer"]) .focus-visible\:ring-border\/80:focus-visible {
+:where(:root:not([data-focus-modality="pointer"])) .focus-visible\:ring-border\/80:focus-visible {
   --tw-ring-color: hsl(var(--ring));
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  .settings-list-row:focus-visible,
+  :where(div):has(> input.touch-text-input:not(.glass-field, .appearance-size-input):focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 /* Keep translucent muted-foreground metadata text at WCAG AA (>= 4.5:1) in light and dark themes. */
@@ -318,12 +337,4 @@
 .text-muted-foreground\/75,
 .text-muted-foreground\/80 {
   color: hsl(var(--muted-foreground) / 0.9);
-}
-
-:root[data-focus-modality="pointer"] :focus-visible:not(
-  textarea,
-  [contenteditable],
-  input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="image"])
-) {
-  outline: none;
 }

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import ast
 import subprocess
 import sys
 from pathlib import Path
 
-from scripts.check_import_boundaries import Violation, find_violations
+from scripts.check_import_boundaries import IMPORT_RULES, Violation, find_violations
 
 
 def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
@@ -85,6 +86,7 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         ("nanobot.utils.restart", "core-utilities"),
         ("nanobot.security.workspace_policy", "security-primitives"),
         ("nanobot.agent.turn_delivery", "core-execution"),
+        ("nanobot.agent.tool_assembly", "core-execution"),
         ("nanobot.channels.notification_routes", "channel-routing-contracts"),
         ("nanobot.config.schema", "configuration-contracts"),
         ("nanobot.agent.tools.cli_apps_config", "tool-configuration-contracts"),
@@ -93,6 +95,16 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         assert find_violations("from nanobot.cli import gateway", module) == [
             Violation(rule, "nanobot.cli.gateway", 1),
         ], module
+
+    for source, target in (
+        ("from nanobot.agent.tools.web_config import WebToolsConfig", "nanobot.agent.tools.web_config.WebToolsConfig"),
+        ("from nanobot.agent.tools.shell_config import ExecToolConfig", "nanobot.agent.tools.shell_config.ExecToolConfig"),
+        ("from nanobot.agent.tools.loader import ToolLoader", "nanobot.agent.tools.loader.ToolLoader"),
+        ("from nanobot.agent.tools.runtime_control import AgentRuntimeControl", "nanobot.agent.tools.runtime_control.AgentRuntimeControl"),
+    ):
+        assert find_violations(source, "nanobot.agent.loop") == [
+            Violation("core-execution-tool-config", target, 1),
+        ], source
 
     for module, rule in (
         ("nanobot.cron.bound_runner", "cron-services"),
@@ -291,3 +303,52 @@ def test_core_and_session_storage_do_not_load_adapters_at_runtime(tmp_path: Path
         check=True,
     )
     assert loop_result.stdout.strip() == "[]"
+
+
+def _module_or_symbol_exists(repo_root: Path, dotted: str) -> bool:
+    parts = dotted.split(".")
+    for idx in range(len(parts), 0, -1):
+        prefix = Path(*parts[:idx])
+        candidate = (repo_root / prefix).with_suffix(".py")
+        if not candidate.is_file():
+            candidate = repo_root / prefix / "__init__.py"
+        if not candidate.is_file():
+            continue
+        if idx == len(parts):
+            return True
+        if idx != len(parts) - 1:
+            return False
+        symbol = parts[-1]
+        tree = ast.parse(candidate.read_text(encoding="utf-8"), filename=str(candidate))
+        defined: set[str] = set()
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                defined.add(node.name)
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        defined.add(target.id)
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                defined.add(node.target.id)
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    defined.add(alias.asname or alias.name)
+        return symbol in defined
+    return False
+
+
+def test_import_boundary_rules_reference_existing_modules() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    stale: list[str] = []
+    for rule in IMPORT_RULES:
+        for group, entries in (
+            ("sources", rule.sources),
+            ("forbidden", rule.forbidden),
+            ("allowed_targets", rule.allowed_targets),
+        ):
+            for entry in entries:
+                if not (entry == "nanobot" or entry.startswith("nanobot.")):
+                    continue
+                if not _module_or_symbol_exists(repo_root, entry):
+                    stale.append(f"[{rule.name}] {group}: {entry}")
+    assert not stale, "Stale nanobot import boundary entries:\n" + "\n".join(stale)

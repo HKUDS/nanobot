@@ -102,7 +102,7 @@ export function QuickPairSetupView({
   return <div className="remote-pair flex min-h-0 flex-col">
     <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
       <Scrollbar />
-      <DialogHeader className={showIllustration ? "space-y-0 text-center sm:text-center" : "pr-5 text-left"}>
+      <DialogHeader className={showIllustration ? "space-y-0 pe-0 text-center sm:text-center" : undefined}>
         {showIllustration && <RemoteConnectionIllustration active={showCopied} />}
         <div aria-live="polite" aria-atomic="true" className="space-y-1.5">
           <DialogTitle className={showIllustration ? "flex min-h-5 items-center justify-center gap-2 text-xl leading-snug tracking-normal" : "flex min-h-5 items-center gap-2"}>

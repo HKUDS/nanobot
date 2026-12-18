@@ -20,7 +20,7 @@ from nanobot.session.types import (
 
 # Expressions and field order are persisted in the indexes. Replace the index
 # when changing its definition; an IF NOT EXISTS alone would leave old data.
-_WEBUI_INDEX = "sessions_catalog_exact_v3"
+_WEBUI_INDEX = "sessions_catalog_exact_v4"
 _HANDLE_INDEX = "sessions_handle_catalog_exact_v2"
 _WEBUI_FIELDS = (
     SESSION_TYPE_KEY, PARENT_SESSION_KEY, PRESET_DRAFT_METADATA_KEY, *SESSION_MODEL_KEYS,
@@ -73,6 +73,7 @@ def ensure_indexes(db: sqlite3.Connection) -> None:
     db.execute("DROP INDEX IF EXISTS sessions_webui_catalog_exact")
     db.execute("DROP INDEX IF EXISTS sessions_catalog_exact")
     db.execute("DROP INDEX IF EXISTS sessions_catalog_exact_v2")
+    db.execute("DROP INDEX IF EXISTS sessions_catalog_exact_v3")
     db.execute(f"""CREATE INDEX IF NOT EXISTS {_HANDLE_INDEX} ON sessions (
         key, {_KIND}, created_at, {_HANDLE}
     ) WHERE {_NOT_SUBAGENT}""")

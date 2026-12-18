@@ -9,6 +9,9 @@ export default {
   content: [
     "./index.html",
     "./src/**/*.{ts,tsx}",
+    "!./src/tests/**",
+    "!./src/**/*.test.{ts,tsx}",
+    "!./src/**/*.spec.{ts,tsx}",
     ...(process.env.NODE_ENV === "production" ? ["!./src/dev/**"] : []),
     "../nanobot/channels/*/webui/**/*.{ts,tsx}",
     "./node_modules/streamdown/dist/*.js",
@@ -146,17 +149,15 @@ export default {
     animate,
     typography,
     plugin(({ addVariant, matchVariant, addUtilities }) => {
-      const textEntrySelector =
-        'textarea, [contenteditable], input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="image"])';
       addUtilities({ ".rounded-full": { cornerShape: "round" } });
       // Revealing controls on emulated hover can consume the first Safari
       // tap. Keep these sidebar hover effects on hover-capable pointers.
       addVariant("media-hover", "@media (hover: hover)");
-      // Gate non-text-entry focus rings on keyboard navigation modality so
-      // Shift+click, Escape, and shortcuts after pointer clicks stay quiet.
+      // Gate focus rings on explicit keyboard navigation modality so pointer
+      // clicks, auto-focus after clicks, Shift+click, Escape, and shortcuts stay quiet.
       addVariant(
         "focus-visible",
-        `&:focus-visible:where(:root:not([data-focus-modality="pointer"]) *, ${textEntrySelector})`,
+        ':where(:root:not([data-focus-modality="pointer"])) &:focus-visible',
       );
       matchVariant(
         "group-focus-visible",

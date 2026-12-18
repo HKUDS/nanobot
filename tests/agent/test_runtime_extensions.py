@@ -260,7 +260,7 @@ _STANDARD_PLUGIN_SCRIPT = textwrap.dedent(
 
 def _install_test_plugin(
     workspace: Path,
-    name: str = "hindsight-ext",
+    name: str = "sample-ext",
     *,
     capabilities: list[str] | None = None,
     mode: str = "normal",

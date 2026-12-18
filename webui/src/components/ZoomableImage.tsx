@@ -203,7 +203,7 @@ export function ZoomableImage({ src, alt, controllerRef, onBackdropClick }: Zoom
   const errored = loadState === "error";
   const loading = loadState === "loading";
   const zoomPercent = Math.round(view.scale * 100);
-  const buttonClass = "icon-action grid size-9 shrink-0 place-items-center rounded-full transition-[color,scale] duration-150 motion-reduce:transition-none hover:text-foreground disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const buttonClass = "icon-action grid size-9 shrink-0 place-items-center rounded-full transition-[color,scale] duration-150 motion-reduce:transition-none hover:text-foreground disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70";
 
   return (
     <>
@@ -296,7 +296,7 @@ export function ZoomableImage({ src, alt, controllerRef, onBackdropClick }: Zoom
       </div>
       <div
         onClick={(event) => event.stopPropagation()}
-        className="absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 flex -translate-x-1/2 items-center justify-center gap-1 rounded-full bg-black/55 p-1 text-white/90 backdrop-blur-sm [&_button:first-child:hover]:text-white [&_button:focus-visible]:ring-white/70 [&_button:last-child:hover]:text-white"
+        className="absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 flex -translate-x-1/2 items-center justify-center gap-1 rounded-full bg-black/55 p-1 text-white/90 backdrop-blur-sm [&_button:first-child:hover]:text-white [&_button:last-child:hover]:text-white"
       >
         <button
           type="button"
@@ -313,7 +313,7 @@ export function ZoomableImage({ src, alt, controllerRef, onBackdropClick }: Zoom
           aria-label={t("lightbox.resetZoom")}
           title={t("lightbox.resetZoom")}
           disabled={errored}
-          className="h-9 min-w-14 rounded-full px-2 text-xs font-medium tabular-nums transition-[color,transform] duration-150 motion-safe:active:scale-95 motion-reduce:transition-none hover:text-foreground disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-9 min-w-14 rounded-full px-2 text-xs font-medium tabular-nums transition-[color,transform] duration-150 motion-safe:active:scale-95 motion-reduce:transition-none hover:text-foreground disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
           onClick={() => apply(FIT)}
         >
           <RollingNumber value={`${zoomPercent}%`} numericValue={zoomPercent} />

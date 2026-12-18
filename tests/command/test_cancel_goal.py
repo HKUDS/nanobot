@@ -59,7 +59,7 @@ async def test_user_command_cancels_goal_without_a_model_and_survives_reconnect(
     await loop._dispatch_inbound(msg)
     assert message_text(loop.bus.outbound.get_nowait()) == "No goal to cancel."
     assert (await loop.sessions.state.read_header(session.key)).metadata[GOAL_STATE_KEY] == goal
-    loop.provider.chat_stream_with_retry.assert_not_awaited()
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
 
 
 @pytest.mark.parametrize("status", ["active", "blocked"])
@@ -80,7 +80,7 @@ async def test_cancel_stops_active_goal_work_but_not_unrelated_work_for_blocked_
             raise
         return LLMResponse(content="Answer.")
 
-    loop.provider.chat_stream_with_retry.side_effect = respond
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry.side_effect = respond
     await loop._dispatch_inbound(InboundMessage(
         channel=msg.channel, sender_id="user", chat_id=msg.chat_id, content="Continue chatting",
     ))
@@ -91,7 +91,7 @@ async def test_cancel_stops_active_goal_work_but_not_unrelated_work_for_blocked_
     assert (await loop.sessions.state.read_header(session.key)).metadata[GOAL_STATE_KEY]["status"] == "cancelled"
     release.set()
     await asyncio.gather(*worker, return_exceptions=True)
-    assert loop.provider.chat_stream_with_retry.await_count == 1
+    assert loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_count == 1
     assert (await loop.sessions.state.read_header(session.key)).metadata[GOAL_STATE_KEY]["status"] == "cancelled"
 
 
@@ -114,7 +114,7 @@ async def test_cancellation_requires_a_current_user_request(loop, source):
     assert (await loop.sessions.state.read_header(session.key)).metadata[GOAL_STATE_KEY]["status"] == "blocked"
     reply = loop.bus.outbound.get_nowait()
     assert "only be cancelled by a user" in message_text(reply) or "changed" in message_text(reply)
-    loop.provider.chat_stream_with_retry.assert_not_awaited()
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
 
 
 async def test_cancel_save_failure_keeps_goal_visible_and_reports_failure(loop, monkeypatch):
@@ -149,4 +149,4 @@ async def test_direct_command_preserves_cancelled_goal_when_saving_command_histo
     assert message_text(result) == "Goal cancelled."
     saved = await loop.sessions.state.read(key)
     assert saved.metadata[GOAL_STATE_KEY]["status"] == "cancelled"
-    loop.provider.chat_stream_with_retry.assert_not_awaited()
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()

@@ -53,6 +53,8 @@ class RequestContext:
     persist_session: bool = True
     # Effective tool scope; injected inputs retain the active run's scope.
     workspace_scope: WorkspaceScope | None = None
+    # Check for queued input without consuming it or storing session state on a shared tool.
+    inbox_empty: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
     direct_actor: DirectActorProvenance | None = field(
         default=None,
         kw_only=True,
