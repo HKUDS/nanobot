@@ -13,6 +13,7 @@ from nanobot.agent.goal_permission import (
 from nanobot.agent.tools.base import Tool, ToolResult, tool_parameters
 from nanobot.agent.tools.context import RequestContext, current_request_context
 from nanobot.agent.tools.schema import StringSchema, tool_parameters_schema
+from nanobot.bus.events import INBOUND_META_RESUMED_TASK
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import GoalStateChanged, RuntimeEventContext
 from nanobot.runtime_context import RuntimeContextBlock, wrap_runtime_context_lines
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
     from nanobot.session.manager import Session, SessionManager
 
 
-_GOAL_ACTIONS = ("complete", "block", "replace")
+_GOAL_ACTIONS = ("complete", "block", "replace", "await_user")
 _CREATE_UNAVAILABLE_ERROR = (
     "Error: create_goal is unavailable for this turn. Ask the user to submit the complete "
     "objective as `/goal <task>`."
@@ -169,6 +170,11 @@ class CreateGoalTool(Tool, _GoalToolsMixin):
     ) -> RuntimeContextBlock | None:
         if not request.session_key or not request.persist_session:
             return None
+        if request.metadata.get(INBOUND_META_RESUMED_TASK):
+            return RuntimeContextBlock(source="goal", content=(
+                "This is a separate queued request. Work only on this request. "
+                "Do not resume earlier work or update any previous goal."
+            ))
         payload = await self._sessions.state.read_metadata(request.session_key)
         if payload is None:
             return None
@@ -284,6 +290,7 @@ class UpdateGoalTool(Tool, _GoalToolsMixin):
             "Update the active sustained goal. Use action='complete' only after the objective "
             "is actually achieved and verified, action='block' when progress is genuinely blocked "
             "or the user asks to stop, and action='replace' only when the requested objective changes. "
+            "Use action='await_user' before asking a question that requires an answer to proceed. "
             "Only the user can cancel a goal, using /cancel_goal or the WebUI button."
         )
 
@@ -301,9 +308,15 @@ class UpdateGoalTool(Tool, _GoalToolsMixin):
         prior = read_goal_state(sess.metadata)
         normalized = (action or "").strip().lower()
         if normalized not in _GOAL_ACTIONS:
-            return ToolResult.error("Error: action must be one of complete, block, or replace.")
-        if prior is None or prior.get("status") != "active":
+            return ToolResult.error(f"Error: action must be one of {', '.join(_GOAL_ACTIONS)}.")
+        request = current_request_context()
+        if (prior is None or prior.get("status") != "active" or request is None
+                or request.metadata.get(INBOUND_META_RESUMED_TASK)):
             return "No active goal to update."
+        if normalized == "await_user":
+            request.attributes["awaiting_user"] = True
+            return "Ask the user once in your final reply. The goal will wait for their answer."
+        request.attributes.pop("awaiting_user", None)
 
         if normalized == "replace":
             if not self._goal_mutation_allowed():

@@ -12,7 +12,9 @@ from loguru import logger
 
 from nanobot.bus.events import (
     INBOUND_META_INPUT_ID,
+    INBOUND_META_REPLY_TO_AGENT,
     INBOUND_META_SEPARATE_TURN,
+    INBOUND_META_TURN_ID,
     InboundMessage,
     OutboundMessage,
 )
@@ -447,7 +449,13 @@ class BaseChannel(ABC):
 
     async def _publish_inbound(self, msg: InboundMessage, *, allow_debounce: bool = True) -> None:
         """Apply input policy only after the channel has authorized this message."""
-        if self.input_policy.busy_policy == "queue":
+        # A native reply or a submitted WebUI turn already has an explicit destination.
+        # WebUI keeps waiting drafts locally until it is time to send them.
+        if (
+            self.input_policy.busy_policy == "queue"
+            and not msg.metadata.get(INBOUND_META_REPLY_TO_AGENT)
+            and not msg.metadata.get(INBOUND_META_TURN_ID)
+        ):
             msg.metadata = {**msg.metadata, INBOUND_META_SEPARATE_TURN: True}
         if self.input_buffer is None:
             await self.bus.publish_inbound(msg)

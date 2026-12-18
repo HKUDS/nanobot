@@ -17,6 +17,7 @@ from nanobot.command.router import CommandContext
 ])
 async def test_cmd_stop_feedback_by_channel(count, channel, metadata, expected):
     loop = MagicMock(_cancel_active_tasks=AsyncMock(return_value=count))
+    loop._pending_queues.paused_count.return_value = 0
     msg = InboundMessage(channel=channel, sender_id="user", chat_id="chat", content="/stop", metadata=metadata)
     ctx = CommandContext(msg=msg, session=None, key=msg.session_key, raw=msg.content, loop=loop)
 

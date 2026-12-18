@@ -55,8 +55,8 @@ The sections below explain what each chat platform requires and provide manual c
 
 ## Follow-up messages
 
-- To correct or guide a running task, keep `busyPolicy` at `steer` (default). With `queue`, even a correction waits for the current task to finish.
-- To get a separate turn for each request in arrival order, use `queue` with `debounceMs` set to `0` (default).
+- With `busyPolicy` set to `steer` (default), follow-ups guide the running task. Send `/queue add Review PR B` to give B a separate turn.
+- With `queue`, ordinary requests wait in arrival order. To guide A while B is waiting, reply directly to the bot in Telegram or use **Send now** in WebUI. A new `/goal <task>` also reaches the current task before B.
 - To combine text fragments, set `debounceMs` to 1–10000 ms. Each fragment restarts the timer. Only adjacent texts from the same sender in the same conversation with the same reply target can merge. The busy policy applies after merging.
 
 For example, queue requests by default and wait 800 ms for Telegram text fragments. Each channel can override either setting. Merge these fields into `config.json` and restart the gateway.
@@ -71,9 +71,11 @@ For example, queue requests by default and wait 800 ms for Telegram text fragmen
 }
 ```
 
-Use `/status` to see how many requests are queued. `/stop` cancels the active turn and clears queued and buffered requests for the whole session, including other senders in a shared chat.
+When a goal pauses to ask a question, the next answer from the same sender resumes it before queued requests run. In Telegram groups, use **Reply** on the bot’s question. Use `/queue add <task>` to submit another task instead of answering.
 
-The gateway does not batch commands, attachments, emails or WebUI turns. WebUI can still combine text in its local **Waiting to send** draft. **Send now** submits the draft immediately, but with `queue` it still waits its turn.
+Use `/status` to check the queue. `/stop` stops current work and keeps the goal. `/cancel_goal` cancels it. Both pause independent requests behind an active goal. Use `/queue resume` to run paused tasks without resuming the old goal, or `/queue clear` to discard them. These controls affect everyone in the session. Paused tasks are kept in memory only and are lost on `/new` or gateway restart.
+
+Commands, attachments, emails and WebUI turns bypass text batching. `/stop` discards text still in the quiet window. WebUI can still combine text in its local **Waiting to send** draft.
 
 ## Manual Setup Pattern
 

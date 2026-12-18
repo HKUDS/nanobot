@@ -14,7 +14,11 @@ except ImportError:
     pytest.skip("Telegram dependencies not installed (python-telegram-bot)", allow_module_level=True)
 
 from nanobot.bus.delivery import ChannelNotReadyError
-from nanobot.bus.events import OutboundMessage
+from nanobot.bus.events import (
+    INBOUND_META_REPLY_TO_AGENT,
+    INBOUND_META_SEPARATE_TURN,
+    OutboundMessage,
+)
 from nanobot.bus.outbound_events import ProgressEvent, outbound_message_for_event
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import RuntimeEventContext, TurnCompleted
@@ -229,6 +233,25 @@ def _make_telegram_update(
         message_id=1,
     )
     return SimpleNamespace(message=message, effective_user=user)
+
+
+@pytest.mark.asyncio
+async def test_queue_bypassed_only_by_native_reply_to_this_bot() -> None:
+    channel = _make_channel()
+    channel.input_policy.busy_policy = "queue"
+    channel._bot_user_id = 42
+    channel._bot_username = "nanobot"
+    channel._add_reaction = AsyncMock()
+    try:
+        for sender in (42, 99):
+            reply = SimpleNamespace(message_id=11, text="Run tests?", from_user=SimpleNamespace(id=sender))
+            update = _make_telegram_update(chat_type="private", text="No", reply_to_message=reply)
+            await channel._on_message(update, None)
+            msg = channel.bus.inbound.get_nowait()
+            assert bool(msg.metadata.get(INBOUND_META_REPLY_TO_AGENT)) == (sender == 42)
+            assert bool(msg.metadata.get(INBOUND_META_SEPARATE_TURN)) == (sender != 42)
+    finally:
+        await channel.stop()
 
 
 @pytest.mark.asyncio
@@ -2330,6 +2353,8 @@ def test_telegram_bus_slash_command_regex_coverage() -> None:
         "/dream_log",
         "/dream_log abc123",
         "/goal ship the feature",
+        "/queue resume",
+        "/queue@nanobot_bot add check B",
         "/cancel_goal",
         "/cancel_goal@nanobot_bot",
         "/trigger",

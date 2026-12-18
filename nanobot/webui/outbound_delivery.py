@@ -403,7 +403,7 @@ class WebUIOutboundDelivery:
     async def _send_event(self, msg: OutboundMessage) -> None:
         event = msg.event
         if isinstance(event, CommandResultEvent):
-            if event.outcome == "stopped" and msg.metadata.get("webui") is True:
+            if event.outcome == "stopped" and msg.metadata.get("webui") is True and len(event.parts) == 1:
                 return
             msg = replace(msg, content=message_text(msg))
         if isinstance(event, StreamDeltaEvent | StreamEndEvent):

@@ -6,7 +6,9 @@ Use these slash commands inside the WebUI, terminal chat, or connected chat apps
 |---------|-------------|
 | `/new` | Stop the current task and start a new conversation |
 | `/compact` | Summarize the current conversation context while keeping saved chat history |
-| `/stop` | Stop the current task without cancelling its saved goal |
+| `/stop` | Stop work without cancelling the saved goal. Pause queued tasks |
+| `/queue add <task>` | Run a separate task after the current one |
+| `/queue resume` · `/queue clear` | Run or discard tasks paused by a stop |
 | `/goal <task>` | Start a sustained goal for this conversation |
 | `/cancel_goal` | Cancel the active or blocked goal (also stops work on an active goal) |
 | `/restart` | Restart the bot |
@@ -33,7 +35,7 @@ Use these slash commands inside the WebUI, terminal chat, or connected chat apps
 
 Only recognized command names (case-insensitive) are handled as commands. Anything else—including file paths like `/tmp` or `/Users/alice/report.md`—is sent to the agent normally. If a folder happens to match a command name (like `/new`), add a trailing slash (`/new/`) or write it in a sentence (`Look at /new`).
 
-In the WebUI, most recognized commands (such as `/stop`, `/status`, `/model`, and `/restart`) run immediately even while a reply is in progress, while `/compact` (and the turn started by `/goal <task>`) waits in the session queue until the active turn finishes.
+In the WebUI, most recognized commands (such as `/stop`, `/status`, `/model`, and `/restart`) run immediately even while a reply is in progress, while `/compact` waits for the active turn to finish. An explicit `/goal <task>` can redirect a running goal before queued requests start.
 
 ## Pairing
 

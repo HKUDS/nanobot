@@ -151,6 +151,38 @@ async def test_input_policy_groups_only_adjacent_fragments_and_stop_cancels_pend
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("target", [{"webui_turn_id": "now"}, {"_reply_to_agent": True}])
+async def test_directed_reply_reaches_current_turn_before_the_backlog(tmp_path, target):
+    bus = MessageBus()
+    channel = _HotChannel({"allowFrom": ["*"]}, bus)
+    channel.input_policy.busy_policy = "queue"
+    started, release = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def reply(*, messages, **kwargs):
+        calls.append(visible_message(messages[-1])["content"])
+        started.set()
+        await release.wait()
+        return LLMResponse(content=calls[-1])
+
+    provider = MagicMock(aclose=AsyncMock(), chat_stream_with_retry=reply)
+    provider.get_default_model.return_value = "test-model"
+    loop = make_agent_loop(workspace=tmp_path, provider=provider, bus=bus)
+    try:
+        async with asyncio.timeout(5):
+            for text in ("A", "B", "C", "No tests"):
+                await channel._handle_message("u", "room", text, metadata=target if text == "No tests" else {})
+                await loop._dispatch_inbound(bus.inbound.get_nowait())
+                await started.wait()
+            release.set()
+            await asyncio.gather(*loop._active_tasks["hot:room"])
+            assert calls == ["A", "No tests", "B", "C"]
+    finally:
+        release.set()
+        await loop.aclose()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("override, expected", [({}, ["a", "b", "c"]), ({"busyPolicy": "steer"}, ["b\n\nc"])])
 async def test_channel_busy_policy_preserves_or_steers_running_turn(monkeypatch, tmp_path, override, expected):
     _stub_registry(monkeypatch, _plugin(_HotChannel))

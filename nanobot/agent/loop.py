@@ -856,6 +856,7 @@ class AgentLoop:
 
     async def _cancel_active_tasks(self, key: str) -> int:
         async with self._pending_queues.controlling(key):
+            self._pending_queues.pause(key)
             return await self._cancel_session_work(key)
 
     async def _cancel_session_work(self, key: str) -> int:
@@ -902,6 +903,7 @@ class AgentLoop:
         with self.bus.admission.activity():
             async with self._pending_queues.controlling(key, discard=True):
                 try:
+                    self._pending_queues.forget(key)
                     await self.sessions.state.discard(key)
                     await self._cancel_session_work(key)
                 finally:
@@ -1293,6 +1295,11 @@ class AgentLoop:
                 ),
                 events=events,
             ))
+        if (
+            isinstance(pending_queue, SessionInbox) and initial_message is not None
+            and request_ctx.attributes.get("awaiting_user") and result.stop_reason == "completed"
+        ):
+            pending_queue.waiting_for = (initial_message.channel, initial_message.chat_id, initial_message.sender_id)
         if session is not None and retain_session_state:
             session.provider_state = result.provider_state
         if result.stop_reason == "max_iterations":
@@ -1410,7 +1417,7 @@ class AgentLoop:
         ):
             return
         if (
-            key in self._pending_queues
+            (key in self._pending_queues or self._pending_queues.has_held(key))
             and msg.channel != "system"
             and self.commands.is_dispatchable_command(raw)
         ):
