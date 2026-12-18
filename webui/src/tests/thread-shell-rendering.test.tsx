@@ -44,6 +44,30 @@ function stubThreadResizeObserver() {
 describe("ThreadShell", () => {
   beforeEach(setupThreadShell);
 
+  it("finds text past the reply preview with Ctrl+F and jumps to the matching table", async () => {
+    const reply = `${"Installation notes. ".repeat(16)}\n\n| Mode | Requires |\n| --- | --- |\n| Mount | FUSE |`;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/prompts")) return httpJson({ prompts: [{
+        id: "question", preview: "Dependencies?", answerPreview: reply.slice(0, 240), createdAt: 1,
+        cursor: "0", turnId: "turn",
+      }] });
+      if (String(input).includes("/webui-thread")) return httpJson(transcriptFromSimpleMessages([
+        { id: "question", role: "user", content: "Dependencies?" },
+        { id: "answer", role: "assistant", content: reply },
+      ]));
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+    render(wrap(makeClient(), <ThreadShell session={session("mount")} title="Mount" onToggleSidebar={() => {}} />,
+      null, "tok", ["webui.prompt-navigation.v1"]));
+    const cell = await screen.findByRole("cell", { name: "FUSE" });
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    const input = await screen.findByRole("combobox", { name: "Search messages" });
+    fireEvent.change(input, { target: { value: "fuse" } });
+    expect(await screen.findByText("FUSE", { selector: "mark" })).toBeVisible();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(cell.closest("[data-search-hit-id]")).toHaveAttribute("data-search-hit-id", "answer"));
+  });
+
   it("keeps rendered media mounted across metadata updates and token rotation and avoids redundant canonical refresh scrolls", async () => {
     // Keeps rendered media mounted for metadata-only session updates.
     {

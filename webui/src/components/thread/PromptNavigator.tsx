@@ -10,6 +10,7 @@ import {
   userPromptAnchors,
 } from "@/components/thread/promptNavigation";
 import { fmtDateTime } from "@/lib/format-time";
+import { matchMessagePreview } from "@/lib/loaded-message-search";
 import type { UIMessage } from "@/lib/types";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
@@ -17,18 +18,24 @@ import { hasOpenDialogSurface } from "@/lib/dom-overlays";
 
 interface PromptNavigatorProps {
   messages: UIMessage[];
+  historyMessages?: UIMessage[];
   prompts?: PromptAnchor[];
   onJumpToPrompt: (promptId: string) => void;
+  onJumpToMessage?: (messageId: string) => void;
   shortcutEnabled?: boolean;
   hideTrigger?: boolean;
 }
+
+type NavigationRow = Pick<PromptAnchor, "id" | "label" | "preview" | "createdAt"> & { loaded?: boolean };
 
 const ROW_HEIGHT = 64;
 
 export function PromptNavigator({
   messages,
+  historyMessages,
   prompts: suppliedPrompts,
   onJumpToPrompt,
+  onJumpToMessage = onJumpToPrompt,
   shortcutEnabled = true,
   hideTrigger = false,
 }: PromptNavigatorProps) {
@@ -74,13 +81,28 @@ export function PromptNavigator({
   useEffect(() => { if (open) { setQuery(""); setHighlighted(0); setListTop(0); } }, [open]);
 
   const search = useSettledSearch(query);
-  const filteredPrompts = useMemo(() => {
-    const needle = search.query.trim().toLocaleLowerCase();
-    if (!needle) return prompts;
-    return prompts.filter((prompt) =>
-      `${prompt.label}\n${prompt.preview}`.toLocaleLowerCase().includes(needle),
-    );
-  }, [prompts, search.query]);
+  const filteredPrompts = useMemo<NavigationRow[]>(() => {
+    const needle = search.query.trim().toLowerCase();
+    if (!open || !needle) return prompts;
+    // A history window can overlap the live tail. Prefer the same window as openSearch.
+    const hits = new Map<string, NavigationRow>();
+    const inputs = new Set<string>();
+    const matched = ({ id, inputId }: Pick<PromptAnchor, "id" | "inputId">) =>
+      hits.has(id) || (inputId && inputs.has(inputId));
+    for (const group of [historyMessages ?? [], messages]) {
+      for (const message of group) {
+        if (matched(message)) continue;
+        const preview = matchMessagePreview(message, needle, 12);
+        if (!preview) continue;
+        if (message.inputId) inputs.add(message.inputId);
+        hits.set(message.id, { id: message.id, label: preview, preview, createdAt: message.createdAt, loaded: true });
+      }
+    }
+    // Keep directory matches navigable even when their full messages aren't loaded.
+    const indexed = prompts.filter(prompt => !matched(prompt)
+      && `${prompt.label}\n${prompt.preview}`.toLowerCase().includes(needle));
+    return [...indexed, ...hits.values()];
+  }, [open, prompts, search.query, historyMessages, messages]);
   const firstRow = Math.max(0, Math.floor(listTop / ROW_HEIGHT) - 2);
   const lastRow = firstRow + Math.ceil(window.innerHeight / ROW_HEIGHT) + 5;
   const activeOptionId = filteredPrompts[highlighted] && highlighted >= firstRow && highlighted < lastRow
@@ -119,9 +141,10 @@ export function PromptNavigator({
     if (!value) inputRef.current?.focus({ preventScroll: true });
   };
 
-  const jump = (promptId: string) => {
+  const jump = (row: NavigationRow) => {
     setOpen(false);
-    onJumpToPrompt(promptId);
+    if (row.loaded) onJumpToMessage(row.id);
+    else onJumpToPrompt(row.id);
   };
 
   return (
@@ -180,7 +203,7 @@ export function PromptNavigator({
                 onChange={event => changeQuery(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || search.pending) return;
-                  if (event.key === "Enter" && filteredPrompts[highlighted]) { event.preventDefault(); jump(filteredPrompts[highlighted].id); }
+                  if (event.key === "Enter" && filteredPrompts[highlighted]) { event.preventDefault(); jump(filteredPrompts[highlighted]); }
                   if ((event.key === "ArrowDown" || event.key === "ArrowUp") && filteredPrompts.length) {
                     event.preventDefault();
                     const next = (highlighted + (event.key === "ArrowDown" ? 1 : -1) + filteredPrompts.length) % filteredPrompts.length;
@@ -195,7 +218,7 @@ export function PromptNavigator({
             ref={listRef}
             id={listboxId}
             role="listbox"
-            aria-label={t("thread.promptNavigator.title")}
+            aria-label={search.query.trim() ? t("thread.promptNavigator.search") : t("thread.promptNavigator.title")}
             aria-busy={search.pending}
             className={cn(
               "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2",
@@ -248,8 +271,8 @@ interface PromptNavigatorRowProps {
   row: number;
   query: string;
   locale: string;
-  onJump: (promptId: string) => void;
-  prompt: PromptAnchor;
+  onJump: (row: NavigationRow) => void;
+  prompt: NavigationRow;
   highlighted: boolean;
   onHighlight: () => void;
 }
@@ -279,7 +302,7 @@ function PromptNavigatorRow({
         highlighted && "bg-foreground/[0.055] dark:bg-white/[0.07]",
       )}
       aria-label={t("thread.promptNavigator.jumpTo", { label: prompt.label })}
-      onClick={() => onJump(prompt.id)}
+      onClick={() => onJump(prompt)}
       onFocus={onHighlight}
       onMouseEnter={onHighlight}
     >

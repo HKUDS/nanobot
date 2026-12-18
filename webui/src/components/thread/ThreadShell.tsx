@@ -578,8 +578,10 @@ function ThreadShellContent({
         hideTrigger={!showPromptNavigatorTrigger}
         shortcutEnabled={composerActive}
         messages={displayMessages}
+        historyMessages={promptNavigation.window?.messages}
         prompts={promptNavigation.prompts}
         onJumpToPrompt={(promptId) => viewportRef.current?.jumpToUserPrompt(promptId)}
+        onJumpToMessage={(messageId) => promptNavigation.openSearch({ messageId })}
       />
     </Suspense>
   ) : undefined;

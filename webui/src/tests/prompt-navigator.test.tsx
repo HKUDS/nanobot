@@ -28,6 +28,41 @@ it("opens Ctrl+F only in the active pane and selects a filtered message with Ent
   expect(jump).toHaveBeenCalledWith("one");
 });
 
+it("searches full message bodies without duplicating prompts or including activity", async () => {
+  const user = userEvent.setup();
+  const jump = vi.fn();
+  render(<PromptNavigator messages={[
+    { id: "one", role: "user", content: `${"Details ".repeat(50)}Mount`, createdAt: 1 },
+    { id: "trace", role: "assistant", kind: "trace", content: "mount command", createdAt: 2 },
+    { id: "two", role: "assistant", content: "Mount with FUSE", createdAt: 3 },
+  ]} onJumpToPrompt={jump} />);
+  await user.click(screen.getByRole("button", { name: "Message navigation" }));
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  await user.keyboard("mount");
+  await screen.findByText("Results: 2");
+  expect(screen.getAllByText("Mount", { selector: "mark" })).toHaveLength(2);
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(jump).toHaveBeenCalledWith("two");
+});
+
+it("keeps older directory hits and shows each loaded match once across overlapping pages", async () => {
+  const user = userEvent.setup();
+  const jump = vi.fn();
+  const shared = { id: "shared", role: "user" as const, content: "Mount path", createdAt: 3 };
+  render(<PromptNavigator prompts={[
+    { id: "old", inputId: "", preview: "Mount setup", label: "Mount setup", answerPreview: "", createdAt: 1, index: 0 },
+    { id: "shared", inputId: "", preview: "Mount path", label: "Mount path", answerPreview: "", createdAt: 3, index: 1 },
+  ]} historyMessages={[
+    { id: "answer", role: "assistant", content: "Mount drive", createdAt: 2 }, shared,
+  ]} messages={[shared]} onJumpToPrompt={jump} />);
+  await user.click(screen.getByRole("button", { name: "Message navigation" }));
+  await user.keyboard("mount");
+  await screen.findByText("Results: 3");
+  expect(screen.getByRole("option", { name: "Jump to message: Mount drive" })).toBeVisible();
+  await user.keyboard("{Enter}");
+  expect(jump).toHaveBeenCalledWith("old");
+});
+
 it("keeps a long searchable index windowed and keyboard-reachable", async () => {
   const user = userEvent.setup();
   const jump = vi.fn();
