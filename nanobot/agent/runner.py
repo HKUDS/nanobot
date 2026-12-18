@@ -41,6 +41,7 @@ from nanobot.providers.base import (
     ProviderCallContext,
     ProviderConversationState,
 )
+from nanobot.providers.codex_persistent import TurnClock
 from nanobot.providers.compaction import ProviderStateCommitError
 from nanobot.providers.conversation_state import ProviderConversationStateController
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META, is_hidden_history_message
@@ -276,6 +277,7 @@ class AgentRunSpec:
     llm_usage_source: LLMUsageSource | None = None
     events: EventSink = NO_EVENTS
     reply_target: tuple[str, str] | None = None
+    turn_clock: TurnClock | None = None
 
 
 @dataclass(slots=True)
@@ -1123,6 +1125,7 @@ class AgentRunner:
                 provider_context or ProviderCallContext(),
                 response_preset=spec.runtime.model_preset or "",
                 model_options=effective_options,
+                turn_clock=spec.turn_clock,
             ),
         }
 

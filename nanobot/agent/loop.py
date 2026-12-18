@@ -80,6 +80,7 @@ from nanobot.events import NO_EVENTS, AgentEvent, EventSink
 from nanobot.execution.files import exclude_file_paths
 from nanobot.llm_usage.context import source_from_request
 from nanobot.providers.base import LLMProvider, LLMUsage, ProviderConversationState
+from nanobot.providers.codex_persistent import TurnClock
 from nanobot.providers.factory import ProviderSnapshot
 from nanobot.providers.model_options import ModelOptions
 from nanobot.runtime_admission import RuntimeMaintenanceError
@@ -102,6 +103,7 @@ from nanobot.security.workspace_access import (
 from nanobot.session import turn_continuation
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
 from nanobot.session.image_attachments import persist_user_image_blocks
+from nanobot.session.keys import is_internal_session
 from nanobot.session.manager import SESSION_CACHE_MAX_SIZE, Session, SessionManager, SessionPolicy
 from nanobot.session.message_metadata import input_history_metadata, persisted_message
 from nanobot.session.model_selection import (
@@ -1130,7 +1132,14 @@ class AgentLoop:
             session_metadata=_prompt_scope_metadata(session.metadata) if session is not None else None,
         )
         include_memory = session is None or session.policy.persist
-        effective_tools = tool_view(self._session_tools(tools, session))
+        foreground = (
+            request_ctx.channel != "subagent"
+            and not (request_metadata.get(SUBAGENT_RUN_META) or request_metadata.get(BACKGROUND_CHECK_META))
+            and not (active_session_key is not None and is_internal_session(active_session_key))
+        )
+        effective_tools = tool_view(
+            self._session_tools(tools, session), disabled=frozenset() if foreground else frozenset({"clock"}),
+        )
         has_cron = effective_tools.has("cron")
 
         workspace = effective_scope.project_path if request_context is None else request_ctx.workspace
@@ -1151,6 +1160,7 @@ class AgentLoop:
             or request_ctx.session_generation != session_generation
             or request_ctx.log_content != log_content
             or request_ctx.persist_session != persist_session
+            or pending_queue is not None
         ):
             request_ctx = dataclasses.replace(
                 request_ctx,
@@ -1159,6 +1169,7 @@ class AgentLoop:
                 session_generation=session_generation,
                 log_content=log_content,
                 persist_session=persist_session,
+                inbox_empty=pending_queue.empty if pending_queue is not None else None,
             )
         with ExitStack() as turn_scope_stack:
             turn_scope_stack.callback(
@@ -1245,6 +1256,7 @@ class AgentLoop:
                     ) else None
                 ),
                 tools=effective_tools,
+                turn_clock=TurnClock() if foreground else None,
                 runtime=runtime,
                 max_iterations=settings.max_tool_iterations,
                 max_tool_result_chars=settings.max_tool_result_chars,

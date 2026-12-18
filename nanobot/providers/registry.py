@@ -12,7 +12,7 @@ OpenAI-compatible gateway entries share adapter defaults; list routing exception
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +25,7 @@ from nanobot.providers.model_api import ResponsesCapabilities as ResponsesCapabi
 
 if TYPE_CHECKING:
     from nanobot.config.schema import ProviderConfig
+    from nanobot.providers.codex_persistent import PersistentMode
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ class ProviderModelSpec:
     multi_agent_reasoning_effort: str | None = None
     supports_ultrafast: bool | None = None
     supports_persistent_reasoning: bool = False
+    codex_persistent: PersistentMode | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

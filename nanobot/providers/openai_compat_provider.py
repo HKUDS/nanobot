@@ -1276,7 +1276,10 @@ class OpenAICompatProvider(LLMProvider):
             configured = body.get("tools", [])
             if not isinstance(configured, list):
                 raise ValueError("Persistent reasoning requires tools to be a list.")
-            body["tools"] = [tool for tool in cast(list[object], configured) if _get(tool, "type") != "clock"]
+            body["tools"] = [
+                tool for tool in cast(list[object], configured)
+                if _get(tool, "type") != "clock" and not _is_named_function_tool(tool, "clock")
+            ]
             body["tools"].append({"type": "clock"})
 
         if self._hosted_web_search_enabled():

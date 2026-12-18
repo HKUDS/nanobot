@@ -41,6 +41,7 @@ from nanobot.utils.helpers import sanitize_surrogates_deep
 
 if TYPE_CHECKING:
     from nanobot.llm_usage.models import LLMCallRecord
+    from nanobot.providers.codex_persistent import TurnClock
     from nanobot.utils.llm_runtime import LLMRuntime
 
 STREAM_IDLE_TIMEOUT_ENV = "NANOBOT_STREAM_IDLE_TIMEOUT_S"
@@ -320,6 +321,7 @@ class ProviderCallContext:
 
     # Optional compaction can defer generation only while the caller can retry it.
     retry_available: bool = field(default=False, repr=False, compare=False)
+    turn_clock: TurnClock | None = field(default=None, repr=False, compare=False)
 
     @property
     def accepted_compaction(self) -> NativeCompaction | None:

@@ -13,6 +13,7 @@ from nanobot.agent.tools.context import (
     RequestContext,
     bind_request_context,
     current_request_context,
+    request_context,
     reset_request_context,
 )
 from nanobot.agent.tools.image_generation import ImageGenerationTool, register_image_generation_tool
@@ -60,6 +61,38 @@ def test_loop_registers_default_tools_in_injected_registry(tmp_path: Path) -> No
 
     assert loop.tools is registry
     assert registry.has("read_file")
+    assert registry.has("clock")
+
+
+async def test_builtin_clock_only_wakes_for_its_own_inbox(tmp_path: Path) -> None:
+    provider = _provider_for_loop()
+    provider.aclose = AsyncMock()
+    loop = make_agent_loop(bus=MessageBus(), provider=provider, workspace=tmp_path)
+    tools = loop.tools
+    clock = tools.get("clock")
+    assert clock is not None
+    assert not tools.excluding(frozenset({"clock"})).has("clock")
+    assert clock.validate_params({"sleep_seconds": -1})
+    assert clock.validate_params({"sleep_seconds": 3601})
+    pending = asyncio.Queue()
+    other = asyncio.Queue()
+    with request_context(RequestContext("cli", "a", inbox_empty=pending.empty)):
+        wait = asyncio.create_task(tools.execute("clock", {"sleep_seconds": 600}))
+    with request_context(RequestContext("cli", "b", inbox_empty=other.empty)):
+        unrelated = asyncio.create_task(tools.execute("clock", {"sleep_seconds": 600}))
+    try:
+        await asyncio.sleep(0)
+        pending.put_nowait("change direction")
+        assert "Interrupted" in await asyncio.wait_for(wait, 3)
+        assert pending.get_nowait() == "change direction"
+        assert not unrelated.done()
+        unrelated.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await unrelated
+    finally:
+        wait.cancel()
+        unrelated.cancel()
+        await loop.aclose()
 
 
 def _config_for_loop(tmp_path: Path) -> Config:

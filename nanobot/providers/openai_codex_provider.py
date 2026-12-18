@@ -30,6 +30,7 @@ from nanobot.providers.base import (
     ProviderConversationState,
     resolve_stream_idle_timeout_s,
 )
+from nanobot.providers.codex_persistent import PersistentMode, is_time_reminder
 from nanobot.providers.compaction import (
     NativeCompaction,
     ProviderStateCommitError,
@@ -287,6 +288,7 @@ class OpenAICodexProvider(LLMProvider):
         raw_effort = catalog.mapping(body.get("reasoning")).get("effort")
         selected_effort = raw_effort.strip().lower() if isinstance(raw_effort, str) else None
         client_mode = selected_effort in ("ultra", "persistent")
+        mode: PersistentMode | None = None
         ultrafast = body.get("service_tier") == "ultrafast"
 
         stage = "oauth_token"
@@ -345,6 +347,8 @@ class OpenAICodexProvider(LLMProvider):
                             finish_reason="error", error_should_retry=False,
                         )
                     body["reasoning"] = {**body["reasoning"], "effort": _codex_wire_effort(selected_effort, metadata)}
+                    if selected_effort == "persistent":
+                        mode = metadata.codex_persistent or PersistentMode.parse(None)
             token = await asyncio.to_thread(get_codex_token, proxy=self.proxy)
             headers = _build_headers(
                 cast(str, token.account_id),
@@ -445,6 +449,12 @@ class OpenAICodexProvider(LLMProvider):
                             provider_context.on_native_compaction if provider_context else None,
                         )
 
+            # Only generation needs the turn policy, not the compactor or auxiliary calls.
+            if mode and provider_context and provider_context.turn_clock:
+                mode.apply(body, provider_context.turn_clock)
+            elif replayed:
+                # A fixed-effort request must not inherit the previous turn's deadline.
+                body["input"] = [item for item in body["input"] if not is_time_reminder(item)]
             if input_budget is not None:
                 estimated = await asyncio.to_thread(estimate_prompt_tokens, [{
                     "role": "user", "content": json.dumps(body, ensure_ascii=False),
@@ -901,6 +911,7 @@ def _parse_openai_codex_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
                         or (fallback.description if fallback is not None else "")
                     ),
                     owned_by="OpenAI Codex",
+                    codex_persistent=PersistentMode.parse(row["model_messages"]) if row.get("model_messages") else None,
                     supports_ultrafast=_catalog_ultrafast(row, fallback),
                     multi_agent_reasoning_effort=(catalog.first_text(row, "multi_agent_reasoning_effort")
                                                   or (fallback.multi_agent_reasoning_effort if fallback else None)),
