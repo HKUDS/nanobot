@@ -12,6 +12,7 @@ from nanobot.agent.hook import AgentHook, AgentTurnHookFactory
 from nanobot.agent.loop import AgentLoop
 from nanobot.agent.model_presets import PresetCatalogLoader, PresetSnapshotLoader
 from nanobot.agent.model_runtime import ModelRuntimeResolver
+from nanobot.agent.tool_assembly import register_default_tools
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
 from nanobot.bus.events import InboundMessage
@@ -57,7 +58,8 @@ def make_agent_loop(
     preset_snapshot_loader: PresetSnapshotLoader | None = None,
     preset_catalog_loader: PresetCatalogLoader | None = None,
     max_tool_iterations: int | None = None, session_ttl_minutes: int = 0, timezone: str = "UTC",
-    tools_config: ToolsConfig | None = None, tool_registry: ToolRegistry | None = None,
+    tools_config: ToolsConfig | None = None, network_config: NetworkConfig | None = None,
+    tool_registry: ToolRegistry | None = None,
     context_builder: ContextBuilder | None = None, session_manager: SessionManager | None = None,
     **services: Unpack[_LoopServices],
 ) -> AgentLoop:
@@ -76,14 +78,22 @@ def make_agent_loop(
         provider_snapshot_loader=provider_snapshot_loader, preset_catalog_loader=preset_catalog_loader,
         preset_snapshot_loader=preset_snapshot_loader,
     )
-    return AgentLoop(
+    resolved_tools_config = tools_config if tools_config is not None else ToolsConfig()
+    resolved_network_config = network_config if network_config is not None else NetworkConfig()
+    loop = AgentLoop(
         bus=bus, runtime_resolver=runtime, settings=settings,
         context_builder=context_builder if context_builder is not None else ContextBuilder(workspace, timezone=timezone),
         session_manager=session_manager if session_manager is not None else SessionManager(workspace),
         tool_registry=tool_registry if tool_registry is not None else ToolRegistry(),
-        tools_config=tools_config if tools_config is not None else ToolsConfig(),
-        network_config=NetworkConfig(), provider_snapshot_loader=provider_snapshot_loader, **services,
+        restrict_to_workspace=resolved_tools_config.restrict_to_workspace, **services,
     )
+    register_default_tools(
+        loop,
+        tools_config=resolved_tools_config,
+        network_config=resolved_network_config,
+        provider_snapshot_loader=provider_snapshot_loader,
+    )
+    return loop
 
 
 def visible_message(message: dict) -> dict:
