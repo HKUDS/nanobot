@@ -1,5 +1,5 @@
 import {
-  scenario, connectSpy, setSidebarStateSpy, sendMessageSpy, statusHandlers, getTopBar,
+  scenario, connectSpy, setSidebarStateSpy, sendMessageSpy, statusHandlers,
   queryDrawerButton, getDrawerButton, findDrawerButton, mockFetchRoutes, resetAppScenario,
 } from "./app-layout-fixture";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -202,8 +202,6 @@ describe("App layout", () => {
       expect(persisted.title_overrides?.[target.key]).toBe("会话编辑");
       if (split) {
         await user.click(await findDrawerButton(drawer, "Source"));
-      } else {
-        fireEvent.click(within(getTopBar()).getByTestId("topbar-new-chat-button"));
       }
 
       const input = await screen.findByRole("textbox", { name: /^Message / });
@@ -228,8 +226,6 @@ describe("App layout", () => {
       await findDrawerButton(restoredOverview, "会话编辑");
       if (split) {
         await user.click(await findDrawerButton(restoredOverview, "Source"));
-      } else {
-        fireEvent.click(within(getTopBar()).getByTestId("topbar-new-chat-button"));
       }
       const restoredInput = await screen.findByRole("textbox", { name: /^Message / });
       fireEvent.change(restoredInput, { target: { value: "@gane", selectionStart: 5 } });

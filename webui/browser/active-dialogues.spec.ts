@@ -720,13 +720,64 @@ test("keeps pinned liquid glass above underlying pane text throughout session an
   expect(midSessionLuma).toBeGreaterThanOrEqual(140);
   expect(midSessionLuma).toBeLessThan(245);
 
-  // Explicitly pin so the panel stays mounted across Overview -> Chat (data-shell-transition) as well.
+  // Explicitly pin so the panel stays mounted across Chat -> Overview (data-session-transition)
+  // and Remote -> Chat (data-shell-transition) as well.
   await panel.getByRole("button", { name: "Unpin panel" }).click();
   await page.getByTestId("live-pulse-trigger").click();
   await page.getByRole("button", { name: "Pin panel" }).click();
   await expect(panel).toBeVisible();
+
+  // Warm the lazy MissionControlView chunk on hover intent (just like real pointer approach)
+  // before capturing the Chat -> Overview shared-element transition.
+  const overviewChunk = page.waitForResponse(
+    (response) => /\/MissionControlView(?:\.tsx|-[^/]+\.js)(?:\?|$)/.test(response.url()),
+  );
+  await page.getByTestId("topbar-overview-button").hover();
+  await overviewChunk;
+
+  await page.evaluate(() => {
+    const start = document.startViewTransition.bind(document);
+    (window as unknown as Record<string, unknown>).__overviewReady = new Promise<{
+      animationName: string;
+      viewTransitionName: string;
+    }>((resolve) => {
+      document.startViewTransition = (cb) => {
+        const vt = start(cb);
+        document.startViewTransition = start;
+        void vt.ready.then(() => {
+          const el = document.querySelector<HTMLElement>('[data-testid="mission-control-glass-panel"]')!;
+          for (const anim of el.getAnimations()) {
+            anim.pause();
+            anim.currentTime = 150;
+          }
+          requestAnimationFrame(() => {
+            const style = getComputedStyle(el);
+            resolve({
+              animationName: style.animationName,
+              viewTransitionName: style.viewTransitionName,
+            });
+          });
+        });
+        return vt;
+      };
+    });
+  });
+
   await page.getByTestId("topbar-overview-button").click();
+  const midOverview = await page.evaluate(() => (window as unknown as {
+    __overviewReady: Promise<{ animationName: string; viewTransitionName: string }>;
+  }).__overviewReady);
+  await page.evaluate(() => {
+    for (const anim of document.getAnimations()) anim.play();
+  });
   await expect(page.getByTestId("mission-control-view")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
+  expect(midOverview.animationName).toBe("session-overview-in");
+  expect(midOverview.viewTransitionName).toBe("none");
+
+  // Also check shell-level switch-view transition (Remote -> Chat) keeps live glass refraction above the stage.
+  await page.goto("/#/remote");
+  await expect(page.locator('[data-settings-section="remote"]')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-shell-transition"))).toBe(false);
 
   await page.evaluate(() => {

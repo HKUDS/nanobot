@@ -59,6 +59,7 @@ import {
   type SessionIntelligenceSnapshot,
 } from "@/lib/session-intelligence";
 import { deriveTitle } from "@/lib/format";
+import { useLiquidGlass } from "@/lib/liquid-glass";
 import type { ChatSummary, SessionDeleteItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Scrollbar } from "@/components/ui/scrollbar";
@@ -140,8 +141,11 @@ export function MissionControlView({
   const [doneFilter, setDoneFilter] = useState("");
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
   const pendingRenameFocusRef = useRef<string | null>(null);
-  const headerRef = useRef<HTMLElement>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const innerScrollRef = useRef<HTMLDivElement | null>(null);
+  const suppressMoreMenuCloseFocusRef = useRef(false);
+  useLiquidGlass(panelRef, { rim: "diagonal", refract: false });
   const captureArchiveRows = useArchiveRowMotion(containerRef);
   const motionAllowed = useMotionAllowed();
   const archiveRows = useCallback((keys: string[]) => {
@@ -293,7 +297,63 @@ export function MissionControlView({
 
   useEffect(() => {
     setRenamingKey(null);
+    if (innerScrollRef.current) {
+      innerScrollRef.current.scrollTop = 0;
+    }
   }, [scope, tab]);
+
+  // Smooth wheel handoff: lift Hero composer + glass panel to dock first, then scroll rows inside;
+  // reverse smoothly back to Hero vertical center.
+  useEffect(() => {
+    const panel = panelRef.current;
+    const inner = innerScrollRef.current;
+    if (!panel || !inner) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.deltaY === 0) return;
+      if (event.target instanceof Element && event.target.closest('[role="tablist"], [role="menu"]')) return;
+      const outer = panel.closest<HTMLElement>(".thread-viewport-frame");
+      if (!outer) return;
+      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? outer.clientHeight : 1;
+      const dy = event.deltaY * scale;
+      const outerMax = Math.max(0, outer.scrollHeight - outer.clientHeight);
+      const innerMax = Math.max(0, inner.scrollHeight - inner.clientHeight);
+      const insideInner = event.target instanceof Node && inner.contains(event.target);
+
+      if (dy > 0) {
+        const outerRemain = outerMax - outer.scrollTop;
+        if (outerRemain > 1) {
+          event.preventDefault();
+          const step = Math.min(dy, outerRemain);
+          outer.scrollTop += step;
+          if (dy > outerRemain && innerMax > 0) {
+            inner.scrollTop += dy - outerRemain;
+          }
+        } else if (innerMax > 0 && !insideInner) {
+          event.preventDefault();
+          inner.scrollTop += dy;
+        }
+        return;
+      }
+
+      if (inner.scrollTop > 0) {
+        const nextInner = inner.scrollTop + dy;
+        if (nextInner < 0 && outer.scrollTop > 0) {
+          event.preventDefault();
+          inner.scrollTop = 0;
+          outer.scrollTop = Math.max(0, outer.scrollTop + nextInner);
+        } else if (!insideInner) {
+          event.preventDefault();
+          inner.scrollTop = Math.max(0, nextInner);
+        }
+      } else if (outer.scrollTop > 0) {
+        event.preventDefault();
+        outer.scrollTop = Math.max(0, outer.scrollTop + dy);
+      }
+    };
+    panel.addEventListener("wheel", onWheel, { passive: false });
+    return () => panel.removeEventListener("wheel", onWheel);
+  }, []);
 
   useLayoutEffect(() => {
     if (renamingKey !== null || !pendingRenameFocusRef.current) return;
@@ -316,10 +376,8 @@ export function MissionControlView({
       const row = target instanceof HTMLButtonElement && root.contains(target) && target.dataset.missionSessionRow
         ? target : null;
       const isEditable = target instanceof HTMLElement && (
-        target.tagName === "INPUT"
-        || target.tagName === "TEXTAREA"
-        || target.tagName === "SELECT"
-        || target.isContentEditable
+        target.isContentEditable
+        || Boolean(target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]'))
       );
       if (event.key === "Escape" && !isEditable) {
         if (hasSelection) {
@@ -334,8 +392,13 @@ export function MissionControlView({
         }
         return;
       }
-      // Native controls, including other buttons in this row, retain their own Enter/arrow behavior.
-      if (!row && target !== document.body && target !== root) return;
+      // Native controls (including Hero composer textarea and other buttons) retain their own key behavior.
+      const isPassiveSurface =
+        target === document.body
+        || target === root
+        || target === panelRef.current
+        || target === innerScrollRef.current;
+      if (!row && !isPassiveSurface) return;
       if (event.key === "F2" && row && !hasSelection) {
         const key = row.dataset.missionSessionRow!;
         const item = latest.current.byKey.get(key);
@@ -614,33 +677,38 @@ export function MissionControlView({
 
   const showTemporary = scope === "all" && temporarySessions.length > 0;
   const empty = !visibleProjects.length && !liveNowItems.length && !showTemporary && !filteredWorkbenchGroups.length;
-  const scopeTabs: { key: string; label: string; scope: OverviewScope }[] = [
+  const compactSingleScope = tab === "open" && projectFilter !== null && filteredWorkbenchGroups.length === 0 && !showTemporary;
+  const canRenameSelectedProject = Boolean(
+    projectFilter !== null && selectedProject && !selectedProject.project.isGeneral && selectedProject.project.key,
+  );
+  const scopeTabs: { key: string; label: string; scope: OverviewScope; path?: string; isGeneral?: boolean }[] = [
     { key: "all", label: t("common.all"), scope: "all" },
-    ...projectTabs.map(({ project }) => ({ key: project.id, label: project.name, scope: { projectId: project.id } })),
+    ...projectTabs.map(({ project }) => ({
+      key: project.id,
+      label: project.name,
+      scope: { projectId: project.id },
+      path: project.path ?? undefined,
+      isGeneral: project.isGeneral,
+    })),
   ];
-  const handleEmptyNewChat = () => {
-    if (selectedProject && !selectedProject.project.isGeneral && selectedProject.project.path) {
-      onNewChatInProject(selectedProject.project.path, selectedProject.project.name);
-      return;
-    }
-    onNewChat();
-  };
 
   return (
     <div
       ref={containerRef}
       data-testid="mission-control-view"
-      data-theme-surface
-      onScroll={(event) => headerRef.current?.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 4)}
-      className="zen-surface-enter relative h-full min-h-0 w-full overflow-y-auto overscroll-contain bg-background"
+      className="mx-auto mt-2 w-full max-w-[58rem]"
     >
-      <Scrollbar />
-      <div className="mx-auto flex w-full max-w-[780px] flex-col gap-8 px-5 pb-16 sm:gap-9 sm:px-10">
+      <div
+        ref={panelRef}
+        data-testid="mission-control-glass-panel"
+        className="thread-composer-surface liquid-glass-surface relative flex max-h-[var(--hero-below-max-height,calc(100dvh-14rem))] w-full flex-col overflow-clip rounded-prominent px-6 pb-6 pt-4 sm:px-7 sm:pb-7 sm:pt-5"
+      >
         {/* Single Quiet Navigation Row: Full-width Projects + compact overflow menu */}
         <header
-          ref={headerRef}
-          data-mission-header=""
-          className="sticky top-0 z-20 flex items-end justify-between gap-2 border-b border-border/40 bg-background pt-6 sm:pt-8"
+          className={cn(
+            "flex shrink-0 items-end justify-between gap-2 border-b border-foreground/[0.08] bg-transparent pt-1 dark:border-white/[0.08]",
+            compactSingleScope ? "mb-2.5 sm:mb-3" : "mb-5 sm:mb-6",
+          )}
         >
           <div
             ref={tabRailRef}
@@ -655,7 +723,7 @@ export function MissionControlView({
           >
             {scopeTabs.map((entry) => {
               const selected = entry.key === (projectFilter ?? scope);
-              return (
+              const tabButton = (
                 <button
                   key={entry.key}
                   type="button"
@@ -681,11 +749,24 @@ export function MissionControlView({
                   ) : null}
                 </button>
               );
+              if (!entry.isGeneral && entry.path) {
+                return (
+                  <HoverHint key={entry.key} content={entry.path} side="top" align="start">
+                    {tabButton}
+                  </HoverHint>
+                );
+              }
+              return tabButton;
             })}
           </div>
 
           <div className="shrink-0 pb-2">
-            <DropdownMenu modal={false}>
+            <DropdownMenu
+              modal={false}
+              onOpenChange={(open) => {
+                if (open) suppressMoreMenuCloseFocusRef.current = false;
+              }}
+            >
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
@@ -696,7 +777,16 @@ export function MissionControlView({
                   <MoreHorizontal className="h-4 w-4" aria-hidden />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuContent
+                align="end"
+                className="w-40"
+                onCloseAutoFocus={(event) => {
+                  if (suppressMoreMenuCloseFocusRef.current) {
+                    suppressMoreMenuCloseFocusRef.current = false;
+                    event.preventDefault();
+                  }
+                }}
+              >
                 {tab === "open" && staleKeys.size > 0 ? (
                   <DropdownMenuItem
                     data-testid="mission-control-select-stale-menu"
@@ -722,17 +812,38 @@ export function MissionControlView({
                     </>
                   )}
                 </DropdownMenuItem>
+                {canRenameSelectedProject && selectedProject ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      data-testid="mission-control-rename-project-menu"
+                      onSelect={() => {
+                        suppressMoreMenuCloseFocusRef.current = true;
+                        onRequestRenameProject(selectedProject.project.key!, selectedProject.project.name);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden />
+                      {t("chat.rename")}
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </header>
 
-        {tab === "open" ? (
-          <div key="tab-open" className={cn("zen-tab-enter flex flex-col gap-9 sm:gap-10", hasSelection && "pb-16")}>
+        <div
+          ref={innerScrollRef}
+          data-testid="mission-control-scrollport"
+          className="relative -mx-6 min-h-0 flex-1 overflow-y-auto overscroll-y-auto px-6 sm:-mx-7 sm:px-7"
+        >
+          <Scrollbar />
+          {tab === "open" ? (
+          <div key="tab-open" className={cn("zen-tab-enter flex flex-col gap-7 sm:gap-8", hasSelection && "pb-16")}>
             {/* Running / Waiting — same serene flat editorial list as projects */}
             {liveNowItems.length > 0 ? (
               <section aria-label={t("missionControl.liveSessions")} className="space-y-1">
-                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
+                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">
                   <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
                     {t("missionControl.liveSessions")}
                   </h2>
@@ -744,7 +855,7 @@ export function MissionControlView({
             {/* Split Workspace Groups — same serene flat editorial list as projects (desktop only) */}
             {filteredWorkbenchGroups.length > 0 ? (
               <section aria-label={t("missionControl.groups")} className="hidden space-y-1 md:block">
-                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
+                <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">
                   <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
                     {t("missionControl.groups")}
                   </h2>
@@ -825,7 +936,7 @@ export function MissionControlView({
                 <OverviewRowsSkeleton />
               </SkeletonStatus>
             ) : empty ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
+              <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
                 <p className="text-[14px] text-muted-foreground/80">
                   {t("missionControl.noActiveSessions")}
                 </p>
@@ -833,21 +944,10 @@ export function MissionControlView({
                   <p className="max-w-xs text-[12.5px] text-muted-foreground/65">
                     {t("missionControl.channelEmptyHint")}
                   </p>
-                ) : <button
-                  type="button"
-                  onClick={handleEmptyNewChat}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/[0.06] ps-3 pe-3.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.1]"
-                >
-                  <ComposeIcon className="h-3.5 w-3.5" aria-hidden />
-                  <span>
-                    {selectedProject && !selectedProject.project.isGeneral
-                      ? t("chat.newInProject", { project: selectedProject.project.name })
-                      : t("sidebar.newChat")}
-                  </span>
-                </button>}
+                ) : null}
               </div>
             ) : (
-              <div className="space-y-8">
+              <div className={projectFilter !== null ? "space-y-1" : "space-y-8"}>
                 {visibleProjects.map((group) => (
                   <ProjectSection
                     key={group.project.id}
@@ -905,7 +1005,7 @@ export function MissionControlView({
             </div>
 
             {filteredArchived.length === 0 ? (
-              <div className="py-16 text-center text-[13.5px] text-muted-foreground/70">
+              <div className="py-10 text-center text-[13.5px] text-muted-foreground/70">
                 {archiveSearch.query.trim()
                   ? t("common.noMatches")
                   : t("missionControl.noArchivedSessions")}
@@ -967,7 +1067,8 @@ export function MissionControlView({
               </ul>
             )}
           </section>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Floating Concentric Pill Bar for Batch Selection */}
@@ -1247,8 +1348,9 @@ function ProjectSection({
 
   return (
     <section aria-label={project.name} className="group/section space-y-1">
-      {/* Whisper-quiet Project Header — hairline anchor, path in tooltip, calm rest opacity on touch */}
-      <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/30 pb-1.5 dark:border-white/[0.06]">
+      {/* Whisper-quiet Project Header (omitted when filtered to a single project tab to avoid repeating the active tab name) */}
+      {!isFilteredProject ? (
+      <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-foreground/[0.08] pb-1.5 dark:border-white/[0.08]">
         <div className="flex min-w-0 items-center gap-2">
           <HoverHint enabled={Boolean(!project.isGeneral && project.path)} content={project.path ?? ""} side="top" align="start">
             <h2 className="truncate text-[12px] font-medium tracking-[0.02em] text-muted-foreground/80">
@@ -1257,14 +1359,7 @@ function ProjectSection({
           </HoverHint>
         </div>
 
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-1 transition-opacity duration-150",
-            isFilteredProject
-              ? "opacity-75 hover:opacity-100"
-              : "opacity-55 media-hover:opacity-0 media-hover:group-hover/section:opacity-100 media-hover:focus-within:opacity-100 media-hover:has-[[data-state=open]]:opacity-100",
-          )}
-        >
+        <div className="flex shrink-0 items-center gap-1 opacity-55 transition-opacity duration-150 media-hover:opacity-0 media-hover:group-hover/section:opacity-100 media-hover:focus-within:opacity-100 media-hover:has-[[data-state=open]]:opacity-100">
           {!isChannelWorkspace(project.id) && <button
             type="button"
             aria-label={t("chat.newInProject", { project: project.name })}
@@ -1321,6 +1416,7 @@ function ProjectSection({
           </DropdownMenu>
         </div>
       </div>
+      ) : null}
 
       {renderSessions(visibleSessions)}
       {remainingCount > 0 ? (
