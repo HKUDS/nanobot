@@ -1332,21 +1332,25 @@ async def test_real_foreground_gateway_end_to_end_over_websocket_and_stop(
         "OPENAI_API_KEY": "sk-parent-gateway-secret",
         "NANOBOT_SECRET_TOKEN": "nb-parent-gateway-secret",
     }
-    proc = subprocess.Popen(
-        [sys.executable, "-B", "-c", gateway_entry, str(profile), str(config_path), str(ws_port)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        env=child_env,
-    )
+    gateway_log = tmp_path / "gateway.log"
+    with gateway_log.open("wb") as log_handle:
+        proc = subprocess.Popen(
+            [sys.executable, "-B", "-c", gateway_entry, str(profile), str(config_path), str(ws_port)],
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            env=child_env,
+        )
 
     ext_pid: int | None = None
     try:
         deadline = time.monotonic() + 20.0
         while True:
             if proc.poll() is not None:
-                output = proc.stdout.read() if proc.stdout else ""
+                output = (
+                    gateway_log.read_text(encoding="utf-8", errors="replace")
+                    if gateway_log.exists()
+                    else ""
+                )
                 pytest.fail(f"Gateway exited prematurely:\n{output}")
             conn = http.client.HTTPConnection("127.0.0.1", health_port, timeout=0.25)
             try:
@@ -1462,13 +1466,13 @@ async def test_real_foreground_gateway_end_to_end_over_websocket_and_stop(
         gw_runtime = GatewayRuntime(paths=GatewayRuntimePaths.for_instance(data_dir=profile))
         stop_result = await asyncio.to_thread(gw_runtime.stop, timeout_s=15)
         assert stop_result.ok, stop_result.message
-        out, _ = await asyncio.to_thread(proc.communicate, timeout=15)
-        assert proc.returncode == 0, out
+        await asyncio.to_thread(proc.wait, timeout=15)
+        assert proc.returncode == 0, gateway_log.read_text(encoding="utf-8", errors="replace")
     finally:
         await llm_runner.cleanup()
         if proc.poll() is None:
             proc.kill()
-            proc.communicate(timeout=5)
+            proc.wait(timeout=5)
 
     assert ext_pid is not None
     reap_deadline = time.monotonic() + 2.0
