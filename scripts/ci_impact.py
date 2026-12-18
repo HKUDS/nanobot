@@ -87,6 +87,7 @@ IGNORED_NON_PYTHON_PATTERNS = (
     "CLAUDE.md",
     "COMMUNICATION.md",
     "CONTRIBUTING.md",
+    "ICONS.md",
     "SECURITY.md",
     "README.md",
     "LICENSE",
