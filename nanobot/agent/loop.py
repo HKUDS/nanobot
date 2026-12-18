@@ -13,7 +13,7 @@ from datetime import datetime
 from enum import Enum, auto
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Literal, TypeVar, cast
 
 from loguru import logger
 
@@ -59,6 +59,7 @@ from nanobot.bus.events import (
     INBOUND_META_RUNTIME_CONTROL,
     INBOUND_META_USER_SHELL,
     RUNTIME_CONTROL_SESSION_DISCARD,
+    DirectActorProvenance,
     InboundMessage,
     OutboundMessage,
 )
@@ -86,9 +87,13 @@ from nanobot.runtime_admission import RuntimeMaintenanceError
 from nanobot.runtime_context import (
     RUNTIME_CONTEXT_HISTORY_META,
     RUNTIME_CONTEXT_MESSAGE_META,
+    PersistedTurnObserver,
+    PersistedTurnRecord,
+    PublicTurnMessage,
     RuntimeContextBlock,
     RuntimeContextProvider,
     append_runtime_context,
+    public_history_message,
     resolve_runtime_context,
     runtime_context_blocks_from_metadata,
 )
@@ -100,7 +105,7 @@ from nanobot.security.workspace_access import (
     reset_workspace_scope,
 )
 from nanobot.session import turn_continuation
-from nanobot.session.history_visibility import HIDDEN_HISTORY_META
+from nanobot.session.history_visibility import HIDDEN_HISTORY_META, is_hidden_history_message
 from nanobot.session.image_attachments import persist_user_image_blocks
 from nanobot.session.manager import SESSION_CACHE_MAX_SIZE, Session, SessionManager, SessionPolicy
 from nanobot.session.message_metadata import input_history_metadata, persisted_message
@@ -154,6 +159,60 @@ def _prompt_scope_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     return {key: deepcopy(metadata[key])} if key in metadata else {}
 
 
+def _public_turn_message_text(content: object) -> str:
+    if isinstance(content, str):
+        return content.strip()
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for raw_block in cast(list[object], content):
+        if not isinstance(raw_block, dict):
+            continue
+        block = cast(dict[str, object], raw_block)
+        meta = block.get("_meta")
+        if isinstance(meta, dict) and cast(dict[str, object], meta).get("image_source"):
+            continue
+        text = block.get("text")
+        if block.get("type") == "text" and isinstance(text, str) and text.strip():
+            parts.append(text.strip())
+    return "\n".join(parts).strip()
+
+
+def _extract_public_turn_messages(
+    session: Session,
+    start_index: int,
+) -> tuple[PublicTurnMessage, ...]:
+    local_start = max(0, start_index - session.message_offset)
+    items: list[PublicTurnMessage] = []
+    for index, raw in enumerate(
+        session.messages[local_start:],
+        start=session.message_offset + local_start,
+    ):
+        role = raw.get("role")
+        if (
+            role not in {"user", "assistant"}
+            or raw.get("_command")
+            or is_hidden_history_message(raw)
+            or raw.get("_recovery_interrupted")
+            or raw.get("_channel_delivery")
+        ):
+            continue
+        public = public_history_message(raw)
+        text = _public_turn_message_text(public.get("content"))
+        if not text:
+            continue
+        raw_timestamp = public.get("timestamp")
+        raw_input_id = public.get("input_id")
+        items.append({
+            "message_index": index,
+            "role": cast("Literal['user', 'assistant']", role),
+            "content": text,
+            "timestamp": raw_timestamp if isinstance(raw_timestamp, str) else None,
+            "input_id": raw_input_id if isinstance(raw_input_id, str) and raw_input_id else None,
+        })
+    return tuple(items)
+
+
 class TurnKind(Enum):
     USER = auto()
     SYSTEM = auto()
@@ -187,6 +246,7 @@ class TurnContext:
     streamed_content: bool = False
 
     input_persisted_early: bool = False
+    turn_message_start: int = 0
     save_skip: int = 0
 
     outbound: OutboundMessage | None = None
@@ -219,6 +279,14 @@ class TurnContext:
         if self.runtime is None:
             raise RuntimeError("turn runtime is not initialized; BUILD must run before this stage")
         return self.runtime
+
+
+@dataclass(slots=True)
+class _ActiveTurnState:
+    """Mutable turn-local request snapshot tracking sticky mixed-origin merges."""
+
+    request: RequestContext
+    mixed_origin: bool = False
 
 
 class AgentLoop:
@@ -349,6 +417,7 @@ class AgentLoop:
         )
         self._running = False
         self._runtime_context_providers: list[RuntimeContextProvider] = []
+        self._persisted_turn_observers: list[PersistedTurnObserver] = []
         self._active_tasks: dict[str, set[asyncio.Task[Any]]] = {}
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._close_lock = asyncio.Lock()
@@ -621,6 +690,21 @@ class AgentLoop:
 
         return _unsubscribe
 
+    def register_persisted_turn_observer(
+        self,
+        observer: PersistedTurnObserver,
+    ) -> Callable[[], None]:
+        """Register a post-commit turn observer and return an unsubscribe callback."""
+        if observer in self._persisted_turn_observers:
+            return lambda: None
+        self._persisted_turn_observers.append(observer)
+
+        def _unsubscribe() -> None:
+            with suppress(ValueError):
+                self._persisted_turn_observers.remove(observer)
+
+        return _unsubscribe
+
     async def submit_automation_turn(self, msg: InboundMessage) -> OutboundMessage | None:
         return await self._automation_turns.submit(msg)
 
@@ -703,6 +787,29 @@ class AgentLoop:
             expand_explicit_skills=ctx.original_user_text is not None,
         )
 
+    @staticmethod
+    def _initial_turn_attribution(
+        ctx: TurnContext,
+    ) -> tuple[str | None, DirectActorProvenance | None]:
+        sender_id = ctx.msg.sender_id or None
+        if (
+            ctx.kind is not TurnKind.USER
+            or not ctx.msg.is_user_input
+            or turn_continuation.internal_continuation_inbound(ctx.msg.metadata)
+        ):
+            return sender_id, None
+        direct_actor = ctx.msg.direct_actor
+        if (
+            direct_actor is None
+            or ctx.ephemeral
+            or not ctx.session.policy.persist
+            or ctx.recovered_batch is not None
+            or direct_actor.transport != ctx.msg.channel
+            or direct_actor.transport != ctx.delivery.route.channel
+        ):
+            return sender_id, None
+        return sender_id, direct_actor
+
     async def _request_context_for_turn(self, ctx: TurnContext, scope: WorkspaceScope) -> RequestContext:
         origin: RequestOrigin = {
             "message_id": ctx.msg.metadata.get("message_id"),
@@ -719,9 +826,11 @@ class AgentLoop:
                     {REQUEST_ORIGIN_METADATA_KEY: origin},
                     expected_generation=ctx.session.generation,
                 )
+        sender_id, direct_actor = self._initial_turn_attribution(ctx)
         return RequestContext(
             channel=ctx.delivery.route.channel,
             chat_id=ctx.delivery.route.chat_id,
+            inbound_channel=ctx.msg.channel,
             message_id=origin["message_id"],
             session_key=ctx.session_key,
             session_generation=ctx.session.generation,
@@ -729,13 +838,14 @@ class AgentLoop:
             runtime=ctx.runtime,
             metadata=dict(ctx.msg.metadata),
             attributes=dict(ctx.attributes),
-            sender_id=ctx.msg.sender_id,
+            sender_id=sender_id,
             turn_id=origin["turn_id"],
             workspace=scope.project_path,
             workspace_scope=scope,
             log_content=ctx.session.policy.log_content and not ctx.ephemeral,
             persist_session=ctx.session.policy.persist and not ctx.ephemeral,
             can_receive_background_results=self._running,
+            direct_actor=direct_actor,
         )
 
     async def _resolve_runtime_context_for_turn(
@@ -915,6 +1025,7 @@ class AgentLoop:
         if (
             turn_continuation.internal_continuation_inbound(msg.metadata)
             or self._automation_turns.owns_turn(msg)
+            or self._automation_turns.should_defer(msg)
         ):
             return False
         return msg.channel == "system" or not self.commands.is_dispatchable_command(
@@ -952,7 +1063,8 @@ class AgentLoop:
         self,
         message: InboundMessage,
         *,
-        request: RequestContext,
+        turn_state: _ActiveTurnState,
+        update_request: Callable[[RequestContext, bool], None],
         runtime: LLMRuntime,
         session: Session | None,
         tools: ToolRegistry,
@@ -962,6 +1074,7 @@ class AgentLoop:
             return None
         if not self._can_inject_message(message):
             return None
+        request = turn_state.request
         content = message.content
         image_paths = message.media if message.media else None
         if image_paths:
@@ -996,6 +1109,15 @@ class AgentLoop:
                 # remainder of this request without inheriting its delivery ID.
                 if is_scheduled_result(metadata):
                     request.metadata[CRON_REPORT_META] = True
+                update_request(
+                    dataclasses.replace(
+                        request,
+                        sender_id=None,
+                        direct_actor=None,
+                        inbound_channel="system",
+                    ),
+                    True,
+                )
                 return row
             scope = await self.runner.prepare_prompt(
                 self.workspace_scopes.for_turn,
@@ -1007,9 +1129,54 @@ class AgentLoop:
             # Leave it for the FIFO worker to run with its own scope.
             if scope != request.workspace_scope:
                 return None
+            enclosing_non_ordinary = (
+                request.inbound_channel == "system"
+                or turn_continuation.internal_continuation_inbound(request.metadata)
+                or DELIVERY_RUN_META in metadata
+                or DELIVERY_RUN_META in request.metadata
+                or bool(local_trigger(request.metadata))
+                or bool(local_trigger(metadata))
+            )
+            same_verified_actor = (
+                not enclosing_non_ordinary
+                and not turn_state.mixed_origin
+                and request.direct_actor is not None
+                and message.direct_actor is not None
+                and message.direct_actor == request.direct_actor
+                and message.direct_actor.transport == message.channel
+                and message.direct_actor.transport == route.channel
+            )
+            incoming_sender = message.sender_id or None
+            if same_verified_actor:
+                merged_sender = (
+                    request.sender_id if incoming_sender == request.sender_id else None
+                )
+                update_request(
+                    dataclasses.replace(
+                        request,
+                        sender_id=merged_sender,
+                        direct_actor=request.direct_actor,
+                    ),
+                    False,
+                )
+                pending_sender = incoming_sender
+                pending_direct = message.direct_actor
+            else:
+                update_request(
+                    dataclasses.replace(
+                        request,
+                        sender_id=None,
+                        direct_actor=None,
+                        inbound_channel="system" if enclosing_non_ordinary else request.inbound_channel,
+                    ),
+                    True,
+                )
+                pending_sender = None if enclosing_non_ordinary else incoming_sender
+                pending_direct = None
             pending_request = RequestContext(
                 channel=route.channel,
                 chat_id=route.chat_id,
+                inbound_channel="system" if enclosing_non_ordinary else message.channel,
                 message_id=metadata.get("message_id"),
                 session_key=active_session_key,
                 session_generation=session.generation if session is not None else None,
@@ -1017,12 +1184,13 @@ class AgentLoop:
                 runtime=runtime,
                 metadata=dict(metadata),
                 attributes=dict(request.attributes),
-                sender_id=message.sender_id,
+                sender_id=pending_sender,
                 turn_id=request.turn_id,
                 workspace=scope.project_path,
                 workspace_scope=request.workspace_scope,
                 log_content=request.log_content,
                 persist_session=request.persist_session,
+                direct_actor=pending_direct,
             )
             blocks = await self._resolve_runtime_context_for_request(
                 pending_request, tools, include_memory=session is None or session.policy.persist,
@@ -1030,6 +1198,16 @@ class AgentLoop:
             row["content"], runtime_marker = append_runtime_context(user_content, blocks)
             if runtime_marker is not None:
                 row["_meta"][RUNTIME_CONTEXT_MESSAGE_META] = runtime_marker
+        else:
+            update_request(
+                dataclasses.replace(
+                    request,
+                    sender_id=None,
+                    direct_actor=None,
+                    inbound_channel="system",
+                ),
+                True,
+            )
         followup_id = metadata.get(PENDING_FOLLOWUP_ID_KEY)
         if isinstance(followup_id, str) and followup_id:
             row[PENDING_FOLLOWUP_ID_KEY] = followup_id
@@ -1038,6 +1216,7 @@ class AgentLoop:
     async def _checkpoint_turn(
         self, session: Session, payload: AgentCheckpoint, *,
         initial_message_count: int, input_persisted_early: bool, history_positions: list[int],
+        on_historical_summary_insert: Callable[[int], None] | None = None,
     ) -> None:
         public_payload: dict[str, Any] = dict(payload)
         preceding = Session(key=session.key, policy=session.policy)
@@ -1074,6 +1253,8 @@ class AgentLoop:
                 insert_at = await asyncio.to_thread(session.commit_history_summary, summary, history_positions)
                 session.metadata[RUNTIME_CHECKPOINT_KEY] = public_payload
                 await self.sessions.state.prepare_input(session)
+                if on_historical_summary_insert is not None:
+                    on_historical_summary_insert(insert_at)
                 for i, position in enumerate(history_positions):
                     if position >= insert_at:
                         history_positions[i] += 1
@@ -1104,6 +1285,8 @@ class AgentLoop:
         initial_message: InboundMessage | None = None,
         input_persisted_early: bool = False,
         commit_session: bool = True,
+        on_historical_summary_insert: Callable[[int], None] | None = None,
+        on_request_context_change: Callable[[RequestContext], None] | None = None,
     ) -> AgentRunResult:
         settings = self.settings_store.current
 
@@ -1160,6 +1343,8 @@ class AgentLoop:
                 log_content=log_content,
                 persist_session=persist_session,
             )
+        if on_request_context_change is not None and request_ctx is not request_context:
+            on_request_context_change(request_ctx)
         with ExitStack() as turn_scope_stack:
             turn_scope_stack.callback(
                 reset_file_states, bind_file_states(self._file_state_store.for_session(active_session_key)),
@@ -1206,11 +1391,26 @@ class AgentLoop:
                 if initial_message is not None:
                     execution_scope.consume_inputs((initial_message,))
 
+            turn_state = _ActiveTurnState(request=request_ctx)
+
+            def _update_turn_request(updated: RequestContext, mixed: bool) -> None:
+                if mixed:
+                    turn_state.mixed_origin = True
+                if updated != turn_state.request:
+                    turn_state.request = updated
+                    bind_request_context(updated)
+                    if on_request_context_change is not None:
+                        on_request_context_change(updated)
+
             pending_inputs = PendingInputs(
                 queue=pending_queue,
                 prepare=partial(
                     self._prepare_injected_input,
-                    request=request_ctx, runtime=runtime, session=session, tools=effective_tools,
+                    turn_state=turn_state,
+                    update_request=_update_turn_request,
+                    runtime=runtime,
+                    session=session,
+                    tools=effective_tools,
                 ),
                 consume=execution_scope.consume_inputs if execution_scope is not None else None,
             ) if pending_queue is not None else None
@@ -1262,6 +1462,7 @@ class AgentLoop:
                         self._checkpoint_turn, session,
                         initial_message_count=transcript_input.message_count,
                         input_persisted_early=input_persisted_early, history_positions=history_positions,
+                        on_historical_summary_insert=on_historical_summary_insert,
                     ) if session is not None and retain_session_state else None
                 ),
                 consolidate_history=partial(
@@ -2189,6 +2390,7 @@ class AgentLoop:
                 staged_provider_state = True
         elif stored_state is not None:
             session.provider_state = None
+        ctx.turn_message_start = session.total_message_count
         if ctx.kind is TurnKind.USER and ctx.commit_session:
             ctx.input_persisted_early = await self._persist_user_message_early(
                 ctx.msg,
@@ -2207,6 +2409,13 @@ class AgentLoop:
         ctx.run_started_at = time.time()
         await ctx.delivery.running(started_at=ctx.run_started_at)
         assert ctx.transcript_input is not None
+        def _shift_turn_start(insert_at: int) -> None:
+            if insert_at <= ctx.turn_message_start:
+                ctx.turn_message_start += 1
+
+        def _sync_request_context(updated: RequestContext) -> None:
+            ctx.request_context = updated
+
         result = await self._run_agent_loop(
             ctx.transcript_input,
             runtime=runtime,
@@ -2224,6 +2433,8 @@ class AgentLoop:
             input_persisted_early=ctx.input_persisted_early,
             events=ctx.events,
             commit_session=ctx.commit_session,
+            on_historical_summary_insert=_shift_turn_start,
+            on_request_context_change=_sync_request_context,
         )
         ctx.final_content = result.final_content
         ctx.all_messages = result.messages
@@ -2294,6 +2505,46 @@ class AgentLoop:
                 turn_id=ctx.turn_id,
                 attributes=ctx.attributes,
             )
+            if self._persisted_turn_observers and ctx.commit_session and session.policy.persist:
+                req_ctx = ctx.request_context
+                eff_inbound = (
+                    req_ctx.inbound_channel or ctx.msg.channel
+                    if req_ctx is not None
+                    else ctx.msg.channel
+                )
+                record = PersistedTurnRecord(
+                    channel=ctx.delivery.route.channel,
+                    inbound_channel=eff_inbound,
+                    is_user_input=ctx.msg.is_user_input and eff_inbound != "system",
+                    has_user_text=ctx.original_user_text is not None,
+                    session_key=ctx.session_key,
+                    session_generation=session.generation,
+                    correlation_turn_id=(
+                        req_ctx.turn_id
+                        if req_ctx is not None and req_ctx.turn_id
+                        else ctx.turn_id
+                    ),
+                    sender_id=(
+                        req_ctx.sender_id
+                        if req_ctx is not None
+                        else (ctx.msg.sender_id or None)
+                    ),
+                    metadata=req_ctx.metadata if req_ctx is not None else ctx.msg.metadata,
+                    persist_session=True,
+                    is_public_session=self._is_public_session(session),
+                    workspace=req_ctx.workspace if req_ctx is not None else None,
+                    load_public_messages=partial(
+                        _extract_public_turn_messages,
+                        session,
+                        ctx.turn_message_start,
+                    ),
+                    direct_actor=req_ctx.direct_actor if req_ctx is not None else None,
+                )
+                for observer in list(self._persisted_turn_observers):
+                    try:
+                        observer(record)
+                    except Exception:
+                        logger.exception("Persisted turn observer failed")
 
     async def _prepare_outbound(self, ctx: TurnContext) -> None:
         failure = ctx.delivery.record_stop_reason(
