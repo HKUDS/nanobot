@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,7 @@ class AgentProgressHook(AgentHook):
         self._log_content = log_content
         self._workspace = workspace
         self._tool_workspaces: dict[str, str] = {}
+        self._tool_started: dict[str, tuple[int, float]] = {}
         self._stream_buf = ""
         self._published_chars = 0
         self._think_extractor = IncrementalThinkExtractor()
@@ -163,8 +165,11 @@ class AgentProgressHook(AgentHook):
             finished = bool(context.tool_events)
             if not finished:
                 directory = str(current_tool_workspace(self._workspace).project_path or Path.cwd())
+                started_at_ms = int(time.time() * 1000)
+                started_mono = time.monotonic()
                 for call in context.tool_calls:
                     self._tool_workspaces[call.id] = directory
+                    self._tool_started[call.id] = (started_at_ms, started_mono)
             payloads = (
                 build_tool_event_finish_payloads(context) if finished
                 else [
@@ -177,6 +182,12 @@ class AgentProgressHook(AgentHook):
                 directory = self._tool_workspaces.pop(call_id, None) if finished else self._tool_workspaces.get(call_id)
                 if directory is not None:
                     payload["working_directory"] = directory
+                timing = self._tool_started.pop(call_id, None) if finished else self._tool_started.get(call_id)
+                if timing is not None:
+                    started_at_ms, started_mono = timing
+                    payload["started_at_ms"] = started_at_ms
+                    if finished:
+                        payload["elapsed_ms"] = max(0, round((time.monotonic() - started_mono) * 1000))
             await self._publish(ProgressEvent(tool_hint=not finished, tool_events=payloads))
 
     async def after_iteration(self, context: AgentHookContext) -> None:

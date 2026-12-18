@@ -625,13 +625,16 @@ export function TrajectoryGraphRail({
         }
 
         // Command / subagent-fork / tool / command-wait
+        const isStopped = row.status === "stopped";
         const fill = isError
           ? "var(--traj-error)"
           : row.branchColor
             ? branchCssColor(row.branchColor)
             : isRunning
               ? "var(--traj-active)"
-              : "var(--traj-ink)";
+              : isStopped
+                ? "var(--traj-stopped)"
+                : "var(--traj-ink)";
 
         return (
           <g key={row.id} data-trajectory-node={row.id}>

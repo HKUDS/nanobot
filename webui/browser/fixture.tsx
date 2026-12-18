@@ -126,6 +126,10 @@ async function loadFixture() {
       const { ExecSessionFixture } = await import("./exec-session-fixture");
       return <ExecSessionFixture />;
     }
+    case "clock-activity": {
+      const { ClockActivityFixture } = await import("./clock-activity-fixture");
+      return <ClockActivityFixture parameters={parameters} />;
+    }
     case "chat-failure": {
       const { ChatFailureFixture } = await import("./chat-failure-fixture");
       return <ChatFailureFixture parameters={parameters} />;
@@ -252,7 +256,7 @@ if (fixtureCase === "toast" && parameters.has("lang")) {
   if (previous === null) localStorage.removeItem(LOCALE_STORAGE_KEY);
   else localStorage.setItem(LOCALE_STORAGE_KEY, previous);
 }
-if ((["appearance", "chat-failure", "composer-action", "local-trigger", "long-user-message", "session-transition", "tools-catalog"].includes(fixtureCase ?? "") || historyPreview) && parameters.has("lang")) {
+if ((["appearance", "chat-failure", "clock-activity", "composer-action", "local-trigger", "long-user-message", "session-transition", "tools-catalog"].includes(fixtureCase ?? "") || historyPreview) && parameters.has("lang")) {
   await setAppLanguage(normalizeLocale(parameters.get("lang")));
 }
 createRoot(document.getElementById("root")!).render(

@@ -10,6 +10,7 @@ import type { TFunction } from "i18next";
 import type { useThreadDraft } from "./useThreadDraft";
 import type { useThreadSession } from "./useThreadSession";
 import type { useThreadModel } from "./useThreadModel";
+import { finishSessionTransition, transitionSession } from "./session-transition";
 
 interface PendingFirstMessage {
   finish?: (accepted: boolean) => void;
@@ -172,12 +173,39 @@ export function useThreadDelivery(
         prompt: options?.createLocalTrigger ? undefined : createSendingMessage(content, images, options),
         draftKey, draft: activeDraftStore.get(draftKey, persistDraft),
       };
-      setLandingChatId(null);
-      setOpeningMessage(pending);
+      let entered = false;
+      let resolveEntered: (() => void) | null = null;
+      const transitionEntered = new Promise<void>((resolve) => { resolveEntered = resolve; });
+      transitionSession(() => {
+        if (attempt !== openingAttemptRef.current) return;
+        setLandingChatId(null);
+        setOpeningMessage(pending);
+        entered = true;
+        resolveEntered?.();
+      }, Boolean(pending.prompt), "session");
+      if (!entered) {
+        let timer: number | undefined;
+        await Promise.race([
+          transitionEntered,
+          new Promise<void>((resolve) => { timer = window.setTimeout(resolve, 100); }),
+        ]);
+        if (timer !== undefined) window.clearTimeout(timer);
+        if (!entered) {
+          finishSessionTransition();
+          if (!entered) {
+            if (attempt === openingAttemptRef.current) openingAttemptRef.current += 1;
+            return false;
+          }
+        }
+        if (attempt !== openingAttemptRef.current) return false;
+      }
       let newId;
       try {
         newId = await onCreateChat?.(
-          workspaceScope, pending.prompt ? content : undefined, localModelPreset, pending.prompt ? setLandingChatId : undefined,
+          workspaceScope,
+          pending.prompt ? content : undefined,
+          localModelPreset,
+          pending.prompt ? setLandingChatId : undefined,
         );
       } catch (error: unknown) {
         if (attempt !== openingAttemptRef.current || error instanceof ChatCreationCancelledError) {
@@ -188,8 +216,8 @@ export function useThreadDelivery(
         if (!newId && attempt === openingAttemptRef.current) setOpeningMessage(null);
       }
       if (!newId || attempt !== openingAttemptRef.current) return false;
-      pendingFirstRef.current = pending;
       moveModelOptionsToSession(`websocket:${newId}`, pending.options?.modelOptions);
+      pendingFirstRef.current = pending;
       setPendingFirstTargetChatId(newId);
       return delivery;
     },

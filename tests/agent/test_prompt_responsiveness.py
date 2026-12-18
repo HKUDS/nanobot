@@ -330,8 +330,8 @@ async def test_prompt_preparation_preserves_context_and_allows_cancellation(
     tmp_path, monkeypatch, loop_factory, cancel,
 ) -> None:
     loop = loop_factory()
-    loop.provider.provider_name = "prompt-test"
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Done"))
+    loop.runtime_resolver.runtime.provider.provider_name = "prompt-test"
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Done"))
     runtime_loop = asyncio.get_running_loop()
     entered = asyncio.Event()
     completed = asyncio.Event()
@@ -363,12 +363,12 @@ async def test_prompt_preparation_preserves_context_and_allows_cancellation(
         assert captured[0].session_key == "cli:prompt-work"
         assert captured[0].workspace_scope.project_path == tmp_path.resolve()
         assert current_request_context() is None
-        loop.provider.chat_stream_with_retry.assert_not_awaited()
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
         if cancel:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await asyncio.wait_for(task, timeout=5)
-            loop.provider.chat_stream_with_retry.assert_not_awaited()
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
             assert len(finalized) == 1
             reason, request, final_loop = finalized[0]
             assert reason == "cancelled"
@@ -436,8 +436,8 @@ async def test_local_token_estimation_leaves_loop_available(
     tmp_path, monkeypatch, loop_factory, phase, cancel,
 ) -> None:
     loop = loop_factory()
-    loop.provider.provider_name = "token-test"
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Done"))
+    loop.runtime_resolver.runtime.provider.provider_name = "token-test"
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Done"))
     runtime_loop = asyncio.get_running_loop()
     entered = asyncio.Event()
     completed = asyncio.Event()
@@ -482,9 +482,9 @@ async def test_local_token_estimation_leaves_loop_available(
         assert not release.is_set()
         assert current_request_context() is None
         if phase == "request":
-            loop.provider.chat_stream_with_retry.assert_not_awaited()
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
         else:
-            loop.provider.chat_stream_with_retry.assert_awaited_once()
+            loop.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited_once()
         if cancel:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):

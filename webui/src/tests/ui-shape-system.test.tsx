@@ -1,5 +1,5 @@
 import { createRef } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,6 +14,8 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
@@ -113,6 +115,48 @@ describe("UI shape system", () => {
     );
   });
 
+  it("aligns the default dialog close button on the concentric corner and reserves header clearance only when shown", () => {
+    const overlay = render(
+      <Dialog open>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit name</DialogTitle>
+            <DialogDescription>Choose a new name.</DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit name" });
+    expect(within(dialog).getByRole("button", { name: "Close" })).toHaveClass(
+      "rounded-full",
+      "h-8",
+      "w-8",
+      "end-4",
+      "top-4",
+    );
+    expect(within(dialog).queryByText("Close")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "Edit name" }).parentElement).toHaveClass("pe-9");
+    overlay.unmount();
+
+    render(
+      <Dialog open>
+        <DialogContent padding="none" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Custom dialog</DialogTitle>
+            <DialogDescription>Without overlay close button.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter chrome>
+            <Button variant="secondary" size="sm">Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>,
+    );
+    const customDialog = screen.getByRole("dialog", { name: "Custom dialog" });
+    expect(within(customDialog).queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+    expect(within(customDialog).getByRole("heading", { name: "Custom dialog" }).parentElement).not.toHaveClass("pe-9");
+    expect(within(customDialog).getByRole("button", { name: "Done" }).parentElement).toHaveClass("rounded-b-modal", "px-6");
+  });
+
   it("keeps floating surfaces and their items on the shared radius scale", () => {
     render(
       <DropdownMenu open>
@@ -158,7 +202,8 @@ describe("UI shape system", () => {
     const searchInput = screen.getByRole("textbox", { name: "Search topics" });
     expect(searchInput).toHaveClass("placeholder:text-foreground/70", "dark:placeholder:text-foreground/85");
     expect(searchInput).not.toHaveClass("placeholder:text-foreground");
-    expect(searchInput.parentElement).toHaveClass("focus-within:ring-2");
+    expect(searchInput.parentElement).toHaveClass("session-search-input", "rounded-t-[inherit]");
+    expect(searchInput.parentElement).not.toHaveClass("focus-within:ring-2");
     expect(screen.getByRole("tooltip").parentElement).toHaveClass("z-[100]");
   });
 });

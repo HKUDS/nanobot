@@ -263,7 +263,7 @@ async def test_goal_command_execution_permission_and_iteration_budget(tmp_path):
         ws = tmp_path / f"budget_{is_goal}"
         ws.mkdir()
         b_loop = _make_loop(ws)
-        b_loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+        b_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
             content="working",
             tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={})],
         ))
@@ -287,8 +287,8 @@ async def test_goal_command_execution_permission_and_iteration_budget(tmp_path):
         assert b_result.final_content == expected_msg
         if is_goal:
             assert b_result.stop_reason == "max_iterations"
-            assert b_loop.provider.chat_stream_with_retry.await_count == 3
-            assert b_loop.provider.chat_stream_with_retry.await_args_list[-1].kwargs["tools"] is None
+            assert b_loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_count == 3
+            assert b_loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list[-1].kwargs["tools"] is None
 
 
 @pytest.mark.asyncio
@@ -305,7 +305,7 @@ async def test_stream_think_filter_and_retry_recovery(tmp_path):
         await on_content_delta("</think>Hello")
         return LLMResponse(content="<think>hidden</think>Hello", tool_calls=[], usage=None)
 
-    loop.provider.chat_stream_with_retry = chat_prefix
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_prefix
 
     async def on_stream(delta: str) -> None:
         deltas.append(delta)
@@ -338,7 +338,7 @@ async def test_stream_think_filter_and_retry_recovery(tmp_path):
             await on_content_delta(_d2)
             return LLMResponse(content="Hello <think>hidden</think>World", tool_calls=[], usage=None)
 
-        s_loop.provider.chat_stream_with_retry = chat_split
+        s_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_split
 
         async def on_s_stream(delta: str, _buf=s_deltas) -> None:
             _buf.append(delta)
@@ -364,7 +364,7 @@ async def test_stream_think_filter_and_retry_recovery(tmp_path):
             return LLMResponse(content="<think>hidden</think>", tool_calls=[], usage=None)
         return LLMResponse(content="Recovered answer", tool_calls=[], usage=None)
 
-    r_loop.provider.chat_stream_with_retry = chat_retry
+    r_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_retry
     r_result = await r_loop._run_agent_loop(
         TranscriptInput(history=[], current_message=None),
         runtime=r_loop.llm_runtime(),
@@ -421,7 +421,7 @@ async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
     f_provider = MagicMock()
     f_provider.get_default_model.return_value = "test-model"
     f_loop = make_agent_loop(bus=MessageBus(), provider=f_provider, workspace=ws2, model="test-model")
-    f_loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+    f_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="503 service unavailable", finish_reason="error", error_status_code=503,
     ))
     f_loop.tools.get_definitions = MagicMock(return_value=[])

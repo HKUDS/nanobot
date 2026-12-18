@@ -113,12 +113,14 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
     usage = None
     # Never let usage fetch break /status
     with suppress(Exception):
+        from nanobot.agent.tools.web import WebSearchTool
         from nanobot.utils.searchusage import fetch_search_usage
-        search_cfg = loop.web_config.search
-        usage = await fetch_search_usage(
-            provider=search_cfg.provider,
-            api_key=search_cfg.api_key or None,
-        )
+        if isinstance(tool := loop.tools.get("web_search"), WebSearchTool):
+            search_cfg = tool.config
+            usage = await fetch_search_usage(
+                provider=search_cfg.provider,
+                api_key=search_cfg.api_key or None,
+            )
     active_tasks = loop._active_tasks.get(ctx.key, [])  # pyright: ignore[reportPrivateUsage]
     task_count = sum(1 for t in active_tasks if not t.done()) + loop.subagents.get_running_count_by_parent(ctx.key)
     return command_reply(ctx.msg, "/status", *status_lines(
@@ -194,7 +196,7 @@ def _format_preset_names(names: list[str]) -> str:
 
 
 def _model_preset_names(loop: AgentLoop) -> list[str]:
-    names = set(loop.model_presets)
+    names = set(loop.runtime_resolver.model_presets)
     names.add("default")
     return ["default", *sorted(name for name in names if name != "default")]
 

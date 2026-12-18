@@ -1465,10 +1465,10 @@ function ProviderSetupPanel({ view, viewKey, direction, onClose, onCloseAutoFocu
   }, [view, viewKey, title, container, mobile]);
   const content = <>
     <LocalToastViewport surface="catalog" />
-    <div className="flex h-16 shrink-0 items-center gap-2 px-5 pr-12">
+    <div className="flex h-16 shrink-0 items-center gap-2 px-5 pe-14">
       {onBack ? <Button type="button" variant="ghost" size="icon" onClick={onBack} disabled={busy}
         aria-label={t("settings.providers.backToProviders")}
-        className="-ml-2 h-9 w-9 shrink-0 rounded-full">
+        className="-ms-2 h-8 w-8 shrink-0 rounded-full">
         <ChevronLeft className="h-4 w-4" aria-hidden />
       </Button> : null}
       <DialogTitle className="truncate text-base font-semibold">
@@ -1495,7 +1495,7 @@ function ProviderSetupPanel({ view, viewKey, direction, onClose, onCloseAutoFocu
       onCloseAutoFocus={onCloseAutoFocus}
       onEscapeKeyDown={onEscapeKeyDown}
       className={cn("mx-auto max-h-[85dvh] max-w-md gap-0 overflow-hidden rounded-t-3xl pb-[env(safe-area-inset-bottom)] outline-none", view === "picker" && "h-[min(36rem,85dvh)]")}
-      closeButtonClassName="grid h-9 w-9 place-items-center right-3 top-3 rounded-full">
+      closeButtonClassName="grid h-8 w-8 place-items-center end-4 top-4 rounded-full">
       <FloatingPortalContext.Provider value={container}>{content}</FloatingPortalContext.Provider>
     </SheetContent> : <DialogContent ref={setContainer} aria-describedby={undefined}
       onOpenAutoFocus={(event) => event.preventDefault()}

@@ -140,6 +140,22 @@ test("streaming fence, viewer camera, and Chinese/mixed styles render cleanly wi
   }
 });
 
+test.describe("touch diagram viewer", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+
+  test("the close button stays in the top right with an expanded tap target", async ({ page }) => {
+    await page.goto("/browser/fixture.html?case=diagrams");
+    await page.getByRole("button", { name: "Enlarge diagram" }).tap();
+    const dialog = page.getByRole("dialog");
+    const frame = (await dialog.boundingBox())!;
+    const close = (await dialog.getByRole("button", { name: "Close", exact: true }).boundingBox())!;
+    expect(close.y - frame.y).toBeLessThan(20);
+    expect(frame.x + frame.width - close.x - close.width).toBeLessThan(20);
+    await page.touchscreen.tap(close.x + close.width / 2 - 20, close.y + close.height / 2);
+    await expect(dialog).toBeHidden();
+  });
+});
+
 test("multiple and twelve visible diagrams stay readable and recolor across theme and width changes", async ({ context }) => {
   {
     const page = await context.newPage();

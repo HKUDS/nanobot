@@ -61,7 +61,7 @@ from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session import webui_turns as wth
 from nanobot.session.display_history import HistoryKind
 from nanobot.session.manager import Session, SessionManager
-from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY
+from nanobot.session.model_selection import SessionModelPreset
 from nanobot.session.session_handles import session_handle_for_name
 from nanobot.webui.gateway_services import GatewayServices, build_gateway_services
 from nanobot.webui.http_utils import (
@@ -451,7 +451,7 @@ async def test_attach_model_preset_and_reattach_during_terminal_write(
     # Attach exposes canonical model preset and options.
     sessions = SessionManager(tmp_path / "preset")
     session = sessions.get_or_create("websocket:pinned-model")
-    session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "Deep Research"
+    session.metadata.update(SessionModelPreset("Deep Research").metadata_update())
     sessions.save(session)
     preset_channel = WebSocketChannel(
         {"enabled": True, "allowFrom": ["*"]},

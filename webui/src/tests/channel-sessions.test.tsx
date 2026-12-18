@@ -240,7 +240,9 @@ it("groups channel chats by platform and preserves native project filters and cr
     expect(region.queryByRole("button", { name: /new topic/i })).not.toBeInTheDocument();
   }
   expect(overview.getAllByRole("button", cats)).toHaveLength(1);
-  expect(within(overview.getByRole("region", project)).getByText("Native topic")).toBeInTheDocument();
+  const sharedRegion = within(overview.getByRole("region", project));
+  expect(sharedRegion.getByText("Native topic")).toBeInTheDocument();
+  expect(sharedRegion.getByRole("button", { name: "Start a new topic in Shared" })).toBeInTheDocument();
   const topics = { name: "Topics" };
   const topicRows = () => within(overview.getByRole("region", topics)).getAllByRole("listitem");
   expect(topicRows()).toHaveLength(1);
@@ -259,8 +261,8 @@ it("groups channel chats by platform and preserves native project filters and cr
 
   await user.click(overview.getByRole("tab", project));
   expect(overview.getByText("Native topic")).toBeInTheDocument();
-  expect(overview.getByRole("button", { name: "Start a new topic in Shared" })).toBeInTheDocument();
-  expect(screen.getByTestId("topbar-new-chat-button")).toBeInTheDocument();
+  expect(overview.queryByRole("heading", project)).not.toBeInTheDocument();
+  expect(screen.queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
   expect(overview.queryByRole("region", telegram)).not.toBeInTheDocument();
   expect(overview.queryByRole("button", { name: /^(Cat topic|Dog topic|Work) prompt/ })).not.toBeInTheDocument();
 });

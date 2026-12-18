@@ -195,7 +195,7 @@ export default function MermaidBlock({ source }: { source: string }) {
           }}
         >
           <DialogTitle className="sr-only">{t("diagram.title")}</DialogTitle>
-          {image && <div ref={dialogViewerRef} className="flex h-full min-h-0 flex-col gap-2 pt-6"><ImageViewport src={image.url} alt={image.label || t("diagram.title")} className="flex-1" /></div>}
+          {image && <div ref={dialogViewerRef} className="flex h-full min-h-0 flex-col gap-2 pt-8"><ImageViewport src={image.url} alt={image.label || t("diagram.title")} className="flex-1" /></div>}
         </DialogContent>
       </Dialog>
     </div>

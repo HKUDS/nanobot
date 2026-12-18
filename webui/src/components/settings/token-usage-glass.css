@@ -107,7 +107,7 @@ html[data-custom-background] {
     z-index: 2;
   }
 
-  .token-heatmap-cell[data-interactive="true"]:focus-visible {
+  :where(:root:not([data-focus-modality="pointer"])) .token-heatmap-cell[data-interactive="true"]:focus-visible {
     outline: 1.5px solid hsl(var(--ring) / 0.55);
     outline-offset: 1px;
   }

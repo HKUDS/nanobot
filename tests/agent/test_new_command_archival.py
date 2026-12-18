@@ -31,7 +31,7 @@ class TestNewCommandArchival:
             model="test-model",
             context_window_tokens=context_window_tokens,
         )
-        loop.provider.chat_stream_with_retry = AsyncMock(
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
             return_value=LLMResponse(content="ok", tool_calls=[])
         )
         loop.tools.get_definitions = MagicMock(return_value=[])
@@ -108,7 +108,7 @@ class TestNewCommandArchival:
         assert len(scheduled) == 1
         await scheduled[0]
         await loop.aclose()
-        sent = loop.provider.chat_stream_with_retry.call_args.kwargs["messages"]
+        sent = loop.runtime_resolver.runtime.provider.chat_stream_with_retry.call_args.kwargs["messages"]
         assert sent[1:-1] == ordinary_history
         assert sent[-1]["content"] == _ARCHIVE_PROMPT
 

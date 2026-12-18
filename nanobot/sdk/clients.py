@@ -126,7 +126,7 @@ class RuntimeClient:
     @property
     def model(self) -> str:
         """Current runtime model name."""
-        return self._loop.model
+        return self._loop.runtime_resolver.runtime.model
 
     @property
     def workspace(self) -> Path:

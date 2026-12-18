@@ -48,7 +48,10 @@
 .appearance-size-presets button { width: var(--appearance-preset-size); height: var(--appearance-preset-size); flex: 0 0 var(--appearance-preset-size); }
 .appearance-custom-option { position: relative; display: flex; flex: 0 1 auto; align-items: center; justify-content: center; gap: 8px; min-width: 0; height: var(--appearance-control-height); padding: 0 14px; border-width: 1px; border-radius: var(--radius-pill); corner-shape: round; color: hsl(var(--muted-foreground)); cursor: text; transition: background-color 160ms ease; }
 .appearance-custom-option[data-selected="true"] { color: hsl(var(--foreground)); background-color: hsl(var(--foreground) / 0.1); }
-.appearance-custom-option:has(input:focus-visible) { outline: 2px solid hsl(var(--ring) / 0.65); outline-offset: 3px; }
+:where(:root:not([data-focus-modality="pointer"])) .appearance-custom-option:has(input:focus-visible) { outline: 2px solid hsl(var(--ring) / 0.65); outline-offset: 3px; }
+@media (prefers-contrast: more), (forced-colors: active) {
+  .appearance-custom-option:has(input:focus-visible) { outline: 2px solid Highlight; outline-offset: 3px; }
+}
 .appearance-custom-option[data-invalid="true"] { border-color: hsl(var(--destructive)); outline-color: hsl(var(--destructive)); }
 .appearance-custom-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; }
 .appearance-custom-value { display: flex; flex-shrink: 0; align-items: baseline; gap: 1px; min-width: 0; }

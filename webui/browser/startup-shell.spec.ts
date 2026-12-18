@@ -12,7 +12,7 @@ test("chat is usable before loading the overview", async ({ page }) => {
     await route.continue();
   });
   try {
-    await page.goto("/#/new", { waitUntil: "domcontentloaded" });
+    await page.goto("/#/chat/websocket%3Asample-0", { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("thread-composer-dock")).toBeVisible();
     expect(requested).toBe(false);
     await page.getByTestId("topbar-overview-button").click();
@@ -93,7 +93,10 @@ test.describe("document startup skeleton", () => {
         await page.routeWebSocket("**/skeleton-events*", () => {});
         await page.route("**/api/**", r => {
           const { pathname, searchParams } = new URL(r.request().url());
-          if (pathname === "/api/sessions") return r.fulfill({ json: searchParams.has("view") ? { keys: [] } : { sessions: [] } });
+          if (pathname === "/api/sessions") {
+            const sample = [{ key: "websocket:sample", title: "Sample topic", archived: false, updated_at: "2026-01-01T10:00:00Z" }];
+            return r.fulfill({ json: searchParams.has("view") ? { keys: ["websocket:sample"] } : { sessions: sample } });
+          }
           if (pathname === "/api/webui/sidebar-state") return r.fulfill({ json: {} });
           return r.fulfill({ status: 404, json: {} });
         });
@@ -101,12 +104,14 @@ test.describe("document startup skeleton", () => {
         await expect(page.locator(".startup-topbar")).toBeVisible();
         await expect(page.locator(".startup-overview-tabs")).toBeVisible();
         const bar = await page.locator(".startup-topbar").boundingBox();
-        const rail = await page.locator(".startup-overview-tabs").boundingBox();
         resume();
         await expect(page.getByTestId("mission-control-view")).toBeVisible();
         expect(await page.getByTestId("workspace-top-bar").boundingBox()).toEqual(bar);
-        const header = await page.getByTestId("mission-control-view").locator("header").first().boundingBox();
-        expect(header).toMatchObject({ x: rail!.x, width: rail!.width, y: rail!.y });
+        const composer = (await page.getByTestId("thread-composer-motion").boundingBox())!;
+        const panel = (await page.getByTestId("mission-control-glass-panel").boundingBox())!;
+        expect(Math.abs(panel.x - composer.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(panel.width - composer.width)).toBeLessThanOrEqual(1);
+        expect(panel.y).toBeGreaterThanOrEqual(composer.y + composer.height);
       } finally {
         await page.close();
       }

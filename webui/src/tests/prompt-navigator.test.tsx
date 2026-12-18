@@ -28,6 +28,84 @@ it("opens Ctrl+F only in the active pane and selects a filtered message with Ent
   expect(jump).toHaveBeenCalledWith("one");
 });
 
+it("searches full message bodies without duplicating prompts or including activity", async () => {
+  const user = userEvent.setup();
+  const jump = vi.fn();
+  render(<PromptNavigator messages={[
+    { id: "one", role: "user", content: `${"Details ".repeat(50)}Mount`, createdAt: 1 },
+    { id: "trace", role: "assistant", kind: "trace", content: "mount command", createdAt: 2 },
+    { id: "two", role: "assistant", content: "Mount with FUSE", createdAt: 3 },
+  ]} onJumpToPrompt={jump} />);
+  await user.click(screen.getByRole("button", { name: "Message navigation" }));
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  await user.keyboard("mount");
+  await screen.findByText("Results: 2");
+  expect(screen.getAllByText("Mount", { selector: "mark" })).toHaveLength(2);
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(jump).toHaveBeenCalledWith("one");
+});
+
+it("shows each message once across overlapping search pages, newest first", async () => {
+  const user = userEvent.setup();
+  const jump = vi.fn();
+  const shared = { chatId: "one", messageId: "shared", preview: "Mount path", cursor: "c", generation: "g" };
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json({ matches: [shared], messageCursor: "next" }))
+    .mockResolvedValueOnce(Response.json({ matches: [shared, { ...shared, messageId: "answer", preview: "Mount drive" }] })));
+  try {
+    render(<PromptNavigator chatId="one" getToken={() => "token"} messages={[
+      { id: "shared", role: "user", content: "Mount path", createdAt: 3 },
+    ]} onJumpToPrompt={vi.fn()} onJumpToMessage={jump} />);
+    await user.click(screen.getByRole("button", { name: "Message navigation" }));
+    await user.keyboard("mount");
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    await screen.findByText("Results: 2");
+    expect(screen.getByRole("option", { name: "Jump to message: Mount drive" })).toBeVisible();
+    await user.keyboard("{Enter}");
+    expect(jump).toHaveBeenCalledWith(shared);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("does not rescan stale saved bodies when the gateway finds no match", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ matches: [] })));
+  try {
+    render(<PromptNavigator chatId="one" getToken={() => "token"} messages={[
+      { id: "saved", role: "assistant", content: "FUSE from an earlier revision", createdAt: 1 },
+      { id: "latest", role: "assistant", content: "FUSE live", isStreaming: true, createdAt: 2 },
+    ]} onJumpToPrompt={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Message navigation" }));
+    await user.keyboard("fuse");
+    await screen.findByText("Results: 1");
+    expect(screen.getByRole("option")).toHaveAccessibleName("Jump to message: FUSE live");
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("continues an empty search slice, merges live output once and cancels the old query", async () => {
+  const user = userEvent.setup();
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ matches: [], messageCursor: "next" }))
+    .mockResolvedValueOnce(Response.json({ matches: [
+      { chatId: "one", messageId: "reply", preview: "FUSE answer", cursor: "c", generation: "g" },
+    ] }))
+    .mockImplementationOnce(() => new Promise(() => {}));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    render(<PromptNavigator chatId="one" getToken={() => "token"} messages={[
+      { id: "reply", role: "assistant", content: "FUSE answer", isStreaming: true, createdAt: 1 },
+    ]} onJumpToPrompt={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Message navigation" }));
+    await user.keyboard("fuse");
+    await screen.findByText("Results: 1");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    await user.keyboard("xyz");
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    await user.keyboard("{Escape}");
+    expect(fetch.mock.calls[2][1]?.signal?.aborted).toBe(true);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("keeps a long searchable index windowed and keyboard-reachable", async () => {
   const user = userEvent.setup();
   const jump = vi.fn();

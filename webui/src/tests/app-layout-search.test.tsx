@@ -40,12 +40,8 @@ describe("App layout", () => {
       const drawer = await openOverview();
       expect(within(drawer).getByText("Q2 roadmap")).toBeInTheDocument();
       expect(within(drawer).queryByText("Travel ideas")).not.toBeInTheDocument();
-      const newChatButton = within(topBar).getByTestId("topbar-new-chat-button");
+      expect(within(topBar).queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
       const searchButton = within(topBar).getByTestId("topbar-search-button");
-      expect(
-        newChatButton.compareDocumentPosition(searchButton) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
 
       fireEvent.click(searchButton);
       const dialog = await screen.findByRole("dialog", { name: "Search" });
@@ -228,11 +224,27 @@ describe("App layout", () => {
 
     await resetAppScenario();
     {
+      scenario.mockSessions = [
+        {
+          key: "websocket:chat-a",
+          channel: "websocket",
+          chatId: "chat-a",
+          createdAt: "2026-04-16T10:00:00Z",
+          updatedAt: "2026-04-16T10:00:00Z",
+          preview: "Existing chat",
+        },
+      ];
+      window.history.replaceState(null, "", "/#/chat/websocket%3Achat-a");
       render(<App />);
       const user = userEvent.setup();
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       const topBar = getTopBar();
-      const newChatButton = within(topBar).getByTestId("topbar-new-chat-button");
+      const newChatButton = await within(topBar).findByTestId("topbar-new-chat-button");
+      const searchButton = within(topBar).getByTestId("topbar-search-button");
+      expect(
+        newChatButton.compareDocumentPosition(searchButton) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
       await user.hover(newChatButton);
       const tooltip = await screen.findByRole("tooltip");
       expect(tooltip).toHaveTextContent("New topic");
@@ -245,6 +257,8 @@ describe("App layout", () => {
       await user.click(newChatButton);
       const composer = await screen.findByRole("textbox", { name: "Message input" });
       await waitFor(() => expect(composer).toHaveFocus());
+      expect(within(topBar).queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
+      expect(await screen.findByTestId("mission-control-view")).toBeInTheDocument();
       await user.keyboard("Hello");
       expect(composer).toHaveValue("Hello");
     }
@@ -252,12 +266,23 @@ describe("App layout", () => {
     await resetAppScenario();
     {
       setNavigatorPlatform("MacIntel");
+      scenario.mockSessions = [
+        {
+          key: "websocket:chat-a",
+          channel: "websocket",
+          chatId: "chat-a",
+          createdAt: "2026-04-16T10:00:00Z",
+          updatedAt: "2026-04-16T10:00:00Z",
+          preview: "Existing chat",
+        },
+      ];
+      window.history.replaceState(null, "", "/#/chat/websocket%3Achat-a");
       render(<App />);
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       const topBar = getTopBar();
 
-      await userEvent.setup().hover(within(topBar).getByTestId("topbar-new-chat-button"));
+      await userEvent.setup().hover(await within(topBar).findByTestId("topbar-new-chat-button"));
       const tooltip = await screen.findByRole("tooltip");
       expect(tooltip).toHaveTextContent("New topic");
       expect(tooltip.querySelector("kbd")).toHaveTextContent("⌘⇧O");
@@ -323,10 +348,16 @@ describe("App layout", () => {
       fireEvent.click(within(menu).getByRole("menuitem", { name: "Switch to dark mode" }));
       expect(toggleThemeSpy).toHaveBeenCalledTimes(1);
 
-      fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
+      expect(within(topBar).queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
+      const initialDrawer = await openOverview();
+      expect(within(initialDrawer).getByText("Existing chat")).toBeInTheDocument();
+      fireEvent.click(within(initialDrawer).getByRole("button", { name: /^Existing chat/ }));
+
+      fireEvent.click(await within(topBar).findByTestId("topbar-new-chat-button"));
       expect(createChatSpy).not.toHaveBeenCalled();
       expect(await screen.findByRole("heading", { level: 1, name: "New topic" })).toBeInTheDocument();
       expect(within(topBar).getByTestId("topbar-global-menu")).toBeInTheDocument();
+      expect(within(topBar).queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
 
       const drawer = await openOverview();
       expect(within(drawer).getByText("Existing chat")).toBeInTheDocument();

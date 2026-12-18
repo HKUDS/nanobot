@@ -397,6 +397,16 @@ class TestListDirTool:
             }, relative_root
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(("filename", "dirname"), [("build", "dist"), ("dist", "build")])
+    async def test_list_dir_ignores_directories_but_not_files(self, tool, tmp_path, filename, dirname):
+        (tmp_path / filename).touch()
+        (tmp_path / dirname).mkdir()
+        (tmp_path / dirname / "output.txt").touch()
+
+        assert await tool.execute(path=".") == f"📄 {filename}"
+        assert await tool.execute(path=".", recursive=True) == filename
+
+    @pytest.mark.asyncio
     async def test_list_dir_truncation_empty_and_errors(self, tool, tmp_path):
         # Flat max_entries truncation
         flat_dir = tmp_path / "flat"

@@ -45,7 +45,7 @@ class TestMessageToolSuppressLogic:
             LLMResponse(content="", tool_calls=[tool_call]),
             LLMResponse(content="", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
 
         sent: list[OutboundMessage] = []
@@ -62,7 +62,7 @@ class TestMessageToolSuppressLogic:
         assert capture.stop_reason == "completed"
         assert len(sent) == 1
         assert result is None
-        assert loop.provider.chat_stream_with_retry.await_count == max_iterations
+        assert loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_count == max_iterations
         if not ephemeral:
             session = await loop.sessions.state.read(msg.session_key)
             assert session is not None
@@ -79,7 +79,7 @@ class TestMessageToolSuppressLogic:
         read = ToolCallRequest(id="r", name="read_file", arguments={"path": "sales.txt"})
         batches = [[progress, read]] if same_batch else [[progress], [read]]
         loop.settings_store.update(max_tool_iterations=len(batches))
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             *(LLMResponse(content=None, tool_calls=batch) for batch in batches),
             LLMResponse(content="Sales fell 20%."),
         ])
@@ -101,7 +101,7 @@ class TestMessageToolSuppressLogic:
                     await on_content_delta(chunk)
             return LLMResponse(content=answer)
 
-        loop.provider.chat_stream_with_retry = reply
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = reply
         msg = InboundMessage("telegram", "user", "123", "Analyze", metadata={"_wants_stream": streaming})
         await loop._dispatch_one(msg, asyncio.Queue())
         out = [loop.bus.outbound.get_nowait() for _ in range(loop.bus.outbound_size)]
@@ -122,7 +122,7 @@ class TestMessageToolSuppressLogic:
             LLMResponse(content="", tool_calls=[tool_call]),
             LLMResponse(content="I've sent the email.", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
 
         sent: list[OutboundMessage] = []
@@ -141,7 +141,7 @@ class TestMessageToolSuppressLogic:
     @pytest.mark.asyncio
     async def test_not_suppress_when_no_message_tool_used(self, tmp_path: Path) -> None:
         loop = _make_loop(tmp_path)
-        loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Hello!", tool_calls=[]))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="Hello!", tool_calls=[]))
         loop.tools.get_definitions = MagicMock(return_value=[])
 
         msg = InboundMessage(channel="feishu", sender_id="user1", chat_id="chat123", content="Hi")
@@ -161,7 +161,7 @@ class TestMessageToolSuppressLogic:
             LLMResponse(content="", tool_calls=[tool_call]),
             LLMResponse(content="Check summary", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
 
         msg = InboundMessage(
@@ -182,7 +182,7 @@ class TestMessageToolSuppressLogic:
         scope.continuation_prompt = AsyncMock(side_effect=["Continue the goal", None])
         send = AsyncMock()
         loop.tools.get("message").set_send_callback(send)
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(content=None, tool_calls=[ToolCallRequest(
                 id="milestone", name="message", arguments={"content": "First milestone"},
             )]),
@@ -223,7 +223,7 @@ class TestMessageToolSuppressLogic:
             content="Second answer" if followup_reply == "text" else "",
         )
         replies = iter([tool_reply("first"), second, LLMResponse(content=ack)])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda **_: next(replies, LLMResponse(content="")))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda **_: next(replies, LLMResponse(content="")))
         capture = SDKCaptureHook()
         result = await loop._process_message(
             InboundMessage("feishu", "user", "chat", "Start"), pending_queue=pending, hooks=[capture],
@@ -251,7 +251,7 @@ class TestMessageToolSuppressLogic:
         loop = _make_loop(tmp_path)
         from nanobot.session.webui_turns import WebuiTurnCoordinator
 
-        loop.provider.chat_stream_with_retry = AsyncMock(return_value=provider_result)
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=provider_result)
         msg = InboundMessage(channel=channel, sender_id="user", chat_id="chat", content="Start")
         completed: list[TurnCompleted] = []
         loop.bus.subscribe(completed.append, TurnCompleted)
@@ -287,7 +287,7 @@ class TestMessageToolSuppressLogic:
             ),
             LLMResponse(content="Done", tool_calls=[]),
         ])
-        loop.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=lambda *a, **kw: next(calls))
         loop.tools.get_definitions = MagicMock(return_value=[])
         loop.tools.execute = AsyncMock(return_value="ok")
 

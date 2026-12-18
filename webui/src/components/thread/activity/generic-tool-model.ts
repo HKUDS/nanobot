@@ -72,6 +72,7 @@ const EXCLUDED_TOOL_PREFIXES = ["mcp_"];
 const EXCLUDED_TOOLS = new Set([
   "apply_patch",
   "cli_anything_run",
+  "clock",
   "edit_file",
   "exec",
   "exec_session",

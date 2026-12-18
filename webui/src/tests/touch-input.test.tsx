@@ -37,18 +37,23 @@ describe("touch form typography", () => {
     expect(baseline).toBeGreaterThan(Math.max(...compact));
   });
 
-  it("emits coarse-pointer touch target expansions, unconditional glass-field focus rings, and custom-background accessibility overrides", async () => {
+  it("emits coarse-pointer touch target expansions, keyboard-gated glass-field focus rings, and custom-background accessibility overrides", async () => {
     const css = await compiledGlobalCss('class="touch-target-hit icon-action glass-field segmented-control text-muted-foreground/60"');
     const selectors: string[] = [];
     let hasReducedTransparencyCustomBg = false;
     let hasWebkitBackdrop = false;
-    let hasUnconditionalGlassFieldRing = false;
+    let hasPointerGlassFieldRing = false;
+    let hasKeyboardGatedGlassFieldRing = false;
 
     css.walkRules((rule) => {
       selectors.push(rule.selector);
       if (rule.selector === ".glass-field:focus-visible") {
         const hasShadow = rule.nodes.some((node) => node.type === "decl" && node.prop === "box-shadow");
-        if (hasShadow) hasUnconditionalGlassFieldRing = true;
+        if (hasShadow) hasPointerGlassFieldRing = true;
+      }
+      if (rule.selector === ':where(:root:not([data-focus-modality="pointer"])) .glass-field:focus-visible') {
+        const hasShadow = rule.nodes.some((node) => node.type === "decl" && node.prop === "box-shadow");
+        if (hasShadow) hasKeyboardGatedGlassFieldRing = true;
       }
       if (
         rule.parent?.type === "atrule"
@@ -70,7 +75,8 @@ describe("touch form typography", () => {
     expect(selectors.some((s) => s.includes('[role="tab"]::before'))).toBe(true);
     expect(selectors.some((s) => s.includes(".settings-control > button.settings-hover::before"))).toBe(true);
     expect(selectors.some((s) => s.includes(".segmented-control > button::before"))).toBe(true);
-    expect(hasUnconditionalGlassFieldRing).toBe(true);
+    expect(hasPointerGlassFieldRing).toBe(false);
+    expect(hasKeyboardGatedGlassFieldRing).toBe(true);
     expect(hasReducedTransparencyCustomBg).toBe(true);
     expect(hasWebkitBackdrop).toBe(true);
   });

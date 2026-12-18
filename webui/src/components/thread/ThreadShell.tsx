@@ -158,6 +158,8 @@ interface ThreadShellProps extends FirstMessageOptions {
   multiplePanes?: boolean;
   composerInputAriaLabel?: string;
   emptyComposerVariant?: "hero" | "thread";
+  heroBelowComposer?: ReactNode;
+  heroScrollToTopSignal?: number;
   workspaceScope?: WorkspaceScopePayload | null;
   workspaceDefaultScope?: WorkspaceScopePayload | null;
   workspaceControls?: WorkspacesPayload["controls"] | null;
@@ -225,6 +227,8 @@ function ThreadShellContent({
   multiplePanes = false,
   composerInputAriaLabel,
   emptyComposerVariant = "hero",
+  heroBelowComposer,
+  heroScrollToTopSignal,
   workspaceScope = null,
   workspaceDefaultScope = null,
   workspaceControls = null,
@@ -254,7 +258,7 @@ function ThreadShellContent({
     }),
     [historyKey, sessions, titleOverrides],
   );
-  const { client, ingressLimits, modelName, token, webuiCapabilities } = useClient();
+  const { client, ingressLimits, modelName, token, getToken, webuiCapabilities } = useClient();
   const { status: connectionStatus, disconnected: connectionOffline } = useGatewayOfflineState(client);
   const online = connectionStatus === "open";
   const {
@@ -353,6 +357,12 @@ function ThreadShellContent({
     channelSession, workspaceScope, notify, t,
     onCreateChat, pendingFirstMessage, onPendingFirstMessageConsumed,
   }, thread.delivery, draft.delivery, model.delivery);
+  const lastHeroResetRef = useRef(heroScrollToTopSignal);
+  useEffect(() => {
+    if (lastHeroResetRef.current === heroScrollToTopSignal) return;
+    lastHeroResetRef.current = heroScrollToTopSignal;
+    if (!session && booting) cancelOpeningMessage();
+  }, [booting, cancelOpeningMessage, heroScrollToTopSignal, session]);
   const availableSlashCommands = useThreadSlashCommands(temporary, channelSession);
 
   // Keep the preview out of history and the run ledger until the gateway assigns its chat.
@@ -486,12 +496,12 @@ function ThreadShellContent({
         draftStore={activeDraftStore}
         persistDraft={persistDraft}
         onSend={session ? handleThreadSend : handleWelcomeSend}
-        autoFocus={!searchTarget && (!session || (composerActive && !openingHistoryKey))}
+        autoFocus={!searchTarget && composerActive && (!session || !openingHistoryKey)}
         onNavigationFocus={onNavigationFocus}
         imageInputBlocked={imageInputBlocked}
         onInspectImagePreset={inspectImagePreset}
         disabled={session ? !chatId || !!pendingWorkspaceScope || temporaryReadOnly : booting}
-        onCancelSend={opening ? cancelOpeningMessage : undefined}
+        onCancelSend={(opening || (booting && !session && !openingHistoryKey)) ? cancelOpeningMessage : undefined}
         placeholder={temporaryReadOnly ? t("temporaryChat.disconnectedPlaceholder") : undefined}
         inputAriaLabel={composerInputAriaLabel}
         targetPaneControl={composerTargetControl}
@@ -578,8 +588,11 @@ function ThreadShellContent({
         hideTrigger={!showPromptNavigatorTrigger}
         shortcutEnabled={composerActive}
         messages={displayMessages}
+        chatId={session.chatId}
+        getToken={getToken}
         prompts={promptNavigation.prompts}
         onJumpToPrompt={(promptId) => viewportRef.current?.jumpToUserPrompt(promptId)}
+        onJumpToMessage={promptNavigation.openSearch}
       />
     </Suspense>
   ) : undefined;
@@ -697,6 +710,8 @@ function ThreadShellContent({
       toastViewport={toastViewport}
       emptyState={viewportMessages.length ? <ThreadLoadingSkeleton /> : emptyState}
       composer={inlineComposerHost}
+      belowComposer={showHeroComposer && !session && !openingHistoryKey ? heroBelowComposer : undefined}
+      scrollToTopSignal={heroScrollToTopSignal}
       initialLoading={!showHeroComposer}
       onComposerLayoutChange={alignSidebar}
     />
