@@ -110,6 +110,13 @@ _STANDARD_PLUGIN_SCRIPT = textwrap.dedent(
     if mode == "stubborn_tree":
         child_proc = subprocess.Popen([sys.executable, "-B", "-c", "import time; time.sleep(300)"])
         (data_dir / "grandchild.pid").write_text(str(child_proc.pid), encoding="utf-8")
+    elif mode == "close_stdout_on_context":
+        child_proc = subprocess.Popen(
+            [sys.executable, "-B", "-c", "import time; time.sleep(300)"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        (data_dir / "grandchild.pid").write_text(str(child_proc.pid), encoding="utf-8")
 
     if mode == "noisy_stderr_and_rpc_error":
         sys.stderr.write("RAW_PLUGIN_STDERR_CONVERSATION_SECRET\\n")
@@ -177,6 +184,10 @@ _STANDARD_PLUGIN_SCRIPT = textwrap.dedent(
                 continue
             if mode == "crash_on_context":
                 sys.exit(17)
+            if mode == "close_stdout_on_context":
+                os.close(1)
+                time.sleep(300.0)
+                continue
             if mode == "timeout_context":
                 time.sleep(2.0)
             session_key = params.get("sessionKey", "")
@@ -264,6 +275,7 @@ def _install_test_plugin(
     *,
     capabilities: list[str] | None = None,
     mode: str = "normal",
+    cwd: str = "${PLUGIN_DATA}",
     extra_args: list[str] | None = None,
     extra_env: dict[str, str] | None = None,
     script: str = _STANDARD_PLUGIN_SCRIPT,
@@ -286,7 +298,7 @@ def _install_test_plugin(
                     "command": _PYTHON_COMMAND,
                     "args": ["-B", "${PLUGIN_ROOT}/runner.py", *(extra_args or ["--plugin", name])],
                     "env": {"EXT_TEST_MODE": mode, **(extra_env or {})},
-                    "cwd": "${PLUGIN_DATA}",
+                    "cwd": cwd,
                     "capabilities": capabilities
                     or ["context.provide", "event.notify", "workspace.path", "sender.id"],
                 }
@@ -3192,5 +3204,240 @@ async def test_mixed_origin_merges_clear_sticky_sender_and_actor_attribution_whi
         assert all_tools[4]["context"]["directActorKey"] == all_tools[2]["context"]["directActorKey"]
         assert all_notifies[4]["senderId"] == "92990001|alice_a"
         assert all_notifies[4]["directActorKey"] == all_tools[2]["context"]["directActorKey"]
+    finally:
+        await _close_gateway_runtime(agent, mcp, _DummyChannels(), [], None, runtime_extensions=ext)
+
+
+async def test_plugin_data_cwd_regular_file_conflict_isolates_fault_and_preserves_file_and_neighbor(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case_dir = tmp_path / "cwd_conflict"
+    config_dir = case_dir / "config"
+    workspace = case_dir / "workspace"
+    monkeypatch.setattr(agent_plugins, "get_config_path", lambda: config_dir / "config.json")
+
+    _, fp_broken = _install_test_plugin(
+        workspace,
+        "broken-cwd-ext",
+        capabilities=["context.provide", "event.notify"],
+        cwd="${PLUGIN_DATA}/cache",
+    )
+    _, fp_nested = _install_test_plugin(
+        workspace,
+        "broken-nested-cwd-ext",
+        capabilities=["context.provide"],
+        cwd="${PLUGIN_DATA}/cache/sub",
+    )
+    _, fp_healthy = _install_test_plugin(
+        workspace,
+        "healthy-cwd-ext",
+        capabilities=["context.provide", "event.notify", "tool.call"],
+        cwd="${PLUGIN_DATA}",
+    )
+
+    # Seed ${PLUGIN_DATA}/cache as a regular file left by a prior plugin version.
+    broken_data_dir = agent_plugins._plugin_data_dir(workspace, "broken-cwd-ext", create=True)
+    legacy_cache_file = broken_data_dir / "cache"
+    legacy_cache_file.write_text("LEGACY_CACHE_PAYLOAD_V1\n", encoding="utf-8")
+    stat_before = legacy_cache_file.stat()
+
+    nested_data_dir = agent_plugins._plugin_data_dir(workspace, "broken-nested-cwd-ext", create=True)
+    nested_cache_file = nested_data_dir / "cache"
+    nested_cache_file.write_text("NESTED_LEGACY_CACHE_V1\n", encoding="utf-8")
+
+    captured_prompts: list[str] = []
+
+    def responder(messages: list[dict[str, Any]]) -> LLMResponse:
+        captured_prompts.append(str(messages[-1]["content"]))
+        return LLMResponse(content="HEALTHY_NEIGHBOR_REPLY")
+
+    host_logs: list[str] = []
+    sink_id = logger.add(lambda msg: host_logs.append(str(msg)), level="WARNING")
+    agent = None
+    ext = None
+    mcp = None
+    try:
+        _, _, agent, ext, mcp, _ = _build_gateway_assembled_runtime(
+            case_dir,
+            provider=_ControllableProvider(responder),
+            runtime_auth={
+                "broken-cwd-ext": {
+                    "enabled": True,
+                    "fingerprint": fp_broken,
+                    "capabilities": ["context.provide", "event.notify"],
+                },
+                "broken-nested-cwd-ext": {
+                    "enabled": True,
+                    "fingerprint": fp_nested,
+                    "capabilities": ["context.provide"],
+                },
+                "healthy-cwd-ext": {
+                    "enabled": True,
+                    "fingerprint": fp_healthy,
+                    "capabilities": ["context.provide", "event.notify", "tool.call"],
+                },
+            },
+        )
+        await ext.start()
+        assert ext.active_names == ("healthy-cwd-ext",)
+        assert "ext_healthy-cwd-ext_lookup" in agent.tool_names
+        assert "ext_broken-cwd-ext_lookup" not in agent.tool_names
+
+        # Pre-existing regular files must remain completely untouched (not deleted, modified, or replaced).
+        assert legacy_cache_file.is_file() and not legacy_cache_file.is_dir()
+        assert legacy_cache_file.read_text(encoding="utf-8") == "LEGACY_CACHE_PAYLOAD_V1\n"
+        assert legacy_cache_file.stat().st_ino == stat_before.st_ino
+        assert legacy_cache_file.stat().st_mtime_ns == stat_before.st_mtime_ns
+        assert nested_cache_file.is_file() and not nested_cache_file.is_dir()
+        assert nested_cache_file.read_text(encoding="utf-8") == "NESTED_LEGACY_CACHE_V1\n"
+
+        # Healthy neighbor and user conversation continue working normally.
+        reply = await agent.process_direct("HELLO_AFTER_CWD_FAULT", session_key="cli:cwd-fault")
+        assert reply is not None and reply.content == "HEALTHY_NEIGHBOR_REPLY"
+        assert any("MEM[" in p and "HELLO_AFTER_CWD_FAULT" in p for p in captured_prompts)
+        assert await ext.flush_notifications(timeout_s=2.0)
+
+        healthy_events = _read_plugin_events(config_dir, "healthy-cwd-ext")
+        assert [e["method"] for e in healthy_events if e["kind"] == "rpc"] == [
+            "initialize",
+            "context.provide",
+            "event.notify",
+        ]
+        assert _read_plugin_events(config_dir, "broken-cwd-ext") == []
+
+        joined_logs = "\n".join(host_logs)
+        assert "broken-cwd-ext" in joined_logs
+        assert str(legacy_cache_file) not in joined_logs
+        assert str(config_dir) not in joined_logs
+        assert str(workspace) not in joined_logs
+    finally:
+        logger.remove(sink_id)
+        if agent is not None and ext is not None and mcp is not None:
+            await _close_gateway_runtime(agent, mcp, _DummyChannels(), [], None, runtime_extensions=ext)
+
+
+async def test_stdout_close_mid_context_reaps_process_tree_before_gateway_close_while_timeout_and_neighbor_survive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case_dir = tmp_path / "stdout_eof"
+    config_dir = case_dir / "config"
+    workspace = case_dir / "workspace"
+    monkeypatch.setattr(agent_plugins, "get_config_path", lambda: config_dir / "config.json")
+
+    _, fp_eof = _install_test_plugin(
+        workspace,
+        "eof-ext",
+        mode="close_stdout_on_context",
+        capabilities=["context.provide", "event.notify", "tool.call"],
+    )
+    _, fp_timeout = _install_test_plugin(
+        workspace,
+        "timeout-keepalive-ext",
+        mode="timeout_context",
+        capabilities=["context.provide"],
+    )
+    _, fp_healthy = _install_test_plugin(
+        workspace,
+        "healthy-peer-ext",
+        mode="normal",
+        capabilities=["context.provide", "event.notify", "tool.call"],
+    )
+
+    captured_prompts: list[str] = []
+
+    def responder(messages: list[dict[str, Any]]) -> LLMResponse:
+        captured_prompts.append(str(messages[-1]["content"]))
+        return LLMResponse(content=f"OK:{len(captured_prompts)}")
+
+    _, _, agent, ext, mcp, _ = _build_gateway_assembled_runtime(
+        case_dir,
+        provider=_ControllableProvider(responder),
+        runtime_auth={
+            "eof-ext": {
+                "enabled": True,
+                "fingerprint": fp_eof,
+                "capabilities": ["context.provide", "event.notify", "tool.call"],
+                "contextTimeoutMs": 5000,
+                "shutdownTimeoutMs": 400,
+            },
+            "timeout-keepalive-ext": {
+                "enabled": True,
+                "fingerprint": fp_timeout,
+                "capabilities": ["context.provide"],
+                "contextTimeoutMs": 80,
+                "shutdownTimeoutMs": 300,
+            },
+            "healthy-peer-ext": {
+                "enabled": True,
+                "fingerprint": fp_healthy,
+                "capabilities": ["context.provide", "event.notify", "tool.call"],
+            },
+        },
+    )
+    try:
+        await ext.start()
+        assert set(ext.active_names) == {"eof-ext", "timeout-keepalive-ext", "healthy-peer-ext"}
+        assert "ext_eof-ext_lookup" in agent.tool_names
+        assert "ext_healthy-peer-ext_lookup" in agent.tool_names
+
+        eof_pid = ext.worker_pid("eof-ext")
+        timeout_pid = ext.worker_pid("timeout-keepalive-ext")
+        healthy_pid = ext.worker_pid("healthy-peer-ext")
+        assert eof_pid is not None and process_is_running(eof_pid)
+        assert timeout_pid is not None and process_is_running(timeout_pid)
+        assert healthy_pid is not None and process_is_running(healthy_pid)
+
+        grandchild_files = list((config_dir / "plugin-data").glob("*/eof-ext/grandchild.pid"))
+        assert len(grandchild_files) == 1
+        eof_grandchild_pid = int(grandchild_files[0].read_text(encoding="utf-8").strip())
+        assert process_is_running(eof_grandchild_pid)
+
+        # Turn 1 triggers eof-ext to os.close(1) and block forever (with 5000ms contextTimeoutMs).
+        # Pending context.provide must wake immediately on stdout EOF, unregister tools, settle
+        # notification queues, and reap eof-ext's entire process tree BEFORE Gateway shutdown.
+        t0 = time.monotonic()
+        r1 = await agent.process_direct("TURN1_EOF_PROBE", session_key="cli:eof-1")
+        elapsed_t1 = time.monotonic() - t0
+        assert r1 is not None and r1.content == "OK:1"
+        assert elapsed_t1 < 1.8
+        assert "ext_eof-ext_lookup" not in agent.tool_names
+        assert "eof-ext" not in ext.active_names
+        assert await ext.flush_notifications(timeout_s=1.5) is True
+
+        reap_deadline = time.monotonic() + 2.0
+        while time.monotonic() < reap_deadline and (
+            process_is_running(eof_pid) or process_is_running(eof_grandchild_pid)
+        ):
+            await asyncio.sleep(0.02)
+        assert not process_is_running(eof_pid)
+        assert not process_is_running(eof_grandchild_pid)
+        assert ext.worker_pid("eof-ext") is None
+
+        # Single-request timeout != permanent disconnect: timeout-keepalive-ext and healthy-peer-ext remain alive!
+        assert process_is_running(timeout_pid)
+        assert process_is_running(healthy_pid)
+        assert set(ext.active_names) == {"timeout-keepalive-ext", "healthy-peer-ext"}
+        assert "ext_healthy-peer-ext_lookup" in agent.tool_names
+
+        # Healthy neighbor continues serving Turn 2 normally while Gateway is still open.
+        r2 = await agent.process_direct("TURN2_NEIGHBOR_OK", session_key="cli:eof-2")
+        assert r2 is not None and r2.content == "OK:2"
+        assert any("MEM[" in p and "TURN2_NEIGHBOR_OK" in p for p in captured_prompts)
+        assert await ext.flush_notifications(timeout_s=1.5) is True
+
+        # Concurrent close / Gateway shutdown must not self-await, double-terminate, or hang.
+        await asyncio.gather(
+            ext.aclose(),
+            _close_gateway_runtime(agent, mcp, _DummyChannels(), [], None, runtime_extensions=ext),
+        )
+        stop_deadline = time.monotonic() + 2.0
+        while time.monotonic() < stop_deadline and (
+            process_is_running(timeout_pid) or process_is_running(healthy_pid)
+        ):
+            await asyncio.sleep(0.02)
+        assert not process_is_running(timeout_pid)
+        assert not process_is_running(healthy_pid)
     finally:
         await _close_gateway_runtime(agent, mcp, _DummyChannels(), [], None, runtime_extensions=ext)

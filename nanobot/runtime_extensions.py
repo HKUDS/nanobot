@@ -376,13 +376,16 @@ class _RuntimeExtensionWorker:
         self._reader_task: asyncio.Task[None] | None = None
         self._stderr_task: asyncio.Task[None] | None = None
         self._notify_task: asyncio.Task[None] | None = None
+        self._reap_task: asyncio.Task[None] | None = None
         self._notify_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=spec.queue_size)
         self._pending: dict[int, asyncio.Future[object]] = {}
         self._next_id = 0
         self._write_lock = asyncio.Lock()
+        self._close_lock = asyncio.Lock()
         self._active_capabilities: frozenset[str] = frozenset()
         self._ready = False
         self._accepting_notifications = False
+        self._closing = False
         self._closed = False
         self._unfinished_notifications = 0
         self._inflight_notifications = 0
@@ -723,6 +726,7 @@ class _RuntimeExtensionWorker:
         finally:
             self._ready = False
             self._accepting_notifications = False
+            self._active_capabilities = frozenset()
             self.unregister_owned_tools()
             unavailable = _ExtensionUnavailableError(
                 f"runtime extension '{self.name}' closed stdout"
@@ -731,12 +735,20 @@ class _RuntimeExtensionWorker:
                 if not future.done():
                     future.set_exception(unavailable)
             self._pending.clear()
-            if tree is not None and process is not None and not self._closed:
-                if process.returncode is None:
-                    with suppress(TimeoutError, OSError):
-                        await asyncio.wait_for(process.wait(), timeout=0.05)
-                if process.returncode is not None:
-                    tree.finish()
+            try:
+                if not self._closing and not self._closed and self._tree is not None:
+                    await self.aclose(send_shutdown=False)
+            finally:
+                if self._reader_task is asyncio.current_task():
+                    self._reader_task = None
+
+    def _schedule_unhealthy_reap(self) -> None:
+        if self._closing or self._closed or self._reap_task is not None or self._tree is None:
+            return
+        self._reap_task = asyncio.create_task(
+            self.aclose(send_shutdown=False),
+            name=f"nanobot-runtime-ext-reap:{self.name}",
+        )
 
     async def _drain_stderr(self) -> None:
         """Drain child stderr to prevent OS pipe stalls without logging plugin output."""
@@ -792,9 +804,14 @@ class _RuntimeExtensionWorker:
                 async with self._write_lock:
                     if stdin.is_closing():
                         raise _ExtensionUnavailableError("stdin closed")
-                    stdin.write(frame)
                     try:
+                        stdin.write(frame)
                         await stdin.drain()
+                    except (BrokenPipeError, ConnectionResetError, OSError):
+                        self._ready = False
+                        self._accepting_notifications = False
+                        self._schedule_unhealthy_reap()
+                        raise
                     except BaseException:
                         self._ready = False
                         self._accepting_notifications = False
@@ -1015,76 +1032,91 @@ class _RuntimeExtensionWorker:
             return False
 
     async def aclose(self, *, send_shutdown: bool = True) -> None:
-        if self._closed and self._tree is None:
-            return
-        was_ready = self._ready
-        self._accepting_notifications = False
-        shutdown_budget = max(0.1, self.spec.shutdown_timeout_ms / 1000.0)
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + shutdown_budget
-        tree = self._tree
-        process = tree.process if tree is not None else None
+        current = asyncio.current_task()
+        async with self._close_lock:
+            if self._closed and self._tree is None:
+                for task_attr in ("_reader_task", "_stderr_task", "_reap_task"):
+                    task = getattr(self, task_attr)
+                    if task is not None and task is not current:
+                        with suppress(asyncio.CancelledError, Exception):
+                            await task
+                        setattr(self, task_attr, None)
+                return
 
-        if (
-            send_shutdown
-            and was_ready
-            and self._notify_task is not None
-            and self._unfinished_notifications > 0
-            and process is not None
-            and process.returncode is None
-        ):
-            # Best-effort bounded drain of already accepted (queued + in-flight) notifications.
-            with suppress(TimeoutError, Exception):
-                await asyncio.wait_for(
-                    self._notify_queue.join(),
-                    timeout=max(0.05, shutdown_budget * 0.5),
-                )
+            was_ready = self._ready
+            self._closing = True
+            self._accepting_notifications = False
+            shutdown_budget = max(0.1, self.spec.shutdown_timeout_ms / 1000.0)
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + shutdown_budget
+            tree = self._tree
+            process = tree.process if tree is not None else None
 
-        self._ready = False
-        self._closed = True
-        self._active_capabilities = frozenset()
-        self.unregister_owned_tools()
-        if self._notify_task is not None:
-            self._notify_task.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-                await self._notify_task
-            self._notify_task = None
-        while not self._notify_queue.empty():
-            with suppress(asyncio.QueueEmpty):
-                self._notify_queue.get_nowait()
-                self._notify_queue.task_done()
-        self._unfinished_notifications = 0
-        self._inflight_notifications = 0
+            if (
+                send_shutdown
+                and was_ready
+                and self._notify_task is not None
+                and self._unfinished_notifications > 0
+                and process is not None
+                and process.returncode is None
+            ):
+                # Best-effort bounded drain of already accepted (queued + in-flight) notifications.
+                with suppress(TimeoutError, Exception):
+                    await asyncio.wait_for(
+                        self._notify_queue.join(),
+                        timeout=max(0.05, shutdown_budget * 0.5),
+                    )
 
-        if (
-            send_shutdown
-            and was_ready
-            and process is not None
-            and process.returncode is None
-        ):
-            rpc_timeout = max(0.05, min(0.8, (deadline - loop.time()) * 0.6))
-            with suppress(TimeoutError, _ExtensionUnavailableError, _JsonRpcError, OSError):
-                await self._request("shutdown", {}, timeout_s=rpc_timeout)
+            self._ready = False
+            self._closed = True
+            self._active_capabilities = frozenset()
+            self.unregister_owned_tools()
+            if self._notify_task is not None and self._notify_task is not current:
+                self._notify_task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await self._notify_task
+                self._notify_task = None
+            while not self._notify_queue.empty():
+                with suppress(asyncio.QueueEmpty):
+                    self._notify_queue.get_nowait()
+                    self._notify_queue.task_done()
+            self._unfinished_notifications = 0
+            self._inflight_notifications = 0
 
-        if tree is not None and process is not None:
-            self._tree = None
-            if process.stdin is not None and not process.stdin.is_closing():
-                with suppress(OSError):
-                    process.stdin.close()
-            if process.returncode is None:
-                grace = max(0.05, min(0.25, deadline - loop.time()))
-                with suppress(TimeoutError):
-                    await asyncio.wait_for(process.wait(), timeout=grace)
-            await tree.terminate()
+            if (
+                send_shutdown
+                and was_ready
+                and process is not None
+                and process.returncode is None
+            ):
+                rpc_timeout = max(0.05, min(0.8, (deadline - loop.time()) * 0.6))
+                with suppress(TimeoutError, _ExtensionUnavailableError, _JsonRpcError, OSError):
+                    await self._request("shutdown", {}, timeout_s=rpc_timeout)
 
-        for task in (self._reader_task, self._stderr_task):
-            if task is not None and not task.done():
-                task.cancel()
-            if task is not None:
+            if tree is not None and process is not None:
+                self._tree = None
+                if process.stdin is not None and not process.stdin.is_closing():
+                    with suppress(OSError):
+                        process.stdin.close()
+                if process.returncode is None:
+                    grace = (
+                        max(0.05, min(0.25, deadline - loop.time()))
+                        if send_shutdown
+                        else 0.05
+                    )
+                    with suppress(TimeoutError):
+                        await asyncio.wait_for(process.wait(), timeout=grace)
+                await tree.terminate()
+
+            for task_attr in ("_reader_task", "_stderr_task", "_reap_task"):
+                task = getattr(self, task_attr)
+                if task is None or task is current:
+                    continue
+                if not task.done():
+                    task.cancel()
                 with suppress(asyncio.CancelledError, Exception):
                     await task
-        self._reader_task = None
-        self._stderr_task = None
+                setattr(self, task_attr, None)
 
 
 class RuntimeExtensionManager:
@@ -1109,6 +1141,7 @@ class RuntimeExtensionManager:
             worker for worker in self._workers if "event.notify" in worker.spec.capabilities
         )
         self._unsubscribers: list[Callable[[], None]] = []
+        self._close_lock = asyncio.Lock()
         self._started = False
         self._closed = False
 
@@ -1193,18 +1226,19 @@ class RuntimeExtensionManager:
         return all(results)
 
     async def aclose(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        while self._unsubscribers:
-            unsubscribe = self._unsubscribers.pop()
-            unsubscribe()
-        if not self._workers:
-            return
-        await asyncio.gather(
-            *(worker.aclose() for worker in self._workers),
-            return_exceptions=True,
-        )
+        async with self._close_lock:
+            if self._closed:
+                return
+            self._closed = True
+            while self._unsubscribers:
+                unsubscribe = self._unsubscribers.pop()
+                unsubscribe()
+            if not self._workers:
+                return
+            await asyncio.gather(
+                *(worker.aclose() for worker in self._workers),
+                return_exceptions=True,
+            )
 
     async def provide_context(
         self,
