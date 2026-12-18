@@ -375,7 +375,7 @@ export function RemoteConnectionsPage({
         />
       ) : null}
     </ToastViewport>
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div data-settings-scrollport="" className="min-w-0 flex-1 overflow-y-auto">
       <Scrollbar />
       <div data-settings-section="remote"
         className={cn("settings-grid settings-feature-page mx-auto w-full animate-in fade-in-0 slide-in-from-bottom-1 py-6 duration-200 ease-out motion-reduce:animate-none sm:py-8 lg:py-12",
