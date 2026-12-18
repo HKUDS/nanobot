@@ -3,6 +3,7 @@ import type { CliAppInfo, ToolProgressEvent, UIMessage } from "@/lib/types";
 import { isReasoningOnlyAssistant } from "@/lib/activity-timeline";
 import { canonicalToolTrace, formatToolCallTrace } from "@/lib/tool-traces";
 
+import { clockSleepSeconds, isClockInterrupted } from "./clock-activity-model";
 import {
   execEventCommand,
   isExecSessionError,
@@ -75,6 +76,7 @@ type TrajectoryRowPayload =
   | { type: "web-search"; run: WebSearchRunModel }
   | { type: "exec-session"; event: ToolProgressEvent; commandOverride?: string }
   | { type: "exec-session-checks"; events: ToolProgressEvent[] }
+  | { type: "clock"; event?: ToolProgressEvent; status: GenericToolStatus; error?: string }
   | { type: "trace-line"; line: string; status: GenericToolStatus; error?: string; result?: unknown }
   | { type: "catalog-cli"; name: string; args: string[]; json: boolean; status: GenericToolStatus; app?: CliAppInfo }
   | { type: "catalog-mcp"; toolName: string; args: unknown; status: GenericToolStatus };
@@ -119,7 +121,7 @@ const SESSION_CHECK_FOLD_THRESHOLD = 5;
 interface RawStep {
   id: string;
   kind: TrajectoryNodeKind;
-  status: "running" | "done" | "error";
+  status: "running" | "done" | "error" | "stopped";
   /** Shared parallel batch ID from Python execution.py (or simultaneous live start events). */
   batchId?: string;
   /** For async exec start: session_id spawned. */
@@ -498,6 +500,25 @@ function extractRawSteps(
 
       // CLI / MCP catalog tools
       const evName = event ? toolEventName(event) : (trimmed.split("(", 1)[0] ?? "");
+      if (evName.toLowerCase() === "clock") {
+        flushGeneric(String(idx));
+        const st = event ? phaseStatus(event.phase) : (isLastEntry ? "running" : "done");
+        const status: GenericToolStatus = st === "running" && !msgActive ? "done" : st;
+        steps.push({
+          id: `${message.id}:clock:${event?.call_id ?? idx}`,
+          kind: clockSleepSeconds(event) > 0 ? "tool" : "inspect",
+          status: status === "done" && isClockInterrupted(event) ? "stopped" : status,
+          ...(entryBatchId ? { batchId: entryBatchId } : {}),
+          payload: {
+            type: "clock",
+            event,
+            status,
+            error: status === "error" ? toolProgressError(event?.error) : undefined,
+          },
+        });
+        idx += 1;
+        continue;
+      }
       if (CLI_RUN_TOOL_NAMES.has(evName)) {
         flushGeneric(String(idx));
         const rawArgs = event ? parseToolEventArgs(event) : parseInlineTraceArgs(trimmed, "cli");
@@ -1361,6 +1382,11 @@ export function describeLiveTrajectoryActivity(
   if (focus.kind === "web-search") return t("message.activityLive.webSearch", { defaultValue: "Searching web" });
   if (focus.kind === "subagent-fork" || focus.kind === "subagent-send" || focus.kind === "subagent-wait" || focus.kind === "subagent-merge") {
     return t("message.activityLive.subagent", { defaultValue: "Running subtask" });
+  }
+  if (focus.payload.type === "clock") {
+    return clockSleepSeconds(focus.payload.event) > 0
+      ? t("message.activityLive.waiting", { defaultValue: "Waiting" })
+      : t("message.agentActivity.checkingCurrentTime", { defaultValue: "Checking time" });
   }
   if (focus.payload.type === "catalog-mcp") {
     const { displayName } = splitMcpToolName(focus.payload.toolName, mcpPresetsByName);

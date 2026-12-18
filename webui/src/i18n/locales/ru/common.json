@@ -2333,6 +2333,7 @@
       "cli": "Выполняет {{name}}",
       "parallel": "Выполняется параллельно",
       "image": "Создаёт изображение",
+      "waiting": "Ожидание",
       "working": "Работает"
     },
     "agentActivity": {
@@ -2494,6 +2495,13 @@
       "checkingCurrentTime": "Проверка времени",
       "checkedCurrentTime": "Время проверено",
       "checkCurrentTimeFailed": "Не удалось проверить время",
+      "waitingTime": "Ожидание",
+      "waitedTime": "Ожидал",
+      "waitTimeFailed": "Ошибка ожидания",
+      "waitRemaining": "Осталось {{duration}}",
+      "waitInterrupted": "Ожидание прервано",
+      "waitInterruptedDetail": "Ожидал {{actual}} из {{target}}, прервано новым сообщением",
+      "waitInterruptibleHint": "Отправьте сообщение, чтобы продолжить раньше",
       "runningCommand": "Запуск команды",
       "ranCommand": "Команда выполнена",
       "commandFailed": "Команда завершилась с ошибкой",

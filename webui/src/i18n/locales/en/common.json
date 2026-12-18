@@ -2331,6 +2331,7 @@
       "cli": "Running {{name}}",
       "parallel": "Running in parallel",
       "image": "Generating image",
+      "waiting": "Waiting",
       "working": "Working"
     },
     "agentActivity": {
@@ -2486,6 +2487,13 @@
       "checkingCurrentTime": "Checking time",
       "checkedCurrentTime": "Checked time",
       "checkCurrentTimeFailed": "Check time failed",
+      "waitingTime": "Waiting",
+      "waitedTime": "Waited",
+      "waitTimeFailed": "Wait failed",
+      "waitRemaining": "{{duration}} left",
+      "waitInterrupted": "Wait interrupted",
+      "waitInterruptedDetail": "Waited {{actual}} of {{target}}, interrupted by a new message",
+      "waitInterruptibleHint": "Send a message to continue early",
       "runningCommand": "Running",
       "ranCommand": "Command",
       "commandFailed": "Command failed",

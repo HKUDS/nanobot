@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 
 import { ActivityStep } from "@/components/thread/activity/ActivityStep";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { RollingNumber } from "@/components/ui/motion-primitives";
 import { useToast, type ToastController } from "@/components/ui/toast";
 import { useSubagentTasks } from "@/components/thread/subagent-tasks-context";
 import { coalesceActivityMessages } from "@/components/thread/activity/activity-message-model";
@@ -21,6 +22,7 @@ import {
   redactShellCommand,
   safeActivityDetail,
 } from "@/components/thread/activity/activity-text";
+import { ClockActivityIcon, useClockPresentation } from "@/components/thread/activity/ClockActivityIcon";
 import { CliAppLogoMark } from "@/components/thread/activity/CliAppLogoMark";
 import { DiffPair } from "@/components/thread/activity/DiffPair";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
@@ -688,6 +690,15 @@ function latestTrajectoryPreview(
         if (!latest) continue;
         return <ExecSessionPreviewRow key={row.id} event={latest} />;
       }
+      case "clock":
+        return (
+          <ClockPreviewRow
+            key={row.id}
+            event={payload.event}
+            status={payload.status}
+            error={payload.error}
+          />
+        );
       case "catalog-cli":
         return (
           <CliPreviewRow
@@ -851,6 +862,46 @@ function ExecSessionPreviewRow({
       targetClassName={failed ? "text-destructive/85" : "text-foreground/85"}
       aside={aside || undefined}
       tooltipContent={model.fullCommand || undefined}
+    />
+  );
+}
+
+function ClockPreviewRow({
+  event,
+  status,
+  error,
+}: {
+  event?: ToolProgressEvent;
+  status: "running" | "done" | "error";
+  error?: string;
+}) {
+  const clock = useClockPresentation(event, status, error, true);
+  const isLiveWait = clock.icon.mode === "wait" && clock.active;
+  const target = isLiveWait ? undefined : clock.target;
+
+  return (
+    <ActivityStep
+      active={clock.active}
+      animateLabel={!isLiveWait}
+      tone={clock.error ? "error" : clock.active ? "active" : "success"}
+      className="text-[12px]"
+      label={isLiveWait && clock.remaining ? (
+        <RollingNumber value={clock.remaining.label} numericValue={clock.remaining.seconds} />
+      ) : clock.action}
+      labelClassName={
+        clock.error
+          ? "font-normal text-destructive/85"
+          : isLiveWait
+            ? "font-normal tabular-nums text-foreground/85"
+            : target
+              ? "font-normal text-muted-foreground"
+              : "font-normal text-foreground/85"
+      }
+      target={target}
+      targetMono
+      targetClassName={clock.error ? "text-destructive/85" : "tabular-nums text-foreground/85"}
+      tooltipContent={clock.tooltip || undefined}
+      marker={<ClockActivityIcon {...clock.icon} />}
     />
   );
 }

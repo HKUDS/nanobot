@@ -275,6 +275,10 @@ export interface ToolProgressEvent {
   error?: unknown;
   /** Gateway-owned classification; never inferred from command output. */
   error_code?: string;
+  /** Gateway wall-clock start timestamp in epoch milliseconds. */
+  started_at_ms?: number;
+  /** Gateway monotonic execution duration in milliseconds on completion. */
+  elapsed_ms?: number;
   files?: unknown[];
   embeds?: unknown[];
 }

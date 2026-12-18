@@ -266,6 +266,27 @@ html[data-custom-background] .trajectory-inline-diff {
   animation: trajectory-pulse 2.05s cubic-bezier(0.16, 1, 0.3, 1) infinite both;
 }
 
+.clock-activity-sweep {
+  animation: clock-activity-spin 1.8s linear infinite;
+}
+
+.clock-activity-wait-sweep {
+  animation: clock-activity-spin 4s linear infinite;
+}
+
+.clock-activity-progress {
+  transition: stroke-dashoffset 450ms linear;
+}
+
+@keyframes clock-activity-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @keyframes trajectory-node-bloom {
   from {
     opacity: 0;
@@ -309,13 +330,16 @@ html[data-custom-background] .trajectory-inline-diff {
   .activity-shell-trigger,
   .trajectory-rows-column,
   .trajectory-edge-stroke,
-  .trajectory-node-shape {
+  .trajectory-node-shape,
+  .clock-activity-progress {
     transition: none;
   }
   .trajectory-node-grow,
   .trajectory-row-enter,
   .trajectory-shimmer-enter,
-  .trajectory-node-pulse {
+  .trajectory-node-pulse,
+  .clock-activity-sweep,
+  .clock-activity-wait-sweep {
     animation: none;
     opacity: 1;
     transform: none;
