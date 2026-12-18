@@ -149,7 +149,7 @@ async def test_llm_runtime_and_early_persistence_of_automation_and_followups(tmp
     loop = _make_full_loop(tmp_path / "runtime")
     try:
         runtime = loop.llm_runtime()
-        assert runtime.provider is loop.provider and runtime.model == "test-model"
+        assert runtime.provider is loop.runtime_resolver.runtime.provider and runtime.model == "test-model"
         next_provider = MagicMock(aclose=AsyncMock())
         next_provider.generation = SimpleNamespace(temperature=0.1, max_tokens=4096, reasoning_effort=None)
         loop.runtime_resolver._provider_snapshot_loader = lambda: ProviderSnapshot(
@@ -259,7 +259,7 @@ async def test_slash_commands_dream_dispatch_and_absolute_paths(tmp_path: Path, 
                 InboundMessage(channel="websocket", sender_id="user", chat_id="chat-1", content=content)
             )
             assert resp is not None and message_text(resp) == expected
-            loop_inv.provider.chat_stream_with_retry.assert_not_awaited()
+            loop_inv.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
             persisted = [
                 (m["role"], m["content"], m.get("_command"))
                 for m in loop_inv.sessions.get_or_create("websocket:chat-1").messages
@@ -280,7 +280,7 @@ async def test_slash_commands_dream_dispatch_and_absolute_paths(tmp_path: Path, 
                 InboundMessage(channel=channel, sender_id="user", chat_id="path", content=content)
             )
             assert resp is not None and resp.content == "Test title"
-            req = loop_path.provider.chat_stream_with_retry.await_args.kwargs
+            req = loop_path.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs
             assert any(m["role"] == "user" and content in m["content"] for m in req["messages"])
             session = loop_path.sessions.get_or_create(f"{channel}:path")
             assert session.get_history(include_runtime_context=False)[0]["content"] == content
@@ -305,7 +305,7 @@ async def test_project_skill_catalog_isolation_snapshots_and_release(tmp_path: P
         ))
     try:
         await asyncio.gather(*(loop1._process_message(msg) for msg in inputs))
-        requests = [call.kwargs["messages"] for call in loop1.provider.chat_stream_with_retry.await_args_list]
+        requests = [call.kwargs["messages"] for call in loop1.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list]
         assert len(requests) == 2
         for project in projects:
             messages, = [rows for rows in requests if f"Policy for {project.name}" in rows[0]["content"]]
@@ -335,7 +335,7 @@ async def test_project_skill_catalog_isolation_snapshots_and_release(tmp_path: P
             queue.put_nowait(InboundMessage("websocket", "user", "first", "Now use $review", metadata=metadata))
         return LLMResponse(content="ok")
 
-    loop2.provider.chat_stream_with_retry = respond2
+    loop2.runtime_resolver.runtime.provider.chat_stream_with_retry = respond2
     try:
         await loop2._process_message(
             InboundMessage("websocket", "user", "first", "hello", metadata=metadata), pending_queue=queue,
@@ -361,7 +361,7 @@ async def test_project_skill_catalog_isolation_snapshots_and_release(tmp_path: P
                 await loop3._process_message(InboundMessage("cli", "user", "failed", "Use $review"))
         _project_skill(d3, "review", "Updated instructions")
         await loop3._process_message(InboundMessage("cli", "user", "retry", "Use $review"))
-        msgs3 = loop3.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+        msgs3 = loop3.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
         assert "Updated instructions" in msgs3[-1]["content"]
         assert "Original instructions" not in msgs3[-1]["content"]
     finally:
@@ -658,8 +658,8 @@ async def test_restore_runtime_checkpoint_variants_and_private_provider_state(tm
             kind="openai_responses", provider="openai:test", model="test-model", version=1,
             payload={"items": [{"type": "reasoning", "encrypted_content": "private-checkpoint-blob"}]},
         )
-        loop.provider.can_resume_conversation_state.return_value = True
-        loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done", provider_state=priv_state))
+        loop.runtime_resolver.runtime.provider.can_resume_conversation_state.return_value = True
+        loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done", provider_state=priv_state))
         session = await loop.sessions.state.get("cli:private-checkpoint")
         await loop._run_agent_loop(
             TranscriptInput(history=[{"role": "system", "content": "system"}, {"role": "user", "content": "question"}], current_message=None),
@@ -760,7 +760,7 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
         s1.add_message("user", "Inspect the migration")
         s1.add_message("assistant", "Evidence collected before interruption.")
         loop1.sessions.save(s1)
-        loop1.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
+        loop1.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
         res1 = await loop1._process_message(InboundMessage(
             channel="feishu", sender_id="system:recovery", chat_id="recovery",
             content="Continue the interrupted request from saved context.",
@@ -774,7 +774,7 @@ async def test_crash_recovery_stop_checkpoint_and_unanswered_user_pairing(tmp_pa
             {"role": "assistant", "content": "done"},
         ]
         assert "Continue the interrupted request from saved context." in str(
-            loop1.provider.chat_stream_with_retry.await_args.kwargs["messages"]
+            loop1.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args.kwargs["messages"]
         )
     finally:
         await loop1.aclose()
@@ -1133,7 +1133,7 @@ async def test_goal_streaming_generation_guard_and_stop_completion_races(tmp_pat
     await loop1.sessions.state.update_metadata(session.key, {GOAL_STATE_KEY: {
         "status": "active", "objective": "Finish the streamed long goal.",
     }})
-    loop1.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+    loop1.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content=None, tool_calls=[ToolCallRequest(id="list", name="list_dir", arguments={"path": "."})]),
         LLMResponse(content=None, tool_calls=[ToolCallRequest(id="complete", name="update_goal", arguments={"action": "complete", "recap": "done"})]),
         LLMResponse(content="done"),
@@ -1156,7 +1156,7 @@ async def test_goal_streaming_generation_guard_and_stop_completion_races(tmp_pat
         assert all(item.metadata["origin_message_id"] == "root_001" for item in ends)
         assert all(isinstance(item.event.stream_id, str) for item in ends)
         assert streamed_markers and streamed_markers[-1].content == "done"
-        assert loop1.bus.inbound_size == 0 and loop1.provider.chat_stream_with_retry.await_count == 3
+        assert loop1.bus.inbound_size == 0 and loop1.runtime_resolver.runtime.provider.chat_stream_with_retry.await_count == 3
         loop1.runner.run.assert_awaited_once()
     finally:
         await loop1.aclose()
@@ -1181,7 +1181,7 @@ async def test_goal_streaming_generation_guard_and_stop_completion_races(tmp_pat
                 assert await _l.sessions.state.delete(_s.key, expected_generation=_s.generation)
             return LLMResponse(content="Old generation's late answer.")
 
-        loop2.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+        loop2.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
         try:
             await run_session(loop2, InboundMessage(
                 channel="websocket", sender_id="user", chat_id="old-generation", content="Continue",
@@ -1206,7 +1206,7 @@ async def test_goal_streaming_generation_guard_and_stop_completion_races(tmp_pat
         GOAL_STATE_KEY: {"status": "active", "objective": "Verify the result."},
         "title": "Goal completion",
     })
-    loop3.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+    loop3.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(content=None, tool_calls=[ToolCallRequest(
             id="complete", name="update_goal", arguments={"action": "complete", "recap": "Verified."},
         )]),
@@ -1257,7 +1257,7 @@ async def test_stop_during_committed_goal_checkpoint_settles_queued_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ):
     loop = _make_full_loop(tmp_path)
-    loop.provider.aclose = AsyncMock()
+    loop.runtime_resolver.runtime.provider.aclose = AsyncMock()
     loop.consolidator.compact_idle_session = AsyncMock()
     loop.settings_store.update(max_tool_iterations=1)
     gate = asyncio.Semaphore(1)
@@ -1289,7 +1289,7 @@ async def test_stop_during_committed_goal_checkpoint_settles_queued_command(
         assert calls == 5
         return LLMResponse(content="handled later")
 
-    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=respond)
     loop.runner.run = AsyncMock(wraps=loop.runner.run)
     committed, release = threading.Event(), threading.Event()
     checkpoint_ready = asyncio.Event()
@@ -1417,7 +1417,7 @@ async def test_explicit_skill_expansion_aligned_across_user_resumed_system_and_c
         encoding="utf-8",
     )
     loop = _make_full_loop(tmp_path)
-    loop.provider.can_resume_conversation_state.return_value = True
+    loop.runtime_resolver.runtime.provider.can_resume_conversation_state.return_value = True
     captured_requests: list[tuple[list[dict], ProviderConversationState | None]] = []
 
     async def capture_provider(*, messages, provider_context=None, **_kwargs):
@@ -1425,7 +1425,7 @@ async def test_explicit_skill_expansion_aligned_across_user_resumed_system_and_c
         captured_requests.append((messages, state))
         return LLMResponse(content="ok", provider_state=_provider_state())
 
-    loop.provider.chat_stream_with_retry = AsyncMock(side_effect=capture_provider)
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=capture_provider)
     try:
         # 1. Resumed user turn expands explicit $skill once in both transcript and provider_state
         session = await loop.sessions.state.get_replay("websocket:chat-skill")

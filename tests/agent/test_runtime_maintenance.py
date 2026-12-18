@@ -28,10 +28,10 @@ from nanobot.triggers.local_store import LocalTriggerStore
 @asynccontextmanager
 async def _make_agent(loop_factory):
     loop = loop_factory()
-    loop.provider.provider_name = "test"
-    loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
-    loop.provider.can_resume_conversation_state.return_value = False
-    loop.provider.aclose = AsyncMock()
+    loop.runtime_resolver.runtime.provider.provider_name = "test"
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
+    loop.runtime_resolver.runtime.provider.can_resume_conversation_state.return_value = False
+    loop.runtime_resolver.runtime.provider.aclose = AsyncMock()
     try:
         yield loop
     finally:
@@ -100,7 +100,7 @@ async def test_maintenance_admission_direct_turns_and_dispatch_ownership(loop_fa
                     await _nd.wait()
                 await _o(msg, key, status, *args, **kwargs)
 
-            agent.provider.chat_stream_with_retry.side_effect = reply
+            agent.runtime_resolver.runtime.provider.chat_stream_with_retry.side_effect = reply
             agent.runtime_event_publisher.run_status_changed = notify
             task = asyncio.create_task(agent.process_direct("work"))
             try:
@@ -380,7 +380,7 @@ async def test_idle_storage_scan_maintenance_and_single_flight(loop_factory, mon
             await release_scan.wait()
             return await original_list()
 
-        agent.provider.chat_stream_with_retry = chat
+        agent.runtime_resolver.runtime.provider.chat_stream_with_retry = chat
         with monkeypatch.context() as mp:
             mp.setattr(agent.sessions.state, "list_session_activity", list_activity)
             consumer = asyncio.create_task(agent.run())
@@ -740,7 +740,7 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
                 return LLMResponse(content="stale cron reply")
             return LLMResponse(content="healthy cron reply")
 
-        agent.provider.chat_stream_with_retry.side_effect = chat_cron
+        agent.runtime_resolver.runtime.provider.chat_stream_with_retry.side_effect = chat_cron
         cron = CronService(
             cron_dir / "cron/jobs.json",
             lambda job: run_bound_cron_job(job, agent=agent, cron=cron),
@@ -817,7 +817,7 @@ async def test_deleted_session_during_automation_does_not_deadlock_cron_triggers
                 return LLMResponse(content="stale trigger reply")
             return LLMResponse(content="healthy trigger reply")
 
-        agent.provider.chat_stream_with_retry.side_effect = chat_trigger
+        agent.runtime_resolver.runtime.provider.chat_stream_with_retry.side_effect = chat_trigger
         store = LocalTriggerStore(trig_dir)
         dead_trigger = store.create(
             name="dead", channel="websocket", chat_id="trigger-deleted", session_key=dead_key,

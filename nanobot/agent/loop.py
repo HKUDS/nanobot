@@ -72,7 +72,7 @@ from nanobot.command.builtin import register_core_commands
 from nanobot.command.results import as_text_message, message_text
 from nanobot.command.router import CommandExpansion, command_text
 from nanobot.config.live_settings import SettingsSnapshot, SettingsStore
-from nanobot.config.schema import AgentDefaults, ModelPresetConfig
+from nanobot.config.schema import AgentDefaults
 from nanobot.events import NO_EVENTS, AgentEvent, EventSink
 from nanobot.execution.files import exclude_file_paths
 from nanobot.llm_usage.context import source_from_request
@@ -226,30 +226,6 @@ class AgentLoop:
         return self.tools.tool_names
 
     @property
-    def provider(self) -> LLMProvider:
-        return self.runtime_resolver.runtime.provider
-
-    @property
-    def model(self) -> str:
-        return self.runtime_resolver.runtime.model
-
-    @property
-    def context_window_tokens(self) -> int:
-        return self.runtime_resolver.runtime.context_window_tokens
-
-    @property
-    def model_presets(self) -> Mapping[str, ModelPresetConfig]:
-        return self.runtime_resolver.model_presets
-
-    @property
-    def model_preset(self) -> str | None:
-        return self.runtime_resolver.model_preset
-
-    @model_preset.setter
-    def model_preset(self, name: str | None) -> None:
-        self.set_model_preset(name)
-
-    @property
     def exec_session_manager(self) -> ExecSessionManager:
         return self._exec_session_manager
 
@@ -262,7 +238,6 @@ class AgentLoop:
         hooks: list[AgentHook] | None = None,
         hook_factories: list[AgentTurnHookFactory] | None = None,
         turn_delivery_factory: TurnDeliveryFactory | None = None,
-        runtime_model_publisher: Callable[[str, str | None], None] | None = None,
         restart_mode: str = "auto",
         local_trigger_store: LocalTriggerStore | None = None,
         recovery_admission: RecoveryAdmission | None = None,
@@ -279,7 +254,6 @@ class AgentLoop:
             self.turn_delivery_factory = TurnDeliveryFactory(bus)
         self.runtime_event_publisher = self.turn_delivery_factory.runtime_event_publisher
         self.settings_store = SettingsStore.from_defaults(settings, restart_mode=restart_mode)
-        self._runtime_model_publisher = runtime_model_publisher
         self.context = context_builder
         self.workspace = context_builder.workspace
         self.runtime_resolver = runtime_resolver
@@ -363,7 +337,6 @@ class AgentLoop:
         hooks: list[AgentHook] | None = None,
         hook_factories: list[AgentTurnHookFactory] | None = None,
         turn_delivery_factory: TurnDeliveryFactory | None = None,
-        runtime_model_publisher: Callable[[str, str | None], None] | None = None,
         recovery_admission: RecoveryAdmission | None = None,
         builtin_assembly: Callable[[SessionManager, MessageBus, ToolRegistry, CommandRouter], ExecutionPolicy] | None = None,
     ) -> AgentLoop:
@@ -385,7 +358,7 @@ class AgentLoop:
             settings=config.agents.defaults, restrict_to_workspace=config.tools.restrict_to_workspace,
             restart_mode=config.gateway.restart_mode,
             hooks=hooks, hook_factories=hook_factories, turn_delivery_factory=turn_delivery_factory,
-            runtime_model_publisher=runtime_model_publisher, recovery_admission=recovery_admission,
+            recovery_admission=recovery_admission,
             cron_service=cron_service, local_trigger_store=local_trigger_store, builtin_assembly=builtin_assembly,
         )
         register_default_tools(
@@ -415,6 +388,7 @@ class AgentLoop:
         *,
         history: list[dict[str, Any]],
         current_message: str | None,
+        runtime: LLMRuntime,
         channel: str | None = None,
         session_summary: SessionSummary | None = None,
         workspace: Path | None = None,
@@ -430,7 +404,7 @@ class AgentLoop:
             mcp_servers=mcp_server_directory(tool_view(self.tools)),
         )
         config = ContextGovernanceConfig(
-            self.provider, self.model, self.tools, workspace or self.workspace, session_key,
+            runtime.provider, runtime.model, self.tools, workspace or self.workspace, session_key,
             self.settings_store.current.max_tool_result_chars,
         )
         return self.runner.context_governor.prepare_for_model(config, messages)
@@ -451,9 +425,6 @@ class AgentLoop:
         if not preset:
             return None
         return self.runtime_resolver.resolve_preset(preset)
-
-    def invalidate_runtime_config(self) -> None:
-        self.runtime_resolver.invalidate()
 
     def refresh_runtime_config(self) -> LLMRuntime:
         self.runtime_resolver.invalidate()
@@ -525,36 +496,11 @@ class AgentLoop:
         )
         return runtime
 
-    def _publish_runtime_selection(
-        self,
-        runtime: LLMRuntime,
-        *,
-        publish_update: bool = True,
-    ) -> None:
-        if not publish_update:
-            return
-        if self._runtime_model_publisher is not None:
-            self._runtime_model_publisher(runtime.model, runtime.model_preset)
+    def _publish_runtime_selection(self, runtime: LLMRuntime) -> None:
         self.runtime_event_publisher.runtime_model_changed(
             runtime.model,
             runtime.model_preset,
         )
-
-    def set_model_preset(
-        self,
-        name: str | None,
-        *,
-        publish_update: bool = True,
-    ) -> LLMRuntime:
-        old_model = self.model
-        runtime = self.runtime_resolver.select_preset(name)
-        self._publish_runtime_selection(runtime, publish_update=publish_update)
-        logger.info(
-            "Runtime model switched for next turn: {} -> {}",
-            old_model,
-            runtime.model,
-        )
-        return runtime
 
     @staticmethod
     def _should_log_content(session: Session | None, *, ephemeral: bool = False) -> bool:

@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from nanobot.providers.base import LLMUsage
-from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY
+from nanobot.session.model_selection import SESSION_LOCAL_PRESET_KEY, SessionModelPreset
 from nanobot.session.recovery import RECOVERY_METADATA_KEY
 from nanobot.webui.session_projection import WebUISessionProjection
 
@@ -14,7 +14,7 @@ async def test_attach_fields_restore_session_runtime_metadata() -> None:
     sessions.state.read_metadata = AsyncMock(side_effect=lambda key: sessions.read_session_metadata(key))
     sessions.read_session_metadata.return_value = {
         "metadata": {
-            SESSION_MODEL_PRESET_METADATA_KEY: "Deep Research",
+            **SessionModelPreset("Deep Research").metadata_update(),
             RECOVERY_METADATA_KEY: {
                 "status": "recovered",
                 "recovery_id": "recovery-1",
@@ -43,7 +43,7 @@ async def test_attach_fields_tolerate_missing_or_invalid_session_metadata() -> N
     sessions = MagicMock()
     sessions.state.read_metadata = AsyncMock(side_effect=lambda key: sessions.read_session_metadata(key))
     sessions.read_session_metadata.return_value = {
-        "metadata": {SESSION_MODEL_PRESET_METADATA_KEY: 42}
+        "metadata": {SESSION_LOCAL_PRESET_KEY: {"base_preset": 42}}
     }
     log = MagicMock()
     projection = WebUISessionProjection(sessions, log=log)

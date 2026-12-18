@@ -15,6 +15,7 @@ from nanobot.security.workspace_access import (
 )
 
 if TYPE_CHECKING:
+    from nanobot.agent.model_runtime import ModelRuntimeResolver
     from nanobot.agent.tools.context import RequestContext
     from nanobot.agent.tools.shell import ExecToolConfig
     from nanobot.agent.tools.web import WebToolsConfig
@@ -89,18 +90,6 @@ class _RuntimeControlTarget(Protocol):
     restrict_to_workspace: bool
 
     @property
-    def model(self) -> str: ...
-
-    @property
-    def model_preset(self) -> str | None: ...
-
-    @property
-    def model_presets(self) -> Mapping[str, ModelPresetConfig]: ...
-
-    @property
-    def context_window_tokens(self) -> int: ...
-
-    @property
     def workspace(self) -> Path: ...
 
     @property
@@ -110,8 +99,15 @@ class _RuntimeControlTarget(Protocol):
 class AgentRuntimeControl:
     """Allowlisted adapter from agent-loop state to ``RuntimeControl``."""
 
-    def __init__(self, target: _RuntimeControlTarget, *, tools_config: ToolsConfig) -> None:
+    def __init__(
+        self,
+        target: _RuntimeControlTarget,
+        *,
+        runtime_resolver: ModelRuntimeResolver,
+        tools_config: ToolsConfig,
+    ) -> None:
         self.__target = target
+        self.__runtime_resolver = runtime_resolver
         self.__tools_config = tools_config
 
     def _workspace_sandbox(self, scope: WorkspaceScope | None = None) -> WorkspaceSandboxStatus:
@@ -146,12 +142,13 @@ class AgentRuntimeControl:
     def snapshot(self) -> RuntimeSnapshot:
         target = self.__target
         settings = target.settings_store.current
+        runtime = self.__runtime_resolver.runtime
         return RuntimeSnapshot(
-            model=target.model,
-            model_preset=target.model_preset,
-            model_presets=_snapshot_model_presets(target.model_presets),
+            model=runtime.model,
+            model_preset=self.__runtime_resolver.model_preset,
+            model_presets=_snapshot_model_presets(self.__runtime_resolver.model_presets),
             max_iterations=settings.max_tool_iterations,
-            context_window_tokens=target.context_window_tokens,
+            context_window_tokens=runtime.context_window_tokens,
             workspace=target.workspace,
             provider_retry_mode=settings.provider_retry_mode,
             max_tool_result_chars=settings.max_tool_result_chars,
