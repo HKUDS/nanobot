@@ -44,17 +44,49 @@ function stubThreadResizeObserver() {
 describe("ThreadShell", () => {
   beforeEach(setupThreadShell);
 
+  it("pages Ctrl+F hits only in the active chat and opens a cold reply by its replay cursor", async () => {
+    const requests: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/session-search")) {
+        const request = JSON.parse(String(init?.body));
+        requests.push(request);
+        const id = request.messageCursor ? "old" : "recent";
+        return httpJson({ matches: [{ chatId: "mount", messageId: id, preview: `${id} FUSE`, cursor: id, generation: "g" }],
+          ...(!request.messageCursor && { messageCursor: "more" }) });
+      }
+      if (url.includes("after=old")) return httpJson({ schemaVersion: 3, projection: "events", events: [
+        { event: "message", chat_id: "mount", projection_id: "old", text: "old FUSE" },
+      ], page: { user_message_offset: 0, has_more_before: false, has_more_after: true, history_generation: "g" } });
+      if (url.includes("/webui-thread")) return httpJson(transcriptFromSimpleMessages([{ role: "user", content: "Latest question" }]));
+      return { ok: false, status: 404, json: async () => ({}) };
+    }));
+    render(wrap(makeClient(), <ThreadShell session={session("mount")} title="Mount" onToggleSidebar={() => {}} />));
+    await screen.findByText("Latest question");
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    const input = await screen.findByRole("combobox", { name: "Search messages" });
+    fireEvent.change(input, { target: { value: "fuse" } });
+    fireEvent.click(await screen.findByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByRole("option", { name: /old FUSE/ }));
+    const scope = { query: "fuse", chatIds: ["mount"], mode: "messages" };
+    expect(requests).toEqual([scope, { ...scope, messageCursor: "more" }]);
+    expect((await screen.findByText("old FUSE")).closest("[data-search-hit-id]")).toHaveAttribute("data-search-hit-id", "old");
+  });
+
   it("finds text past the reply preview with Ctrl+F and jumps to the matching table", async () => {
     const reply = `${"Installation notes. ".repeat(16)}\n\n| Mode | Requires |\n| --- | --- |\n| Mount | FUSE |`;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/session-search")) return httpJson({ matches: [
+        { chatId: "mount", messageId: "answer", preview: "…Mount | FUSE |", cursor: "c", generation: "g" },
+      ] });
       if (String(input).includes("/prompts")) return httpJson({ prompts: [{
         id: "question", preview: "Dependencies?", answerPreview: reply.slice(0, 240), createdAt: 1,
         cursor: "0", turnId: "turn",
       }] });
-      if (String(input).includes("/webui-thread")) return httpJson(transcriptFromSimpleMessages([
+      if (String(input).includes("/webui-thread")) return httpJson({ ...transcriptFromSimpleMessages([
         { id: "question", role: "user", content: "Dependencies?" },
         { id: "answer", role: "assistant", content: reply },
-      ]));
+      ]), page: { user_message_offset: 0, has_more_before: false, has_more_after: false, history_generation: "g" } });
       return { ok: false, status: 404, json: async () => ({}) };
     }));
     render(wrap(makeClient(), <ThreadShell session={session("mount")} title="Mount" onToggleSidebar={() => {}} />,

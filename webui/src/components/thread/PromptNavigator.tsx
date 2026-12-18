@@ -1,4 +1,4 @@
-import { DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
+import { DialogSearchRow, SearchMark, SearchSummary } from "@/components/ui/search";
 import { PromptNavigationIcon } from "@/icons";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -10,7 +10,10 @@ import {
   userPromptAnchors,
 } from "@/components/thread/promptNavigation";
 import { fmtDateTime } from "@/lib/format-time";
-import { matchMessagePreview } from "@/lib/loaded-message-search";
+import { loadedMessageMatches } from "@/lib/loaded-message-search";
+import type { SearchMessageTarget } from "@/lib/api";
+import { useHistorySearch, useHistorySearchInput } from "@/hooks/useHistorySearch";
+import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import type { UIMessage } from "@/lib/types";
 import { Scrollbar } from "@/components/ui/scrollbar";
 import { cn } from "@/lib/utils";
@@ -18,24 +21,26 @@ import { hasOpenDialogSurface } from "@/lib/dom-overlays";
 
 interface PromptNavigatorProps {
   messages: UIMessage[];
-  historyMessages?: UIMessage[];
   prompts?: PromptAnchor[];
   onJumpToPrompt: (promptId: string) => void;
-  onJumpToMessage?: (messageId: string) => void;
+  chatId?: string;
+  getToken?: () => string;
+  onJumpToMessage?: (target: SearchMessageTarget) => void;
   shortcutEnabled?: boolean;
   hideTrigger?: boolean;
 }
 
-type NavigationRow = Pick<PromptAnchor, "id" | "label" | "preview" | "createdAt"> & { loaded?: boolean };
+type NavigationRow = Pick<PromptAnchor, "id" | "label" | "preview" | "createdAt"> & { target?: SearchMessageTarget };
 
 const ROW_HEIGHT = 64;
 
 export function PromptNavigator({
   messages,
-  historyMessages,
   prompts: suppliedPrompts,
   onJumpToPrompt,
-  onJumpToMessage = onJumpToPrompt,
+  chatId,
+  getToken,
+  onJumpToMessage,
   shortcutEnabled = true,
   hideTrigger = false,
 }: PromptNavigatorProps) {
@@ -51,10 +56,11 @@ export function PromptNavigator({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const available = prompts.length > 0 || messages.length > 0;
 
   useEffect(() => {
     const openNavigator = (requireVisibleAria = true) => {
-      if (!shortcutEnabled || !prompts.length) return;
+      if (!shortcutEnabled || !available) return;
       const hostNode = triggerRef.current ?? anchorRef.current?.parentElement ?? null;
       const hiddenSelector = requireVisibleAria ? "[hidden], [aria-hidden=true]" : "[hidden]";
       if (!open && (hostNode?.closest(hiddenSelector) || hasOpenDialogSurface())) return;
@@ -65,7 +71,7 @@ export function PromptNavigator({
     const keyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing
         || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return;
-      if (!shortcutEnabled || !prompts.length) return;
+      if (!shortcutEnabled || !available) return;
       const hostNode = triggerRef.current ?? anchorRef.current?.parentElement ?? null;
       if (!open && (hostNode?.closest("[hidden], [aria-hidden=true]") || hasOpenDialogSurface())) return;
       event.preventDefault();
@@ -77,39 +83,31 @@ export function PromptNavigator({
       window.removeEventListener("keydown", keyDown);
       window.removeEventListener("nanobot:open-prompt-navigator", onOpenAction);
     };
-  }, [shortcutEnabled, prompts.length, open]);
-  useEffect(() => { if (open) { setQuery(""); setHighlighted(0); setListTop(0); } }, [open]);
+  }, [shortcutEnabled, available, open]);
+  useEffect(() => { if (!open) { setQuery(""); setHighlighted(0); setListTop(0); } }, [open]);
 
-  const search = useSettledSearch(query);
+  const search = useHistorySearchInput(query);
+  const needle = open ? search.query : "";
+  const scoped = !!chatId && !!getToken;
+  const history = useHistorySearch(scoped && !search.pending ? getToken : undefined, needle, chatId ?? "");
   const filteredPrompts = useMemo<NavigationRow[]>(() => {
-    const needle = search.query.trim().toLowerCase();
-    if (!open || !needle) return prompts;
-    // A history window can overlap the live tail. Prefer the same window as openSearch.
+    if (!needle) return prompts;
     const hits = new Map<string, NavigationRow>();
-    const inputs = new Set<string>();
-    const matched = ({ id, inputId }: Pick<PromptAnchor, "id" | "inputId">) =>
-      hits.has(id) || (inputId && inputs.has(inputId));
-    for (const group of [historyMessages ?? [], messages]) {
-      for (const message of group) {
-        if (matched(message)) continue;
-        const preview = matchMessagePreview(message, needle, 12);
-        if (!preview) continue;
-        if (message.inputId) inputs.add(message.inputId);
-        hits.set(message.id, { id: message.id, label: preview, preview, createdAt: message.createdAt, loaded: true });
-      }
+    // The gateway owns saved history. Also include live output not yet persisted.
+    const local = loadedMessageMatches([messages], needle, { lead: 12, liveOnly: scoped });
+    for (const hit of [...local, ...(history.matches ?? [])]) {
+      hits.set(hit.messageId, { id: hit.messageId, label: hit.preview, preview: hit.preview,
+        createdAt: hit.createdAt ?? 0, target: hit });
     }
-    // Keep directory matches navigable even when their full messages aren't loaded.
-    const indexed = prompts.filter(prompt => !matched(prompt)
-      && `${prompt.label}\n${prompt.preview}`.toLowerCase().includes(needle));
-    return [...indexed, ...hits.values()];
-  }, [open, prompts, search.query, historyMessages, messages]);
+    return [...hits.values()];
+  }, [needle, prompts, scoped, history.matches, messages]);
   const firstRow = Math.max(0, Math.floor(listTop / ROW_HEIGHT) - 2);
   const lastRow = firstRow + Math.ceil(window.innerHeight / ROW_HEIGHT) + 5;
   const activeOptionId = filteredPrompts[highlighted] && highlighted >= firstRow && highlighted < lastRow
     ? `${listboxId}-option-${highlighted}`
     : undefined;
 
-  if (prompts.length === 0) return null;
+  if (!available) return null;
 
   const scrollRowIntoView = (index: number) => {
     const list = listRef.current;
@@ -143,7 +141,7 @@ export function PromptNavigator({
 
   const jump = (row: NavigationRow) => {
     setOpen(false);
-    if (row.loaded) onJumpToMessage(row.id);
+    if (row.target && onJumpToMessage) onJumpToMessage(row.target);
     else onJumpToPrompt(row.id);
   };
 
@@ -193,7 +191,7 @@ export function PromptNavigator({
             <DialogTitle className="sr-only">
               {t("thread.promptNavigator.title")}
             </DialogTitle>
-            <DialogSearchRow inputRef={inputRef} value={query} {...search.inputProps}
+            <DialogSearchRow inputRef={inputRef} value={query} maxLength={256} {...search.inputProps}
                 role="combobox"
                 aria-expanded={filteredPrompts.length > 0}
                 aria-controls={listboxId}
@@ -212,14 +210,18 @@ export function PromptNavigator({
                   }
                 }}
             />
-            <SearchSummary query={search.query} pending={search.pending} count={filteredPrompts.length} />
+            <SearchSummary query={search.query} pending={search.pending || history.pending || !!history.error} count={filteredPrompts.length} />
+            <ToastViewport surface="catalog">
+              {history.error && <PersistentToast tone="error" message={t("message.agentActivity.searchFailedPlain")}
+                detail={history.error} action={{ label: t("common.retry"), run: () => { inputRef.current?.focus(); history.retry(); } }} />}
+            </ToastViewport>
 
           <div
             ref={listRef}
             id={listboxId}
             role="listbox"
-            aria-label={search.query.trim() ? t("thread.promptNavigator.search") : t("thread.promptNavigator.title")}
-            aria-busy={search.pending}
+            aria-label={search.query ? t("thread.promptNavigator.search") : t("thread.promptNavigator.title")}
+            aria-busy={search.pending || history.pending}
             className={cn(
               "min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2",
               filteredPrompts.length > 6 && "[mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)]",
@@ -256,10 +258,16 @@ export function PromptNavigator({
                   />
                 ))}
               </div>
-            ) : (
-              <p className="px-2 py-7 text-center text-ui text-muted-foreground">{t("thread.promptNavigator.noResults")}</p>
+            ) : !history.error && (
+              <p className="px-2 py-7 text-center text-ui text-muted-foreground">
+                {history.pending ? t("message.agentActivity.searchingPlain") : t("thread.promptNavigator.noResults")}
+              </p>
             )}
           </div>
+          {history.more && <Button variant="ghost" onClick={() => {
+            inputRef.current?.focus({ preventScroll: true });
+            history.more?.();
+          }}>{t("common.more")}</Button>}
         </DialogContent>
       </Dialog>
     </>

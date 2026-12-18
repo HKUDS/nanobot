@@ -1,11 +1,11 @@
 import { isChannelChatAlias } from "./session-identity";
 
 export interface SearchMessageTarget { messageId: string; cursor?: string; generation?: string }
-export interface HistorySearchHit extends SearchMessageTarget { chatId: string; preview: string; cursor: string }
+export interface HistorySearchHit extends SearchMessageTarget { chatId: string; preview: string; cursor: string; createdAt?: number }
 export const HISTORY_SEARCH_LIMIT = 100;
 
 interface Batch { chatIds: string[]; channelCursor?: string }
-export interface HistorySearchPage { matches: HistorySearchHit[]; nextChannel?: string; channelCursor?: string }
+export interface HistorySearchPage { matches: HistorySearchHit[]; nextChannel?: string; channelCursor?: string; messageCursor?: string }
 
 // IDs are unescaped ASCII; leave 4 KiB for the query and JSON framing.
 function* batches(ids: string[]): Generator<Batch> {

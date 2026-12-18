@@ -7,7 +7,8 @@ async function installPreview(page: Page) {
   await page.route("**/api/commands", route => route.fulfill({ json: { commands: [] } }));
   await page.route("**/api/sessions/*/webui-thread?*", route => {
     const topic = decodeURIComponent(new URL(route.request().url()).pathname.split("/")[3]).split(":")[1];
-    return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [
+    return route.fulfill({ json: { schemaVersion: 3, projection: "events",
+      page: { user_message_offset: 0, has_more_before: false, has_more_after: false, history_generation: "g" }, events: [
       { event: "user_message", chat_id: topic, projection_id: `${topic}-prompt`, turn_id: "fixture-turn", starts_turn: true, text: `Question for ${topic}` },
       { event: "message", chat_id: topic, projection_id: `${topic}-answer`, turn_id: "fixture-turn", text: `Answer for ${topic}\n\n` + "A long conversation stays at its reading position.\n\n".repeat(25) },
     ] } });
@@ -132,6 +133,12 @@ test.describe("touch message actions", () => {
 
   test("opens message navigation without a hardware keyboard", async ({ page }) => {
     await installPreview(page);
+    await page.route("**/api/session-search", route => {
+      expect(route.request().postDataJSON()).toEqual({ query: "question for plain", chatIds: ["plain"], mode: "messages" });
+      return route.fulfill({ json: { matches: [
+        { chatId: "plain", messageId: "plain-prompt", preview: "Question for plain", cursor: "c", generation: "g" },
+      ] } });
+    });
     await page.goto("/browser/fixture.html?case=session-transition");
     await page.getByRole("button", { name: "Message navigation" }).tap();
     const dialog = page.getByRole("dialog", { name: "My messages" });

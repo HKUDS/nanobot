@@ -254,7 +254,7 @@ function ThreadShellContent({
     }),
     [historyKey, sessions, titleOverrides],
   );
-  const { client, ingressLimits, modelName, token, webuiCapabilities } = useClient();
+  const { client, ingressLimits, modelName, token, getToken, webuiCapabilities } = useClient();
   const { status: connectionStatus, disconnected: connectionOffline } = useGatewayOfflineState(client);
   const online = connectionStatus === "open";
   const {
@@ -578,10 +578,11 @@ function ThreadShellContent({
         hideTrigger={!showPromptNavigatorTrigger}
         shortcutEnabled={composerActive}
         messages={displayMessages}
-        historyMessages={promptNavigation.window?.messages}
+        chatId={session.chatId}
+        getToken={getToken}
         prompts={promptNavigation.prompts}
         onJumpToPrompt={(promptId) => viewportRef.current?.jumpToUserPrompt(promptId)}
-        onJumpToMessage={(messageId) => promptNavigation.openSearch({ messageId })}
+        onJumpToMessage={promptNavigation.openSearch}
       />
     </Suspense>
   ) : undefined;
