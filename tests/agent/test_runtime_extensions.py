@@ -1314,6 +1314,7 @@ async def test_real_foreground_gateway_end_to_end_over_websocket_and_stop(
         "HOME": str(profile),
         "USERPROFILE": str(profile),
         "PYTHONPATH": repo_root,
+        "PYTHONIOENCODING": "utf-8",
         "NO_PROXY": "127.0.0.1,localhost",
         "no_proxy": "127.0.0.1,localhost",
         "OPENAI_API_KEY": "sk-parent-gateway-secret",
@@ -1324,6 +1325,7 @@ async def test_real_foreground_gateway_end_to_end_over_websocket_and_stop(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
         env=child_env,
     )
 
