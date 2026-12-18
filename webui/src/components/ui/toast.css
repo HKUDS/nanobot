@@ -1,12 +1,24 @@
+[data-toast-viewport] {
+  --toast-top: calc(0.75rem + env(safe-area-inset-top));
+  top: max(var(--toast-top), var(--toast-host-top, 0px));
+}
+
+/* Body portals need the same visual viewport offset as the 3rem workspace bar. */
+:where(body:has([data-workspace-topbar="mobile"])) > [data-toast-viewport] {
+  --toast-top: calc(var(--app-viewport-top, 0px) + 3.75rem + env(safe-area-inset-top));
+}
+
+.native-host [data-toast-viewport] { --toast-top: 3rem; }
+
 .toast-card {
-  border: 1px solid var(--liquid-glass-edge);
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--liquid-glass-panel-bg);
   -webkit-backdrop-filter: blur(var(--liquid-glass-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
   backdrop-filter: blur(var(--liquid-glass-blur)) brightness(var(--liquid-glass-gain)) saturate(var(--liquid-glass-saturate));
   color: hsl(var(--popover-foreground));
   box-shadow: inset 0 1px 0 var(--liquid-glass-specular-top), var(--liquid-glass-capsule-drop);
-  animation: toast-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: toast-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 [data-toast-viewport="thread"] {
@@ -34,6 +46,9 @@
   .toast-card[data-toast-timed="false"] :is([aria-haspopup], .toast-recovery-actions) {
     margin-inline-start: auto;
   }
+  .toast-card[data-toast-timed="false"] .toast-actions-divider {
+    display: none;
+  }
 }
 
 @media (max-width: 32rem) {
@@ -46,6 +61,16 @@
   }
   .toast-card[data-toast-timed="false"] :is([aria-haspopup], .toast-recovery-actions) {
     margin-inline-start: auto;
+  }
+  .toast-card[data-toast-timed="false"] .toast-actions-divider {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .toast-card button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
   }
 }
 
@@ -75,11 +100,35 @@
 }
 
 @keyframes toast-enter {
-  from { opacity: 0; transform: translateY(-0.25rem); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.95);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: none;
+  }
+}
+
+@keyframes toast-step-update {
+  from {
+    opacity: 0.25;
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+
+.toast-step-update {
+  animation: toast-step-update 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .toast-card { animation: none; }
+  .toast-card,
+  .toast-step-update { animation: none; }
   .toast-card::before { content: none; }
 }

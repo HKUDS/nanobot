@@ -32,7 +32,6 @@ describe("chat translation resources", () => {
       resources: { "zh-CN": { translation: zhCN } },
     });
 
-    expect(i18n.t("message.activityWorkingFor", { duration: "15s" })).toBe("处理中 15s");
     expect(i18n.t("message.activityWorked")).toBe("已处理");
     expect(i18n.t("message.activityWorkedFor", { duration: "15s" })).toBe("已处理 15s");
   });

@@ -158,12 +158,51 @@ async def test_native_history_fixture_reopens_without_mixing_model_and_display_d
     for key in ("websocket:mixed-history", "websocket:canonical-only"):
         assert sessions.read_session_file(key)["messages"] == [{"role": "user", "content": "配置和聊天不能丢失"}]
     assert sessions.read_session_file("websocket:display-only")["messages"] == []
-    assert sessions.project_history("websocket:canonical-only", lambda history: history.all_facts()) == []
+    assert sessions._store.project_history("websocket:canonical-only", lambda history: history.all_facts()) == []
     for key in ("websocket:mixed-history", "websocket:display-only"):
-        response = sessions.project_history(key, lambda history, key=key: build_webui_thread_response(key, history=history))
+        response = sessions._store.project_history(key, lambda history, key=key: build_webui_thread_response(key, history=history))
         assert response["completed_turn_ids"] == ["fixture-" + key.split(":", 1)[1]]
         assert {event.get("text") for event in response["events"]} >= {"配置和聊天不能丢失", "独立验收数据"}
     assert canonical_records(sessions.sessions_dir / "sessions.sqlite3") == records
+
+
+async def test_upgrade_allows_only_the_paused_import_topic_and_preserves_history(history_root):
+    from copy import deepcopy
+
+    from nanobot.cli.legacy_heartbeat import import_heartbeat_task
+    from nanobot.config.schema import Config
+    from nanobot.cron.service import CronService
+    from nanobot.session.manager import SessionManager
+
+    probe.seed_history(history_root)
+    workspace = history_root / "workspace"
+    workspace.mkdir(exist_ok=True)
+    source = workspace / "HEARTBEAT.md"
+    source.write_text("# Heartbeat Tasks\n<!-- Add tasks below -->\n## Active Tasks\n", encoding="utf-8")
+    sessions = SessionManager(workspace)
+    database = sessions.sessions_dir / "sessions.sqlite3"
+    before = canonical_records(database)
+    config = Config()
+    config.agents.defaults.workspace = str(workspace)
+    cron = CronService(workspace / "cron/jobs.json")
+    try:
+        probe.assert_preserved_canonical(before, before, workspace, restored=True)
+        with pytest.raises(AssertionError, match="missing Heartbeat import receipt"):
+            probe.assert_preserved_canonical(before, before, workspace)
+        await import_heartbeat_task(config, history_root / "account/.nanobot/config.json", cron, sessions)
+        current = canonical_records(database)
+        assert len(current["sessions"]) == len(before["sessions"]) + 1
+        probe.assert_preserved_canonical(before, current, workspace)
+        probe.assert_preserved_canonical(current, current, workspace)
+        changed_message = deepcopy(current)
+        changed_message["messages"][0][2] = '{"role":"user","content":"lost old content"}'
+        with pytest.raises(AssertionError):
+            probe.assert_preserved_canonical(before, changed_message, workspace)
+        current["sessions"].append(["websocket:unrelated-topic"])
+        with pytest.raises(AssertionError, match="only the imported task"):
+            probe.assert_preserved_canonical(before, current, workspace)
+    finally:
+        await sessions.state.aclose()
 
 
 def test_fixture_wheel_instrumentation_and_fault_seams(tmp_path):
@@ -698,3 +737,29 @@ def test_serial_dispatch_lane_cleanup_and_baseline_recovery_chains(tmp_path, mon
             interpreters = {python for _, python in rows}
             assert len(interpreters) == 1
             assert Path(next(iter(interpreters))).is_relative_to(case_root.parent / "managed")
+
+
+def test_shared_pip_cache_lock_serializes_concurrent_processes(tmp_path):
+    cache_dir = tmp_path / "pip-cache"
+    script = textwrap.dedent("""\
+        import sys
+        from pathlib import Path
+
+        sys.path.insert(0, sys.argv[1])
+        from scripts.verify_packaged_update import _pip_cache_lock
+
+        cache = Path(sys.argv[2])
+        try:
+            with _pip_cache_lock(cache, timeout=0.1):
+                print("acquired")
+        except TimeoutError:
+            print("timed out")
+    """)
+    command = [sys.executable, "-c", script, str(Path(__file__).resolve().parents[1]), str(cache_dir)]
+
+    def try_lock_in_child():
+        return subprocess.run(command, check=True, capture_output=True, text=True, timeout=10).stdout.strip()
+
+    with probe._pip_cache_lock(cache_dir):
+        assert try_lock_in_child() == "timed out"
+    assert try_lock_in_child() == "acquired"

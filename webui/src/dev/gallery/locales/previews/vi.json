@@ -307,15 +307,6 @@
     "cancelled": "Đã hủy chuyển máy chủ ví dụ.",
     "selected": "Máy chủ xem trước: {{name}}"
   },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · Kích thước thanh bên",
-    "description": "Đổi kích thước, thu gọn và mở rộng thanh bên bằng chuột hoặc bàn phím.",
-    "options": "width và open là trạng thái được điều khiển. onResize cập nhật kích thước và mở rộng; onDraggingChange thông báo trạng thái kéo.",
-    "content": "Nội dung thanh bên",
-    "hint": "Kéo đường phân cách, hoặc đưa tiêu điểm vào đó rồi dùng phím mũi tên, Home, End và Enter.",
-    "collapsed": "Đã thu gọn",
-    "dragging": "Đang kéo"
-  },
   "language": {
     "title": "LanguageSwitcher · Ngôn ngữ giao diện",
     "description": "Đổi ngôn ngữ của thư viện và các thành phần thực.",

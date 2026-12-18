@@ -26,13 +26,11 @@ from nanobot.bus.outbound_events import (
     RetryWaitEvent,
 )
 from nanobot.cli.stream import StreamRenderer, ThinkingSpinner
-from nanobot.cli.tty import ensure_interactive_tty_mode as _ensure_interactive_tty_mode
 from nanobot.utils.helpers import sanitize_surrogates as _sanitize_surrogates
 from nanobot.utils.tool_hints import format_tool_event_hints
 
 __all__ = [
     "_ReasoningBuffer",
-    "_ensure_interactive_tty_mode",
     "_flush_cli_reasoning",
     "_flush_pending_tty_input",
     "_init_prompt_session",
@@ -207,7 +205,7 @@ def _response_renderable(
 async def _print_interactive_line(text: str) -> None:
 
     def _write() -> None:
-        ansi = _render_interactive_ansi(lambda c: c.print(f"  [dim]↳ {text}[/dim]"))
+        ansi = _render_interactive_ansi(lambda c: c.print(Text(f"  ↳ {text}", style="dim")))
         print_formatted_text(ANSI(ansi), end="")
 
     await run_in_terminal(_write)
@@ -246,7 +244,7 @@ def _print_cli_progress_line(
     with pause:
         if renderer:
             renderer.ensure_header()
-        target.print(f"  [dim]↳ {text}[/dim]")
+        target.print(Text(f"  ↳ {text}", style="dim"))
 
 
 class _ReasoningBuffer:
@@ -290,7 +288,7 @@ def _print_cli_reasoning(
     with pause:
         if renderer:
             renderer.ensure_header()
-        target.print(f"[dim italic]✻ {text}[/dim italic]")
+        target.print(Text(f"✻ {text}", style="dim italic"))
 
 
 def _flush_cli_reasoning(
@@ -313,7 +311,7 @@ async def _print_interactive_progress_line(
     if renderer:
         with renderer.pause_spinner():
             renderer.ensure_header()
-            renderer.console.print(f"  [dim]↳ {text}[/dim]")
+            renderer.console.print(Text(f"  ↳ {text}", style="dim"))
     else:
         with thinking.pause() if thinking else nullcontext():
             await _print_interactive_line(text)

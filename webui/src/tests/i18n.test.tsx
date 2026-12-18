@@ -14,6 +14,7 @@ import { ThreadComposer } from "@/components/thread/ThreadComposer";
 import { loadAllLocaleResources, resources, setAppLanguage } from "@/i18n";
 import {
   LOCALE_STORAGE_KEY,
+  normalizeLocale,
   resolveInitialLocale,
   supportedLocales,
 } from "@/i18n/config";
@@ -37,6 +38,8 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.backToChat",
   "settings.sidebar.title",
   "settings.sidebar.ariaLabel",
+  "settings.search.trigger",
+  "settings.search.placeholder",
   "settings.nav.overview",
   "settings.nav.appearance",
   "settings.nav.models",
@@ -49,7 +52,7 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.automations.filters.active",
   "settings.automations.empty",
   "settings.automations.labels.schedule",
-  "settings.automations.deleteTitle",
+  "toast.pendingDeleteAutomation",
   "settings.automations.trigger.latestMessage",
   "settings.automations.trigger.noMessageYet",
   "toast.triggerCreated",
@@ -147,18 +150,8 @@ const LOCALIZED_SETTINGS_COPY_KEYS = [
   "settings.help.notificationReplyPreview",
   "settings.nav.notifications",
   "settings.notifications.scope",
-  "settings.notifications.intro",
   "settings.notifications.revoked",
   "settings.notifications.retry",
-  "settings.notifications.statusOff",
-  "settings.notifications.statusPermission",
-  "settings.notifications.statusOn",
-  "settings.notifications.statusBlocked",
-  "settings.notifications.statusRevoked",
-  "settings.notifications.statusUnavailable",
-  "settings.notifications.statusWorker",
-  "settings.notifications.statusBusy",
-  "settings.notifications.statusError",
   "settings.notifications.test",
   "settings.notifications.testBody",
   "settings.notifications.insecure",
@@ -301,6 +294,7 @@ async function runPrebootLocale(storedLocale: string) {
     preboot.document.write(INDEX_HTML);
     return {
       lang: preboot.document.documentElement.lang,
+      dir: preboot.document.documentElement.dir,
       boot: preboot.document.querySelector('[role="status"]')?.textContent.trim(),
       description: preboot.document.querySelector('meta[name="description"]')?.getAttribute("content"),
     };
@@ -366,7 +360,7 @@ describe("webui i18n", () => {
     }
   });
 
-  it("localizes the preboot splash for every registered locale and normalizes Portuguese variants", async () => {
+  it("localizes the preboot splash for every registered locale and normalizes script and legacy variants", async () => {
     for (const { code } of supportedLocales) {
       const result = await runPrebootLocale(code);
       const expected = resources[code].common.app;
@@ -374,6 +368,7 @@ describe("webui i18n", () => {
       expect({ code, ...result }).toEqual({
         code,
         lang: code,
+        dir: code === "he" ? "rtl" : "ltr",
         boot: expected.loading.boot,
         description: expected.meta.description,
       });
@@ -383,15 +378,42 @@ describe("webui i18n", () => {
     for (const locale of ["pt", "pt-PT"]) {
       expect(await runPrebootLocale(locale), `locale=${locale}`).toEqual({
         lang: "pt-BR",
+        dir: "ltr",
         boot: ptExpected.loading.boot,
         description: ptExpected.meta.description,
       });
     }
+
+    const zhExpected = resources["zh-CN"].common.app;
+    for (const locale of ["zh-Hans", "zh-Hans-CN", "zh-Hans-SG"]) {
+      expect(await runPrebootLocale(locale), `locale=${locale}`).toEqual({
+        lang: "zh-CN",
+        dir: "ltr",
+        boot: zhExpected.loading.boot,
+        description: zhExpected.meta.description,
+      });
+    }
+
+    const heExpected = resources.he.common.app;
+    for (const locale of ["iw", "iw-IL"]) {
+      expect(await runPrebootLocale(locale), `locale=${locale}`).toEqual({
+        lang: "he",
+        dir: "rtl",
+        boot: heExpected.loading.boot,
+        description: heExpected.meta.description,
+      });
+    }
   });
 
-  it("resolves initial locale from browser or storage, falls back to English, and persists explicit selection", async () => {
+  it("resolves initial locale from browser or storage, sets RTL direction for Hebrew, and persists explicit selection", async () => {
+    expect(normalizeLocale("zh-Hans")).toBe("zh-CN");
+    expect(normalizeLocale("zh-Hans-CN")).toBe("zh-CN");
+    expect(normalizeLocale("zh-Hans-SG")).toBe("zh-CN");
+    expect(normalizeLocale("iw")).toBe("he");
+    expect(normalizeLocale("iw-IL")).toBe("he");
+
     localStorage.removeItem(LOCALE_STORAGE_KEY);
-    vi.stubGlobal("navigator", { languages: ["zh-CN"], language: "zh-CN" });
+    vi.stubGlobal("navigator", { languages: ["zh-Hans-CN"], language: "zh-Hans-CN" });
     try {
       expect(resolveInitialLocale()).toBe("zh-CN");
       localStorage.setItem(LOCALE_STORAGE_KEY, "fr");
@@ -408,8 +430,14 @@ describe("webui i18n", () => {
       vi.unstubAllGlobals();
     }
 
+    await setAppLanguage("he");
+    expect(document.documentElement.lang).toBe("he");
+    expect(document.documentElement.dir).toBe("rtl");
+
     localStorage.removeItem(LOCALE_STORAGE_KEY);
     await setAppLanguage("en");
+    expect(document.documentElement.lang).toBe("en");
+    expect(document.documentElement.dir).toBe("ltr");
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en");
   });
 
@@ -514,11 +542,15 @@ describe("webui i18n", () => {
 
       if (locale === "en") continue;
       const reference = new Map(english);
-      // i18next requests a distinct form at count 2 in Hebrew, even for nouns
-      // whose dual and general plural are written alike.
-      if (new Intl.PluralRules(locale).select(2) === "two") {
+      // i18next requests a distinct form for every plural category that whole
+      // counts reach, even when forms are written alike: "two" in Hebrew, "few"
+      // and "many" in Russian. French "many" only starts at a million.
+      const rules = new Intl.PluralRules(locale);
+      const categories = new Set(Array.from({ length: 101 }, (_, count) => rules.select(count)));
+      for (const category of categories) {
+        if (category === "one" || category === "other") continue;
         for (const [key, value] of english) {
-          if (key.endsWith("_other")) reference.set(key.replace(/_other$/, "_two"), value);
+          if (key.endsWith("_other")) reference.set(key.replace(/_other$/, `_${category}`), value);
         }
       }
       const current = flattenResource(common);
@@ -543,13 +575,75 @@ describe("webui i18n", () => {
         ...LOCALIZED_WORKSPACE_COPY_KEYS,
         ...LOCALIZED_CHANNEL_SHELL_KEYS,
         ...LOCALIZED_NEW_SURFACE_KEYS,
+        "settings.apps.filterPlugins",
+        "settings.apps.pluginDetails",
+        "settings.mcp.args",
+        "settings.usage.breakdownModes.cache",
       ].filter(
         // “Notifications” is also the native French label.
         (key) => current.get(key) === english.get(key)
           && !(locale === "fr" && key === "settings.nav.notifications"),
       );
 
-      expect({ locale, leaked }).toEqual({ locale, leaked: [] });
+      const allowedMultiWordSame = new Set([
+        "app.pairing.queuePosition",
+        "settings.apps.cliLabel",
+        "settings.apps.filterCli",
+        "settings.providers.hk",
+        "thread.composer.context.tokenUsage",
+        "message.agentActivity.actionTarget",
+      ]);
+      const localeMultiWordAllowlist: Record<string, Set<string>> = {
+        es: new Set([
+          "settings.models.contextWindowHint",
+          "settings.usage.weeklyBarLabel",
+          "settings.usage.tokensCount",
+          "settings.usage.throughputValue",
+          "settings.usage.modelDayLabel",
+        ]),
+        fr: new Set([
+          "settings.models.contextWindowHint",
+          "settings.usage.requestsShort",
+          "settings.usage.tokensCount",
+          "settings.usage.throughputValue",
+          "message.agentActivity.actions_one",
+          "message.agentActivity.actions_other",
+        ]),
+        id: new Set(["message.agentActivity.files_one", "message.activitySummaryEdits_one"]),
+        ja: new Set(["settings.byok.apiBase"]),
+        ko: new Set(["settings.byok.apiBase"]),
+        "pt-BR": new Set([
+          "settings.models.contextWindowHint",
+          "settings.usage.requestsShort",
+          "settings.usage.weeklyBarLabel",
+          "settings.usage.tokensCount",
+          "settings.usage.throughputValue",
+          "settings.usage.modelDayLabel",
+        ]),
+        ru: new Set(["settings.providers.capabilityXSearch"]),
+      };
+      const leakedRemote = Array.from(english.keys()).filter((key) => {
+        if (!key.startsWith("remote.") || key === "remote.setup.nanobot") return false;
+        if ((locale === "es" || locale === "fr") && key === "remote.compatibility.compatible") return false;
+        if (locale === "id" && (key === "remote.compatibility.host" || key === "remote.setup.server")) return false;
+        return current.get(key) === english.get(key);
+      });
+      const leakedMultiWord = Array.from(english.entries())
+        .filter(([key, value]) => (
+          typeof value === "string"
+          && value.trim().includes(" ")
+          && current.get(key) === value
+          && !allowedMultiWordSame.has(key)
+          && !localeMultiWordAllowlist[locale]?.has(key)
+        ))
+        .map(([key]) => key);
+
+      expect({ locale, leaked, leakedRemote, leakedMultiWord }).toEqual({
+        locale,
+        leaked: [],
+        leakedRemote: [],
+        leakedMultiWord: [],
+      });
     }
   });
 

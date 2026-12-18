@@ -277,6 +277,21 @@ async def test_search_trending_and_error_handling(
     assert exc_info.value.status == 502
     assert exc_info.value.message == "skills.sh search is temporarily unavailable"
 
+    # Single-character non-ASCII/CJK queries are allowed while 1-character ASCII queries are rejected.
+    with pytest.raises(SkillsMarketplaceError) as short_ascii_exc:
+        await search_marketplace_skills("a", case2, provider="skillhub")
+    assert short_ascii_exc.value.status == 400
+
+    seen.clear()
+    with monkeypatch.context() as mp:
+        mp.setattr("nanobot.webui.skills_marketplace.httpx.AsyncClient", lambda **_kwargs: SkillhubClient())
+        cjk_payload = await search_marketplace_skills("猫", case2, provider="skillhub")
+    assert seen == {
+        "url": "https://api.skillhub.cn/api/v1/search",
+        "params": {"q": "猫", "limit": 20},
+    }
+    assert cjk_payload["query"] == "猫"
+
 
 @pytest.mark.asyncio
 async def test_install_skills_sh_cli_and_idempotency(

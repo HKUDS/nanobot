@@ -120,8 +120,17 @@ describe("ThreadMessages", () => {
     const action = await screen.findByRole("button", { name: "Ask about selection" });
     fireEvent.click(action);
 
-    await waitFor(() => expect(onQuoteSelection).toHaveBeenCalledWith("selected answer"));
+    expect(onQuoteSelection).toHaveBeenCalledWith("selected answer", { unit: "a1", start: 4, end: 19 }, true);
     expect(removeAllRanges).toHaveBeenCalled();
+
+    // Pointer drag selections wait until pointerup before showing the floating quote capsule.
+    fireEvent.pointerDown(screen.getByText("The selected answer excerpt"), { button: 0, pointerType: "mouse" });
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(screen.queryByRole("button", { name: "Ask about selection" })).not.toBeInTheDocument();
+
+    fireEvent.pointerUp(window, { button: 0, pointerType: "mouse" });
+    expect(await screen.findByRole("button", { name: "Ask about selection" })).toBeInTheDocument();
   });
 
   it("preserves mounted markdown trees across completion, next prompt, and late tool activity", async () => {
@@ -204,7 +213,7 @@ describe("ThreadMessages", () => {
         <ThreadMessages messages={[prompt, commentary]} isStreaming activeTurnId={turnId} />,
       );
       const paragraph = await screen.findByText("I will check that.");
-      expect(paragraph.closest("[data-testid='activity-model-message']")).toBeNull();
+      expect(paragraph.closest("[data-testid='agent-activity-content'], .activity-shell")).toBeNull();
 
       rerender(
         <ThreadMessages
@@ -228,11 +237,11 @@ describe("ThreadMessages", () => {
         />,
       );
       expect(screen.getByText("I will check that.")).toBe(paragraph);
-      expect(screen.getByRole("button", { name: /^Working for / })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Searching web / })).toBeInTheDocument();
     }
   });
 
-  it("keeps tail answers mounted on new turns and recycles historical content via intersection batches", () => {
+  it("keeps tail answers mounted on new turns and recycles historical content via intersection batches", async () => {
     {
       const completed: UIMessage[] = [
         { id: "u1", role: "user", content: "question", createdAt: 1 },
@@ -286,6 +295,70 @@ describe("ThreadMessages", () => {
       expect(unit.style.height).toBe("");
       expect(view.container).toHaveTextContent("old question");
     }
+
+    resetScenario();
+
+    {
+      let notifyIntersection: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
+      const resizeCallbacks: Array<ResizeObserverCallback> = [];
+      vi.stubGlobal("IntersectionObserver", class {
+        constructor(callback: typeof notifyIntersection) { notifyIntersection = callback; }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      });
+      vi.stubGlobal("ResizeObserver", class {
+        constructor(callback: ResizeObserverCallback) { resizeCallbacks.push(callback); }
+        observe() {}
+        disconnect() {}
+      });
+      const rootStyle = document.documentElement.style;
+      const previousSize = rootStyle.getPropertyValue("--text-reading-size");
+      rootStyle.setProperty("--text-reading-size", "16px");
+      try {
+        const view = render(<ThreadMessages messages={[
+          { id: "u1", role: "user", content: "old question", createdAt: 1 },
+          { id: "a1", role: "assistant", content: "historical answer", createdAt: 2 },
+          { id: "u2", role: "user", content: "latest question", createdAt: 3 },
+        ]} isStreaming={false} />);
+        const list = view.container.firstElementChild as HTMLElement;
+        const triggerResize = (width: number) => {
+          const entry = { target: list, contentRect: { width, height: 600 } } as unknown as ResizeObserverEntry;
+          for (const callback of resizeCallbacks) callback([entry], {} as ResizeObserver);
+        };
+        act(() => triggerResize(800));
+
+        const unit = screen.getByText("historical answer").closest<HTMLElement>("[data-thread-display-unit]")!;
+        vi.spyOn(unit, "getBoundingClientRect").mockReturnValue({ height: 240, width: 800 } as DOMRect);
+
+        act(() => notifyIntersection([{ isIntersecting: false }]));
+        expect(unit.style.height).toBe("240px");
+
+        const getComputedStyleSpy = vi.spyOn(window, "getComputedStyle");
+        // Leading discrete resize applies immediately (avoiding delayed scroll shifts),
+        // while subsequent rapid drag ticks coalesce into a single settled update without getComputedStyle.
+        act(() => {
+          triggerResize(600);
+          triggerResize(500);
+          triggerResize(400);
+        });
+        const readingStyleCalls = () => getComputedStyleSpy.mock.calls.filter(
+          ([target]) => target === list || target === document.documentElement,
+        );
+        expect(readingStyleCalls()).toHaveLength(0);
+        expect(unit.style.height).toBe("320px");
+        await waitFor(() => expect(unit.style.height).toBe("480px"));
+        expect(readingStyleCalls()).toHaveLength(0);
+
+        act(() => {
+          rootStyle.setProperty("--text-reading-size", "24px");
+        });
+        await waitFor(() => expect(unit.style.height).toBe("720px"));
+      } finally {
+        if (previousSize) rootStyle.setProperty("--text-reading-size", previousSize);
+        else rootStyle.removeProperty("--text-reading-size");
+      }
+    }
   });
 
   it("keeps optimistic and guided turn timers accurate across clock skew and activity transitions", () => {
@@ -305,7 +378,7 @@ describe("ThreadMessages", () => {
       const { rerender } = render(
         <ThreadMessages messages={[prompt]} isStreaming activeTurnId="turn-optimistic" />,
       );
-      expect(screen.getByRole("status", { name: "Working for 0s" }), `skew=${clockSkewMs} initial`).toBeInTheDocument();
+      expect(screen.getByRole("status", { name: "Thinking" }), `skew=${clockSkewMs} initial`).toBeInTheDocument();
 
       rerender(
         <ThreadMessages
@@ -315,7 +388,7 @@ describe("ThreadMessages", () => {
           runStartedAt={(now + clockSkewMs) / 1000}
         />,
       );
-      expect(screen.getByRole("status", { name: "Working for 0s" }), `skew=${clockSkewMs} accepted`).toBeInTheDocument();
+      expect(screen.getByRole("status", { name: "Thinking" }), `skew=${clockSkewMs} accepted`).toBeInTheDocument();
       act(() => { vi.advanceTimersByTime(1000); });
 
       rerender(
@@ -338,7 +411,7 @@ describe("ThreadMessages", () => {
           runStartedAt={(now + clockSkewMs) / 1000}
         />,
       );
-      expect(screen.getByRole("button", { name: /^Working for 1s/ }), `skew=${clockSkewMs} after trace`).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Searching web 1s/ }), `skew=${clockSkewMs} after trace`).toBeInTheDocument();
       resetScenario();
     }
 
@@ -357,7 +430,7 @@ describe("ThreadMessages", () => {
           runStartedAt={(now - 43_000) / 1000}
         />,
       );
-      expect(screen.getByRole("status", { name: "Working for 30s" })).toBeInTheDocument();
+      expect(screen.getByRole("status", { name: "Thinking 30s" })).toBeInTheDocument();
     }
 
     resetScenario();
@@ -384,8 +457,7 @@ describe("ThreadMessages", () => {
       expect(units[1].type === "activity" ? units[1].startedAtMs : undefined).toBe(startedAt);
 
       render(<ThreadMessages messages={messages} isStreaming />);
-      expect(screen.getByText("Working for 3m 50s")).toBeInTheDocument();
-      expect(screen.queryByText("Working for 10s")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Running command/ })).toHaveTextContent("Running command 3m 50s");
     }
 
     resetScenario();
@@ -443,13 +515,13 @@ describe("ThreadMessages", () => {
           runStartedAt={startedAt / 1000}
         />,
       );
-      expect(screen.getByText("Working for 3m 35s")).toBeInTheDocument();
-      expect(screen.queryByText("Worked for 1s")).not.toBeInTheDocument();
-      expect(screen.queryByText("Thinking for 3m 35s")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Searching web/ })).toHaveTextContent("Searching web 3m 35s");
+      expect(screen.queryByText("Worked 1s")).not.toBeInTheDocument();
+      expect(screen.queryByRole("status", { name: "Thinking 3m 35s" })).not.toBeInTheDocument();
     }
   });
 
-  it("keeps generic turn progress for empty answer frames, automation turns, and hidden subagent creates", () => {
+  it("keeps live turn progress for empty answer frames and automation turns", () => {
     {
       render(
         <ThreadMessages
@@ -461,8 +533,9 @@ describe("ThreadMessages", () => {
           activeTurnId="turn"
         />,
       );
-      expect(screen.getByRole("status", { name: /^Working for / })).toBeInTheDocument();
+      expect(screen.getByRole("status", { name: /^Thinking / })).toBeInTheDocument();
       expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("trajectory-reasoning-row")).not.toBeInTheDocument();
     }
 
     resetScenario();
@@ -479,43 +552,18 @@ describe("ThreadMessages", () => {
       const { rerender } = render(
         <ThreadMessages messages={messages} isStreaming activeTurnId="automation" runStartedAt={(now - 3_000) / 1000} />,
       );
-      expect(screen.getByRole("status", { name: "Working for 3s" })).toBeInTheDocument();
+      expect(screen.getByRole("status", { name: "Thinking 3s" })).toBeInTheDocument();
       expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("trajectory-reasoning-row")).not.toBeInTheDocument();
 
       rerender(<ThreadMessages messages={[
         ...messages,
         { id: "tool", role: "tool", kind: "trace", content: "web_search(query)", turnId: "automation", createdAt: now },
       ]} isStreaming activeTurnId="automation" runStartedAt={(now - 3_000) / 1000} />);
-      expect(screen.getByRole("button", { name: "Working for 3s" })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByRole("button", { name: "Searching web 3s" })).toHaveAttribute("aria-expanded", "false");
       expect(screen.getByTestId("latest-activity-wheel")).toBeInTheDocument();
       expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
-    }
-
-    resetScenario();
-
-    {
-      render(
-        <ThreadMessages
-          messages={[
-            { id: "user", role: "user", content: "check", turnId: "turn", createdAt: 1 },
-            { id: "empty", role: "assistant", content: "", isStreaming: true, turnId: "turn", createdAt: 2 },
-            {
-              id: "create",
-              role: "tool",
-              kind: "trace",
-              content: 'subagent({"action":"create"})',
-              traces: ['subagent({"action":"create"})'],
-              turnId: "turn",
-              createdAt: 3,
-              toolEvents: [{ call_id: "call-1", name: "subagent", phase: "end", arguments: { action: "create" } }],
-            },
-          ]}
-          isStreaming
-          activeTurnId="turn"
-        />,
-      );
-      expect(screen.getByRole("status", { name: /^Working for / })).toBeInTheDocument();
-      expect(screen.queryByTestId("activity-reasoning-marker")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("trajectory-reasoning-row")).not.toBeInTheDocument();
     }
   });
 
@@ -541,7 +589,7 @@ describe("ThreadMessages", () => {
       );
       const firstAnswer = screen.getByText("I will inspect it.");
       const finalAnswer = screen.getByText("Inspection complete.");
-      const liveActivity = screen.getByRole("button", { name: /working/i });
+      const liveActivity = screen.getByRole("button", { name: /^Thinking / });
       expect(firstAnswer.compareDocumentPosition(liveActivity) & Node.DOCUMENT_POSITION_FOLLOWING)
         .toBeTruthy();
       expect(liveActivity.compareDocumentPosition(finalAnswer) & Node.DOCUMENT_POSITION_FOLLOWING)
@@ -553,7 +601,13 @@ describe("ThreadMessages", () => {
       expect(within(sideActions(firstRow)).getByRole("button", { name: "Copy" })).toBeInTheDocument();
       const finalActions = sideActions(finalRow);
       expect(finalActions).toHaveAttribute("data-side", "left");
-      expect(within(finalActions).getByRole("button", { name: /worked/i })).toHaveAttribute("aria-expanded", "false");
+      expect(within(finalActions).queryByRole("button", { name: /worked/i })).not.toBeInTheDocument();
+      const completedActivity = screen.getByRole("button", { name: /^Worked/ });
+      expect(completedActivity).toHaveAttribute("aria-expanded", "false");
+      expect(firstAnswer.compareDocumentPosition(completedActivity) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .toBeTruthy();
+      expect(completedActivity.compareDocumentPosition(finalAnswer) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .toBeTruthy();
       expect(screen.queryByRole("button", { name: "Message actions" })).not.toBeInTheDocument();
     }
 
@@ -806,13 +860,14 @@ describe("ThreadMessages", () => {
       const ok = screen.getByText("ok");
       const final = screen.getByText("finished");
       expect(ok.compareDocumentPosition(final) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      const okRow = ok.closest<HTMLElement>("[data-thread-display-unit]")!;
-      const finalRow = final.closest<HTMLElement>("[data-thread-display-unit]")!;
-      expect(within(sideActions(okRow)).getByRole("button", { name: /^worked/i })).toBeInTheDocument();
-      const finalActivity = within(sideActions(finalRow)).getByRole("button", { name: /^worked/i });
-      fireEvent.click(finalActivity);
-      expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("Completed First");
-      expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("Completed Second");
+      const activities = screen.getAllByRole("button", { name: /^Worked/ });
+      expect(activities).toHaveLength(2);
+      expect(activities[0].compareDocumentPosition(ok) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(ok.compareDocumentPosition(activities[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(activities[1].compareDocumentPosition(final) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(activities[1]);
+      expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("First");
+      expect(screen.getByTestId("agent-activity-content")).toHaveTextContent("Second");
 
       resetScenario();
 
@@ -890,36 +945,51 @@ describe("ThreadMessages", () => {
       try {
         const { container, rerender } = render(<ThreadMessages messages={messages} isStreaming />);
         rerender(<ThreadMessages messages={messages} isStreaming={false} />);
-        if (fileEditDisplayMode === "collapsed_diff") {
-          fireEvent.click(screen.getByTestId("file-edit-diff-toggle"));
-        }
-        const assertIndependentDiff = () => {
-          const diff = screen.getByTestId("file-edit-diff");
+        const activeElements = (testId: string) =>
+          screen.queryAllByTestId(testId).filter((el) => !el.closest("[inert]"));
+        const ensureDiffExpanded = () => {
+          if (fileEditDisplayMode === "collapsed_diff" && activeElements("file-edit-diff").length === 0) {
+            const toggles = activeElements("file-edit-diff-toggle");
+            expect(toggles, `mode=${fileEditDisplayMode}`).toHaveLength(1);
+            fireEvent.click(toggles[0]);
+          }
+        };
+        const assertVisibleDiff = (expectOutsideExpandedActivity: boolean) => {
+          ensureDiffExpanded();
+          const diffs = activeElements("file-edit-diff");
+          expect(diffs, `mode=${fileEditDisplayMode}`).toHaveLength(1);
+          const diff = diffs[0];
           expect(diff, `mode=${fileEditDisplayMode}`).toBeVisible();
-          expect(screen.getByRole("img", { name: "Edited" }), `mode=${fileEditDisplayMode}`).toBeInTheDocument();
-          expect(diff.closest('[aria-hidden="true"], [inert], [data-testid="agent-activity-content"]'))
-            .toBeNull();
+          const fileRefs = activeElements("activity-file-reference");
+          expect(fileRefs, `mode=${fileEditDisplayMode}`).toHaveLength(1);
+          expect(fileRefs[0], `mode=${fileEditDisplayMode}`).toHaveTextContent("src/app.tsx");
+          if (expectOutsideExpandedActivity) {
+            expect(diff.closest('[aria-hidden="true"], [inert], [data-testid="agent-activity-content"]'))
+              .toBeNull();
+          } else {
+            expect(diff.closest('[data-testid="agent-activity-content"]')).not.toBeNull();
+          }
           expect(screen.getByText("File updated")).toBeVisible();
           return diff;
         };
-        assertIndependentDiff();
-        const disclosure = screen.getByRole("button", { name: "Worked for 5s" });
+        assertVisibleDiff(true);
+        const disclosure = screen.getByRole("button", { name: "Worked 5s" });
         expect(disclosure).toHaveAttribute("aria-expanded", "false");
         const detailsId = disclosure.getAttribute("aria-controls")!;
         expect(container.querySelectorAll(`[id="${detailsId}"]`)).toHaveLength(1);
         fireEvent.click(disclosure);
-        const diff = assertIndependentDiff();
+        const diff = assertVisibleDiff(false);
         expect(screen.getByText("Before edit").compareDocumentPosition(diff)
           & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(diff.compareDocumentPosition(screen.getByText("After edit"))
           & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        fireEvent.click(screen.getAllByRole("button", { name: /Worked for 5s.*Collapse activity/ })[0]);
-        assertIndependentDiff();
+        fireEvent.click(screen.getAllByRole("button", { name: /Worked 5s.*Collapse activity/ })[0]);
+        assertVisibleDiff(true);
         expect(screen.getByText("Before edit").closest('[aria-hidden="true"][inert]')).not.toBeNull();
         expect(screen.getByText("After edit").closest('[aria-hidden="true"][inert]')).not.toBeNull();
 
         rerender(<ThreadMessages messages={[messages[0], messages[2], messages[4]]} isStreaming={false} />);
-        assertIndependentDiff();
+        assertVisibleDiff(true);
       } finally {
         resetScenario();
       }
@@ -950,9 +1020,12 @@ describe("ThreadMessages", () => {
         { id: "r2", role: "assistant", content: "", reasoning: "second pass", reasoningStreaming: true, activitySegmentId: "seg-2", createdAt: 3 },
       ]} isStreaming />);
 
-      fireEvent.click(screen.getByRole("button", { name: /^Working for / }));
-      expect(screen.getByLabelText(/editing foo\.txt/i)).toBeInTheDocument();
-      expect(screen.queryByLabelText(/edited foo\.txt/i)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /^Running in parallel / }));
+      const content = within(screen.getByTestId("agent-activity-content"));
+      const fileRef = content.getByTestId("activity-file-reference");
+      expect(fileRef).toHaveTextContent("foo.txt");
+      expect(within(fileRef.parentElement!).getByText("Editing")).toBeInTheDocument();
+      expect(within(fileRef.parentElement!).queryByText("Edited")).not.toBeInTheDocument();
     }
   });
 
@@ -976,7 +1049,8 @@ describe("ThreadMessages", () => {
       expect(rows[1]).not.toHaveClass("mt-4");
       const answerRow = screen.getByText("final answer")
         .closest<HTMLElement>("[data-thread-display-unit]")!;
-      const disclosure = within(sideActions(answerRow)).getByRole("button", { name: "Worked for 16s" });
+      const disclosure = within(rows[0] as HTMLElement).getByRole("button", { name: "Worked 16s" });
+      expect(within(sideActions(answerRow)).queryByRole("button", { name: /worked/i })).not.toBeInTheDocument();
       expect(disclosure).toHaveAttribute("aria-expanded", "false");
       expect(disclosure).toHaveAttribute("aria-controls");
       expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING)
@@ -985,23 +1059,12 @@ describe("ThreadMessages", () => {
       fireEvent.click(disclosure);
 
       expect(disclosure).toHaveAttribute("aria-expanded", "true");
-      expect(answerRow.querySelector("[data-contextual-activity]")?.parentElement?.parentElement)
-        .toHaveClass("mb-2");
       expect(screen.getByTestId("agent-activity-content")).toBeInTheDocument();
-      const collapse = screen.getByRole("button", { name: /Collapse activity details/ });
-      expect(collapse).toHaveAttribute("data-contextual-activity-collapse", "true");
-      expect(collapse.querySelectorAll("svg")).toHaveLength(1);
-      expect(answerRow.querySelector("[data-contextual-activity-guide]")).toBeInTheDocument();
-      expect(screen.getByTestId("agent-activity-content")).toHaveClass("ps-6");
-      await waitFor(() => expect(collapse).toHaveFocus());
+      const collapse = screen.getByRole("button", { name: /Worked 16s.*Collapse activity/ });
+      expect(collapse).toBe(disclosure);
       fireEvent.click(collapse);
 
-      expect(answerRow.querySelector("[data-contextual-activity]")?.parentElement?.parentElement)
-        .not.toHaveClass("mb-2");
       expect(screen.queryByTestId("agent-activity-content")).not.toBeInTheDocument();
-      expect(answerRow.querySelector("[data-contextual-activity-guide]"))
-        .not.toBeInTheDocument();
-      await waitFor(() => expect(disclosure).toHaveFocus());
       expect(disclosure).toHaveAttribute("aria-expanded", "false");
     }
 
@@ -1024,7 +1087,7 @@ describe("ThreadMessages", () => {
 
       render(<ThreadMessages messages={messages} isStreaming={false} />);
       expect(screen.queryByRole("button", { name: /^thinking$/i })).not.toBeInTheDocument();
-      const disclosure = screen.getByRole("button", { name: "Worked for 9s" });
+      const disclosure = screen.getByRole("button", { name: "Worked 9s" });
       expect(disclosure).toHaveAttribute("aria-expanded", "false");
       fireEvent.click(disclosure);
       expect(screen.getByTestId("agent-activity-content")).toBeInTheDocument();
@@ -1043,8 +1106,8 @@ describe("ThreadMessages", () => {
       expect(units[0].type === "activity" ? units[0].turnLatencyMs : undefined).toBe(20_000);
 
       render(<ThreadMessages messages={messages} isStreaming={false} />);
-      expect(screen.getByRole("button", { name: "Worked for 20s" })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Worked for 3s" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Worked 20s" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Worked 3s" })).not.toBeInTheDocument();
     }
 
     resetScenario();
@@ -1055,8 +1118,8 @@ describe("ThreadMessages", () => {
         { id: "t1", role: "tool", kind: "trace", content: "web_search()", traces: ["web_search()"], createdAt: 1 },
         { id: "a1", role: "assistant", content: "final answer", latencyMs: 14_800, createdAt: 1 },
       ]} isStreaming={false} />);
-      expect(screen.getByRole("button", { name: "Worked for 15s" })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Worked for 0s" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Worked 15s" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Worked 0s" })).not.toBeInTheDocument();
     }
   });
 
@@ -1082,7 +1145,7 @@ describe("ThreadMessages", () => {
       render(<ThreadMessages messages={messages} isStreaming />);
       const answer = screen.getByText("partial answer");
       const liveActivity = screen.getByRole("button", { name: /working/i });
-      expect(answer.closest("[data-testid='activity-model-message']")).toBeNull();
+      expect(answer.closest("[data-testid='agent-activity-content'], .activity-shell")).toBeNull();
       expect(answer.compareDocumentPosition(liveActivity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
 
@@ -1109,8 +1172,11 @@ describe("ThreadMessages", () => {
       render(<ThreadMessages messages={messages} isStreaming={false} />);
       const answer = screen.getByText("Hong Kong is hot today.");
       const row = answer.closest<HTMLElement>("[data-thread-display-unit]")!;
-      const laterActivity = within(sideActions(row)).getByRole("button", { name: /worked/i });
-      expect(laterActivity).toHaveAttribute("data-message-block-activity-action", "true");
+      const activities = screen.getAllByRole("button", { name: /^Worked/ });
+      expect(activities).toHaveLength(2);
+      expect(activities[0].compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(answer.compareDocumentPosition(activities[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(sideActions(row)).queryByRole("button", { name: /worked/i })).not.toBeInTheDocument();
     }
 
     resetScenario();
@@ -1131,13 +1197,14 @@ describe("ThreadMessages", () => {
         },
       ]} isStreaming={false} />);
       const answer = screen.getByText("知道，IEM Cologne Major 2026 今天开打了。");
-      const activities = screen.getAllByRole("button", { name: /worked/i });
-      expect(activities).toHaveLength(1);
-      expect(sideActions(answer.closest<HTMLElement>("[data-thread-display-unit]")!)).toContainElement(activities[0]);
+      const activities = screen.getAllByRole("button", { name: /^Worked/ });
+      expect(activities).toHaveLength(2);
+      expect(activities[0].compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(answer.compareDocumentPosition(activities[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
   });
 
-  it("replays tool outcomes in trace order and hides redundant subagent creation", async () => {
+  it("replays tool outcomes in trace order and renders command trajectory steps", async () => {
     {
       const cliArgs = { name: "github", args: ["repo", "view"] };
       const mcpArgs = { url: "https://example.com/" };
@@ -1153,10 +1220,10 @@ describe("ThreadMessages", () => {
         { id: "answer", role: "assistant", content: "Finished checking", latencyMs: 2_000, createdAt: 2 },
       ]} />);
 
-      fireEvent.click(screen.getByRole("button", { name: "Worked for 2s" }));
+      fireEvent.click(screen.getByRole("button", { name: "Worked 2s" }));
       const lines = within(screen.getByTestId("agent-activity-content")).getAllByTestId("activity-line");
-      expect(lines.map((line) => line.getAttribute("aria-label"))).toEqual([
-        "Opened example.com, Browser", "Could not use GitHub, repo view",
+      expect(lines.map((line) => line.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+        "Opened example.com Browser", "GitHub failed repo view",
       ]);
     }
 
@@ -1172,20 +1239,18 @@ describe("ThreadMessages", () => {
           kind: "progress",
           text: "Tools",
           tool_events: [
-            { call_id: "create", name: "subagent", phase: "end", arguments: { action: "create" } },
-            { call_id: "failed", name: "subagent", phase: "error", arguments: { action: "create" }, error: "Creation failed" },
-            { call_id: "check", name: "subagent", phase: "end", arguments: { action: "check" } },
+            { call_id: "read", name: "read_file", phase: "end", arguments: { path: "README.md" } },
             { call_id: "exec", name: "exec", phase: "end", arguments: { command: "pwd" } },
           ],
         },
         { event: "message", chat_id: "a", turn_id: "turn", text: "Done" },
       ]);
       render(<ThreadMessages messages={messages} />);
-      fireEvent.click(await screen.findByRole("button", { name: /worked/i }));
-      expect(screen.getByText(/could not create subtask/i)).toBeVisible();
-      expect(screen.getByText(/checked subtask/i)).toBeVisible();
-      expect(screen.getByText(/ran command/i)).toBeVisible();
-      expect(screen.queryByText(/^created subtask/i)).not.toBeInTheDocument();
+      fireEvent.click(await screen.findByRole("button", { name: /^Worked/ }));
+      const content = within(screen.getByTestId("agent-activity-content"));
+      expect(content.getByText("README.md")).toBeVisible();
+      const command = content.getByText("pwd");
+      expect(command.closest("[data-trajectory-command]")).toHaveTextContent(/^\$\s*pwd$/);
     }
   });
 
@@ -1205,8 +1270,8 @@ describe("ThreadMessages", () => {
 
       render(<ThreadMessages messages={messages} isStreaming={false} onForkFromMessage={vi.fn()} />);
       expect(assistantActionCounts(document)).toEqual({ copy: 2, fork: 1 });
-      expect(screen.getByText("starting…").closest("[data-testid='activity-model-message']")).toBeNull();
-      expect(screen.getByText("final reply").closest("[data-testid='activity-model-message']")).toBeNull();
+      expect(screen.getByText("starting…").closest("[data-testid='agent-activity-content'], .activity-shell")).toBeNull();
+      expect(screen.getByText("final reply").closest("[data-testid='agent-activity-content'], .activity-shell")).toBeNull();
     }
 
     resetScenario();
@@ -1241,10 +1306,12 @@ describe("ThreadMessages", () => {
       expect(information).toBeVisible();
       expect(download).toHaveAttribute("href", "/api/media/result.csv");
       expect(download).toHaveAttribute("download", "result.csv");
-      expect(download.closest("[data-testid='activity-model-message'], [data-testid='agent-activity-content']")).toBeNull();
+      expect(download.closest("[data-testid='agent-activity-content'], .activity-shell")).toBeNull();
       const ownerRow = information.closest<HTMLElement>("[data-thread-display-unit]")!;
       expect(ownerRow).toContainElement(download);
-      expect(within(sideActions(ownerRow)).getByRole("button", { name: "Worked" })).toBeInTheDocument();
+      const activity = screen.getByRole("button", { name: "Worked" });
+      expect(activity.compareDocumentPosition(ownerRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(sideActions(ownerRow)).queryByRole("button", { name: "Worked" })).not.toBeInTheDocument();
     }
 
     resetScenario();
@@ -1289,8 +1356,8 @@ describe("ThreadMessages", () => {
       expect(answerA.dataset.messageContextBlock).toBeTruthy();
       expect(answerB.dataset.messageContextBlock).toBeTruthy();
       expect(answerA.dataset.messageContextBlock).not.toBe(answerB.dataset.messageContextBlock);
-      expect(answerA.querySelector("[data-contextual-activity]")).toBeInTheDocument();
-      expect(answerB.querySelector("[data-contextual-activity]")).toBeInTheDocument();
+      expect(within(activityA).getByRole("button", { name: "Worked" })).toBeInTheDocument();
+      expect(within(activityB).getByRole("button", { name: "Worked" })).toBeInTheDocument();
       expect(answerA).toHaveClass("message-context-hit-area", "relative");
       expect(answerB).toHaveClass("message-context-hit-area", "relative");
 
@@ -1458,12 +1525,12 @@ describe("ThreadMessages", () => {
       const side = within(sideActions(answer));
       const time = side.getByRole("time");
       expect(time, `kind=${kind}`).toHaveAttribute("datetime", new Date(2).toISOString());
-      expect(time.nextElementSibling, `kind=${kind}`).toHaveTextContent(/^Triggered automatically$/);
+      expect(time.nextElementSibling, `kind=${kind}`).toHaveTextContent(/^trigger$/);
       resetScenario();
     }
   });
 
-  it("hides assistant actions for active turns across streaming, guidance, automation, and untagged fallbacks", () => {
+  it("allows copying finished replies but waits for turn end to offer a fork", () => {
     {
       const activeTurnId = "turn-2";
       const messages: UIMessage[] = [
@@ -1475,17 +1542,20 @@ describe("ThreadMessages", () => {
         { id: "a3", role: "assistant", content: "second answer slice", turnId: activeTurnId, createdAt: 6 },
       ];
       const props = { messages, onForkFromMessage: vi.fn() };
+      const streaming = [...messages.slice(0, -1), { ...messages.at(-1)!, isStreaming: true }];
       const { container, rerender } = render(
-        <ThreadMessages {...props} isStreaming activeTurnId={activeTurnId} />,
+        <ThreadMessages {...props} messages={streaming} isStreaming activeTurnId={activeTurnId} />,
       );
       const firstAnswer = screen.getByText("first answer slice").closest<HTMLElement>("[data-thread-display-unit]")!;
       const finalAnswer = screen.getByText("second answer slice").closest<HTMLElement>("[data-thread-display-unit]")!;
-      expect(firstAnswer.querySelector("[data-message-side-actions]")).not.toBeInTheDocument();
+      expect(within(firstAnswer).getByRole("button", { name: "Copy" })).toBeInTheDocument();
       expect(finalAnswer.querySelector("[data-message-side-actions]")).not.toBeInTheDocument();
-      expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 1 });
+      expect(assistantActionCounts(container)).toEqual({ copy: 2, fork: 1 });
+
+      rerender(<ThreadMessages {...props} isStreaming activeTurnId={activeTurnId} />);
+      expect(assistantActionCounts(container)).toEqual({ copy: 3, fork: 1 });
 
       rerender(<ThreadMessages {...props} isStreaming={false} activeTurnId={null} />);
-      expect(firstAnswer.querySelector("[data-message-side-actions]")).toBeInTheDocument();
       expect(assistantActionCounts(container)).toEqual({ copy: 3, fork: 2 });
     }
 
@@ -1499,7 +1569,7 @@ describe("ThreadMessages", () => {
             { id: "old-user", role: "user", content: "old question", turnId: "turn-old", createdAt: 1 },
             { id: "old", role: "assistant", content: "old answer", turnId: "turn-old", createdAt: 2 },
             { id: "active-user", role: "user", content: "new question", turnId: activeTurnId, createdAt: 3 },
-            { id: "live", role: "assistant", content: "live slice", createdAt: 4 },
+            { id: "live", role: "assistant", content: "live slice", isStreaming: true, createdAt: 4 },
             { id: "guide", role: "user", content: "focus", turnId: "turn-guide", createdAt: 5 },
             { id: "failed", role: "user", content: "retry", turnId: "turn-failed", deliveryStatus: "failed", createdAt: 6 },
           ]}
@@ -1525,7 +1595,7 @@ describe("ThreadMessages", () => {
           onForkFromMessage={vi.fn()}
         />,
       );
-      expect(assistantActionCounts(container)).toEqual({ copy: 1, fork: 0 });
+      expect(assistantActionCounts(container)).toEqual({ copy: 2, fork: 0 });
     }
 
     resetScenario();
@@ -1535,7 +1605,7 @@ describe("ThreadMessages", () => {
         <ThreadMessages
           messages={[
             { id: "user", role: "user", content: "question", createdAt: 1 },
-            { id: "live", role: "assistant", content: "live slice", createdAt: 2 },
+            { id: "live", role: "assistant", content: "live slice", isStreaming: true, createdAt: 2 },
           ]}
           isStreaming
           activeTurnId="turn-active"
@@ -1554,7 +1624,7 @@ describe("ThreadMessages", () => {
             { id: "old-user", role: "user", content: "old question", turnId: "old", createdAt: 1 },
             { id: "old", role: "assistant", content: "old answer", turnId: "old", createdAt: 2 },
             { id: "new-user", role: "user", content: "new question", turnId: "new", createdAt: 3 },
-            { id: "live", role: "assistant", content: "live slice", turnId: "new", createdAt: 4 },
+            { id: "live", role: "assistant", content: "live slice", turnId: "new", isStreaming: true, createdAt: 4 },
           ]}
           isStreaming
           activeTurnId={null}
@@ -1604,19 +1674,18 @@ describe("ThreadMessages", () => {
       render(<ThreadMessages messages={[
         { id: "original", role: "user", content: "original", createdAt: 1 },
         {
-          id: "created",
+          id: "read",
           role: "tool",
           kind: "trace",
-          content: 'subagent({"action":"create"})',
-          traces: ['subagent({"action":"create"})'],
+          content: 'read_file({"path":"notes.md"})',
+          traces: ['read_file({"path":"notes.md"})'],
           createdAt: 2,
-          toolEvents: [{ call_id: "call-1", name: "subagent", phase: "end", arguments: { action: "create" } }],
+          toolEvents: [{ call_id: "call-1", name: "read_file", phase: "end", arguments: { path: "notes.md" } }],
         },
         { id: "branch", role: "user", content: "branch prompt", createdAt: 3 },
       ]} forkBoundaryMessageCount={2} />);
       const divider = screen.getByText("Forked from history");
       expect(divider.compareDocumentPosition(screen.getByText("branch prompt")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(screen.queryByText(/subtask created/i)).not.toBeInTheDocument();
     }
 
     resetScenario();

@@ -374,7 +374,8 @@ class LLMUsageStore:
         if current.tzinfo is None:
             current = current.replace(tzinfo=timezone.utc)
         today = current.astimezone(zone).date()
-        safe_days = max(1, days) if view == "history" else 30
+        include_models = view in {"history", "models"}
+        safe_days = max(1, days)
         zone_name = getattr(zone, "key", "UTC")
 
         with self._lock:
@@ -396,8 +397,7 @@ class LLMUsageStore:
         try:
             connection.execute("BEGIN")
             end_ms = self._midnight_ms(today + timedelta(days=1), zone)
-            retained_days = MAX_DAYS_RETAINED if view == "history" else 30
-            retained_start = today - timedelta(days=retained_days - 1)
+            retained_start = today - timedelta(days=MAX_DAYS_RETAINED - 1)
             retained_start_ms = self._midnight_ms(retained_start, zone)
             daily = self._daily_rows(
                 connection=connection,
@@ -415,7 +415,7 @@ class LLMUsageStore:
                 connection=connection,
                 start_ms=last_30_start_ms,
                 end_ms=end_ms,
-            ) if view != "overview" else []
+            ) if include_models else []
             providers_30d = [
                 {
                     "provider": str(row["provider"]),
@@ -451,67 +451,62 @@ class LLMUsageStore:
                     """,
                     (zone_name, last_30_start_ms, end_ms),
                 )
-            ] if view != "overview" else []
+            ] if include_models else []
 
-            if view == "history":
-                totals_30 = _sum_rows(row for row in daily if row["date"] >= last_30_date)
-                last_365_date = (today - timedelta(days=364)).isoformat()
-                totals_365 = _sum_rows(row for row in daily if row["date"] >= last_365_date)
-                active_dates = {
-                    date.fromisoformat(row["date"]) for row in daily if row["total_tokens"] > 0
-                }
-                current_streak = 0
-                cursor = today
-                while cursor in active_dates:
-                    current_streak += 1
-                    cursor -= timedelta(days=1)
-                longest_streak = 0
-                running_streak = 0
-                previous: date | None = None
-                for cursor in sorted(active_dates):
-                    running_streak = running_streak + 1 if previous == cursor - timedelta(days=1) else 1
-                    longest_streak = max(longest_streak, running_streak)
-                    previous = cursor
-                latest = connection.execute(
-                    "SELECT MAX(started_at_ms) AS updated_at_ms FROM llm_calls"
-                ).fetchone()
-                updated_at_ms = int(latest["updated_at_ms"] or 0) if latest is not None else 0
-                denominator = totals_30["cache_read_observed_input_tokens"]
-                payload = {
-                    "days": visible_days,
-                    "total_tokens": _sum_rows(daily)["total_tokens"],
-                    "total_tokens_30d": totals_30["total_tokens"],
-                    "total_tokens_365d": totals_365["total_tokens"],
-                    "reported_tokens_30d": totals_30["reported_tokens"],
-                    "estimated_tokens_30d": totals_30["estimated_tokens"],
-                    "cache_read_tokens_30d": totals_30["cache_read_tokens"],
-                    "cache_read_observed_input_tokens_30d": denominator,
-                    "cache_read_rate_30d": (
-                        totals_30["cache_read_tokens"] / denominator if denominator else None
-                    ),
-                    "peak_day_tokens": max((int(row["total_tokens"]) for row in daily), default=0),
-                    "current_streak_days": current_streak,
-                    "longest_streak_days": longest_streak,
-                    "active_days_30d": sum(
-                        1 for row in daily if row["date"] >= last_30_date and row["total_tokens"] > 0
-                    ),
-                    "requests_30d": totals_30["requests"],
-                    "failed_requests_30d": totals_30["failed_requests"],
-                    "providers_30d": providers_30d,
-                    "model_days_30d": model_days_30d,
-                    "updated_at": (
-                        datetime.fromtimestamp(updated_at_ms / 1000, timezone.utc)
-                        .isoformat().replace("+00:00", "Z") if updated_at_ms else None
-                    ),
-                }
-            else:
-                payload = {
-                    "days": visible_days,
-                    "range_start": last_30_date,
-                    "range_end": today.isoformat(),
-                    **({"providers_30d": providers_30d, "model_days_30d": model_days_30d}
-                       if view == "models" else {}),
-                }
+            totals_30 = _sum_rows(row for row in daily if row["date"] >= last_30_date)
+            last_365_date = (today - timedelta(days=364)).isoformat()
+            totals_365 = _sum_rows(row for row in daily if row["date"] >= last_365_date)
+            active_dates = {
+                date.fromisoformat(row["date"]) for row in daily if row["total_tokens"] > 0
+            }
+            current_streak = 0
+            cursor = today
+            while cursor in active_dates:
+                current_streak += 1
+                cursor -= timedelta(days=1)
+            longest_streak = 0
+            running_streak = 0
+            previous: date | None = None
+            for cursor in sorted(active_dates):
+                running_streak = running_streak + 1 if previous == cursor - timedelta(days=1) else 1
+                longest_streak = max(longest_streak, running_streak)
+                previous = cursor
+            latest = connection.execute(
+                "SELECT MAX(started_at_ms) AS updated_at_ms FROM llm_calls"
+            ).fetchone()
+            updated_at_ms = int(latest["updated_at_ms"] or 0) if latest is not None else 0
+            denominator = totals_30["cache_read_observed_input_tokens"]
+            payload = {
+                "days": visible_days,
+                "range_start": requested_start.isoformat(),
+                "range_end": today.isoformat(),
+                "total_tokens": _sum_rows(daily)["total_tokens"],
+                "total_tokens_30d": totals_30["total_tokens"],
+                "total_tokens_365d": totals_365["total_tokens"],
+                "reported_tokens_30d": totals_30["reported_tokens"],
+                "estimated_tokens_30d": totals_30["estimated_tokens"],
+                "cache_read_tokens_30d": totals_30["cache_read_tokens"],
+                "cache_read_observed_input_tokens_30d": denominator,
+                "cache_read_rate_30d": (
+                    totals_30["cache_read_tokens"] / denominator if denominator else None
+                ),
+                "peak_day_tokens": max((int(row["total_tokens"]) for row in daily), default=0),
+                "current_streak_days": current_streak,
+                "longest_streak_days": longest_streak,
+                "active_days_30d": sum(
+                    1 for row in daily if row["date"] >= last_30_date and row["total_tokens"] > 0
+                ),
+                "requests_30d": totals_30["requests"],
+                "failed_requests_30d": totals_30["failed_requests"],
+                "updated_at": (
+                    datetime.fromtimestamp(updated_at_ms / 1000, timezone.utc)
+                    .isoformat().replace("+00:00", "Z") if updated_at_ms else None
+                ),
+            }
+            if include_models:
+                payload["providers_30d"] = providers_30d
+                payload["model_days_30d"] = model_days_30d
+            if view != "history":
                 payload["revision"] = hashlib.sha256(
                     json.dumps(payload, sort_keys=True).encode("utf-8")
                 ).hexdigest()
@@ -528,23 +523,3 @@ class LLMUsageStore:
             if self._write_version == write_version and latest_data_version == data_version:
                 self._cached_payloads[view] = (cache_key, payload)
         return deepcopy(payload)
-
-    def recent_calls(self, *, limit: int = 100) -> list[dict[str, Any]]:
-        """Return bounded metadata rows for diagnostics; never returns content."""
-        safe_limit = min(max(1, limit), 1_000)
-        with self._lock:
-            rows = (
-                self._connect()
-                .execute(
-                    """
-                SELECT * FROM llm_calls ORDER BY started_at_ms DESC, id DESC LIMIT ?
-                """,
-                    (safe_limit,),
-                )
-                .fetchall()
-            )
-        return [dict(row) for row in rows]
-
-    def record_many(self, calls: Iterable[LLMCallRecord]) -> None:
-        for call in calls:
-            self.record(call)

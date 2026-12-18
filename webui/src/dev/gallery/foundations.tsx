@@ -17,10 +17,18 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, TruncatedTextTooltip } from "@/components/ui/tooltip";
+import { HoverHint, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TruncatedLabelsHint } from "@/components/ui/truncated-text-tooltip";
 import { Disclosure } from "@/components/ui/disclosure";
 import { ExpandableText } from "@/components/ui/expandable-text";
 import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
+import {
+  AnimatedPresencePanel,
+  BlurMorph,
+  MorphCopyIcon,
+  RollingNumber,
+  ShakeBox,
+} from "@/components/ui/motion-primitives";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { ImageViewport } from "@/components/ui/image-viewport";
 import { ToastProvider, useToast } from "@/components/ui/toast";
@@ -218,7 +226,7 @@ function Menus() {
   const [action, setAction] = useState("none");
   return <div className="space-y-4">
     <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline">{t("controls.menu.view")}</Button></DropdownMenuTrigger>
-      <DropdownMenuContent><DropdownMenuLabel>{t("controls.menu.layout")}</DropdownMenuLabel>
+      <DropdownMenuContent className="max-h-40"><DropdownMenuLabel>{t("controls.menu.layout")}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={density} onValueChange={setDensity}>
           <DropdownMenuRadioItem value="comfortable">{t("controls.menu.comfortable")}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="compact">{t("controls.menu.compact")}</DropdownMenuRadioItem>
@@ -245,8 +253,16 @@ function Tooltips() {
 
 function TruncatedText() {
   return <div className="space-y-4">
-    <TruncatedTextTooltip tabIndex={0} className="block max-w-48 text-sm" text="A long project name whose full text stays available on focus" />
-    <TruncatedTextTooltip tabIndex={0} className="block max-w-48 text-sm" text="Short name" />
+    <TruncatedLabelsHint>
+      <span tabIndex={0} className="block max-w-48 truncate rounded-sm text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        A long project name whose full text stays available on focus
+      </span>
+    </TruncatedLabelsHint>
+    <TruncatedLabelsHint>
+      <span tabIndex={0} className="block max-w-48 truncate rounded-sm text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        Short name
+      </span>
+    </TruncatedLabelsHint>
   </div>;
 }
 
@@ -274,9 +290,27 @@ function Expandable() {
 function StreamingLabels() {
   const { t } = useGalleryTranslation();
   const [active, setActive] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [count, setCount] = useState(12);
+  const [shakeCount, setShakeCount] = useState(0);
   return <div className="space-y-4">
     <ToggleButton label={t("controls.streaming.animate")} checked={active} onChange={setActive} />
     <StreamingLabelSheen active={active}>{t("controls.streaming.working")}</StreamingLabelSheen>
+    <div className="flex flex-wrap items-center gap-3 pt-2">
+      <Button variant="outline" size="sm" onClick={() => setCopied((v) => !v)} className="gap-2">
+        <MorphCopyIcon copied={copied} className="h-3.5 w-3.5" />
+        <BlurMorph contentKey={copied ? "copied" : "copy"}>{copied ? "Copied" : "Copy"}</BlurMorph>
+      </Button>
+      <Button variant="outline" size="sm" onClick={() => setCount((v) => v + 7)}>
+        <RollingNumber value={count} />
+      </Button>
+      <ShakeBox trigger={shakeCount}>
+        <Button variant="outline" size="sm" onClick={() => setShakeCount((v) => v + 1)}>Shake</Button>
+      </ShakeBox>
+    </div>
+    <AnimatedPresencePanel open={active}>
+      <p className="text-xs text-muted-foreground">{t("controls.streaming.working")}</p>
+    </AnimatedPresencePanel>
   </div>;
 }
 
@@ -344,7 +378,7 @@ export const foundationExamples: ComponentExample[] = [
   { title: "controls.popover.title", files: ["popover"], Preview: Popovers,
     description: "controls.popover.description", options: "controls.popover.options",
     code: '<Popover><PopoverTrigger asChild><Button>Note</Button></PopoverTrigger><PopoverContent>{editor}</PopoverContent></Popover>' },
-  { title: "controls.menu.title", files: ["dropdown-menu"], Preview: Menus,
+  { title: "controls.menu.title", files: ["dropdown-menu", "scrollbar"], Preview: Menus,
     description: "controls.menu.description", options: "controls.menu.options",
     code: '<DropdownMenu><DropdownMenuTrigger asChild><Button>Actions</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem onSelect={rename}>Rename</DropdownMenuItem></DropdownMenuContent></DropdownMenu>' },
   { title: "controls.tooltip.title", files: ["tooltip", "tooltip-primitives", "hover-hint"], Preview: Tooltips,
@@ -352,7 +386,7 @@ export const foundationExamples: ComponentExample[] = [
     code: '<HoverHint content="Add an attachment"><Button size="icon" aria-label="Add attachment"><Plus /></Button></HoverHint>' },
   { title: "controls.truncated.title", files: ["truncated-text-tooltip"], Preview: TruncatedText,
     description: "controls.truncated.description", options: "controls.truncated.options",
-    code: '<TruncatedTextTooltip text={projectName} tabIndex={0} className="block max-w-48" />' },
+    code: '<TruncatedLabelsHint><span tabIndex={0} className="block max-w-48 truncate">{projectName}</span></TruncatedLabelsHint>' },
   { title: "controls.disclosure.title", files: ["disclosure"], Preview: Disclosures,
     description: "controls.disclosure.description", options: "controls.disclosure.options",
     code: '<Disclosure summary="Advanced options"><Input aria-label="Draft" defaultValue="Preserved" /></Disclosure>' },
@@ -369,7 +403,7 @@ export const foundationExamples: ComponentExample[] = [
     </div>,
     description: "controls.loadingRing.description", options: "controls.loadingRing.options",
     code: '<LoadingRing className="h-3 w-3 text-muted-foreground" />\n<LoadingRing track={false} strokeWidth="1.5" strokeDasharray="12 50.8" className="h-6 w-6" />' },
-  { title: "controls.streaming.title", files: ["streaming-label-sheen"], Preview: StreamingLabels,
+  { title: "controls.streaming.title", files: ["streaming-label-sheen", "motion-primitives"], Preview: StreamingLabels,
     description: "controls.streaming.description", options: "controls.streaming.options",
-    code: '<StreamingLabelSheen active={running}>Working…</StreamingLabelSheen>' },
+    code: '<StreamingLabelSheen active={running}>Working…</StreamingLabelSheen>\n<RollingNumber value={count} />\n<MorphCopyIcon copied={copied} />' },
 ].map((example) => ({ ...example, files: example.files.map((file) => `${base}${file}.tsx`) }));

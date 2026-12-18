@@ -45,6 +45,39 @@ describe("image presentation", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("opens 5th+ inline image reference without reopening in a loop on close and restores focus to the trigger", async () => {
+    const user = userEvent.setup();
+    render(
+      <MessageBubble
+        message={{
+          id: "overflow-ref",
+          role: "user",
+          content: "Please check [Image #5: 4.png] carefully",
+          createdAt: 1,
+          media: images.slice(0, 6).map((item) => ({ kind: "image" as const, ...item })),
+        }}
+      />,
+    );
+
+    const refButton = screen.getByRole("button", { name: "[Image #5: 4.png]" });
+    await user.click(refButton);
+
+    const dialog = screen.getByRole("dialog");
+    expect(screen.getByText("5 / 6")).toBeVisible();
+    expect(within(dialog).getByRole("img", { name: "4.png" })).toBeVisible();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(refButton).toHaveFocus();
+
+    // Closing via the close button also stays closed and restores focus to the inline reference.
+    await user.click(refButton);
+    expect(screen.getByRole("dialog")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close image preview" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(refButton).toHaveFocus();
+  });
+
   it("deduplicates rendered inline images while keeping code, link, namesake, and unrendered references intact", async () => {
     const user = userEvent.setup();
     const { container, rerender } = render(<MessageBubble message={{ ...message,
@@ -89,9 +122,10 @@ describe("image presentation", () => {
     expect(within(screen.getByRole("dialog")).getByRole("img", { name: "portrait.png" })).toBeVisible();
     cleanup();
 
-    render(<ImageGallery size="compact" images={[{ url: "/api/media/local/wrappedPayload==#nb-size=600x900", name: "portrait.png" }]} />);
+    render(<ImageGallery size="compact" images={[{ url: "/api/media/local/wrappedPayload==#nb-size=600x4800", name: "portrait.png" }]} />);
     const hintedOpen = screen.getByRole("button", { name: "View image: portrait.png" });
-    expect(Number.parseFloat(hintedOpen.style.width)).toBeCloseTo(320 * 2 / 3);
+    expect(hintedOpen.closest("[data-image-gallery]")).toHaveStyle({ width: "40px" });
+    expect(hintedOpen.style.width).toBe("40px");
     expect(hintedOpen.style.height).toBe("320px");
     const hintedImage = screen.getByRole("img");
     Object.defineProperties(hintedImage, { naturalWidth: { value: 120 }, naturalHeight: { value: 90 } });
@@ -125,6 +159,50 @@ describe("image presentation", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "View image: 2.png" })).toBe(opener);
     expect(opener).toHaveFocus();
+    cleanup();
+
+    let resolveDecode!: () => void;
+    const originalDecode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = vi.fn(
+      () => new Promise<void>((resolve) => { resolveDecode = resolve; }),
+    );
+    try {
+      const dataUrl = "data:image/png;base64,iVBORw0KGgo=";
+      const swapView = render(
+        <ImageGallery
+          size="compact"
+          images={[{ url: dataUrl, name: "swap.png" }]}
+        />,
+      );
+      const swapButton = screen.getByRole("button", { name: "View image: swap.png" });
+      const swapImg = screen.getByRole("img", { name: "swap.png" });
+      Object.defineProperties(swapImg, { naturalWidth: { value: 600 }, naturalHeight: { value: 900 } });
+      fireEvent.load(swapImg);
+      expect(Number.parseFloat(swapButton.style.width)).toBeCloseTo(320 * 2 / 3);
+      expect(swapButton.style.height).toBe("320px");
+      expect(swapImg).toHaveAttribute("src", dataUrl);
+
+      swapView.rerender(
+        <ImageGallery
+          size="compact"
+          images={[{ url: "/api/media/sig/swap.png#nb-size=600x900", name: "swap.png" }]}
+        />,
+      );
+      // Same DOM node stays mounted with the decoded data: preview and exact #nb-size frame while remote media pre-decodes.
+      expect(screen.getByRole("button", { name: "View image: swap.png" })).toBe(swapButton);
+      expect(screen.getByRole("img", { name: "swap.png" })).toBe(swapImg);
+      expect(Number.parseFloat(swapButton.style.width)).toBeCloseTo(320 * 2 / 3);
+      expect(swapButton.style.height).toBe("320px");
+      expect(swapImg).toHaveAttribute("src", dataUrl);
+
+      await act(async () => {
+        resolveDecode();
+        await Promise.resolve();
+      });
+      expect(swapImg).toHaveAttribute("src", "/api/media/sig/swap.png#nb-size=600x900");
+    } finally {
+      HTMLImageElement.prototype.decode = originalDecode;
+    }
   });
 });
 

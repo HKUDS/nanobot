@@ -33,7 +33,7 @@ Use these slash commands inside the WebUI, terminal chat, or connected chat apps
 
 Only recognized command names (case-insensitive) are handled as commands. Anything else—including file paths like `/tmp` or `/Users/alice/report.md`—is sent to the agent normally. If a folder happens to match a command name (like `/new`), add a trailing slash (`/new/`) or write it in a sentence (`Look at /new`).
 
-In the WebUI, recognized commands run immediately even while a reply is in progress (so `/stop` does not wait in the queue).
+In the WebUI, most recognized commands (such as `/stop`, `/status`, `/model`, and `/restart`) run immediately even while a reply is in progress, while `/compact` (and the turn started by `/goal <task>`) waits in the session queue until the active turn finishes.
 
 ## Pairing
 
@@ -83,15 +83,6 @@ printf '%s\n' "Review the latest failed CI job" | nanobot trigger trg_8K4P2Q9X
 
 For multiple instances, pass the same `--config` or `--workspace` used by the running gateway. Keep `nanobot gateway` running so trigger messages can be delivered. Manage existing triggers in the WebUI **Automations** view, and see [Automations](./automations.md) for delivery behavior and examples.
 
-## Periodic Tasks (Heartbeat)
+## Periodic Tasks
 
-Heartbeat runs quiet background checks from `~/.nanobot/workspace/HEARTBEAT.md` every 30 minutes while `nanobot gateway` is running, and only messages you when something needs attention. Add tasks under `## Active Tasks` (or ask nanobot to add one for you):
-
-```markdown
-## Active Tasks
-
-- Check weather forecast and notify me only if storms are expected
-- Scan inbox for urgent emails and notify me if any are found
-```
-
-Remove completed tasks from the file when they are no longer needed. To change the interval or disable heartbeat, see [Configuration: Heartbeat](./configuration.md#gateway-heartbeat).
+Ask for a [background check](./automations.md#background-checks) in the chat where you want replies. For example, “Every hour, check my inbox and only tell me about urgent emails.” Manage the task in **Automations**.

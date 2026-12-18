@@ -11,10 +11,9 @@ import pytest
 
 from nanobot.security.network import (
     PinnedDNSAsyncTransport,
+    ProxyRoutes,
     configure_ssrf_whitelist,
     contains_internal_url,
-    env_proxy_applies_to_url,
-    httpx_env_proxy_mounts,
     is_loopback_host,
     pin_resolved_url_dns,
     resolve_url_target,
@@ -102,6 +101,22 @@ def test_validate_url_target_scheme_and_ip_policies() -> None:
             if check_msg:
                 assert "blocked" in err.lower()
 
+    special_ip_urls = (
+        "http://[64:ff9b::169.254.169.254]/",
+        "http://[64:ff9b:1::10.0.0.1]/",
+        "http://[::ffff:0:127.0.0.1]/",
+        "http://[2002:7f00:0001::]/",
+        "http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/",
+        "http://[::127.0.0.1]/",
+        "http://224.0.0.1/",
+        "http://240.0.0.1/",
+        "http://[ff02::1]/",
+    )
+    for url in special_ip_urls:
+        ok, err, resolved_ips = resolve_url_target(url)
+        assert not ok, f"Should block special/translated IP {url}, got ok=True ips={resolved_ips}"
+        assert resolved_ips == ()
+
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve_v6("example.com", ["2606:4700::6810:84e5"])):
         ok, err = validate_url_target("http://example.com/")
         assert ok, f"Should allow public IPv6, got: {err}"
@@ -179,6 +194,11 @@ def test_resolve_url_target_validation_and_proxy_delegation() -> None:
         "http://127.0.0.1/secret",
         "http://169.254.169.254/latest",
         "http://[::1]/secret",
+        "http://0177.0.0.1/",
+        "http://2130706433/",
+        "http://127.1/",
+        "http://0x7f000001/",
+        "http://0/",
     )
     for url in local_urls:
         with patch(
@@ -187,6 +207,16 @@ def test_resolve_url_target_validation_and_proxy_delegation() -> None:
         ):
             ok, _, _ = resolve_url_target(url, trust_remote_dns=True)
         assert not ok, url
+
+    for empty_infos in (
+        [],
+        [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("not-an-ip", 0))],
+    ):
+        with patch("nanobot.security.network.socket.getaddrinfo", return_value=empty_infos):
+            ok, err, resolved_ips = resolve_url_target("http://empty.example/")
+        assert not ok, f"Should fail closed for empty/unparseable DNS results: {empty_infos}"
+        assert err
+        assert resolved_ips == ()
 
 
 def test_pin_resolved_url_dns_prevents_rebind_and_preserves_other_hosts() -> None:
@@ -281,14 +311,20 @@ async def test_pinned_dns_httpx_does_not_connect_to_rebound_loopback(monkeypatch
 def test_env_proxy_helpers_and_contains_internal_url(monkeypatch) -> None:
     with monkeypatch.context() as mp:
         mp.setenv("HTTPS_PROXY", "http://proxy.example:8080")
-        mp.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+        mp.setenv("NO_PROXY", "localhost,127.0.0.1,::1,0.0.1")
 
-        assert env_proxy_applies_to_url("https://example.com/page")
-        assert not env_proxy_applies_to_url("http://localhost:8765/mcp")
-
-        mounts = httpx_env_proxy_mounts()
-        assert any(transport is None for transport in mounts.values())
-        assert any(transport is not None for transport in mounts.values())
+        routes = ProxyRoutes()
+        assert routes.proxy_for("https://example.com/page") == "http://proxy.example:8080"
+        assert routes.proxy_for("https://example.com:invalid/page") is None
+        assert routes.proxy_for("http://example.com/page") is None
+        mp.setenv("ALL_PROXY", "fallback.example:8080")
+        routes = ProxyRoutes()
+        assert routes.proxy_for("http://example.com/page") == "http://fallback.example:8080"
+        assert routes.proxy_for("https://example.com/page") == "http://proxy.example:8080"
+        assert routes.proxy_for("http://localhost:8765/mcp") is None
+        assert routes.proxy_for("http://[::1]:8765/mcp") is None
+        assert routes.proxy_for("http://127.0.0.1/mcp") is None
+        assert routes.proxy_for("http://11.0.0.1/mcp") == "http://fallback.example:8080"
 
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("169.254.169.254", ["169.254.169.254"])):
         assert contains_internal_url("curl -s http://169.254.169.254/computeMetadata/v1/")

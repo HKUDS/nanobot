@@ -88,9 +88,10 @@ def iter_webui_source_files(source_dir: Path) -> list[Path]:
             continue
         files.extend(path for path in root.rglob("*") if path.is_file())
     files.extend((source_dir.parent / "nanobot" / "command" / "locales").glob("*.json"))
-    shared_root = source_dir.parent / "packages" / "client-events"
-    if shared_root.is_dir():
-        files.extend(path for path in shared_root.rglob("*") if path.is_file())
+    for package in ("client-events", "client-core"):
+        shared_root = source_dir.parent / "packages" / package
+        if shared_root.is_dir():
+            files.extend(path for path in shared_root.rglob("*") if path.is_file())
     channel_root = source_dir.parent / "nanobot" / "channels"
     if channel_root.is_dir():
         for channel_webui in channel_root.glob("*/webui"):

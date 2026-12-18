@@ -14,6 +14,10 @@ const trace: UIMessage = {
 
 export function HistoryFixture() {
   const [open, setOpen] = useState(false);
+  const reasoning = new URLSearchParams(location.search).get("reasoning");
+  if (reasoning) return <main className="fixed inset-x-4 bottom-4">
+    <MessageBubble message={{ ...history[1], reasoning }} />
+  </main>;
   return <main>
     <button onClick={() => setOpen(!open)}>{open ? "Close history" : "Reopen history"}</button>
     <section aria-label="Persisted history">

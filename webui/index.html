@@ -25,7 +25,7 @@
     <link rel="icon" type="image/svg+xml" href="/brand/nanobot_mark.svg" />
     <link rel="alternate icon" type="image/png" sizes="32x32" href="/brand/nanobot_favicon_32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/brand/nanobot_apple_touch.png" />
-    <link rel="manifest" href="/manifest.json" />
+    <link rel="manifest" href="/manifest.json?v=694f0f22" />
     <style>
       html,
       body,
@@ -57,9 +57,18 @@
         color: #fafafa;
       }
 
-      /* The native window buttons occupy the physical left edge, including during startup. */
+      /* Physical window edges, including during startup. GTK measures both sides. */
       html.window-controls-left :is(.startup-topbar, [data-workspace-topbar]) {
         padding-left: 76px;
+      }
+      html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) {
+        padding-left: var(--window-controls-left, 16px);
+        padding-right: var(--window-controls-right, 16px);
+        min-height: calc(3rem + var(--window-controls-top, 0px));
+      }
+      /* Keep the caption strip draggable and move the whole row, including the absolute goal slot. */
+      html.window-controls-overlay :is(.startup-topbar, [data-workspace-topbar]) > * {
+        margin-top: var(--window-controls-top, 0px);
       }
 
       /* Work around iOS standalone's scroll-edge blur with a fixed color surface.
@@ -86,8 +95,11 @@
     <!--startup-style-->
     <script>
       (function () {
-        if (navigator.userAgent.split(" ").includes("nanobot-window/overlay-left")) {
+        var tokens = navigator.userAgent.split(" ");
+        if (tokens.includes("nanobot-window/overlay-left")) {
           document.documentElement.classList.add("window-controls-left");
+        } else if (tokens.includes("nanobot-window/overlay")) {
+          document.documentElement.classList.add("window-controls-overlay");
         }
         try {
           var stored = null;
@@ -163,6 +175,10 @@
           he: {
             boot: "טוען את nanobot",
             description: "ממשק האינטרנט של nanobot לשיחה עם סביבת העבודה שלך."
+          },
+          ru: {
+            boot: "Загрузка nanobot",
+            description: "Веб-интерфейс nanobot: общайтесь со своей рабочей областью nanobot."
           }
         };
 
@@ -172,7 +188,12 @@
           if (!raw) return "en";
           if (copy[raw]) return raw;
           var lower = raw.toLowerCase();
-          if (lower === "zh" || lower.indexOf("zh-cn") === 0 || lower.indexOf("zh-sg") === 0) {
+          if (
+            lower === "zh" ||
+            lower.indexOf("zh-cn") === 0 ||
+            lower.indexOf("zh-sg") === 0 ||
+            lower.indexOf("zh-hans") === 0
+          ) {
             return "zh-CN";
           }
           if (
@@ -187,6 +208,7 @@
             return "pt-BR";
           }
           var base = lower.split("-")[0];
+          if (base === "iw") return "he";
           return copy[base] ? base : "en";
         }
 
@@ -200,6 +222,7 @@
           var locale = normalizeLocale(detected);
           var localized = copy[locale] || copy.en;
           document.documentElement.lang = locale;
+          document.documentElement.dir = locale === "he" ? "rtl" : "ltr";
           var description = document.querySelector('[data-i18n-meta=\"description\"]');
           if (description) description.setAttribute("content", localized.description);
           var boot = document.querySelector("[data-boot-copy]");

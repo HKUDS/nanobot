@@ -1,4 +1,5 @@
 import pytest
+from agent.session_helpers import peek_session
 
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.sqlite_store import SessionConflictError
@@ -16,10 +17,10 @@ async def test_committed_view_cache_evicts_least_recently_used(tmp_path, monkeyp
         await state.get("cold")
         assert state.peek_header("hot") is not None
         await state.get("new")
-        assert state.peek("cold") is None
+        assert peek_session(state, "cold") is None
         await state.update_metadata("hot", {"title": "updated"})
         assert (await state.get("cold")).messages == cold.messages
-        assert state.peek("new") is None
+        assert peek_session(state, "new") is None
         assert state.peek_metadata("hot") == {"title": "updated"}
     finally:
         await state.aclose()
@@ -29,9 +30,9 @@ async def test_cached_views_are_detached(tmp_path):
     state = SessionManager(tmp_path).state
     await state.get("chat:a")
     await state.update_metadata("chat:a", {"title": "saved"})
-    cached = state.peek("chat:a")
+    cached = peek_session(state, "chat:a")
     cached.metadata["title"] = "unsaved"
-    assert state.peek("chat:a").metadata["title"] == "saved"
+    assert peek_session(state, "chat:a").metadata["title"] == "saved"
     await state.aclose()
 
 

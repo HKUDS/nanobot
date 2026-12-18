@@ -307,15 +307,6 @@
     "cancelled": "サンプルホストの切り替えをキャンセルしました。",
     "selected": "プレビューのホスト：{{name}}"
   },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · サイドバーのサイズ",
-    "description": "マウスやキーボードでサイドバーのサイズ変更、折りたたみ、展開を試せます。",
-    "options": "width と open は制御状態です。onResize がサイズと展開状態を更新し、onDraggingChange がドラッグ状態を通知します。",
-    "content": "サイドバーの内容",
-    "hint": "境界をドラッグするか、フォーカスして矢印キー、Home、End、Enter を使ってください。",
-    "collapsed": "折りたたみ済み",
-    "dragging": "ドラッグ中"
-  },
   "language": {
     "title": "LanguageSwitcher · 表示言語",
     "description": "ギャラリーと本番コンポーネントの表示言語を切り替えます。",

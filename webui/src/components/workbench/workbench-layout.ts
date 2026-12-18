@@ -26,7 +26,7 @@ export interface WorkbenchResizeHandle {
   afterUnitCount: number;
 }
 
-export interface WorkbenchLayoutGeometry {
+interface WorkbenchLayoutGeometry {
   gridStyle: CSSProperties;
   paneStyles: Array<CSSProperties | undefined>;
   resizeHandles: WorkbenchResizeHandle[];

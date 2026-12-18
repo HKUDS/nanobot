@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 import { MarkdownText } from "@/components/MarkdownText";
-import { ErrorTaskIcon, StopIcon } from "@/icons";
+import { StopIcon } from "@/icons";
 import { SubagentTaskButton, useSubagentTasks } from "@/components/thread/SubagentTasks";
 import { Button } from "@/components/ui/button";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { AnimatedPresencePanel, BlurMorph } from "@/components/ui/motion-primitives";
+import { useToast } from "@/components/ui/toast";
 import { isActiveSubagentTask, type ObservedSubagentTask } from "@/lib/subagent-tasks";
 import { useSubagentActivity } from "@/components/thread/useSubagentActivity";
 
@@ -21,15 +24,17 @@ function releaseEasing(from: number, to: number, maxHeight: number, velocity: nu
   return `cubic-bezier(${1 / 3}, ${(controlHeight - from) / (to - from)}, ${2 / 3}, 1)`;
 }
 
-export function SubagentTaskDock({ inputKey = null }: { inputKey?: string | null }) {
+export const SubagentTaskDock = memo(function SubagentTaskDock({ inputKey = null }: { inputKey?: string | null }) {
   const context = useSubagentTasks();
   if (!context?.available || !context.tasks.length) return null;
   return <TaskDock key={context.sessionKey} allTasks={context.tasks} inputKey={inputKey} />;
-}
+});
 
-function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; inputKey: string | null }) {
+function TaskDock({ allTasks, inputKey }: { allTasks: readonly ObservedSubagentTask[]; inputKey: string | null }) {
   const { t } = useTranslation("common");
+  const showToast = useToast();
   const context = useSubagentTasks()!;
+  const prevTaskStatesRef = useRef<Map<string, ObservedSubagentTask["state"]> | null>(null);
   const panelId = useId();
   const progressId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -85,23 +90,51 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
   useLayoutEffect(() => {
     if (!treeMounted || !root.current) return;
     const anchor = root.current;
-    const composer = anchor.closest(".thread-composer-stack")!;
-    const pane = anchor.closest(".thread-conversation");
+    const doc = anchor.ownerDocument;
+    const composer = anchor.closest<HTMLElement>(".thread-composer-stack");
+    const pane = anchor.closest<HTMLElement>(".thread-conversation");
+    const activePane = pane ?? doc.querySelector<HTMLElement>(".thread-conversation[data-active-thread]");
+    const headerEl = activePane?.querySelector<HTMLElement>(".thread-header-container") ?? null;
+    const topbarEl = doc.querySelector<HTMLElement>("[data-workspace-topbar]");
     const viewport = window.visualViewport;
     const measure = () => {
-      const top = Math.max(viewport?.offsetTop ?? 0, pane?.getBoundingClientRect().top ?? 0);
-      const height = Math.min(448, anchor.getBoundingClientRect().bottom - top - 12);
-      setListMaxHeight(Math.max(0, height - (trigger.current?.offsetHeight ?? 44) - 2));
+      const anchorBottom = anchor.getBoundingClientRect().bottom;
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const paneTop = pane?.getBoundingClientRect().top ?? 0;
+      let topBoundary = Math.max(viewportTop, paneTop);
+      const currentHeader = activePane?.querySelector<HTMLElement>(".thread-header-container") ?? headerEl;
+      if (currentHeader) {
+        const rect = currentHeader.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom < anchorBottom && rect.bottom > topBoundary) {
+          topBoundary = rect.bottom;
+        }
+      }
+      const currentTopbar = doc.querySelector<HTMLElement>("[data-workspace-topbar]") ?? topbarEl;
+      if (currentTopbar) {
+        const rect = currentTopbar.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom < anchorBottom && rect.bottom > topBoundary) {
+          topBoundary = rect.bottom;
+        }
+      }
+      const topbarInsetRaw = getComputedStyle(activePane ?? anchor).getPropertyValue("--pane-topbar-inset").trim();
+      const topbarInsetPx = Number.parseFloat(topbarInsetRaw);
+      if (Number.isFinite(topbarInsetPx) && topbarInsetPx > 0) {
+        topBoundary = Math.max(topBoundary, paneTop + topbarInsetPx);
+      }
+      const height = Math.min(448, Math.max(0, anchorBottom - topBoundary - 12));
+      setListMaxHeight(Math.max(0, height - (trigger.current?.offsetHeight || 44) - 2));
     };
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(composer);
-    if (pane) observer.observe(pane);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (composer) observer?.observe(composer);
+    if (pane) observer?.observe(pane);
+    if (headerEl) observer?.observe(headerEl);
+    if (topbarEl) observer?.observe(topbarEl);
     viewport?.addEventListener("resize", measure);
     viewport?.addEventListener("scroll", measure);
     window.addEventListener("resize", measure);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       viewport?.removeEventListener("resize", measure);
       viewport?.removeEventListener("scroll", measure);
       window.removeEventListener("resize", measure);
@@ -154,6 +187,25 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
     };
   });
 
+  useEffect(() => {
+    const previous = prevTaskStatesRef.current;
+    const next = new Map(allTasks.map(task => [task.task_id, task.state]));
+    prevTaskStatesRef.current = next;
+    if (!previous || open || context.detailOpen) return;
+    for (const task of allTasks) {
+      const prevState = previous.get(task.task_id);
+      const wasActive = prevState === "queued" || prevState === "running" || prevState === "stopping";
+      if (wasActive && needsReview(task)) {
+        showToast?.({
+          tone: "error",
+          dedupeKey: `subagent-attention:${task.task_id}`,
+          message: task.title,
+          detail: t(`thread.subagents.states.${task.state}`),
+        });
+      }
+    }
+  }, [allTasks, context.detailOpen, open, showToast, t]);
+
   const completed = tasks.filter(task => task.state === "done").length;
   const attention = tasks.filter(needsReview).length;
   const progress = t("thread.subagents.progress", { completed, total: tasks.length });
@@ -161,6 +213,8 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
     : completed === tasks.length ? t("thread.subagents.completed", { count: completed })
       : t("thread.subagents.finished", { count: tasks.length });
   const title = t("thread.subagents.workTitle");
+  const needsReviewLabel = attention ? t("thread.subagents.needsReview", { count: attention }) : "";
+  const collapsedLabel = needsReviewLabel ? `${title}: ${summary}, ${needsReviewLabel}` : `${title}: ${summary}`;
 
   const reveal = dragHeight === null ? open ? expandedHeight : 0 : Math.min(dragHeight, expandedHeight);
   if (!visible) return null;
@@ -171,7 +225,7 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
       onTransitionEnd={event => {
         if (event.target === event.currentTarget && event.propertyName === "transform") setRelease(null);
       }}>
-      <HoverHint enabled={!open && dragHeight === null} content={`${title}: ${summary}`}>
+      <HoverHint enabled={!open && dragHeight === null} content={collapsedLabel}>
         <button ref={trigger} type="button" data-testid="subagent-task-dock-trigger"
           aria-expanded={open} aria-controls={panelId}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
@@ -229,10 +283,28 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
             changeOpen(!open, open);
           }}
           className="group relative flex h-6 w-full touch-none select-none items-center justify-center text-muted-foreground outline-none transition-colors before:absolute before:inset-x-0 before:-top-2.5 before:bottom-0 hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing motion-reduce:transition-none sm:h-7 sm:cursor-grab sm:before:hidden">
-          <span aria-hidden className="h-1 w-8 rounded-full bg-current opacity-30 transition-opacity group-hover:opacity-60 motion-reduce:transition-none" />
-          <span className="sr-only">{title}: {summary}
-            {attention ? `, ${t("thread.subagents.needsReview", { count: attention })}` : ""}
-          </span>
+          {!open && attention > 0 ? (
+            <span
+              aria-hidden
+              data-testid="subagent-dock-attention"
+              className="inline-flex min-w-0 max-w-full items-center gap-1.5 px-3 text-[11px] font-medium leading-none text-destructive"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-destructive" />
+              <span className="truncate">{needsReviewLabel}</span>
+            </span>
+          ) : !open && running > 0 ? (
+            <span
+              aria-hidden
+              data-testid="subagent-dock-live"
+              className="inline-flex min-w-0 max-w-full items-center gap-1.5 px-3 text-[11px] font-medium leading-none text-muted-foreground group-hover:text-foreground"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--usage-series-first)] motion-reduce:animate-none" />
+              <span className="truncate tabular-nums">{summary}</span>
+            </span>
+          ) : (
+            <span aria-hidden className="h-1 w-8 rounded-full bg-current opacity-30 transition-opacity group-hover:opacity-60 motion-reduce:transition-none" />
+          )}
+          <span className="sr-only">{collapsedLabel}</span>
         </button>
       </HoverHint>
       <div id={panelId} role="region" aria-label={title} aria-describedby={progressId}
@@ -249,10 +321,11 @@ function TaskDock({ allTasks, inputKey }: { allTasks: ObservedSubagentTask[]; in
   </div>;
 }
 
-function TaskTree({ tasks, maxHeight }: { tasks: ObservedSubagentTask[]; maxHeight: number }) {
+function TaskTree({ tasks, maxHeight }: { tasks: readonly ObservedSubagentTask[]; maxHeight: number }) {
   const { t } = useTranslation("common");
   const context = useSubagentTasks()!;
-  return <div data-testid="subagent-task-tree" style={{ maxHeight }} className="min-h-0 overflow-y-auto overscroll-contain p-1.5 pt-0 scrollbar-thin">
+  return <div data-testid="subagent-task-tree" style={{ maxHeight }} className="min-h-0 overflow-y-auto overscroll-contain p-1.5 pt-0">
+    <Scrollbar compact />
     <ol className="space-y-0.5">
       {tasks.map(task => <li key={task.task_id} data-task-state={task.state}
         onClick={event => {
@@ -265,29 +338,27 @@ function TaskTree({ tasks, maxHeight }: { tasks: ObservedSubagentTask[]; maxHeig
         }}
         className="cursor-pointer rounded-lg transition-colors duration-150 hover:bg-muted/50 focus-within:bg-muted/50 motion-reduce:transition-none">
         <div className="flex min-w-0 items-center gap-0.5">
-          <SubagentTaskButton task={task} surface="activity" />
-          {task.state === "queued" || task.state === "running" ? <HoverHint content={t("thread.subagents.stopTask", { label: task.label })}>
+          <SubagentTaskButton task={task} />
+          {!task.promoted && (task.state === "queued" || task.state === "running") ? <HoverHint content={t("thread.subagents.stopTask", { label: task.title })}>
             <Button type="button" variant="ghost" size="icon"
               className="h-11 w-11 shrink-0 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive motion-reduce:transition-none sm:h-9 sm:w-9"
-              aria-label={t("thread.subagents.stopTask", { label: task.label })} aria-busy={context.stoppingId === task.task_id}
+              aria-label={t("thread.subagents.stopTask", { label: task.title })} aria-busy={context.stoppingId === task.task_id}
               disabled={context.stoppingId !== null} onClick={() => void context.stop(task)}>
-              {context.stoppingId === task.task_id ? <LoadingRing className="h-3.5 w-3.5" /> : <StopIcon className="h-3.5 w-3.5" fill="currentColor" aria-hidden />}
+              <BlurMorph contentKey={context.stoppingId === task.task_id ? "stopping" : "stop"} variant="icon">
+                {context.stoppingId === task.task_id ? <LoadingRing className="h-3.5 w-3.5" /> : <StopIcon className="h-3.5 w-3.5" fill="currentColor" aria-hidden />}
+              </BlurMorph>
             </Button>
           </HoverHint> : null}
         </div>
-        {isActiveSubagentTask(task) && task.tool_events.length ? <ul className="ml-[21px] mr-2 space-y-1 border-l border-border/60 pb-2 pl-4 text-[11px] leading-4 text-muted-foreground">
-          {task.tool_events.map((tool, index) => <li key={`${index}:${tool.name}`} className="flex min-h-5 min-w-0 items-center gap-2">
-            {tool.status === "error" ? <ErrorTaskIcon className="h-3 w-3 shrink-0 text-destructive" aria-hidden />
-              : <span className="h-1 w-1 shrink-0 rounded-full bg-current opacity-50" aria-hidden />}
-            <span className="truncate font-mono">{tool.name}</span>
-          </li>)}
-        </ul> : null}
-        {task.error ? <p className="ml-[38px] line-clamp-2 break-words pb-2 pr-3 text-xs leading-5 text-destructive">{task.error}</p>
-          : task.state === "done" && task.result ? <div className="ml-[38px] min-w-0 pb-2 pr-3">
-            <MarkdownText className="text-muted-foreground [--text-reading-size:0.75rem]">{task.result}</MarkdownText>
-          </div> : null}
+        <AnimatedPresencePanel open={Boolean(task.error || (task.state === "done" && task.result))}>
+          {task.error ? <p className="ms-[38px] line-clamp-2 break-words pb-2 pe-3 text-xs leading-5 text-destructive">{task.error}</p>
+            : task.state === "done" && task.result ? <div className="ms-[38px] min-w-0 pb-2 pe-3">
+              <div data-testid="subagent-task-result-preview" className="max-h-24 overflow-y-auto scrollbar-thin">
+                <MarkdownText className="text-muted-foreground [--text-reading-size:0.75rem]">{task.result}</MarkdownText>
+              </div>
+            </div> : null}
+        </AnimatedPresencePanel>
       </li>)}
     </ol>
-    {context.stopError ? <p role="alert" className="px-3 pt-2 text-xs text-destructive">{context.stopError}</p> : null}
   </div>;
 }

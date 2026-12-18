@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable
 
 import pytest
+from agent.session_helpers import run_cron_job
 
 from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronPayload, CronSchedule
@@ -265,7 +266,7 @@ async def test_start_and_run_job_corrupt_store_recovery_and_running_state(
     store_path = _corrupt_store(stopped_dir)
     service = CronService(store_path)
     with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
-        await service.run_job("missing")
+        await run_cron_job(service, "missing")
     assert service._running is False
     _assert_single_corrupt_backup(store_path)
 
@@ -277,7 +278,7 @@ async def test_start_and_run_job_corrupt_store_recovery_and_running_state(
     service._running = True
     service._arm_timer = lambda: None
     with pytest.raises(RuntimeError, match="corrupt.*restore jobs.json"):
-        await service.run_job("missing")
+        await run_cron_job(service, "missing")
     assert service._running is True
     service.stop()
 
@@ -323,6 +324,24 @@ def test_public_apis_corrupt_store_error_handling(tmp_path: Path) -> None:
             origin_chat_id="chat-1",
         )
     _assert_single_corrupt_backup(store_path)
+
+
+def test_busy_snapshot_is_not_quarantined_as_corrupt(tmp_path: Path, monkeypatch) -> None:
+    service, path = _seeded_store(tmp_path)
+    expected = path.read_bytes()
+
+    def busy(path: Path) -> bytes:
+        raise PermissionError(errno.EACCES, "sharing violation", path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("nanobot.cron.service.read_atomic_bytes", busy)
+        assert service.list_jobs(include_disabled=True)[0].name == "Daily Loving Message"
+        with pytest.raises(RuntimeError, match="Could not read cron store"):
+            CronService(path).list_jobs()
+
+    assert path.read_bytes() == expected
+    assert not list(path.parent.glob("jobs.json.corrupt-*"))
+    assert CronService(path).list_jobs(include_disabled=True)[0].name == "Daily Loving Message"
 
 
 def test_corrupt_store_offline_add_and_in_memory_snapshot(tmp_path: Path) -> None:

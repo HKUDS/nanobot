@@ -1,12 +1,25 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { RollingNumber } from "@/components/ui/motion-primitives";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
-import { ContextInspector } from "./ContextInspector";
 import type { ContextSnapshot } from "@/lib/types";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
+
+const ContextInspector = lazyWithPreload(() =>
+  import("./ContextInspector").then(({ ContextInspector: component }) => ({ default: component })),
+);
+
+export async function preloadContextInspector(): Promise<void> {
+  const [mod] = await Promise.all([
+    import("./ContextInspector"),
+    ContextInspector.preload(),
+  ]);
+  await mod.preloadContextGraphScene();
+}
 
 export interface ComposerContextUsage {
   estimated?: boolean;
@@ -21,6 +34,8 @@ export interface ComposerRoundUsage {
 }
 
 export type ComposerUsageControl = (layout: { showLabel: boolean; compactLabel: boolean }) => ReactNode;
+
+const RING_CIRCUMFERENCE = 2 * Math.PI * 6;
 
 export function ComposerUsagePopover({
   context,
@@ -54,8 +69,14 @@ export function ComposerUsagePopover({
   const { t } = useTranslation();
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
+  const [inspectorMounted, setInspectorMounted] = useState(open);
+  if (open && !inspectorMounted) setInspectorMounted(true);
   const interactedOutside = useRef(false);
-  const setOpen = (next: boolean) => { if (next) interactedOutside.current = false; setLocalOpen(next); onOpenChange?.(next); };
+  const setOpen = useCallback((next: boolean) => {
+    if (next) interactedOutside.current = false;
+    setLocalOpen(next);
+    onOpenChange?.(next);
+  }, [onOpenChange]);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const [narrow, setNarrow] = useState(false);
@@ -88,6 +109,7 @@ export function ComposerUsagePopover({
     : meterPercentage >= 75
       ? "caution"
       : "normal";
+  const contextEstimated = Boolean(context?.estimated);
   const detailsLabel = t("thread.composer.context.detailsLabel", {
     defaultValue: "Open context usage",
   });
@@ -95,14 +117,13 @@ export function ComposerUsagePopover({
     ? detailsLabel
     : t("thread.composer.context.tooltip", {
         defaultValue: "Context {{percent}}%",
-        percent: `${context?.estimated ? "≈" : ""}${contextPercentage}`,
+        percent: `${contextEstimated ? "≈" : ""}${contextPercentage}`,
       });
   const triggerLabel = contextPercentage === null
     ? detailsLabel
     : `${contextDescription}. ${detailsLabel}`;
-  const ringCircumference = 2 * Math.PI * 6;
-  const ringLength = ringCircumference * meterPercentage / 100;
-  const renderControl: ComposerUsageControl = ({ showLabel, compactLabel }) => {
+  const ringLength = RING_CIRCUMFERENCE * meterPercentage / 100;
+  const renderControl = useCallback<ComposerUsageControl>(({ showLabel, compactLabel }) => {
     const showTextLabel = showLabel && (!compactLabel || contextPercentage !== null);
     const trigger = (
       <button
@@ -124,7 +145,7 @@ export function ComposerUsagePopover({
           viewBox="0 0 16 16"
           aria-hidden="true"
           className={cn(
-            "size-[15px] shrink-0 -rotate-90",
+            "size-[15px] shrink-0 -rotate-90 transition-colors duration-300 motion-reduce:transition-none",
             status === "critical" && "text-destructive",
             status === "caution" && "text-amber-600 dark:text-amber-400",
             status === "normal" && "text-muted-foreground",
@@ -148,14 +169,26 @@ export function ComposerUsagePopover({
               stroke="currentColor"
               strokeWidth="1.5"
               strokeLinecap="round"
-              strokeDasharray={`${ringLength} ${ringCircumference}`}
+              strokeDasharray={RING_CIRCUMFERENCE}
+              strokeDashoffset={RING_CIRCUMFERENCE - ringLength}
+              className="transition-[stroke-dashoffset,stroke] duration-300 ease-out motion-reduce:transition-none"
               data-testid="composer-context-meter"
             />
           ) : null}
         </svg>
         {showTextLabel ? (
           <span aria-hidden className="whitespace-nowrap tabular-nums">
-            {compactLabel && contextPercentage !== null ? `${context?.estimated ? "≈" : ""}${contextPercentage}%` : contextDescription}
+            {compactLabel && contextPercentage !== null ? (
+              <RollingNumber
+                value={`${contextEstimated ? "≈" : ""}${contextPercentage}%`}
+                numericValue={contextPercentage}
+              />
+            ) : contextPercentage !== null ? (
+              <RollingNumber
+                value={contextDescription}
+                numericValue={contextPercentage}
+              />
+            ) : contextDescription}
           </span>
         ) : null}
       </button>
@@ -167,11 +200,15 @@ export function ComposerUsagePopover({
         <TooltipContent side="top" className="text-xs">{contextDescription}</TooltipContent>
       </Tooltip>
     </TooltipProvider>;
-  };
+  }, [contextDescription, contextEstimated, contextPercentage, open, panelId, ringLength, setOpen, status, triggerLabel]);
 
   const useDrawer = forceDrawer || narrow;
-  const inspector = <ContextInspector key={sessionKey} sidebar expandable={!useDrawer} context={context} rounds={rounds} snapshots={snapshots}
-    onClose={useDrawer ? undefined : close} onOpenFile={onOpenFile ? (path) => { setOpen(false); onOpenFile(path); } : undefined} />;
+  const inspector = inspectorMounted ? (
+    <Suspense fallback={null}>
+      <ContextInspector key={sessionKey} sidebar expandable={!useDrawer} context={context} rounds={rounds} snapshots={snapshots}
+        onClose={useDrawer ? undefined : close} onOpenFile={onOpenFile ? (path) => { setOpen(false); onOpenFile(path); } : undefined} />
+    </Suspense>
+  ) : null;
   const onPanelKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
   };

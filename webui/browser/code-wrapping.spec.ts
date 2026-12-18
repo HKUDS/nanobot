@@ -8,10 +8,16 @@ test("numbered Markdown code keeps mixed text flowing after stream completion", 
   const source = await page.getByRole("textbox", { name: "Code source" }).inputValue();
   const block = page.locator('[data-language="markdown"]');
   await expect(block.getByTestId("plain-code-fallback")).toBeVisible();
-  await page.getByRole("button", { name: "Complete message" }).click();
   const pre = block.locator("pre");
+  const numbers = pre.locator("code > span > span[aria-hidden]");
+  const expected = source.split("\n").map((_, index) => String(index + 1));
+  const textStart = () => pre.locator("[data-code-text]").first().evaluate(node => node.getBoundingClientRect().left);
+  await expect(numbers).toHaveText(expected);
+  const streamingStart = await textStart();
+  await page.getByRole("button", { name: "Complete message" }).click();
   await expect(pre.locator("[data-code-token]").first()).toBeVisible();
-  await expect(pre.locator("code > span > span[aria-hidden]")).toHaveText(source.split("\n").map((_, index) => String(index + 1)));
+  await expect(numbers).toHaveText(expected);
+  expect(await textStart()).toBe(streamingStart);
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -128,7 +134,7 @@ test("single-line inline code wraps in streaming and completed messages without 
         inline.locator("li code"),
       ]) {
         expect(await code.textContent()).toBe(outsideCode);
-        const unchanged = await code.evaluate(node => {
+        const keptInline = await code.evaluate(node => {
           const range = document.createRange();
           range.selectNodeContents(node);
           const selection = window.getSelection()!;
@@ -136,7 +142,7 @@ test("single-line inline code wraps in streaming and completed messages without 
           selection.addRange(range);
           return { display: getComputedStyle(node).display, whiteSpace: getComputedStyle(node).whiteSpace, selected: selection.toString() };
         });
-        expect(unchanged).toEqual({ display: "block", whiteSpace: "pre", selected: outsideCode });
+        expect(keptInline).toEqual({ display: "inline", whiteSpace: "break-spaces", selected: outsideCode });
       }
       const blocks = inline.locator("[data-language='text'] pre");
       await expect(blocks).toHaveCount(2);
@@ -204,7 +210,7 @@ test("streaming message keeps growing inline code in its paragraph through compl
 });
 
 
-test("message lists and quotes retain their existing whitespace and scrolling", async ({ page }) => {
+test("message lists and quotes keep long single-line inline code inline while preserving whitespace", async ({ page }) => {
   await page.goto("/browser/fixture.html?case=code-wrapping");
   const source = page.getByRole("textbox", { name: "Inline message source" });
   const message = page.getByTestId("inline-message-wrapping");
@@ -225,6 +231,9 @@ test("message lists and quotes retain their existing whitespace and scrolling", 
       const code = target.locator("code");
       const codeText = item.short ? "one  \ttwo" : text;
       await expect(code).toHaveText(codeText);
+      if (item.markdown.includes("- Second")) {
+        await expect(message).toContainText("Second");
+      }
       const result = await code.evaluate(node => {
         const target = node.closest("li, blockquote")!;
         const range = document.createRange();
@@ -236,16 +245,16 @@ test("message lists and quotes retain their existing whitespace and scrolling", 
         return {
           text: node.textContent, parent: node.parentElement!.tagName,
           display: style.display, whiteSpace: style.whiteSpace, overflowX: style.overflowX,
-          lines: node.getClientRects().length, scrollable: node.scrollWidth > node.clientWidth,
+          scrollable: node.scrollWidth > node.clientWidth,
           selected: selection.toString(),
         };
       });
       expect(result).toEqual(item.short ? {
         text: codeText, parent: item.parent, display: "inline", whiteSpace: "normal", overflowX: "visible",
-        lines: 1, scrollable: false, selected: "List one two after",
+        scrollable: false, selected: "List one two after",
       } : {
-        text: codeText, parent: item.parent, display: "block", whiteSpace: "pre", overflowX: "auto",
-        lines: 1, scrollable: true, selected: `List\n${text}\nafter`,
+        text: codeText, parent: item.parent, display: "inline", whiteSpace: "break-spaces", overflowX: "visible",
+        scrollable: false, selected: `List ${text} after`,
       });
     }
   }
@@ -258,7 +267,7 @@ test("message lists and quotes retain their existing whitespace and scrolling", 
     display: getComputedStyle(node).display,
     whiteSpace: getComputedStyle(node).whiteSpace,
     overflowX: getComputedStyle(node).overflowX,
-  }))).toEqual({ display: "block", whiteSpace: "pre", overflowX: "auto" });
+  }))).toEqual({ display: "inline", whiteSpace: "break-spaces", overflowX: "visible" });
 });
 
 test("inline code uses a translucent surface over a custom background", async ({ page }) => {
@@ -274,3 +283,50 @@ test("inline code uses a translucent surface over a custom background", async ({
   await page.evaluate(() => { delete document.documentElement.dataset.customBackground; });
   await expect(code).toHaveCSS("background-color", original);
 });
+
+for (const width of [390, 1280]) {
+  test(`drag wide content without scrolling past the first rows at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.addInitScript(() => localStorage.setItem("nanobot-webui.settings-preferences", JSON.stringify({ codeWrap: false })));
+    await page.route("**/api/commands", route => route.fulfill({ json: [] }));
+    await page.route("**/webui-thread/prompts*", route => route.fulfill({ json: { prompts: [] } }));
+    const table = ["| File | Description |", "|---|---|", ...Array.from({ length: 50 }, (_, i) => `| ${i} | ${"file".repeat(50)} |`)];
+    const code = Array.from({ length: 50 }, (_, i) => `const line${i} = '${"long".repeat(50)}';`);
+    const text = [...table, "", "```js", ...code, "```", "", "Done"].join("\n");
+    await page.route("**/api/sessions/*/webui-thread?*", route => route.fulfill({ json: {
+      schemaVersion: 3, projection: "events", has_more: false, has_pending_tool_calls: false,
+      events: [
+        { event: "user_message", chat_id: "boundary-a", turn_id: "t", turn_seq: 1, starts_turn: true, text: "Show the files" },
+        { event: "message", chat_id: "boundary-a", turn_id: "t", turn_seq: 2, text },
+        { event: "turn_end", chat_id: "boundary-a", turn_id: "t", turn_seq: 3 },
+      ],
+    } }));
+    await page.goto("/browser/fixture.html?case=history-boundary");
+    const region = page.getByTestId("thread-message-region");
+    const dock = page.getByTestId("thread-composer-dock");
+    const rails = region.locator('[data-scrollbar="x"]');
+    for (const [index, block] of [region.getByTestId("markdown-data-table"), region.getByTestId("highlighted-code")].entries()) {
+      await expect(block).toBeVisible();
+      await block.evaluate(node => node.scrollIntoView({ block: "start" }));
+      const rail = rails.nth(index);
+      const bottom = (await dock.boundingBox())!.y;
+      await expect.poll(async () => (await rail.boundingBox())?.y ?? Infinity).toBeLessThan(bottom);
+      const box = (await rail.boundingBox())!;
+      expect(box.y).toBeGreaterThan(bottom - 45);
+      await block.evaluate(node => { node.scrollLeft = 1; });
+      await expect(rail).toHaveCSS("opacity", "1");
+      const start = await region.evaluate(n => n.scrollTop);
+      await page.mouse.move(box.x + 4, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width, box.y + box.height / 2);
+      await page.mouse.up();
+      await expect.poll(() => block.evaluate(n => n.scrollWidth - n.scrollLeft - n.clientWidth)).toBeLessThan(2);
+      expect(await region.evaluate(n => n.scrollTop)).toBeCloseTo(start, 0);
+      await region.evaluate(n => { n.scrollTop += 160; });
+      await expect.poll(async () => (await rail.boundingBox())!.y).toBeCloseTo(box.y, 0);
+    }
+    await region.evaluate(n => { n.scrollTop = n.scrollHeight; });
+    const codeBottom = await region.locator("pre").evaluate(n => n.getBoundingClientRect().bottom);
+    await expect.poll(() => rails.last().evaluate(n => n.getBoundingClientRect().bottom)).toBeCloseTo(codeBottom, 0);
+  });
+}

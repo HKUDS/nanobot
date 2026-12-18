@@ -121,12 +121,12 @@ async def test_mid_turn_goal_input_permission_and_security_guards(tmp_path):
             release.set()
             await stop_loop(loop, run, timeout=5)
 
-    # 2. Scheduled /goal commands cannot generate internal input.
+    # 2. Local triggers cannot authorize /goal commands.
     sched_dir = tmp_path / "scheduled"
     sched_dir.mkdir()
     msg = InboundMessage(
         channel="cli", sender_id="user", chat_id="test", content="/goal execute",
-        metadata={"_cron_trigger": {"job_id": "job"}},
+        metadata={"_local_trigger": {"trigger_id": "trigger"}},
     )
     loop = _assembled_loop(bus=MessageBus(), provider=MagicMock(aclose=AsyncMock()), workspace=sched_dir, model="test-model")
     try:

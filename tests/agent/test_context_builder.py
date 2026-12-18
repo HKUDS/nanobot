@@ -16,47 +16,6 @@ def _subdir(tmp_path: Path, name: str) -> Path:
     return path
 
 
-class TestMergeMessageContent:
-    def test_merge_message_content_combinations(self):
-        assert ContextBuilder._merge_message_content("hello", "world") == "hello\n\nworld"
-        assert ContextBuilder._merge_message_content("", "world") == "world"
-
-        list_plus_list = ContextBuilder._merge_message_content(
-            [{"type": "text", "text": "a"}],
-            [{"type": "text", "text": "b"}],
-        )
-        assert len(list_plus_list) == 2
-        assert list_plus_list[0]["text"] == "a"
-        assert list_plus_list[1]["text"] == "b"
-
-        str_plus_list = ContextBuilder._merge_message_content(
-            "hello",
-            [{"type": "text", "text": "b"}],
-        )
-        assert len(str_plus_list) == 2
-        assert str_plus_list[0]["text"] == "hello"
-        assert str_plus_list[1]["text"] == "b"
-
-        list_plus_str = ContextBuilder._merge_message_content(
-            [{"type": "text", "text": "a"}],
-            "world",
-        )
-        assert len(list_plus_str) == 2
-        assert list_plus_str[0]["text"] == "a"
-        assert list_plus_str[1]["text"] == "world"
-
-        assert ContextBuilder._merge_message_content(None, "hello") == [
-            {"type": "text", "text": "hello"}
-        ]
-        assert ContextBuilder._merge_message_content("hello", None) == [
-            {"type": "text", "text": "hello"}
-        ]
-        assert ContextBuilder._merge_message_content(None, None) == []
-        assert ContextBuilder._merge_message_content(["raw_item"], None) == [
-            {"type": "text", "text": "raw_item"}
-        ]
-
-
 class TestLoadBootstrapFiles:
     def test_workspace_bootstrap_loading_and_filtering(self, tmp_path):
         # No bootstrap files
@@ -86,10 +45,11 @@ class TestLoadBootstrapFiles:
 
         # All bootstrap files
         all_dir = _subdir(tmp_path, "all")
-        for name in ContextBuilder.BOOTSTRAP_FILES:
+        bootstrap_files = ("AGENTS.md", "SOUL.md", "USER.md")
+        for name in bootstrap_files:
             (all_dir / name).write_text(f"Content of {name}", encoding="utf-8")
         all_result = _builder(all_dir)._load_bootstrap_files()
-        for name in ContextBuilder.BOOTSTRAP_FILES:
+        for name in bootstrap_files:
             assert f"## {name}" in all_result
 
         # Legacy TOOLS.md is not bootstrapped
@@ -133,8 +93,8 @@ class TestLoadBootstrapFiles:
         # Resident memory keeps navigation links without loading wiki pages
         mem_dir = _subdir(tmp_path, "resident-memory")
         builder = _builder(mem_dir)
-        builder.memory.write_soul("Always verify corrections.")
-        builder.memory.write_user("Prefer concise Chinese replies.")
+        builder.memory.soul_file.write_text("Always verify corrections.", encoding="utf-8")
+        builder.memory.user_file.write_text("Prefer concise Chinese replies.", encoding="utf-8")
         builder.memory.write_memory("Deployment details: [Wiki](wiki/index.md).")
         builder.memory.wiki_dir.mkdir()
         (builder.memory.wiki_dir / "index.md").write_text(
@@ -208,49 +168,38 @@ class TestBuildUserContent:
     def test_image_media_encoding_provider_conversion_and_missing_numbering(self, tmp_path):
         from nanobot.providers.base import LLMProvider
         from nanobot.providers.openai_responses.converters import convert_user_message
+        from nanobot.session.image_attachments import (
+            persist_user_image_blocks,
+            replay_user_image_blocks,
+        )
 
-        # Single valid PNG returns multimodal list with data URI
-        single_dir = _subdir(tmp_path, "single")
-        png = single_dir / "test.png"
-        png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
-        single = _builder(single_dir).build_user_content("hello", [str(png)])
-        assert isinstance(single, list)
-        assert len(single) == 2
-        assert single[0]["type"] == "image_url"
-        assert single[0]["image_url"]["url"].startswith("data:image/png;base64,")
-        assert single[1] == {"type": "text", "text": "hello"}
-
-        # Multiple images convert to structured provider input_image blocks
-        multi_dir = _subdir(tmp_path, "multi")
-        paths = [multi_dir / "original.png", multi_dir / "uploaded.png"]
-        for index, path in enumerate(paths):
+        builder = _builder(tmp_path)
+        first, second = tmp_path / "chart.png", _subdir(tmp_path, "uploaded") / "chart.png"
+        for index, path in enumerate((first, second)):
             path.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes([index]) * 16)
-        content = _builder(multi_dir).build_user_content(
-            "compare these", [str(path) for path in paths]
-        )
+        media = [str(first), str(second)]
+        content = builder.build_user_content("compare these", media)
         clean = LLMProvider._sanitize_empty_content([{"role": "user", "content": content}])[0]
-        converted = convert_user_message(clean["content"])["content"]
-        image_indexes = [
-            index for index, block in enumerate(converted) if block["type"] == "input_image"
-        ]
-        assert len(image_indexes) == 2
-        assert image_indexes == [0, 1]
-        assert converted[2:] == [{"type": "input_text", "text": "compare these"}]
+        ref1, image1, ref2, image2, prompt = convert_user_message(clean["content"])["content"]
+        assert ref1 == {"type": "input_text", "text": f"[image: {first}]"}
+        assert ref2 == {"type": "input_text", "text": f"[image: {second}]"}
+        assert image1["type"] == image2["type"] == "input_image"
+        assert prompt == {"type": "input_text", "text": "compare these"}
 
-        # Disappearing borrowed image does not renumber its namesake
-        missing_dir = _subdir(tmp_path, "missing")
-        missing = missing_dir / "gone" / "chart.png"
-        present = missing_dir / "chart.png"
-        present.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(16))
+        # A missing first image must not change its namesake's number or replay path.
+        first.unlink()
         caption = "Keep [Image #1: chart.png], edit [Image #2: chart.png]."
-        image, text = _builder(missing_dir).build_user_content(
-            caption, [str(missing), str(present)]
-        )
+        content = builder.build_user_content(caption, media)
+        source, image, text = content
+        assert source["text"] == f"[image: {second}]"
         assert image["type"] == "image_url"
         assert (
             text["text"]
             == f"{caption}\n\nUnavailable: [Image #1: chart.png]. Supplied images, in order: [Image #2: chart.png]."
         )
+        for store_images in (False, True):
+            stored = persist_user_image_blocks(content, store_images=store_images)
+            assert replay_user_image_blocks(stored, media)[0] == source
 
 
 class TestBuildSystemPrompt:
@@ -302,8 +251,8 @@ class TestBuildSystemPrompt:
         assert "\n\n---\n\n" in combined
 
 
-class TestBuildMessages:
-    def test_keyword_only_args_and_role_merging_compatibility(self, tmp_path):
+class TestBuildTranscript:
+    def test_keyword_only_args_and_role_handling(self, tmp_path):
         from nanobot.agent import ContextBuilder as PublicContextBuilder
 
         builder = _builder(tmp_path)
@@ -311,52 +260,43 @@ class TestBuildMessages:
         # Optional arguments are keyword-only
         with pytest.raises(TypeError):
             builder.build_system_prompt(["legacy-skill"])
-        with pytest.raises(TypeError):
-            builder.build_messages([], "hello", ["legacy-skill"])
 
         # Empty history & no default runtime context injection
-        basic = builder.build_messages([], "hello")
+        basic = builder.build_transcript(TranscriptInput(history=[], current_message="hello"))
         assert len(basic) == 2
         assert basic[0]["role"] == "system"
         assert basic[1]["role"] == "user"
         assert "hello" in str(basic[1]["content"])
 
-        cli_messages = builder.build_messages([], "hello", channel="cli")
+        cli_messages = builder.build_transcript(
+            TranscriptInput(history=[], current_message="hello"), channel="cli",
+        )
         assert str(cli_messages[-1]["content"]) == "hello"
 
-        # Consecutive same role merged; different role appended
-        same_role = builder.build_messages(
-            [{"role": "user", "content": "previous user message"}], "new message"
-        )
-        assert len(same_role) == 2
-        assert "previous user message" in str(same_role[1]["content"])
-        assert "new message" in str(same_role[1]["content"])
-
-        diff_role = builder.build_messages(
-            [{"role": "assistant", "content": "previous response"}], "new message"
+        diff_role = builder.build_transcript(
+            TranscriptInput(
+                history=[{"role": "assistant", "content": "previous response"}],
+                current_message="new message",
+            )
         )
         assert len(diff_role) == 3
 
-        # Public builder preserves assistant role compatibility without user-only runtime context
-        assistant_msgs = PublicContextBuilder(tmp_path).build_messages(
-            history=[{"role": "assistant", "content": "previous result"}],
-            current_message="subagent result",
-            current_role="assistant",
-            runtime_context_blocks=[
-                RuntimeContextBlock(source="test", content="user-only runtime context"),
-            ],
+        # Public builder preserves assistant role without user-only runtime context
+        assistant_msgs = PublicContextBuilder(tmp_path).build_transcript(
+            TranscriptInput(
+                history=[{"role": "assistant", "content": "previous result"}],
+                current_message="subagent result",
+                current_role="assistant",
+                runtime_context_blocks=[
+                    RuntimeContextBlock(source="test", content="user-only runtime context"),
+                ],
+            )
         )
-        assert len(assistant_msgs) == 2
+        assert len(assistant_msgs) == 3
         assert assistant_msgs[-1]["role"] == "assistant"
-        assert assistant_msgs[-1]["content"] == "previous result\n\nsubagent result"
+        assert assistant_msgs[-1]["content"] == "subagent result"
         assert "user-only runtime context" not in assistant_msgs[-1]["content"]
         assert "_meta" not in assistant_msgs[-1]
-
-        # Compatibility builder merges system role without history
-        system_msgs = builder.build_messages([], "system event", current_role="system")
-        assert len(system_msgs) == 1
-        assert system_msgs[0]["role"] == "system"
-        assert str(system_msgs[0]["content"]).endswith("system event")
 
     def test_explicit_skills_and_runtime_context_blocks(self, tmp_path):
         skill_dir = tmp_path / "skills" / "review"
@@ -372,8 +312,12 @@ class TestBuildMessages:
         builder = _builder(tmp_path)
 
         # Explicit skill reference loads full instructions once for this turn
-        messages = builder.build_messages([], "Please $review this patch and use $review carefully.")
-        plain_messages = builder.build_messages([], "Please review this patch carefully.")
+        messages = builder.build_transcript(
+            TranscriptInput(history=[], current_message="Please $review this patch and use $review carefully.")
+        )
+        plain_messages = builder.build_transcript(
+            TranscriptInput(history=[], current_message="Please review this patch carefully.")
+        )
         system_prompt = messages[0]["content"]
         user_prompt = messages[-1]["content"]
         assert system_prompt == plain_messages[0]["content"]
@@ -386,19 +330,33 @@ class TestBuildMessages:
         assert messages[-1]["_meta"]["runtime_context"]["sources"] == ["explicit_skills"]
 
         # Unknown skill reference leaves active skills unchanged
-        unknown_msgs = builder.build_messages([], "Keep the shell literal $HOME.")
+        unknown_msgs = builder.build_transcript(
+            TranscriptInput(history=[], current_message="Keep the shell literal $HOME.")
+        )
         assert "# Active Skills" not in unknown_msgs[0]["content"]
 
+        # Pre-resolved or internal continuation turns can opt out of explicit skill scanning
+        unexpanded = builder.build_transcript(
+            TranscriptInput(
+                history=[],
+                current_message="Internal continuation mentioning $review.",
+                expand_explicit_skills=False,
+            )
+        )
+        assert "[Active Skills — instructions for this user turn]" not in unexpanded[-1]["content"]
+
         # Explicit runtime context blocks are appended after user text
-        attached = builder.build_messages(
-            [],
-            "please use @zoom tonight",
-            runtime_context_blocks=[
-                RuntimeContextBlock(
-                    source="cli_apps",
-                    content="CLI App Attachment: @zoom (installed; tool=run_cli_app).",
-                ),
-            ],
+        attached = builder.build_transcript(
+            TranscriptInput(
+                history=[],
+                current_message="please use @zoom tonight",
+                runtime_context_blocks=[
+                    RuntimeContextBlock(
+                        source="cli_apps",
+                        content="CLI App Attachment: @zoom (installed; tool=run_cli_app).",
+                    ),
+                ],
+            )
         )
         user_msg = str(attached[-1]["content"])
         assert "CLI App Attachment: @zoom" in user_msg
@@ -407,7 +365,6 @@ class TestBuildMessages:
             "CLI App Attachment: @zoom"
         )
         assert attached[-1]["_meta"]["runtime_context"]["sources"] == ["cli_apps"]
-
 
     def test_manual_only_skill_is_hidden_until_explicitly_invoked(self, tmp_path):
         skill_dir = tmp_path / "skills" / "deploy"
@@ -423,8 +380,12 @@ class TestBuildMessages:
         )
         builder = _builder(tmp_path)
 
-        ordinary_messages = builder.build_messages([], "Is the project ready?")
-        invoked_messages = builder.build_messages([], "Please $deploy now.")
+        ordinary_messages = builder.build_transcript(
+            TranscriptInput(history=[], current_message="Is the project ready?")
+        )
+        invoked_messages = builder.build_transcript(
+            TranscriptInput(history=[], current_message="Please $deploy now.")
+        )
         ordinary_system_prompt = ordinary_messages[0]["content"]
         invoked_system_prompt = invoked_messages[0]["content"]
         invoked_user_prompt = invoked_messages[-1]["content"]
@@ -435,7 +396,6 @@ class TestBuildMessages:
         assert "private deployment checklist" not in invoked_system_prompt
         assert "### Skill: deploy" in invoked_user_prompt
         assert "private deployment checklist" in invoked_user_prompt
-
 
     def test_structured_transcript_current_message_and_media_with_history(self, tmp_path):
         builder = _builder(tmp_path)
@@ -466,10 +426,12 @@ class TestBuildMessages:
         # Media with history produces multimodal user content
         png = tmp_path / "img.png"
         png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
-        media_msgs = builder.build_messages(
-            [{"role": "assistant", "content": "see this"}],
-            "check image",
-            media=[str(png)],
+        media_msgs = builder.build_transcript(
+            TranscriptInput(
+                history=[{"role": "assistant", "content": "see this"}],
+                current_message="check image",
+                media=[str(png)],
+            )
         )
         user_msg = media_msgs[-1]["content"]
         assert isinstance(user_msg, list)

@@ -245,6 +245,21 @@ class TestReadFileTool:
         assert img_result[0]["_meta"]["path"] == str(img)
         assert img_result[1] == {"type": "text", "text": f"(Image file: {img})"}
 
+        svg = tmp_path / "logo.svg"
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg">\n<title>Logo</title>\n</svg>\n', encoding="utf-8")
+        source = await tool.execute(path=str(svg), offset=2, limit=1)
+        assert isinstance(source, str)
+        assert source.startswith("2| <title>Logo</title>\n")
+        assert "Use offset=3 to continue" in source
+
+        latin1_svg = tmp_path / "latin1.svg"
+        latin1_svg.write_bytes(
+            '<?xml version="1.0" encoding="ISO-8859-1"?>\n<svg><title>Café</title></svg>\n'.encode("latin-1")
+        )
+        latin1_source = await tool.execute(path=str(latin1_svg))
+        assert isinstance(latin1_source, str)
+        assert "2| <svg><title>Café</title></svg>" in latin1_source
+
         # Oversized file is rejected before reading bytes
         huge = tmp_path / "huge.txt"
         with huge.open("wb") as stream:
@@ -380,6 +395,16 @@ class TestListDirTool:
             assert set(scoped.replace("\\", "/").splitlines()) == {
                 "README.md", "src/", "src/main.py",
             }, relative_root
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("filename", "dirname"), [("build", "dist"), ("dist", "build")])
+    async def test_list_dir_ignores_directories_but_not_files(self, tool, tmp_path, filename, dirname):
+        (tmp_path / filename).touch()
+        (tmp_path / dirname).mkdir()
+        (tmp_path / dirname / "output.txt").touch()
+
+        assert await tool.execute(path=".") == f"📄 {filename}"
+        assert await tool.execute(path=".", recursive=True) == filename
 
     @pytest.mark.asyncio
     async def test_list_dir_truncation_empty_and_errors(self, tool, tmp_path):

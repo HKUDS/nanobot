@@ -11,13 +11,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import pytest
 import typer
 from typer.testing import CliRunner
 
 from nanobot.agent.memory import MemoryStore
-from nanobot.agent.subagent import SubagentManager
 from nanobot.agent.tools.mcp_metadata import MCPRuntimeSnapshot
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.turn_delivery import TurnDeliveryFactory
@@ -34,18 +34,12 @@ from nanobot.cli.commands import app
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.schema import AgentDefaults, Config
 from nanobot.cron.service import CronJobSkippedError
-from nanobot.cron.session_turns import CRON_DEFER_UNTIL_IDLE_META, CRON_TRIGGER_META
 from nanobot.cron.types import CronJob, CronPayload, CronRunResult
-from nanobot.cron.webui_metadata import cron_proactive_delivery_metadata
 from nanobot.providers.factory import ProviderSnapshot, make_provider, provider_signature
 from nanobot.providers.openai_codex_provider import _strip_model_prefix
 from nanobot.providers.registry import find_by_name
 from nanobot.providers.unconfigured_provider import UnconfiguredProvider
 from nanobot.webui.dev import WebUIDevError
-from nanobot.webui.metadata import (
-    WEBUI_MESSAGE_SOURCE_METADATA_KEY,
-    WEBUI_TURN_METADATA_KEY,
-)
 
 runner = CliRunner()
 
@@ -88,7 +82,6 @@ class _GatewayAgentContractStub:
     """Minimal stable AgentLoop surface required by gateway assembly tests."""
 
     tools = ToolRegistry()
-    subagents = MagicMock(spec=SubagentManager)
 
     @cached_property
     def settings_store(self) -> SettingsStore:
@@ -276,7 +269,9 @@ def _patch_webui_managed_gateway(
         def start_on_demand(self, options):
             from nanobot.gateway import GatewayClientLease
 
-            GatewayClientLease(self, kind="test-webui").mark_ephemeral()
+            lease = GatewayClientLease(self, kind="test-webui")
+            with lease.transition_lock, lease.lifecycle_lock:
+                lease._mark_ephemeral_locked()
             return self.start_background(options)
 
         def status(self):
@@ -366,25 +361,7 @@ def _patch_cli_command_runtime(
 # ---------------------------------------------------------------------------
 
 
-def test_gateway_runtime_helpers_proactive_metadata_and_dream_cursor(tmp_path: Path) -> None:
-    # Proactive WebSocket delivery receives a fresh turn ID while preserving context metadata.
-    metadata = {
-        "webui": True,
-        WEBUI_TURN_METADATA_KEY: "turn-that-created-the-reminder",
-        "workspace_scope": {"mode": "default"},
-    }
-    out = cron_proactive_delivery_metadata(
-        "websocket",
-        metadata,
-        turn_seed="cron:drink-water",
-        source_label="drink water",
-    )
-    assert out["webui"] is True
-    assert out["workspace_scope"] == {"mode": "default"}
-    assert out[WEBUI_TURN_METADATA_KEY].startswith("cron:drink-water:")
-    assert out[WEBUI_TURN_METADATA_KEY] != metadata[WEBUI_TURN_METADATA_KEY]
-    assert out[WEBUI_MESSAGE_SOURCE_METADATA_KEY] == {"kind": "cron", "label": "drink water"}
-
+def test_gateway_runtime_dream_cursor(tmp_path: Path) -> None:
     # Disabled dream cursor only advances when behind the latest history cursor.
     store = MemoryStore(tmp_path)
     store.append_history("first")
@@ -1329,6 +1306,9 @@ def test_make_provider_custom_and_dynamic_providers() -> None:
 def test_agent_cli_options_config_and_workspace_resolution(tmp_path: Path, monkeypatch) -> None:
     from nanobot.config import loader
 
+    repo_root = Path(__file__).resolve().parents[2]
+    monkeypatch.chdir(tmp_path)
+
     # --help exposes workspace, config, and theme options.
     help_result = runner.invoke(app, ["agent", "--help"])
     assert help_result.exit_code == 0
@@ -1364,20 +1344,25 @@ def test_agent_cli_options_config_and_workspace_resolution(tmp_path: Path, monke
         assert rt["load_config"].call_args.args == (config_path.resolve(),)
 
     # -w overrides workspace for both absolute and relative paths.
-    for i, workspace_path in enumerate((Path("/tmp/agent-workspace"), Path("relative-agent-workspace"))):
+    abs_workspace = tmp_path / "abs-agent-workspace"
+    rel_workspace = Path(f"relative-workspace-{uuid4().hex}")
+    for i, workspace_path in enumerate((abs_workspace, rel_workspace)):
         with _mock_agent_runtime(tmp_path / f"ws_override_{i}") as rt:
             result = runner.invoke(app, ["agent", "-m", "hello", "-w", str(workspace_path)])
             assert result.exit_code == 0, workspace_path
             assert rt["config"].agents.defaults.workspace == str(workspace_path)
             assert rt["sync_templates"].call_args.args == (workspace_path,)
             assert rt["from_config"].call_args.args[0].workspace_path == workspace_path
+    assert abs_workspace.is_dir()
+    assert (tmp_path / rel_workspace).is_dir()
+    assert not (repo_root / rel_workspace).exists()
 
     # -w wins over config workspace when combined with -c.
     with monkeypatch.context() as mp, _mock_agent_runtime(tmp_path / "ws_wins") as rt:
         config_path = tmp_path / "ws_wins" / "agent-config.json"
         config_path.write_text("{}", encoding="utf-8")
         mp.setattr(loader, "_current_config_path", None)
-        workspace_path = Path("/tmp/agent-workspace")
+        workspace_path = tmp_path / "ws_wins_workspace"
         result = runner.invoke(app, ["agent", "-m", "hello", "-c", str(config_path), "-w", str(workspace_path)])
         assert result.exit_code == 0
         assert rt["load_config"].call_args.args == (config_path.resolve(),)
@@ -1413,6 +1398,17 @@ def test_one_shot_agent_failure_notices_exceptions_and_tool_hints(tmp_path: Path
             assert result.exit_code == (1 if kind == "model" else 0), result.output
             assert " ".join(result.output.split()).count(notice) == 1, (kind, error_kind)
             rt["print_response"].assert_not_called()
+
+    from nanobot.agent.context_governance import ContextWindowExceededError
+
+    with _mock_agent_runtime(tmp_path / "overflow") as rt:
+        rt["agent_loop"].process_direct.side_effect = ContextWindowExceededError(
+            session_key="private", estimated_tokens=2000, input_budget=1000, source="test",
+        )
+        result = runner.invoke(app, ["agent", "-m", "hello"])
+        assert result.exit_code == 1
+        assert "context window" in result.output and "/new" in result.output
+        assert "private" not in result.output
 
     # Unhandled internal exceptions hide private diagnostic details.
     with _mock_agent_runtime(tmp_path / "internal_error") as rt:
@@ -1548,82 +1544,25 @@ def test_agent_non_default_workspace_does_not_migrate_legacy_cron(
         assert not (target_workspace / "cron" / "jobs.json").exists(), mode
 
 
-# ---------------------------------------------------------------------------
-# Heartbeat parsing, targeting, and empty response handling
-# ---------------------------------------------------------------------------
-
-
-def test_heartbeat_task_detection_and_target_selection() -> None:
-    from nanobot.cli.gateway_runtime import (
-        _heartbeat_has_active_tasks,
-        _pick_heartbeat_target_from_sessions,
-    )
-    from nanobot.utils.helpers import load_bundled_template
-
-    for content, expected in (
-        ("", False),
-        ("# Title\n\n## Active Tasks\n", False),
-        ("<!--\nmulti-line\ncomment\n-->\n", False),
-        ("<!-- single line -->\n", False),
-        ("## Active Tasks\n\n- water the plants\n", True),
-        ("## Active Tasks\n\n### Garden\n\n- water the plants\n", True),
-        ("## Notes\n\nsome random note\n", False),
-        ("stray text before any heading\n## Active Tasks\n\n- task\n", True),
-        ("stray text before any heading\n", False),
-    ):
-        assert _heartbeat_has_active_tasks(content) is expected, repr(content)
-
-    assert _heartbeat_has_active_tasks(load_bundled_template("HEARTBEAT.md")) is False
-
-    target = _pick_heartbeat_target_from_sessions(
-        enabled_channels=["websocket"],
-        archived_keys=["websocket:archived"],
-        sessions=[{"key": "websocket:archived"}, {"key": "websocket:active"}],
-    )
-    assert target == ("websocket", "active")
-
-
-def test_heartbeat_empty_response_is_not_evaluated(monkeypatch, tmp_path: Path) -> None:
+def test_dream_records_failures_without_delivery(monkeypatch, tmp_path: Path) -> None:
+    from nanobot.agent.dream import DreamResult
     from nanobot.cron.service import CronService
 
-    cases: list[tuple[TurnFailureNotice | None, str | None]] = [
-        (None, None),
-        (TurnFailureNotice("model", "empty_final_response_length"), "empty_final_response_length"),
-    ]
-    for i, (notice, expected_error) in enumerate(cases):
+    for i, expected_error in enumerate((None, "empty_final_response_length")):
         case_dir = tmp_path / f"case_{i}"
         config_file = _write_instance_config(case_dir)
         config = Config()
         config.agents.defaults.workspace = str(case_dir / "workspace")
         config.agents.defaults.dream.enabled = True
         config.workspace_path.mkdir(parents=True)
-        (config.workspace_path / "HEARTBEAT.md").write_text(
-            "## Active Tasks\n\n- Check repository health\n",
-            encoding="utf-8",
-        )
-
         provider = _fake_provider()
         bus = MagicMock()
         bus.publish_outbound = AsyncMock()
-        direct = AsyncMock(return_value=OutboundMessage(channel="telegram", chat_id="u1", content="", event=notice))
-
-        class _FakeSessionManager(_EmptyGatewaySessionManager):
-            def __init__(self, _workspace: Path) -> None:
-                pass
-
-            @property
-            def state(self):
-                state = super().state
-                state.list_sessions.return_value = [{"key": "telegram:u1"}]
-                state.read_header = AsyncMock(return_value=SimpleNamespace(generation="generation"))
-                return state
 
         class _TestCron(CronService):
             def register_system_job(self, job: CronJob) -> CronJob:
-                registered = super().register_system_job(job)
-                if job.id == "heartbeat":
-                    raise _StopGatewayError("stop")
-                return registered
+                super().register_system_job(job)
+                raise _StopGatewayError("stop")
 
         cron = _TestCron(case_dir / "cron" / "jobs.json")
 
@@ -1638,8 +1577,6 @@ def test_heartbeat_empty_response_is_not_evaluated(monkeypatch, tmp_path: Path) 
                 self.sessions = kwargs["session_manager"]
                 self.tools = {}
 
-            process_direct = direct
-
             async def aclose(self) -> None:
                 return None
 
@@ -1653,34 +1590,34 @@ def test_heartbeat_empty_response_is_not_evaluated(monkeypatch, tmp_path: Path) 
             def __init__(self, *_args, **_kwargs) -> None:
                 self.enabled_channels = ["telegram"]
 
-        async def _unexpected_evaluator(*_args, **_kwargs) -> bool:
-            raise AssertionError("empty heartbeat response must not be evaluated")
-
         with monkeypatch.context() as mp:
             _patch_cli_command_runtime(
                 mp,
                 config,
                 make_provider=lambda _config: provider,
                 message_bus=lambda: bus,
-                session_manager=_FakeSessionManager,
+                session_manager=lambda _workspace: _EmptyGatewaySessionManager(),
                 cron_service=lambda *_args, **_kwargs: cron,
             )
             _patch_fake_agent_loop(mp, "nanobot.cli.gateway_runtime.AgentLoop", _FakeAgentLoop)
             mp.setattr("nanobot.channels.manager.ChannelManager", _FakeChannelManager)
-            mp.setattr("nanobot.cli.gateway_runtime.ensure_webui_session_archives", AsyncMock(return_value=[]))
-            mp.setattr("nanobot.cli.gateway_runtime.evaluate_response", _unexpected_evaluator)
 
             result = runner.invoke(app, ["gateway", "--config", str(config_file)])
 
             assert isinstance(result.exception, _StopGatewayError), expected_error
-            assert asyncio.run(cron.run_job("heartbeat")), expected_error
-            direct.assert_awaited_once()
-            bus.publish_outbound.assert_not_awaited()
-            job = cron.get_job("heartbeat")
+            dream = AsyncMock(return_value=DreamResult(error=expected_error))
+            mp.setattr("nanobot.agent.dream.run_dream", dream)
+            expected_status = "error" if expected_error else "ok"
+            from agent.session_helpers import run_cron_job
+
+            assert asyncio.run(run_cron_job(cron, "dream"))
+            job = CronService(cron.store_path).get_job("dream")
             assert job is not None
             (run,) = job.state.run_history
-            assert run.status == ("error" if expected_error else "ok"), expected_error
-            assert run.error == expected_error
+            assert run.status == job.state.last_status == expected_status
+            assert run.error == job.state.last_error == expected_error
+            dream.assert_awaited_once()
+            bus.publish_outbound.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
@@ -2664,7 +2601,7 @@ def test_gateway_workspace_port_and_cron_migration_policy(monkeypatch, tmp_path:
 
 
 def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_path: Path) -> None:
-    # Unbound agent cron jobs are skipped without invoking agent or evaluator.
+    # Unbound agent cron jobs are skipped without invoking the agent.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "unbound"
         config_file = _write_instance_config(case_dir)
@@ -2729,9 +2666,6 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
             def __init__(self, *_args, **_kwargs) -> None:
                 raise _StopGatewayError("stop")
 
-        async def _unexpected_evaluator(*_args, **_kwargs) -> bool:
-            raise AssertionError("unbound cron job must not be evaluated for delivery")
-
         _patch_cli_command_runtime(
             mp,
             config,
@@ -2742,7 +2676,6 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
         )
         _patch_fake_agent_loop(mp, "nanobot.cli.gateway_runtime.AgentLoop", _FakeAgentLoop)
         mp.setattr("nanobot.channels.manager.ChannelManager", _StopAfterCronSetup)
-        mp.setattr("nanobot.cli.gateway_runtime.evaluate_response", _unexpected_evaluator)
 
         result = runner.invoke(app, ["gateway", "--config", str(config_file)])
         assert isinstance(result.exception, _StopGatewayError)
@@ -2760,7 +2693,7 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
             asyncio.run(cron.on_job(unbound_job))
         bus.publish_outbound.assert_not_awaited()
 
-    # Bound cron jobs dispatch as session turns across websocket, discord, telegram, and feishu origins.
+    # All bound jobs launch a child with the saved origin, irrespective of their name.
     with monkeypatch.context() as mp:
         case_dir = tmp_path / "bound"
         config_file = _write_instance_config(case_dir)
@@ -2793,10 +2726,11 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
                 self.provider = kwargs.get("provider", object())
                 self.tools = {}
                 seen["agent"] = self
+                self.subagents = SimpleNamespace(run_scheduled_task=self.run_scheduled_task)
 
-            async def submit_automation_turn(self, msg: InboundMessage):
-                seen["cron_msg"] = msg
-                return OutboundMessage(channel=msg.channel, chat_id=msg.chat_id, content="Checked the repo.")
+            async def run_scheduled_task(self, prompt, **kwargs):
+                seen["child"] = {"prompt": prompt, **kwargs}
+                return SimpleNamespace(session_key="subagent:check", content="Checked the repo.")
 
             async def aclose(self) -> None:
                 return None
@@ -2811,9 +2745,6 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
             def __init__(self, *_args, **_kwargs) -> None:
                 raise _StopGatewayError("stop")
 
-        async def _unexpected_evaluator(*_args, **_kwargs) -> bool:
-            raise AssertionError("bound cron must not use legacy response evaluator")
-
         _patch_cli_command_runtime(
             mp,
             config,
@@ -2824,7 +2755,6 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
         )
         _patch_fake_agent_loop(mp, "nanobot.cli.gateway_runtime.AgentLoop", _BoundAgentLoop)
         mp.setattr("nanobot.channels.manager.ChannelManager", _StopAfterCronSetup)
-        mp.setattr("nanobot.cli.gateway_runtime.evaluate_response", _unexpected_evaluator)
 
         result = runner.invoke(app, ["gateway", "--config", str(config_file)])
         assert isinstance(result.exception, _StopGatewayError)
@@ -2844,21 +2774,22 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
         assert isinstance(response, CronRunResult)
         assert response.response == "Checked the repo."
         assert response.run_id == seen["run_records"][-1][0]
-        msg = seen["cron_msg"]
-        assert isinstance(msg, InboundMessage)
-        assert (msg.channel, msg.chat_id, msg.sender_id, msg.session_key_override) == (
-            "websocket", "chat-1", "cron", "websocket:chat-1",
-        )
-        assert "Cron job: Check repository health." in msg.content
-        assert msg.metadata["webui"] is True
-        assert msg.metadata[WEBUI_MESSAGE_SOURCE_METADATA_KEY] == {"kind": "cron", "label": "Repo check"}
-        trigger = msg.metadata[CRON_TRIGGER_META]
-        assert trigger["job_id"] == "repo-check"
-        assert trigger["job_name"] == "Repo check"
-        assert trigger["persist_content"] == "Scheduled cron job triggered: Repo check\n\nCheck repository health."
-        assert msg.metadata[CRON_DEFER_UNTIL_IDLE_META] is True
+        child = seen["child"]
+        assert child["parent_key"] == "websocket:chat-1"
+        assert child["origin"] == ("websocket", "chat-1", {})
+        assert child["run_id"] == response.run_id
+        assert "Check repository health." in child["prompt"]
+        assert seen["run_records"][-1][1]["check_session_key"] == "subagent:check"
         assert [record["status"] for _rid, record in seen["run_records"]] == ["queued", "ok"]
         assert seen["run_records"][0][0] == seen["run_records"][1][0]
+
+        for name in ("heartbeat", "dream"):
+            ws_job.name = name
+            response = asyncio.run(cron.on_job(ws_job))
+            assert isinstance(response, CronRunResult)
+            assert response.response == "Checked the repo."
+            assert seen["child"]["run_id"] == response.run_id
+            assert seen["run_records"][-1][1]["job_name"] == name
 
         origin_cases = [
             (
@@ -2917,13 +2848,13 @@ def test_gateway_cron_job_dispatch_unbound_and_bound_sessions(monkeypatch, tmp_p
             assert isinstance(response, CronRunResult)
             assert response.response == "Checked the repo."
             assert response.run_id == seen["run_records"][-1][0]
-            msg = seen["cron_msg"]
-            assert isinstance(msg, InboundMessage)
-            assert msg.channel == job.payload.origin_channel
-            assert msg.chat_id == job.payload.origin_chat_id
-            assert msg.session_key_override == job.payload.session_key
+            child = seen["child"]
+            channel, chat_id, metadata = child["origin"]
+            assert channel == job.payload.origin_channel
+            assert chat_id == job.payload.origin_chat_id
+            assert child["parent_key"] == job.payload.session_key
             for key, value in expected_meta.items():
-                assert msg.metadata[key] == value, (job.id, key)
+                assert metadata[key] == value, (job.id, key)
 
 
 def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: Path) -> None:
@@ -2933,7 +2864,6 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
         config = Config()
         config.agents.defaults.workspace = str(case_dir / "config-workspace")
         config.agents.defaults.dream.enabled = False
-        config.gateway.heartbeat.enabled = False
         bus = MessageBus()
         seen: dict[str, object] = {}
 
@@ -2950,13 +2880,6 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
         class _FakeContext:
             memory = _FakeMemory()
 
-        class _FakeSessionManager(_EmptyGatewaySessionManager):
-            def flush_all(self) -> int:
-                return 0
-
-            def list_sessions(self) -> list[dict[str, object]]:
-                return []
-
         class _FakeCronService:
             def __init__(self) -> None:
                 self.on_job = None
@@ -2964,8 +2887,12 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             async def start(self) -> None:
                 return None
 
-            def stop(self) -> None:
+            async def aclose(self) -> None:
                 return None
+
+            def has_completed_import(self, key: str) -> bool:
+                seen.setdefault("cron_reconciliation", []).append(key)
+                return True
 
             def status(self) -> dict[str, int]:
                 seen.setdefault("cron_reconciliation", []).append("status")
@@ -3008,7 +2935,6 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             enabled_channels: list[str] = []
 
             def __init__(self, *_args, **_kwargs) -> None:
-                seen["webui_subagent_manager"] = _kwargs["webui_subagent_manager"]
                 seen["webui_discard_session"] = _kwargs["webui_discard_session"]
                 seen["enqueue_if_idle"] = _kwargs["enqueue_if_idle"]
 
@@ -3030,7 +2956,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
                 mp,
                 config,
                 message_bus=lambda: bus,
-                session_manager=lambda _workspace: _FakeSessionManager(),
+                session_manager=lambda _workspace: _EmptyGatewaySessionManager(),
                 cron_service=lambda _store_path, **_kwargs: _FakeCronService(),
             )
             _patch_fake_agent_loop(mp, "nanobot.cli.gateway_runtime.AgentLoop", _FakeAgentLoop)
@@ -3048,7 +2974,6 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             agent = seen["agent"]
             agent_kwargs = seen["agent_from_config_kwargs"]
             kwargs = seen["local_trigger_queue_kwargs"]
-            assert seen["webui_subagent_manager"] is agent.subagents
             assert seen["webui_discard_session"] == agent.discard_session
             assert seen["enqueue_if_idle"] == agent.enqueue_if_idle
             assert isinstance(agent_kwargs["provider"].provider, UnconfiguredProvider) is bool(setup_error)
@@ -3063,7 +2988,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             turn_delivery_factory = agent_kwargs["turn_delivery_factory"]
             assert isinstance(turn_delivery_factory, TurnDeliveryFactory)
             assert turn_delivery_factory.bus is bus
-            assert seen["cron_reconciliation"] == ["remove:dream", "remove:heartbeat", "status"]
+            assert seen["cron_reconciliation"] == ["remove:dream", "heartbeat-to-scheduled-task-v1", "status"]
             websocket_delivery = turn_delivery_factory.create(
                 InboundMessage(
                     channel="websocket", sender_id="user", chat_id="chat", content="Hello",
@@ -3074,7 +2999,7 @@ def test_gateway_local_trigger_queue_submits_agent_turns(monkeypatch, tmp_path: 
             assert websocket_delivery.route.turn_id == "turn-1"
             assert websocket_delivery.route.metadata["_websocket_turn_owner"]
             slack_delivery = turn_delivery_factory.create(
-                InboundMessage(channel="system", sender_id="subagent", chat_id="slack:C1", content="Done"),
+                InboundMessage(channel="system", sender_id="system", chat_id="slack:C1", content="Done"),
                 "slack:C1:1234.5678",
             )
             assert slack_delivery.route.metadata["slack"] == {"thread_ts": "1234.5678"}
@@ -3100,10 +3025,6 @@ def test_gateway_health_endpoint_binds_and_serves_expected_responses(
         config.gateway.port = 18791
         captured: dict[str, object] = {}
 
-        class _FakeSessionManager(_EmptyGatewaySessionManager):
-            def flush_all(self) -> int:
-                return 0
-
         class _FakeAgentLoop(_GatewayAgentContractStub):
             @classmethod
             def from_config(cls, config, bus=None, **extra):
@@ -3112,7 +3033,7 @@ def test_gateway_health_endpoint_binds_and_serves_expected_responses(
             def __init__(self, **_kwargs) -> None:
                 self.model = "test-model"
                 self.provider = object()
-                self.sessions = _FakeSessionManager()
+                self.sessions = _EmptyGatewaySessionManager()
                 self.runtime_resolver = MagicMock()
 
             def llm_runtime(self) -> None:
@@ -3141,10 +3062,13 @@ def test_gateway_health_endpoint_binds_and_serves_expected_responses(
             def __init__(self, _store_path: Path, *, admission=None) -> None:
                 self.on_job = None
 
+            def has_completed_import(self, _key: str) -> bool:
+                return True
+
             async def start(self) -> None:
                 return None
 
-            def stop(self) -> None:
+            async def aclose(self) -> None:
                 return None
 
             def status(self) -> dict[str, int]:
@@ -3301,10 +3225,6 @@ def test_gateway_failure_exits_nonzero_after_cleanup(monkeypatch, tmp_path: Path
         config.gateway.port = 18791
         seen: dict[str, object] = {}
 
-        class _FakeSessionManager(_EmptyGatewaySessionManager):
-            def flush_all(self) -> int:
-                return 0
-
         class _FakeAgentLoop(_GatewayAgentContractStub):
             @classmethod
             def from_config(cls, config, bus=None, **extra):
@@ -3314,7 +3234,7 @@ def test_gateway_failure_exits_nonzero_after_cleanup(monkeypatch, tmp_path: Path
                 seen["hooks"] = _kwargs.get("hooks")
                 self.model = "test-model"
                 self.provider = object()
-                self.sessions = _FakeSessionManager()
+                self.sessions = _EmptyGatewaySessionManager()
                 self.runtime_resolver = MagicMock()
 
             def llm_runtime(self) -> None:
@@ -3376,11 +3296,14 @@ def test_gateway_failure_exits_nonzero_after_cleanup(monkeypatch, tmp_path: Path
             def __init__(self, _store_path: Path, *, admission=None) -> None:
                 self.on_job = None
 
+            def has_completed_import(self, _key: str) -> bool:
+                return True
+
             async def start(self) -> None:
                 if failure_phase == "startup":
                     raise _StopGatewayError("gateway startup failed")
 
-            def stop(self) -> None:
+            async def aclose(self) -> None:
                 seen["cron_stopped"] = True
 
             def status(self) -> dict[str, int]:
@@ -3521,10 +3444,13 @@ def test_gateway_shutdown_event_exits_forever_runtime_tasks(
         def __init__(self, _store_path: Path, *, admission=None) -> None:
             self.on_job = None
 
+        def has_completed_import(self, _key: str) -> bool:
+            return True
+
         async def start(self) -> None:
             return None
 
-        def stop(self) -> None:
+        async def aclose(self) -> None:
             seen["cron_stopped"] = True
 
         def status(self) -> dict[str, int]:

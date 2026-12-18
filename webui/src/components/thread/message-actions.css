@@ -23,17 +23,21 @@
   align-items: center;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .message-side-actions[data-side="right"] {
   left: calc(100% + 0.25rem);
+  transform: translateX(4px);
 }
 
 .message-side-actions[data-side="left"] {
   right: calc(100% + 0.25rem);
   width: max-content;
   max-width: calc(var(--message-actions-width) + 0.5rem);
+  transform: translateX(-4px);
 }
 
 @container thread-viewport (width > 59rem) {
@@ -52,27 +56,18 @@
 .message-side-actions:has(:focus-visible) {
   pointer-events: auto;
   opacity: 1;
-}
-
-[data-block-context-rail] {
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 120ms ease-out;
-}
-
-[data-context-block-active] [data-block-context-rail],
-[data-block-context-rail][data-block-context-expanded] {
-  pointer-events: auto;
-  opacity: 1;
+  transform: translateX(0);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .message-side-actions {
     transition: none;
+    transform: none;
   }
 
-  [data-block-context-rail] {
-    transition: none;
+  .message-side-actions[data-side="right"],
+  .message-side-actions[data-side="left"] {
+    transform: none;
   }
 }
 
@@ -102,9 +97,12 @@
 
 /* The browser still owns the range, clipboard and selection handles. */
 @media (forced-colors: none) {
-  [data-selection-ink-host] { position: relative; }
-  [data-selection-ink-host]::selection,
-  [data-selection-ink-host] *::selection { background-color: transparent; }
+  [data-assistant-selectable] { --draft-quote-color: rgb(255 136 32 / 24%); }
+  ::highlight(draft-quote) { background-color: var(--draft-quote-color); }
+  .selection-ink[data-ink="quote"] { fill: var(--draft-quote-color); z-index: -1; }
+  [data-assistant-selectable] :has(> .selection-ink) { position: relative; isolation: isolate; }
+  [data-assistant-selectable] :has(> [data-ink="selection"])::selection,
+  [data-assistant-selectable] :has(> [data-ink="selection"]) *::selection { background-color: transparent; }
 }
 
 @media (forced-colors: active) {

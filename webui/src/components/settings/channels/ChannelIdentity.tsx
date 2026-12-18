@@ -11,10 +11,11 @@ import {
   channelUiOwner,
   channelUiPresentation,
 } from "@/channel-plugins/registry";
-import type {
-  ChannelConfigField,
-  ChannelFieldPresentation,
-  ChannelSetupPresentation,
+import {
+  channelFieldInputType,
+  type ChannelConfigField,
+  type ChannelFieldPresentation,
+  type ChannelSetupPresentation,
 } from "@/channel-plugins/catalog";
 import { channelValidationMessage } from "@/components/settings/channels/validationMessages";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
@@ -32,6 +33,7 @@ export function channelSetup(
   const definition = channelUiPresentation(feature.name, feature.webui)?.setup;
   const owner = channelUiOwner(feature.name);
   const messages = channelLocaleMessages(owner, normalizeLocale(locale));
+  const enMessages = channelLocaleMessages(owner, "en");
   const setupMessages = messages?.setup;
   const localizeField = (key: string): ChannelConfigField => {
     const copy = setupMessages?.fields?.[channelFieldMessageKey(feature.name, key)];
@@ -39,14 +41,14 @@ export function channelSetup(
       key,
       label: copy?.label ?? fieldLabel(key.split(".").at(-1) ?? key),
       placeholder: copy?.placeholder,
+      description: copy?.description,
     };
   };
   const localizePresentedField = (
     field: ChannelFieldPresentation,
   ): ChannelConfigField => ({
     ...localizeField(field.key),
-    section: field.section,
-    control: field.control,
+    ...field,
   });
   const presentation: ChannelSetupPresentation = {
     ...definition,
@@ -79,17 +81,26 @@ export function channelSetup(
   const authoritativeFields = contract.fields.map((field): ChannelConfigField => {
     const local = primaryFields.get(field.key) ?? manualFields.get(field.key);
     const copy = local ?? localizeField(field.key);
-    const choiceLabels = setupMessages?.fields?.[
-      channelFieldMessageKey(feature.name, field.key)
-    ]?.choices ?? {};
-    const choices = field.kind === "bool"
-      ? (field.inheritable ? ["", "true", "false"] : ["true", "false"])
-      : field.choices;
+    const messageKey = channelFieldMessageKey(feature.name, field.key);
+    const choiceLabels = setupMessages?.fields?.[messageKey]?.choices ?? {};
+    const enChoices = enMessages?.setup?.fields?.[messageKey]?.choices;
+    const hasCustomBoolChoices = Boolean(
+      local?.choiceLabels
+      || (enChoices && (
+        (enChoices.true !== undefined && enChoices.true !== "On")
+        || (enChoices.false !== undefined && enChoices.false !== "Off")
+      )),
+    );
+    const choices = field.kind === "bool" ? ["true", "false"] : field.choices;
+    const defaultControl = field.kind === "bool" && !field.inheritable && !hasCustomBoolChoices
+      ? "switch"
+      : undefined;
     return {
       ...copy,
       key: field.key,
       label: copy.label,
       section: copy.section ?? (field.required ? "credentials" : "advanced"),
+      control: copy.control ?? defaultControl,
       secret: field.kind === "secret",
       optional: !field.required,
       kind: field.kind,
@@ -97,11 +108,17 @@ export function channelSetup(
       defaultValue: field.default_value,
       options:
         field.kind === "enum" || field.kind === "bool"
-          ? choices.map((choice) => ({
+          ? (field.inheritable ? ["", ...choices] : choices).map((choice) => ({
               value: choice,
-              label: choiceLabels[choice] ?? (choice === ""
-                ? i18n.t("settings.values.default", { lng: locale, ns: "common" })
-                : fieldLabel(choice)),
+              label: choiceLabels[choice] ?? copy.choiceLabels?.[choice] ?? (
+                choice === ""
+                  ? copy.placeholder ?? i18n.t("settings.values.default", { lng: locale, ns: "common" })
+                  : field.kind === "bool" && choice === "true"
+                    ? i18n.t("settings.values.on", { lng: locale, ns: "common", defaultValue: "On" })
+                    : field.kind === "bool" && choice === "false"
+                      ? i18n.t("settings.values.off", { lng: locale, ns: "common", defaultValue: "Off" })
+                      : fieldLabel(choice)
+              ),
             }))
           : undefined,
     };
@@ -115,23 +132,17 @@ export function channelSetup(
     officialUrl: contract.official_url,
     officialLabel:
       presentation.officialLabel
-      ?? (contract.official_url ? "Open official setup" : undefined),
+      ?? (contract.official_url
+        ? i18n.t("settings.channels.officialSetup", {
+            lng: locale,
+            ns: "common",
+            defaultValue: "Open official setup",
+          })
+        : undefined),
     requirements: contract.requirements,
     fields: fields.length ? fields : undefined,
     manualFields: manual.length ? manual : undefined,
   };
-}
-
-function channelFieldInputType(
-  field: string,
-  kind: string,
-): ChannelConfigField["inputType"] {
-  if (kind === "int" || kind === "float") return "number";
-  const normalized = field.toLowerCase();
-  if (normalized.includes("url")) return "url";
-  if (normalized.includes("email") || normalized.includes("address")) return "email";
-  if (normalized.includes("phone")) return "tel";
-  return undefined;
 }
 
 function fieldLabel(value: string): string {

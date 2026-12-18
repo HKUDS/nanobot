@@ -3,7 +3,7 @@ import type { ChatSummary } from "@/lib/types";
 import { normalizeWorkspacePath, projectNameFromPath, sameWorkspacePath } from "@/lib/workspace";
 
 export type SessionAttentionState = "recovery" | "running" | "updated" | "idle";
-export type CleanupReason = "stale" | "quick_chat";
+type CleanupReason = "stale" | "quick_chat";
 
 const STALE_CLEANUP_DAYS = 7;
 const QUICK_CHAT_IDLE_HOURS = 24;
@@ -22,8 +22,9 @@ export function isChannelWorkspace(id: string | null | undefined): boolean {
 }
 export type OverviewScope = "all" | { projectId: string };
 
-export interface ProjectIdentity {
+interface ProjectIdentity {
   id: string;
+  channelPlatformEnabled?: boolean;
   key: string | null;
   name: string;
   path: string | null;
@@ -102,7 +103,7 @@ export interface SessionIntelligenceSnapshot {
 }
 
 export function resolveProjectIdentity(
-  session: Pick<ChatSummary, "workspaceScope" | "kind" | "channel">,
+  session: Pick<ChatSummary, "workspaceScope" | "kind" | "channel" | "channelPlatformEnabled">,
   projectNameOverrides: Record<string, string>,
   defaultWorkspacePath: string | null | undefined,
   generalLabel: string,
@@ -111,7 +112,10 @@ export function resolveProjectIdentity(
   if (session.kind === "channel") {
     // Group runtime instances of a platform, never the addresses of their chats or threads.
     const [platform] = session.channel.split(".", 1);
-    return { id: CHANNEL_WORKSPACE_PREFIX + platform, key: null, path: null, name: channelLabel(platform), isGeneral: false };
+    return {
+      id: CHANNEL_WORKSPACE_PREFIX + platform, key: null, path: null, name: channelLabel(platform),
+      isGeneral: false, channelPlatformEnabled: session.channelPlatformEnabled,
+    };
   }
   const scope = session.workspaceScope;
   const rawPath = scope?.project_path?.trim() || "";

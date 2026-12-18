@@ -3,8 +3,10 @@ import sqlite3
 import threading
 
 import pytest
+from agent.session_helpers import peek_session
 
 from nanobot.bus.events import InboundMessage
+from nanobot.providers.base import ProviderConversationState
 from nanobot.session.manager import SessionManager
 from nanobot.session.sqlite_store import SessionConflictError
 
@@ -50,6 +52,7 @@ async def test_metadata_checkpoint_and_followups_do_not_read_history(tmp_path):
 
     await state._execute(draft.key, protect)
     await state.update_metadata(draft.key, {"title": "new"})
+    draft.provider_state = ProviderConversationState("openai_responses", "test", "test", 1)
     await state.checkpoint_view(draft, {"step": 1})
     before_followup = manager.read_session_snapshot(draft.key).updated_at
     identifier = await state.queue_followup(draft.key, InboundMessage(
@@ -62,6 +65,7 @@ async def test_metadata_checkpoint_and_followups_do_not_read_history(tmp_path):
     stored = manager.read_session_snapshot(draft.key)
     assert len(stored.messages) == 100
     assert stored.metadata["title"] == "new"
+    assert stored.provider_state == draft.provider_state
     assert stored.metadata["runtime_checkpoint"] == {"step": 1}
     assert not stored.metadata.get("pending_user_followups")
 
@@ -79,7 +83,7 @@ async def test_nested_draft_edits_and_failed_commits_remain_private(tmp_path, tr
     await state.prepare_input(draft)
     peer = await state.get(draft.key)
     draft.messages[0]["content"][0]["text"] = "edited"
-    assert state.peek(draft.key).messages[0]["content"][0]["text"] == "original"
+    assert peek_session(state, draft.key).messages[0]["content"][0]["text"] == "original"
     await state.finish_turn(draft)
     assert peer.messages[0]["content"][0]["text"] == "original"
     peer.add_message("assistant", "stale append")
@@ -88,6 +92,39 @@ async def test_nested_draft_edits_and_failed_commits_remain_private(tmp_path, tr
     draft.messages[0]["content"][0]["text"] = "unsaved after commit"
     assert (await state.get(draft.key)).messages[0]["content"][0]["text"] == "edited"
     await state.aclose()
+
+
+async def test_checkpoint_uses_committed_summary_after_external_edit(tmp_path):
+    manager = SessionManager(tmp_path)
+    state = manager.state
+    draft = await state.import_messages("chat:a", [{"role": "user", "content": "start"}])
+    try:
+        first = {
+            "summary_checkpoint": {"text": "original", "preceding_offset": 0},
+            "preceding_messages": [
+                {"role": "assistant", "tool_calls": [{"id": "read", "function": {"name": "read_file"}}]},
+                {"role": "tool", "tool_call_id": "read", "content": "hello"},
+            ],
+        }
+        await state.checkpoint_view(draft, first)
+        first["summary_checkpoint"]["text"] = "caller change"
+        first["preceding_messages"][0]["tool_calls"].clear()
+        local = draft.metadata["runtime_checkpoint"]
+        local["summary_checkpoint"]["text"] = "draft change"
+        local["preceding_messages"][0]["tool_calls"][0]["function"]["name"] = "changed"
+        committed = peek_session(state, draft.key).metadata["runtime_checkpoint"]
+        assert committed == manager.read_session_snapshot(draft.key).metadata["runtime_checkpoint"]
+        assert committed["summary_checkpoint"]["text"] == "original"
+        assert committed["preceding_messages"][0]["tool_calls"][0]["function"]["name"] == "read_file"
+        other = SessionManager(tmp_path)
+        session = other.get_or_create(draft.key)
+        session.metadata["runtime_checkpoint"]["summary_checkpoint"]["text"] = "revised"
+        other.save(session)
+        await state.checkpoint_view(draft, {"phase": "tools_completed"})
+        stored = manager.read_session_snapshot(draft.key)
+        assert stored.metadata["runtime_checkpoint"]["summary_checkpoint"]["text"] == "revised"
+    finally:
+        await state.aclose()
 
 
 async def test_import_and_fork_returns_do_not_alias_committed_records(tmp_path):
@@ -111,14 +148,22 @@ async def test_external_append_merges_and_external_edit_conflicts(tmp_path):
     other = SessionManager(tmp_path)
     external = other.get_or_create(draft.key)
     external.add_message("assistant", "external")
+    context = ProviderConversationState("openai_responses", "test", "test", 1)
+    external.provider_state = context
+    external.metadata["_last_usage"] = {"input_tokens": 10}
     other.save(external)
+    draft.metadata["_last_usage"] = {"input_tokens": 20}
     draft.add_message("assistant", "local")
     await state.finish_turn(draft)
     assert [m["content"] for m in draft.messages] == ["first", "external", "local"]
+    assert draft.provider_state is None and "_last_usage" not in draft.metadata
     external = other.get_or_create(draft.key)
     external.messages[0]["content"] = "replaced"
     other.save(external)
     await state.update_metadata(draft.key, {"title": "new"})
+    draft.provider_state = context
+    await state.checkpoint_view(draft, {"phase": "tools_completed"})
+    assert manager.read_session_snapshot(draft.key).provider_state is None
     draft.add_message("assistant", "stale")
     with pytest.raises(SessionConflictError):
         await state.finish_turn(draft)
@@ -137,7 +182,7 @@ async def test_rejected_write_does_not_change_cached_snapshot(tmp_path):
     draft.metadata["title"] = "rejected"
     with pytest.raises(sqlite3.IntegrityError, match="injected"):
         await state.finish_turn(draft)
-    cached = state.peek(draft.key)
+    cached = peek_session(state, draft.key)
     assert len(cached.messages) == 1
     assert "title" not in cached.metadata
     assert manager.read_session_snapshot(draft.key).messages == cached.messages
@@ -158,7 +203,7 @@ async def test_truncation_and_summary_keep_storage_and_cache_in_sync(tmp_path):
     stored = manager.read_session_snapshot(draft.key)
     assert len(stored.messages) == 4
     assert stored.last_archived == current.last_archived == 2
-    assert stored.messages == current.messages == state.peek(draft.key).messages
+    assert stored.messages == current.messages == peek_session(state, draft.key).messages
     await state.aclose()
 
 
@@ -179,7 +224,7 @@ async def test_metadata_callback_result_is_detached(tmp_path, transient):
     result["nested"].append("result mutation")
     metadata["custom"]["nested"].append("metadata mutation")
     shared["nested"].append("callback mutation")
-    assert state.peek("chat:a").metadata["custom"] == {"nested": ["saved"]}
+    assert peek_session(state, "chat:a").metadata["custom"] == {"nested": ["saved"]}
     assert (await state.get("chat:a")).metadata["custom"] == {"nested": ["saved"]}
     await state.aclose()
 
@@ -259,7 +304,7 @@ async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(
             assert draft.message_offset == 40
             assert draft.total_message_count == 43
             assert len(draft.messages) == 3
-            assert state.peek(key) is None
+            assert peek_session(state, key) is None
             assert state.peek_header(key) is not None
             assert state.peek_header(key).last_archived == 40
 
@@ -273,7 +318,7 @@ async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(
             # Even after cache eviction with no external writes, next turn draft commits cleanly.
             draft2 = await state.read_replay(key)
             assert draft2 is not None
-            reopened.invalidate(key)
+            reopened.state.forget_transient(key)
             draft2.add_message("assistant", "next a")
             await state.finish_turn(draft2)
 
@@ -296,7 +341,7 @@ async def test_cold_turn_and_second_compaction_keep_compressed_prefix_untouched(
         fork = await state.fork(key, "websocket:fork", 1)
         assert fork is not None and fork.messages == seeded.messages[:2]
         assert (await state.read(key)).messages == stored.messages
-        assert reopened.get_existing(key).messages == stored.messages
+        assert peek_session(state, key).messages == stored.messages
     finally:
         await state.aclose()
 
@@ -356,8 +401,24 @@ async def test_open_replay_turn_merges_deliveries_without_a_revision_limit(tmp_p
         turn = await state.get_replay(seed.key)
         for index in range(65):
             await state.record_delivery(seed.key, str(index), {}, expected_generation=seed.generation)
+        continuation = ProviderConversationState(
+            kind="openai_responses", provider="openai:test", model="test", version=1, payload={},
+        )
+        turn.provider_state = continuation
+        await state.checkpoint_view(turn, {"phase": "tools_completed"})
+        assert manager.read_session_snapshot(seed.key).provider_state is None
         turn.add_message("assistant", "turn reply")
         await state.finish_turn(turn)
+        assert turn.provider_state is None
         assert [m["content"] for m in turn.messages[1:]] == [*map(str, range(65)), "turn reply"]
+
+        # The next turn has seen the deliveries and can start a new continuation.
+        fresh = await state.get_replay(seed.key)
+        fresh.provider_state = continuation
+        fresh.metadata["_last_usage"] = {"input_tokens": 300}
+        await state.finish_turn(fresh)
+        stored = manager.read_session_snapshot(seed.key)
+        assert stored.provider_state == continuation
+        assert stored.metadata["_last_usage"] == {"input_tokens": 300}
     finally:
         await state.aclose()

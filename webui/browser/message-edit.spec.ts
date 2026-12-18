@@ -88,7 +88,9 @@ test("a reconnect that discovers an offline edit keeps the new socket's live rep
       ws.send(JSON.stringify(delta("new", 3, "live reply")));
     }
   }));
+  const initialHistory = page.waitForResponse("**/api/sessions/*/webui-thread?*");
   await page.goto("/browser/fixture.html?case=answer-order&reconnect=1");
+  await initialHistory;
   await expect(page.getByText("Original prompt", { exact: true })).toBeVisible();
   await expect.poll(() => attachments).toBe(1);
   socket!.send(JSON.stringify(delta("old", 2, "Retired live reply")));

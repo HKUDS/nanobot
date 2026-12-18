@@ -120,6 +120,7 @@
       "postAction": {
         "label": "처리 후",
         "choices": {
+          "": "받은편지함에 유지",
           "delete": "삭제",
           "move": "이동"
         }
@@ -158,7 +159,8 @@
       },
       "trustedAuthservIds": {
         "label": "신뢰할 인증 서비스",
-        "placeholder": "mx.google.com, 쉼표로 구분"
+        "placeholder": "mx.google.com, 쉼표로 구분",
+        "description": "DKIM 또는 SPF 검증이 켜져 있는 동안 필수입니다(예: mx.google.com). 메일 제공자가 Authentication-Results를 추가하지 않으면 고급 설정에서 DKIM 및 SPF 검증을 꺼 주세요."
       }
     }
   }

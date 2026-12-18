@@ -14,7 +14,7 @@ from nanobot.webui.sidebar_state import (
     default_webui_sidebar_state,
     read_webui_sidebar_state,
     webui_sidebar_state_path,
-    write_webui_sidebar_state,
+    write_webui_sidebar_preferences,
 )
 
 
@@ -105,7 +105,7 @@ def test_sidebar_state_defaults_normalization_persistence_and_concurrency(tmp_pa
         d3 = tmp_path / "scoped"
         d3.mkdir()
         mp.setattr("nanobot.config.paths.get_data_dir", lambda: d3)
-        written = write_webui_sidebar_state(
+        written = write_webui_sidebar_preferences(
             {
                 "pinned_keys": ["websocket:a"],
                 "archived_keys": ["websocket:b"],
@@ -140,11 +140,11 @@ def test_sidebar_state_defaults_normalization_persistence_and_concurrency(tmp_pa
             }
             for index in range(2_000)
         }
-        filtered = write_webui_sidebar_state({"workbench": {"version": 1, "tabs": tabs}})
+        filtered = write_webui_sidebar_preferences({"workbench": {"version": 1, "tabs": tabs}})
         assert filtered["workbench"] == {"version": 1, "tabs": {}}
         assert webui_sidebar_state_path().stat().st_size < 2_048
 
-        unsupported = write_webui_sidebar_state(
+        unsupported = write_webui_sidebar_preferences(
             {
                 "workbench": {
                     "version": 2,
@@ -156,6 +156,9 @@ def test_sidebar_state_defaults_normalization_persistence_and_concurrency(tmp_pa
 
     # Serializes concurrent writes across threads.
     with monkeypatch.context() as mp:
+        d5 = tmp_path / "concurrent"
+        d5.mkdir()
+        mp.setattr("nanobot.config.paths.get_data_dir", lambda: d5)
         counter_lock = threading.Lock()
         active_writes = 0
         peak_writes = 0
@@ -170,11 +173,11 @@ def test_sidebar_state_defaults_normalization_persistence_and_concurrency(tmp_pa
                 active_writes -= 1
             return raw
 
-        mp.setattr(sidebar_state, "_write_webui_sidebar_state", fake_write)
-        payloads = [{"write": index} for index in range(12)]
+        mp.setattr(sidebar_state, "_persist_webui_sidebar_state", fake_write)
+        payloads = [{"pinned_keys": [f"websocket:{index}"]} for index in range(12)]
         with ThreadPoolExecutor(max_workers=4) as executor:
-            results = list(executor.map(sidebar_state.write_webui_sidebar_state, payloads))
-        assert results == payloads
+            results = list(executor.map(sidebar_state.write_webui_sidebar_preferences, payloads))
+        assert [result["pinned_keys"] for result in results] == [p["pinned_keys"] for p in payloads]
         assert peak_writes == 1
 
 

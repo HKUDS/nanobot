@@ -1,7 +1,9 @@
+import { useCallback, useRef } from "react";
+
 export const floatingSurfaceElevationClassName =
   "liquid-glass-panel text-popover-foreground";
 
-export const floatingSurfaceVisualClassName =
+const floatingSurfaceVisualClassName =
   `rounded-floating p-1.5 ${floatingSurfaceElevationClassName}`;
 
 // A content-owned exit can keep the overlay mounted after its fade finishes.
@@ -16,7 +18,7 @@ export const sidePanelSurfaceClassName =
   "side-panel-surface liquid-glass-modal outline-none text-foreground overflow-hidden rounded-[24px]";
 
 export const floatingSurfaceClassName =
-  `${floatingSurfaceVisualClassName} z-50 overflow-x-hidden overflow-y-auto overscroll-contain zen-no-scrollbar`;
+  `${floatingSurfaceVisualClassName} z-[60] overflow-x-hidden overflow-y-auto overscroll-contain zen-no-scrollbar`;
 
 export const floatingSurfaceMotionClassName =
   "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 " +
@@ -29,7 +31,7 @@ export const floatingSurfaceMotionClassName =
   "motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none";
 
 export const floatingItemClassName =
-  "relative flex min-h-8 select-none items-center gap-2 rounded-control px-2.5 py-1.5 text-[13px] text-foreground/75 outline-none transition-colors [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0";
+  "glass-item touch-target-hit relative flex min-h-8 select-none items-center gap-2 rounded-control px-2.5 py-1.5 text-[13px] text-foreground/75 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0";
 
 export const floatingItemFocusClassName =
   "focus:bg-foreground/[0.055] focus:text-foreground dark:focus:bg-white/[0.08]";
@@ -46,8 +48,26 @@ export const floatingPanelTitleClassName =
 export const floatingPanelListClassName =
   "min-h-0 space-y-0.5 overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
+export const fadingPanelListClassName =
+  `${floatingPanelListClassName} data-[more-below]:[mask-image:linear-gradient(to_bottom,black_calc(100%-16px),transparent)] ` +
+  "forced-colors:![mask-image:none] forced-colors:[scrollbar-width:auto] forced-colors:[&::-webkit-scrollbar]:block";
+
+export function useFloatingListEnd() {
+  const observer = useRef<IntersectionObserver | null>(null);
+  return useCallback((end: HTMLElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    const list = end?.parentElement;
+    if (!end || !list) return;
+    observer.current = new IntersectionObserver((entries) => {
+      list.toggleAttribute("data-more-below", !entries[entries.length - 1].isIntersecting);
+    }, { root: list, rootMargin: "0px 0px 1px" });
+    observer.current.observe(end);
+  }, []);
+}
+
 export const floatingPanelRowClassName =
-  "host-no-drag flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] text-foreground/80 transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground";
+  "glass-item host-no-drag touch-target-hit flex min-h-8 w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-start text-[13px] text-foreground/80 outline-none transition-colors hover:bg-foreground/[0.055] hover:text-foreground focus-visible:bg-foreground/[0.07] focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 export const floatingPanelEmptyClassName =
   "px-2.5 py-3 text-[13px] text-muted-foreground";

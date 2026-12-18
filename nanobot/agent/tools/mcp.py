@@ -30,8 +30,7 @@ from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.network import NetworkConfig
 from nanobot.security.network import (
     PinnedDNSAsyncTransport,
-    env_proxy_applies_to_url,
-    httpx_env_proxy_mounts,
+    ProxyRoutes,
     resolve_url_target,
     validate_url_target,
 )
@@ -269,6 +268,24 @@ def _log_mcp_connection_failure(
     logger.opt(exception=exception).error("MCP server '{}': failed to connect: {}", name, hint)
 
 
+def _is_tool_output_error(exc: BaseException) -> bool:
+    """Classify SDK validation failures before inspecting messages for disconnects."""
+    from jsonschema.exceptions import SchemaError, ValidationError
+    from referencing.exceptions import Unresolvable
+
+    # MCP 1.x wraps validation errors, except for unresolved references in older releases.
+    # Missing structured content is the only case without a typed cause.
+    if isinstance(exc, RuntimeError):
+        cause = exc.__cause__ or exc.__context__
+        if cause is None:
+            message = str(exc)
+            return message.startswith("Tool ") and message.endswith(
+                " has an output schema but did not return structured content"
+            )
+        exc = cause
+    return isinstance(exc, (ValidationError, SchemaError, Unresolvable))
+
+
 def _is_session_terminated(exc: BaseException) -> bool:
     if _is_transient(exc):
         return True
@@ -283,7 +300,7 @@ def _is_session_terminated(exc: BaseException) -> bool:
     )
 
 
-async def _probe_http_url(url: str, timeout: float = 3.0, *, proxy: str | None = None) -> bool:
+async def _probe_http_url(url: str, timeout: float = 3.0, *, routes: ProxyRoutes | None = None) -> bool:
     """Quick TCP probe to check if an HTTP MCP server is reachable.
 
     Avoids entering ``streamable_http_client`` / ``sse_client`` when the port is
@@ -296,10 +313,11 @@ async def _probe_http_url(url: str, timeout: float = 3.0, *, proxy: str | None =
     port = parsed.port
     if not port:
         port = 443 if parsed.scheme == "https" else 80
-    ok, _, resolved_ips = await asyncio.to_thread(resolve_url_target, url, trust_remote_dns=bool(proxy))
+    proxied = (routes or ProxyRoutes()).proxy_for(url) is not None
+    ok, _, resolved_ips = await asyncio.to_thread(resolve_url_target, url, trust_remote_dns=proxied)
     if not ok:
         return False
-    if proxy or env_proxy_applies_to_url(url):
+    if proxied:
         return True
     for target_host in resolved_ips or (host,):
         try:
@@ -335,18 +353,12 @@ def _redact_url(url: str) -> str:
         return "<redacted-url>"
 
 
-def _pinned_transport_kwargs(proxy: str | None = None) -> dict[str, Any]:
-    if proxy:
-        return {"transport": httpx.AsyncHTTPTransport(proxy=proxy), "trust_env": False}
-    kwargs: dict[str, Any] = {"transport": PinnedDNSAsyncTransport()}
-    mounts = httpx_env_proxy_mounts()
-    if mounts:
-        kwargs["mounts"] = mounts
-    return kwargs
+def _validate_mcp_url(url: str, routes: ProxyRoutes) -> tuple[bool, str]:
+    return validate_url_target(url, trust_remote_dns=routes.proxy_for(url) is not None)
 
 
-async def _validate_mcp_request_url(request: httpx.Request, *, trust_remote_dns: bool = False) -> None:
-    ok, error = await asyncio.to_thread(validate_url_target, str(request.url), trust_remote_dns=trust_remote_dns)
+async def _validate_mcp_request_url(request: httpx.Request, *, routes: ProxyRoutes) -> None:
+    ok, error = await asyncio.to_thread(_validate_mcp_url, str(request.url), routes)
     if not ok:
         raise httpx.RequestError(
             f"Blocked unsafe MCP URL {_redact_url(str(request.url))} ({error})",
@@ -646,6 +658,10 @@ class _MCPWrapperBase(Tool):
                 logger.warning("MCP {} '{}' was cancelled by server/SDK", capability_kind, self._name)
                 return ToolResult.error(f"(MCP {operation} was cancelled)")
             except Exception as exc:
+                if capability_kind == "tool" and request_started and _is_tool_output_error(exc):
+                    return self._unknown_tool_outcome(
+                        "the response could not be validated against the tool's output schema"
+                    )
                 if request_started and not replay_safe and (
                     _is_session_terminated(exc) or isinstance(exc, httpx.TransportError)
                 ):
@@ -709,22 +725,6 @@ def _image_block_data_url(block: Any, types: Any) -> str | None:
             if isinstance(mime, str) and mime.startswith("image/"):
                 return f"data:{mime};base64,{blob_resource.blob}"
     return None
-
-
-def _mcp_image_tool_result(text_parts: list[str], artifacts: list[dict[str, Any]]) -> str:
-    payload: dict[str, Any] = {
-        "artifacts": artifacts,
-        "next_step": (
-            "These images were returned by an MCP tool and saved as local artifacts. "
-            "Call the message tool with the artifact 'path' values in the media "
-            "parameter to deliver the images to the user. Do not paste base64 or raw "
-            "paths into your reply unless the user asks for debug details."
-        ),
-    }
-    text = "\n".join(part for part in text_parts if part)
-    if text:
-        payload["text"] = text
-    return json.dumps(payload, ensure_ascii=False)
 
 
 class MCPTool(Tool):
@@ -796,7 +796,11 @@ class MCPToolWrapper(_MCPWrapperBase, MCPTool):
         if isinstance(result, ToolResult):
             return result
         try:
-            rendered = self._render_call_result(result.content, kwargs)
+            structured = getattr(result, "structuredContent", None)
+            if not result.content and structured is not None:
+                rendered = json.dumps(structured, ensure_ascii=False)
+            else:
+                rendered = self._render_call_result(result.content, kwargs)
             if getattr(result, "isError", False):
                 return ToolResult.error(rendered)
             return rendered
@@ -838,7 +842,9 @@ class MCPToolWrapper(_MCPWrapperBase, MCPTool):
             text_parts.append(str(block))
 
         if artifacts:
-            return _mcp_image_tool_result(text_parts, artifacts)
+            from nanobot.utils.artifacts import generated_image_tool_result
+
+            return generated_image_tool_result(artifacts, text="\n".join(part for part in text_parts if part))
         return "\n".join(text_parts) or "(no output)"
 
     def _store_image_block(
@@ -1048,9 +1054,10 @@ async def connect_mcp_servers(
                 raise ValueError("The shared proxy is available for HTTP and SSE MCP connections")
             proxy = (network or NetworkConfig()).resolve_proxy(cfg.use_proxy)
             selected_proxies[name] = proxy
-            check_request = partial(_validate_mcp_request_url, trust_remote_dns=bool(proxy))
+            routes = ProxyRoutes(proxy)
+            check_request = partial(_validate_mcp_request_url, routes=routes)
             if transport_type in {"sse", "streamableHttp"}:
-                ok, error = await asyncio.to_thread(validate_url_target, cfg.url, trust_remote_dns=bool(proxy))
+                ok, error = await asyncio.to_thread(_validate_mcp_url, cfg.url, routes)
                 if not ok:
                     logger.warning(
                         "MCP server '{}': blocked unsafe URL {} ({})",
@@ -1078,6 +1085,7 @@ async def connect_mcp_servers(
                         name,
                         cfg.url,
                         (oauth_handlers or {}).get(name),
+                        client_metadata_url=cfg.oauth_client_metadata_url,
                     )
                 except MCPAuthorizationRequiredError:
                     logger.info("MCP server '{}': waiting for browser authorization", name)
@@ -1097,7 +1105,7 @@ async def connect_mcp_servers(
                 )
                 read, write = await server_stack.enter_async_context(stdio_client(params))
             elif transport_type == "sse":
-                if not await _probe_http_url(cfg.url, proxy=proxy):
+                if not await _probe_http_url(cfg.url, routes=routes):
                     logger.warning("MCP server '{}': {} unreachable, skipping", name, _redact_url(cfg.url))
                     return None
 
@@ -1117,7 +1125,7 @@ async def connect_mcp_servers(
                         follow_redirects=True,
                         timeout=timeout,
                         auth=auth,
-                        **_pinned_transport_kwargs(proxy),
+                        transport=routes.transport(PinnedDNSAsyncTransport()),
                     )
 
                 sse_kwargs: dict[str, Any] = {
@@ -1129,7 +1137,7 @@ async def connect_mcp_servers(
                     sse_client(cfg.url, **sse_kwargs)
                 )
             elif transport_type == "streamableHttp":
-                if not await _probe_http_url(cfg.url, proxy=proxy):
+                if not await _probe_http_url(cfg.url, routes=routes):
                     logger.warning("MCP server '{}': {} unreachable, skipping", name, _redact_url(cfg.url))
                     return None
 
@@ -1144,7 +1152,7 @@ async def connect_mcp_servers(
                         connect=10.0,
                         read=max(_HTTP_READ_TIMEOUT, cfg.tool_timeout),
                     ),
-                    **_pinned_transport_kwargs(proxy),
+                    "transport": routes.transport(PinnedDNSAsyncTransport()),
                 }
                 if oauth_auth is not None:
                     http_client_kwargs["auth"] = oauth_auth
@@ -1611,6 +1619,7 @@ class MCPProvider:
                 for name in current_names & next_names
                 if _server_signature(current_servers[name])
                 != _server_signature(next_servers[name])
+                or (name in authorization_pending and name in self._connections)
                 or self._remote_connection_mismatch(name, next_servers[name], next_network)
             )
 
@@ -1795,7 +1804,7 @@ def _authorization_pending(name: str, cfg: MCPServerConfig) -> bool:
         return False
     from nanobot.agent.tools.mcp_oauth import mcp_oauth_has_credentials
 
-    return not mcp_oauth_has_credentials(name, cfg.url)
+    return not mcp_oauth_has_credentials(name, cfg.url, cfg.oauth_client_metadata_url)
 
 
 def _server_signature(cfg: Any) -> Any:

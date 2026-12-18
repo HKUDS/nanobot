@@ -8,6 +8,7 @@ import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import i18n from "@/i18n";
 
 const label = (key: string, options?: Record<string, unknown>) => i18n.t(`chat.activePanel.${key}`, options);
+const topicsLabel = () => i18n.t("chat.groups.all");
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const trigger = () => screen.getByTestId("live-pulse-trigger");
 const panel = () => screen.getByRole("region", { name: label("title") });
@@ -158,7 +159,7 @@ it("groups by project or status via cascading submenus, preserves identical titl
   expect(groupTrigger()).toHaveAttribute("aria-label", label("groupByActive", { dimension: label("groupByProject") }));
   expect(view.getByRole("button", { name: /Core 1/ })).toBeVisible();
   expect(view.getByRole("button", { name: /Desktop 1/ })).toBeVisible();
-  expect(view.getByRole("button", { name: new RegExp(`${label("general")} 1`) })).toBeVisible();
+  expect(view.getByRole("button", { name: `${topicsLabel()} 1` })).toBeVisible();
 
   // Open Desktop cascading submenu via keyboard, return focus with ArrowLeft, then click to select.
   const desktopRow = view.getByRole("button", { name: /Desktop 1/ });
@@ -187,61 +188,101 @@ it("groups by project or status via cascading submenus, preserves identical titl
   }
 });
 
-it("highlights project group folder icons with solid orange fill when any session needs human attention", async () => {
+it.each([false, true])("keeps the Topics group even without any named projects (mobile=%s)", async (mobile) => {
+  const user = userEvent.setup();
+  const p = props();
+  localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: false, groupBy: "project" }));
+  const view = render(<ActiveDialoguesPanel {...p} mobile={mobile} />);
+  await user.click(trigger());
+  const dialog = within(screen.getByRole("dialog", { name: label("title") }));
+  const list = within(dialog.getByRole("list"));
+  expect(list.getAllByRole("button")).toEqual([list.getByRole("button", { name: `${topicsLabel()} 2` })]);
+  expect(groupTrigger()).toHaveAttribute("data-group-by", "project");
+
+  const projectItem: ActiveDialogue = { key: "release", title: "Release", reason: "recent", projectName: "Core" };
+  view.rerender(<ActiveDialoguesPanel {...p} items={[...p.items, projectItem]} mobile={mobile} />);
+  expect(list.getByRole("button", { name: /Core 1/ })).toBeVisible();
+  const topics = list.getByRole("button", { name: `${topicsLabel()} 2` });
+  await user.click(topics);
+
+  // Removing the last named project doesn't interrupt navigation inside Topics.
+  view.rerender(<ActiveDialoguesPanel {...p} mobile={mobile} />);
+  const topicList = mobile ? dialog.getByRole("list", { name: topicsLabel() }) : screen.getByTestId("active-dialogue-dimension-menu-project:");
+  await user.click(within(topicList).getByRole("button", { name: /Review/ }));
+  expect(p.onSelectSession).toHaveBeenCalledWith("b");
+});
+
+it.each([false, true])("distinguishes project activity from Topics attention (mobile=%s)", async (mobile) => {
   const user = userEvent.setup();
   const items: readonly ActiveDialogue[] = [
     { key: "u1", title: "Finished task", projectKey: "/nanobot", projectName: "nanobot", reason: "updated" },
     { key: "u2", title: "Still running", projectKey: "/nanobot", projectName: "nanobot", reason: "running" },
     { key: "r1", title: "Stuck task", projectKey: "/recovery-proj", projectName: "recovery-proj", reason: "recovery" },
     { key: "i1", title: "Busy only", projectKey: "/busy", projectName: "busy", reason: "running" },
-    { key: "i2", title: "Queued only", projectKey: "/busy", projectName: "busy", reason: "queued" },
+    { key: "i2", title: "Queued only", projectKey: "/queued", projectName: "queued", reason: "queued" },
+    { key: "f1", title: "Another reply", projectKey: "/finished", projectName: "finished", reason: "updated" },
     { key: "i3", title: "Read already", projectKey: "/quiet", projectName: "quiet", reason: "recent" },
     { key: "g1", title: "General reply", reason: "updated" },
   ];
   setViewport(1440);
-  const view = render(<ActiveDialoguesPanel items={items} onSelectSession={vi.fn()} mobile={false} />);
+  const select = vi.fn();
+  const view = render(<ActiveDialoguesPanel items={items} onSelectSession={select} mobile={mobile} />);
+  if (mobile) await user.click(trigger());
   await chooseGroupBy(user, label("groupByProject"));
 
   const folderOf = (row: HTMLElement) => row.querySelector<SVGSVGElement>('svg[data-icon="folder"]')!;
-  const nanobotRow = screen.getByTestId("active-dialogue-dimension-group-project:/nanobot");
-  const recoveryRow = screen.getByTestId("active-dialogue-dimension-group-project:/recovery-proj");
-  const busyRow = screen.getByTestId("active-dialogue-dimension-group-project:/busy");
-  const quietRow = screen.getByTestId("active-dialogue-dimension-group-project:/quiet");
-  const generalRow = screen.getByTestId("active-dialogue-dimension-group-project:");
-
-  for (const row of [nanobotRow, recoveryRow, generalRow]) {
-    expect(row).toHaveAttribute("data-needs-attention", "true");
-    expect(within(row).getByRole("img", { name: label("recovery") })).toBeVisible();
-    expect(folderOf(row)).toHaveAttribute("fill", "currentColor");
-    expect(folderOf(row)).toHaveClass("text-[#d97742]");
-    expect(folderOf(row)).not.toHaveClass("opacity-55");
-  }
-  for (const row of [busyRow, quietRow]) {
-    expect(row).not.toHaveAttribute("data-needs-attention");
-    expect(within(row).queryByRole("img")).toBeNull();
-    expect(folderOf(row)).toHaveAttribute("fill", "none");
-    expect(folderOf(row)).toHaveClass("text-muted-foreground");
-  }
-
-  // Clearing unread / recovery removes the solid fill and restores General's muted opacity.
-  view.rerender(
-    <ActiveDialoguesPanel
-      items={[
-        { key: "u1", title: "Finished task", projectKey: "/nanobot", projectName: "nanobot", reason: "viewed" },
-        { key: "u2", title: "Still running", projectKey: "/nanobot", projectName: "nanobot", reason: "running" },
-        { key: "g1", title: "General reply", reason: "recent" },
-      ]}
-      onSelectSession={vi.fn()}
-      mobile={false}
-    />,
+  const groupRow = (project: string) => screen.getByTestId(
+    `active-dialogue-${mobile ? "mobile" : "dimension"}-group-project:${project}`,
   );
-  const updatedNanobot = screen.getByTestId("active-dialogue-dimension-group-project:/nanobot");
-  const updatedGeneral = screen.getByTestId("active-dialogue-dimension-group-project:");
-  expect(updatedNanobot).not.toHaveAttribute("data-needs-attention");
-  expect(folderOf(updatedNanobot)).toHaveAttribute("fill", "none");
-  expect(updatedGeneral).not.toHaveAttribute("data-needs-attention");
-  expect(folderOf(updatedGeneral)).toHaveAttribute("fill", "none");
-  expect(folderOf(updatedGeneral)).toHaveClass("opacity-55");
+  const nanobotRow = groupRow("/nanobot");
+  const recoveryRow = groupRow("/recovery-proj");
+  const busyRow = groupRow("/busy");
+  const finishedRow = groupRow("/finished");
+  const generalRow = groupRow("");
+
+  expect(generalRow).toHaveAttribute("data-needs-attention", "true");
+  const bubble = within(generalRow).getByRole("img", { name: label("recovery") }).querySelector('svg[data-icon="conversation"]');
+  expect(bubble).toHaveClass("text-[#d97742]");
+  expect(folderOf(generalRow)).toBeNull();
+  expect(folderOf(nanobotRow)).toHaveAttribute("data-activity", "running");
+  expect(folderOf(busyRow)).toHaveAttribute("data-activity", "running");
+  expect(folderOf(finishedRow)).toHaveAttribute("data-activity", "updated");
+  for (const row of [recoveryRow, groupRow("/queued"), groupRow("/quiet")]) {
+    expect(folderOf(row)).toHaveAttribute("fill", "none");
+  }
+
+  // Opening a project is not a visit to a conversation.
+  await user.click(nanobotRow);
+  expect(select).not.toHaveBeenCalled();
+  const detail = mobile ? screen.getByRole("list", { name: "nanobot" })
+    : screen.getByTestId("active-dialogue-dimension-menu-project:/nanobot");
+  expect(detail).toBeVisible();
+  if (mobile) await user.click(screen.getByTestId("active-dialogues-mobile-back"));
+  else await user.keyboard("{Escape}");
+
+  view.rerender(<ActiveDialoguesPanel items={[{ key: "g1", title: "General reply", reason: "recent" }]}
+    onSelectSession={select} mobile={mobile} />);
+  expect(groupRow("").querySelector('svg[data-icon="conversation"]')).toHaveClass("text-muted-foreground");
+});
+
+it("keeps project activity when a status filter hides running or unread conversations", async () => {
+  const user = userEvent.setup();
+  setViewport(1440);
+  const items: ActiveDialogue[] = [
+    { key: "a", title: "Running", projectKey: "/core", projectName: "Core", reason: "running" },
+    { key: "b", title: "Read", projectKey: "/core", projectName: "Core", reason: "viewed" },
+    { key: "c", title: "Reply", projectKey: "/core", projectName: "Core", reason: "updated" },
+  ];
+  const view = render(<ActiveDialoguesPanel items={items} mobile={false} onSelectSession={vi.fn()} />);
+  await chooseGroupBy(user, label("groupByProject"));
+  await user.click(filterTrigger());
+  await toggleFilter(user, label("status"), new RegExp(label("viewed")));
+  await user.keyboard("{Escape}");
+  const folder = () => screen.getByTestId("active-dialogue-dimension-group-project:/core").querySelector('svg[data-icon="folder"]');
+  expect(screen.getByRole("button", { name: /Core 1/ })).toBeVisible();
+  expect(folder()).toHaveAttribute("data-activity", "running");
+  view.rerender(<ActiveDialoguesPanel items={items.slice(1)} mobile={false} onSelectSession={vi.fn()} />);
+  expect(folder()).toHaveAttribute("data-activity", "updated");
 });
 
 it("filters independently with same-dimension union, cross-dimension intersection, and overlays on both grouping directions", async () => {
@@ -272,32 +313,39 @@ it("filters independently with same-dimension union, cross-dimension intersectio
     expect.stringContaining("Release checks"),
   ]);
 
-  // Cross-dimension intersection (AND Beacon -> 1) + project union (OR No project -> still 1).
+  // Cross-dimension intersection (AND Beacon -> 1) + project union (OR Topics -> still 1).
   await toggleFilter(user, label("project"), /Beacon/);
   expect(within(list).getAllByRole("button")).toHaveLength(1);
   expect(within(list).getByRole("button", { name: /Release checks/ })).toHaveTextContent("Beacon");
-  await toggleFilter(user, label("project"), new RegExp(label("general")));
+  await toggleFilter(user, label("project"), new RegExp(topicsLabel()));
   expect(within(list).getAllByRole("button")).toHaveLength(1);
 
-  // Clear filters, then Direction 1: Group by Project + Filter by Status (updated).
+  // Clear filters, then narrow project grouping to just Topics or just a named project.
   await user.click(within(screen.getByTestId("active-dialogues-filter-menu")).getByRole("button", { name: label("clearFilters") }));
-  expect(filterTrigger()).not.toHaveAttribute("data-active");
   await user.keyboard("{Escape}");
-
   await chooseGroupBy(user, label("groupByProject"));
   await user.click(filterTrigger());
+  await toggleFilter(user, label("project"), new RegExp(topicsLabel()));
+  expect(within(list).getAllByRole("button")).toEqual([within(list).getByRole("button", { name: `${topicsLabel()} 1` })]);
+  await toggleFilter(user, label("project"), /Beacon/);
+  await toggleFilter(user, label("project"), new RegExp(topicsLabel()));
+  expect(within(list).getAllByRole("button")).toEqual([within(list).getByRole("button", { name: /Beacon 2/ })]);
+
+  // Direction 1: Group by Project + Filter by Status (updated).
+  await user.click(within(screen.getByTestId("active-dialogues-filter-menu")).getByRole("button", { name: label("clearFilters") }));
+  expect(filterTrigger()).not.toHaveAttribute("data-active");
   await toggleFilter(user, label("status"), new RegExp(label("updated")));
   await user.keyboard("{Escape}");
   expect(within(panel()).getByRole("button", { name: /Atlas 1/ })).toBeVisible();
   expect(within(panel()).getByRole("button", { name: /Beacon 1/ })).toBeVisible();
-  expect(within(panel()).queryByRole("button", { name: new RegExp(label("general")) })).toBeNull();
+  expect(within(list).queryByRole("button", { name: new RegExp(topicsLabel()) })).toBeNull();
 
-  // Reverse direction: Group by Status + Filter by Project (Atlas OR No project).
+  // Reverse direction: Group by Status + Filter by Project (Atlas OR Topics).
   await chooseGroupBy(user, label("groupByStatus"));
   await user.click(filterTrigger());
   await user.click(within(screen.getByTestId("active-dialogues-filter-menu")).getByRole("button", { name: label("clearFilters") }));
   await toggleFilter(user, label("project"), /Atlas/);
-  await toggleFilter(user, label("project"), new RegExp(label("general")));
+  await toggleFilter(user, label("project"), new RegExp(topicsLabel()));
   await user.keyboard("{Escape}");
   expect(within(panel()).getByRole("button", { name: new RegExp(`${label("recovery")} 1`) })).toBeVisible();
   expect(within(panel()).getByRole("button", { name: new RegExp(`${label("updated")} 1`) })).toBeVisible();
@@ -334,7 +382,7 @@ it("supports touch layered drill-down and return on mobile when grouped", async 
 
   await user.click(within(sheet).getByTestId("active-dialogues-mobile-back"));
   expect(within(sheet).getByRole("button", { name: /Atlas 1/ })).toBeVisible();
-  expect(within(sheet).getByRole("button", { name: new RegExp(`${label("general")} 1`) })).toBeVisible();
+  expect(within(sheet).getByRole("button", { name: `${topicsLabel()} 1` })).toBeVisible();
 
   await user.click(within(sheet).getByRole("button", { name: /Beacon 1/ }));
   await user.click(within(sheet).getByRole("button", { name: "Release checks" }));
@@ -496,4 +544,120 @@ it("yields automatic pinning on constrained contexts, while honoring an explicit
   expect(trigger()).toHaveAttribute("aria-expanded", "false");
   view.rerender(<><ActiveDialoguesPanel {...p} /><SidebarPanel open={false} width={420} aria-label="Context" /></>);
   expect(within(panel()).getByRole("button", { name: label("move") })).toBeVisible();
+});
+
+it("pins durable topics in flat, status-grouped, and split-pane views while omitting temporary pins", async () => {
+  const user = userEvent.setup();
+  const select = vi.fn();
+  const togglePinTopic = vi.fn();
+  const items: readonly ActiveDialogue[] = [
+    { key: "p1", title: "Overnight bug", projectKey: "/core", projectName: "Core", reason: "pinned", pinned: true, pinnable: true },
+    { key: "t1", title: "Quick note", reason: "viewed", pinned: false, pinnable: true },
+    { key: "tmp", title: "Private scratch", reason: "viewed", pinned: false, pinnable: false },
+  ];
+  setViewport(1440);
+  const view = render(
+    <ActiveDialoguesPanel items={items} activeKey="t1" onSelectSession={select} onTogglePinTopic={togglePinTopic} mobile={false} />,
+  );
+
+  const list = within(panel()).getByRole("list");
+  expect(list.querySelectorAll('li[role="separator"]')).toHaveLength(1);
+  expect(within(list).queryByTestId("active-dialogue-pin-tmp")).toBeNull();
+
+  const unpinBtn = within(list).getByTestId("active-dialogue-pin-p1");
+  expect(unpinBtn).toHaveAttribute("aria-pressed", "true");
+  await user.click(unpinBtn);
+  expect(togglePinTopic).toHaveBeenCalledWith("p1", false);
+
+  const pinBtn = within(list).getByTestId("active-dialogue-pin-t1");
+  expect(pinBtn).toHaveAttribute("aria-pressed", "false");
+  await user.click(pinBtn);
+  expect(togglePinTopic).toHaveBeenLastCalledWith("t1", true);
+  expect(select).not.toHaveBeenCalled();
+
+  await user.click(filterTrigger());
+  await toggleFilter(user, label("status"), new RegExp(`${label("pinned")}.*1`));
+  await user.keyboard("{Escape}");
+  expect(within(list).getByRole("button", { name: /Overnight bug/ })).toBeVisible();
+  expect(within(list).queryByRole("button", { name: /Quick note/ })).toBeNull();
+  expect(list.querySelectorAll('li[role="separator"]')).toHaveLength(0);
+
+  await user.click(filterTrigger());
+  await user.click(within(screen.getByTestId("active-dialogues-filter-menu")).getByRole("button", { name: label("clearFilters") }));
+  await user.keyboard("{Escape}");
+  await chooseGroupBy(user, label("groupByStatus"));
+  expect(within(panel()).getByRole("button", { name: new RegExp(`${label("pinned")} 1`) })).toBeVisible();
+
+  // Mobile split-pane disclosure exposes per-pane pin controls without closing the sheet.
+  view.unmount();
+  localStorage.removeItem("nanobot-webui.active-dialogues-panel");
+  render(
+    <ActiveDialoguesPanel
+      items={[
+        { key: "s1", title: "Left pane", reason: "pinned", pinned: true, pinnable: true, workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
+        { key: "s2", title: "Right pane", reason: "viewed", pinned: false, pinnable: true, workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
+      ]}
+      activeKey="s1"
+      visibleKeys={new Set(["s1", "s2"])}
+      onSelectSession={select}
+      onTogglePinTopic={togglePinTopic}
+      mobile
+    />,
+  );
+  await user.click(trigger());
+  const sheet = screen.getByRole("dialog", { name: label("title") });
+  await user.click(within(sheet).getByRole("button", { name: i18n.t("workbench.panesInTab", { title: "Split tab" }) }));
+  await user.click(within(sheet).getByTestId("active-dialogue-pin-s2"));
+  expect(togglePinTopic).toHaveBeenLastCalledWith("s2", true);
+  expect(within(sheet).getByTestId("active-dialogue-pin-s1")).toHaveAttribute("aria-pressed", "true");
+  expect(select).not.toHaveBeenCalled();
+});
+
+it("opens split-group submenu via ArrowRight/Escape on desktop and via explicit chevron trigger on coarse pointers", async () => {
+  const user = userEvent.setup();
+  const select = vi.fn();
+  const items: readonly ActiveDialogue[] = [
+    { key: "p1", title: "Left pane", reason: "updated", workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
+    { key: "p2", title: "Right pane", reason: "viewed", workbenchTabKey: "tab-1", workbenchTabTitle: "Split tab" },
+  ];
+  preferPopover();
+  const { unmount } = render(
+    <ActiveDialoguesPanel items={items} activeKey="p1" visibleKeys={new Set(["p1", "p2"])} onSelectSession={select} mobile={false} />,
+  );
+  await user.click(trigger());
+  const groupRow = screen.getByTestId("active-dialogue-group-tab-1");
+  groupRow.focus();
+  await user.keyboard("{ArrowRight}");
+  const submenu = await screen.findByTestId("active-dialogue-group-menu-tab-1");
+  expect(within(submenu).getByRole("button", { name: /Left pane/ })).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(within(submenu).getByRole("button", { name: /Right pane/ })).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByTestId("active-dialogue-group-menu-tab-1")).toBeNull();
+  expect(groupRow).toHaveFocus();
+  unmount();
+
+  const originalMatchMedia = window.matchMedia;
+  vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+    matches: query === "(pointer: coarse)",
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })));
+  try {
+    render(
+      <ActiveDialoguesPanel items={items} activeKey="p1" visibleKeys={new Set(["p1", "p2"])} onSelectSession={select} mobile={false} />,
+    );
+    await user.click(trigger());
+    const expandButton = screen.getByRole("button", { name: "Expand Split tab" });
+    await user.click(expandButton);
+    expect(await screen.findByTestId("active-dialogue-group-menu-tab-1")).toBeVisible();
+    expect(select).not.toHaveBeenCalled();
+  } finally {
+    vi.stubGlobal("matchMedia", originalMatchMedia);
+  }
 });

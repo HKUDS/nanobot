@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { useThemeValue } from "@/hooks/useTheme";
 import { CODE_TEXTMATE_THEME, CODE_THEME, CODE_THEME_NAME, codeHighlighterLanguage } from "@/lib/code-theme";
 import { DiffViewportContext } from "./DiffViewportContext";
-import type { DiffSyntaxHighlightProps } from "./DiffSyntaxHighlight";
+import { PlainDiffLines, type DiffSyntaxHighlightProps } from "./DiffSyntaxHighlight";
 import { DIFF_GAP_HEIGHT, diffRenderWindow, diffRowOffsets } from "./diff-render-window";
 import { cancelDiffRender, scheduleDiffRender } from "./diff-render-batch";
 import { selectedDiffRows } from "./diff-selection";
@@ -36,7 +36,10 @@ export function prepareDiffRenderer(): Promise<void> {
       totalASTLRUCacheSize: CACHE_ENTRIES,
       mainThreadMaxCharacters: Number.MAX_SAFE_INTEGER,
     }, { theme: THEME, preferredHighlighter: "highlights", lineDiffType: "word" });
-  })();
+  })().catch((error: unknown) => {
+    preparation = undefined;
+    throw error;
+  });
 }
 
 function getGrammarPool(): WorkerPoolManager {
@@ -75,13 +78,33 @@ export function getDiffMetadata(text: string, language: string): FileDiffMetadat
   return metadata;
 }
 
+function tryGetDiffMetadata(text: string, language: string): FileDiffMetadata | null {
+  try {
+    return getDiffMetadata(text, language);
+  } catch {
+    return null;
+  }
+}
+
 export function PierreFileDiff({ text, language, diff, lineLimit }: DiffSyntaxHighlightProps) {
+  const metadata = useMemo(() => tryGetDiffMetadata(text, language), [text, language]);
+  if (!metadata) {
+    return <PlainDiffLines diff={diff} lineLimit={lineLimit} />;
+  }
+  return <PierreFileDiffView metadata={metadata} language={language} diff={diff} lineLimit={lineLimit} />;
+}
+
+function PierreFileDiffView({
+  metadata,
+  language,
+  diff,
+  lineLimit,
+}: Omit<DiffSyntaxHighlightProps, "text"> & { metadata: FileDiffMetadata }) {
   const theme = useThemeValue();
   const { t } = useTranslation();
   const viewport = useContext(DiffViewportContext);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const instanceRef = useRef<FileDiff>();
-  const metadata = useMemo(() => getDiffMetadata(text, language), [text, language]);
   const needsGrammar = !isSupportedLanguage(metadata.lang!);
   const gapLabel = useCallback((count: number) => `…  ${t("message.fileEditUnchangedLinesHidden", { count, defaultValue: "{{count}} unchanged lines hidden" })}`, [t]);
   const options = useMemo<FileDiffOptions<undefined, undefined>>(() => ({

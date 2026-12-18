@@ -14,12 +14,14 @@ import type {
   ProviderModelItem,
   ProviderModelsResult,
   RuntimeControls,
+  SessionCatalog,
   SessionContextSnapshot,
   SessionSummary,
   SessionUsageSnapshot,
   SettingsModelPreset,
   SettingsPayloadSnapshot,
   SettingsProvider,
+  SidebarStatePayload,
   SkillCandidate,
   SlashCommand,
   SlashCommandLifecycle,
@@ -394,36 +396,85 @@ export async function fetchRuntimeControls(
   }
 }
 
-export async function fetchSessions(
+function parseSidebarState(value: unknown): SidebarStatePayload | null {
+  if (!isRecord(value)) return null
+  const pinnedKeys = Array.isArray(value.pinned_keys)
+    ? value.pinned_keys.filter((item): item is string => typeof item === "string")
+    : []
+  const titleOverrides: Record<string, string> = {}
+  if (isRecord(value.title_overrides)) {
+    for (const [key, title] of Object.entries(value.title_overrides)) {
+      if (typeof title === "string") titleOverrides[key] = title
+    }
+  }
+  return {
+    pinned_keys: pinnedKeys,
+    title_overrides: titleOverrides,
+    ...(typeof value.updated_at === "string" || value.updated_at === null
+      ? { updated_at: value.updated_at }
+      : {}),
+  }
+}
+
+export function applySidebarState(
+  sessions: readonly SessionSummary[],
+  baseTitles: ReadonlyMap<string, string>,
+  sidebar: SidebarStatePayload,
+): SessionSummary[] {
+  const pinned = new Set(sidebar.pinned_keys ?? [])
+  const titles = sidebar.title_overrides ?? {}
+  return sessions.map((session) => {
+    const override = titles[session.key]
+    const baseTitle = baseTitles.get(session.key) ?? session.title
+    const nextTitle = typeof override === "string" && override.trim() ? override : baseTitle
+    const nextPinned = pinned.has(session.key)
+    if (session.title === nextTitle && session.pinned === nextPinned) return session
+    return {
+      ...session,
+      title: nextTitle,
+      pinned: nextPinned,
+    }
+  })
+}
+
+export async function fetchSessionCatalog(
   apiUrl: string,
   apiToken: string,
   reauthenticate?: ApiReauthenticator,
-): Promise<SessionSummary[]> {
-  if (!apiUrl || !apiToken) return []
+  knownSidebarState?: SidebarStatePayload,
+): Promise<SessionCatalog> {
+  if (!apiUrl || !apiToken) {
+    return {
+      sessions: [],
+      baseTitles: new Map(),
+      sidebarState: knownSidebarState ?? null,
+    }
+  }
   const [response, sidebarResponse] = await Promise.all([
     fetchApi(apiUrl, apiToken, "/api/sessions", reauthenticate),
-    fetchApi(apiUrl, apiToken, "/api/webui/sidebar-state", reauthenticate).catch(() => null),
+    knownSidebarState
+      ? Promise.resolve(null)
+      : fetchApi(apiUrl, apiToken, "/api/webui/sidebar-state", reauthenticate).catch(() => null),
   ])
   if (!response.ok) throw new Error(`session request failed: HTTP ${response.status}`)
   const payload = await response.json() as { sessions?: unknown[] }
-  let sidebar: Record<string, unknown> = {}
-  if (sidebarResponse?.ok) {
+  let sidebarState: SidebarStatePayload | null = knownSidebarState ?? null
+  if (!knownSidebarState && sidebarResponse?.ok) {
     try {
-      const value: unknown = await sidebarResponse.json()
-      if (isRecord(value)) sidebar = value
+      sidebarState = parseSidebarState(await sidebarResponse.json())
     } catch {
-      // Session navigation remains available against older or damaged sidebar state.
+      // Session navigation remains available if sidebar state is damaged.
     }
   }
-  const pinned = new Set(Array.isArray(sidebar.pinned_keys) ? sidebar.pinned_keys : [])
-  const titles = isRecord(sidebar.title_overrides) ? sidebar.title_overrides : {}
-  return (payload.sessions || []).flatMap((value) => {
+  const baseTitles = new Map<string, string>()
+  const baseSessions: SessionSummary[] = (payload.sessions || []).flatMap((value) => {
     if (!isRecord(value) || typeof value.key !== "string" || !value.key.startsWith("websocket:")) {
       return []
     }
     const chatId = value.key.slice("websocket:".length)
     if (!chatId) return []
-    const titleOverride = titles[value.key]
+    const baseTitle = typeof value.title === "string" ? value.title : ""
+    baseTitles.set(value.key, baseTitle)
     const handle = value.handle
     return [{
       key: value.key,
@@ -431,9 +482,7 @@ export async function fetchSessions(
       ...(isRecord(handle) && typeof handle.id === "string" && handle.id
         && typeof handle.name === "string" && SESSION_HANDLE_NAME.test(handle.name)
         ? { handle: { id: handle.id, name: handle.name } } : {}),
-      title: typeof titleOverride === "string"
-        ? titleOverride
-        : typeof value.title === "string" ? value.title : "",
+      title: baseTitle,
       preview: typeof value.preview === "string" ? value.preview : "",
       updatedAt: typeof value.updated_at === "string" ? value.updated_at : null,
       runStartedAt: typeof value.run_started_at === "number" ? value.run_started_at : null,
@@ -444,10 +493,24 @@ export async function fetchSessions(
         ? { recoveryState: value.recovery_state }
         : {}),
       ...(isWorkspaceScope(value.workspace_scope) ? { workspaceScope: value.workspace_scope } : {}),
-      pinned: pinned.has(value.key),
+      pinned: false,
       archived: value.archived === true,
     }]
   })
+  return {
+    sessions: applySidebarState(baseSessions, baseTitles, sidebarState ?? {}),
+    baseTitles,
+    sidebarState,
+  }
+}
+
+export async function fetchSessions(
+  apiUrl: string,
+  apiToken: string,
+  reauthenticate?: ApiReauthenticator,
+): Promise<SessionSummary[]> {
+  const catalog = await fetchSessionCatalog(apiUrl, apiToken, reauthenticate)
+  return catalog.sessions
 }
 
 /** Installed capabilities and saved chats share one mention namespace. */
@@ -586,7 +649,10 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
         const isLocal = catalog === "local"
         const apiKeyRequired = raw.api_key_required !== false
         const defaultApiBase = asNullableString(raw.default_api_base)
+        const presets = asRecordOrNull(raw.endpoint_presets)
+        const choices = Array.isArray(presets?.choices) ? presets.choices : []
         const apiBaseRequired = isCustom
+          || (presets?.require_selection === true && raw.configured !== true)
           || raw.name === "azure_openai"
           || (!apiKeyRequired && authType !== "oauth" && !isLocal && !defaultApiBase)
         return [{
@@ -601,13 +667,20 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
           apiKeyHint: asNullableString(raw.api_key_hint),
           apiBase: asNullableString(raw.api_base),
           defaultApiBase,
+          endpointChoices: choices.flatMap((choice) => {
+            if (!isRecord(choice) || typeof choice.api_base !== "string" || !choice.api_base) return []
+            return [{
+              region: asString(choice.region), plan: asString(choice.plan),
+              apiBase: choice.api_base, aliases: asStringArray(choice.aliases),
+            }]
+          }),
+          connectionTestSupported: raw.connection_test_supported === true,
           modelSelectable: raw.model_selectable !== false,
           modelCatalog: catalog,
           requestApis: asStringArray(raw.request_apis),
           adapterRequestApis: asStringArray(raw.adapter_request_apis),
           api: decodeModelApiConfig(raw.api),
           providerApiConfigurable: raw.provider_api_configurable === true,
-          modelApiConfigurable: raw.model_api_configurable === true,
           codexFastModeSupported: raw.codex_fast_mode_supported === true,
           codexUltrafastModels: asStringArray(raw.codex_ultrafast_models),
           advancedFields: asStringArray(raw.advanced_fields),
@@ -660,7 +733,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
   const webFetch = isRecord(web.fetch) ? web.fetch : {}
   const imageGen = isRecord(payload.image_generation) ? payload.image_generation : {}
   const transcription = isRecord(payload.transcription) ? payload.transcription : {}
-  const runtime = isRecord(payload.runtime) ? payload.runtime : {}
   const advanced = isRecord(payload.advanced) ? payload.advanced : {}
 
   return {
@@ -672,35 +744,24 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
       maxTokens: asNumber(agent.max_tokens, 8192),
       contextWindowTokens: asNumber(agent.context_window_tokens, 200_000),
       temperature: asNumber(agent.temperature, 0.1),
-      supportsImages: agent.supports_images !== false,
-      reasoningEffort: asNullableString(agent.reasoning_effort),
-      timezone: asString(agent.timezone, "UTC"),
-      toolHintMaxLength: asNumber(agent.tool_hint_max_length, 40),
     },
     providers,
     modelPresets,
     modelCallOrder: asStringArray(payload.model_call_order),
     modelCallOrderEditable: payload.model_call_order_editable === true,
     modelConfigurationMigratable: payload.model_configuration_migratable === true,
-    modelApiResolutionSupported: payload.model_api_resolution_supported === true,
-    providerApiConfigurationSupported: payload.provider_api_configuration_supported === true,
-    modelRequestOverridesSupported: payload.model_request_overrides_supported === true,
     requiresRestart: payload.requires_restart === true,
-    restartRequiredSections: asStringArray(payload.restart_required_sections),
-    restartRequiredReasons: asStringArray(payload.restart_required_reasons),
     webSearch: {
       provider: asString(webSearch.provider, "duckduckgo"),
       apiKeyHint: asNullableString(webSearch.api_key_hint),
       baseUrl: asNullableString(webSearch.base_url),
-      maxResults: asNumber(webSearch.max_results, 5),
-      timeout: asNumber(webSearch.timeout, 15),
       providers: Array.isArray(webSearch.providers)
         ? webSearch.providers.flatMap((item) => {
             if (!isRecord(item) || typeof item.name !== "string") return []
             const rawCred = typeof item.credential === "string" ? item.credential : ""
             const credential = rawCred === "api_key" || rawCred === "optional_api_key" || rawCred === "base_url" || rawCred === "none"
               ? rawCred
-              : (item.requires_api_key === true ? "api_key" : "none")
+              : "none"
             return [{
               name: item.name,
               label: asString(item.label, item.name),
@@ -712,8 +773,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
     },
     web: {
       enable: web.enable !== false,
-      useProxy: web.use_proxy === true,
-      userAgent: asNullableString(web.user_agent),
       useJinaReader: webFetch.use_jina_reader === true,
     },
     imageGeneration: {
@@ -722,9 +781,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
       providerConfigured: imageGen.provider_configured === true,
       model: asString(imageGen.model),
       defaultAspectRatio: asString(imageGen.default_aspect_ratio, "1:1"),
-      defaultImageSize: asString(imageGen.default_image_size, "1K"),
-      maxImagesPerTurn: asNumber(imageGen.max_images_per_turn, 1),
-      saveDir: asString(imageGen.save_dir, "generated_images"),
       providers: Array.isArray(imageGen.providers)
         ? imageGen.providers.flatMap((item) => {
             if (!isRecord(item) || typeof item.name !== "string") return []
@@ -742,8 +798,6 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
       enabled: transcription.enabled === true,
       provider: asString(transcription.provider),
       providerConfigured: transcription.provider_configured === true,
-      model: asString(transcription.model),
-      language: asString(transcription.language),
       providers: Array.isArray(transcription.providers)
         ? transcription.providers.flatMap((item) => {
             if (!isRecord(item) || typeof item.name !== "string") return []
@@ -756,25 +810,15 @@ export function decodeSettingsPayload(payload: unknown): SettingsPayloadSnapshot
         : [],
     },
     runtimeConfig: isRecord(payload.runtime_config) ? payload.runtime_config : {},
-    runtime: {
-      configPath: asString(runtime.config_path),
-      workspacePath: asString(runtime.workspace_path),
-      gatewayHost: asString(runtime.gateway_host, "127.0.0.1"),
-      gatewayPort: asNumber(runtime.gateway_port, 18790),
-    },
     advanced: {
       restrictToWorkspace: advanced.restrict_to_workspace === true,
       webuiDefaultAccessMode: advanced.webui_default_access_mode === "full" ? "full" : "restricted",
-      webuiAllowLocalServiceAccess: advanced.webui_allow_local_service_access === true,
-      mcpServerCount: asNumber(advanced.mcp_server_count, 0),
-      execEnabled: advanced.exec_enabled !== false,
       execSandbox: asNullableString(advanced.exec_sandbox),
     },
-    raw: payload,
   }
 }
 
-export function decodeProviderModelsPayload(payload: unknown): ProviderModelsResult {
+function decodeProviderModelsPayload(payload: unknown): ProviderModelsResult {
   if (!isRecord(payload)) throw new Error("Invalid provider models payload")
   const models: ProviderModelItem[] = Array.isArray(payload.models)
     ? payload.models.flatMap((raw): ProviderModelItem[] => {
@@ -789,23 +833,19 @@ export function decodeProviderModelsPayload(payload: unknown): ProviderModelsRes
           inputModalities: Array.isArray(raw.input_modalities) ? asStringArray(raw.input_modalities) : null,
           reasoningEfforts: asStringArray(raw.reasoning_efforts),
           defaultReasoningEffort: asNullableString(raw.default_reasoning_effort),
-          api: decodeModelApiConfig(raw.api),
         }]
       })
     : []
   return {
-    provider: asString(payload.provider),
     status: asString(payload.status, "error"),
-    catalogKind: asString(payload.catalog_kind, "unsupported"),
     source: asNullableString(payload.source),
     errorKind: asNullableString(payload.error_kind),
     models,
-    modelCount: asNumber(payload.model_count, models.length),
     message: asNullableString(payload.message),
   }
 }
 
-export function decodeChannelFeaturesPayload(payload: unknown): ChannelFeatureInfo[] {
+function decodeChannelFeaturesPayload(payload: unknown): ChannelFeatureInfo[] {
   if (!isRecord(payload) || !Array.isArray(payload.features)) return []
   return payload.features.flatMap((raw): ChannelFeatureInfo[] => {
     if (!isRecord(raw) || raw.type !== "channel" || typeof raw.name !== "string") return []
@@ -835,12 +875,10 @@ export function decodeChannelFeaturesPayload(payload: unknown): ChannelFeatureIn
       displayName: asString(raw.display_name, raw.name),
       enabled: raw.enabled === true,
       running: raw.running === true,
-      runtimeStatus: asNullableString(raw.runtime_status),
       runtimeError: asNullableString(raw.runtime_error),
       configured: raw.configured === true,
       installed: raw.installed !== false,
       installSupported: raw.install_supported === true,
-      requiresRestart: raw.requires_restart === true,
       restartPending: raw.restart_pending === true,
       settingsVisible: raw.settings_visible !== false,
       alwaysEnabled: capabilities.includes("always_enabled"),
@@ -854,15 +892,14 @@ export function decodeChannelFeaturesPayload(payload: unknown): ChannelFeatureIn
   })
 }
 
-export async function fetchSetupData(
+async function fetchSetupData(
   apiUrl: string,
   apiToken: string,
   path: string,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<unknown> {
   if (!apiUrl || !apiToken) throw new Error("gateway API is not ready")
-  const response = await fetchApi(apiUrl, apiToken, path, reauthenticate, signal)
+  const response = await fetchApi(apiUrl, apiToken, path, reauthenticate)
   if (!response.ok) throw new Error(await readErrorMessage(response, `request failed for ${path}`))
   return response.json() as Promise<unknown>
 }
@@ -871,9 +908,8 @@ export async function fetchSettingsSnapshot(
   apiUrl: string,
   apiToken: string,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<SettingsPayloadSnapshot> {
-  const payload = await fetchSetupData(apiUrl, apiToken, "/api/settings", reauthenticate, signal)
+  const payload = await fetchSetupData(apiUrl, apiToken, "/api/settings", reauthenticate)
   return decodeSettingsPayload(payload)
 }
 
@@ -883,7 +919,6 @@ export async function fetchProviderModels(
   provider: string,
   refresh = false,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<ProviderModelsResult> {
   const params = new URLSearchParams({ provider })
   if (refresh) params.set("refresh", "1")
@@ -892,7 +927,6 @@ export async function fetchProviderModels(
     apiToken,
     `/api/settings/provider-models?${params}`,
     reauthenticate,
-    signal,
   )
   return decodeProviderModelsPayload(payload)
 }
@@ -901,36 +935,12 @@ export async function fetchChannelFeatures(
   apiUrl: string,
   apiToken: string,
   reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
 ): Promise<ChannelFeatureInfo[]> {
   const payload = await fetchSetupData(
     apiUrl,
     apiToken,
     "/api/settings/nanobot-features",
     reauthenticate,
-    signal,
   )
   return decodeChannelFeaturesPayload(payload)
-}
-
-export async function fetchModelApiResolution(
-  apiUrl: string,
-  apiToken: string,
-  provider: string,
-  model: string,
-  reasoningEffort?: string,
-  reauthenticate?: ApiReauthenticator,
-  signal?: AbortSignal,
-): Promise<{ provider: string; api: string } | null> {
-  const params = new URLSearchParams({ provider, model })
-  if (reasoningEffort) params.set("reasoning_effort", reasoningEffort)
-  const payload = await fetchSetupData(
-    apiUrl,
-    apiToken,
-    `/api/settings/model-api?${params}`,
-    reauthenticate,
-    signal,
-  )
-  if (!isRecord(payload) || typeof payload.api !== "string") return null
-  return { provider: asString(payload.provider, provider), api: payload.api }
 }

@@ -6,6 +6,7 @@ import { AboutSettingsLayout } from "@/components/settings/overview/AboutSetting
 import { SettingsGroup, SettingsRow, StatusPill } from "@/components/settings/shared/SettingsControls";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { RUNTIME_CONFIG_FIELDS, RUNTIME_CONFIG_GROUPS, type RuntimeConfigPage } from "@/components/settings/system/runtime-config-fields";
+import { TokenUsageStudioSkeletonContent } from "@/components/settings/TokenUsageSkeleton";
 import { Button } from "@/components/ui/button";
 import { ToggleButtonSkeleton } from "@/components/ui/toggle-button";
 import { cn } from "@/lib/utils";
@@ -112,6 +113,9 @@ export function SettingsSectionSkeleton({ section, showRestart = false, sandboxS
         <div className="settings-list-inset" aria-hidden="true"><div className="border-t border-border/40" /></div>
         <Row control="switch" />
       </SettingsGroup></section>;
+      break;
+    case "usage":
+      content = <TokenUsageStudioSkeletonContent includeActivityCard state="loading" />;
       break;
     case "overview":
       content = <>

@@ -14,7 +14,8 @@ import { FileReferenceChip } from "@/components/FileReferenceChip";
 import { ActivityStep } from "@/components/thread/activity/ActivityStep";
 import { ReasoningRow } from "@/components/thread/activity/ReasoningRow";
 import { ThinkingReasoningShell } from "@/components/thread/activity/ThinkingReasoningShell";
-import { FileEditGroup, type FileEditSummary } from "@/components/thread/activity/FileEditRow";
+import type { FileEditSummary } from "@/components/thread/activity/FileEditRow";
+import { TrajectoryFileEditRow } from "@/components/thread/activity/TrajectoryTimeline";
 import { GenericToolRun } from "@/components/thread/activity/GenericToolRun";
 import { SettingsGroup, SettingsRow, SettingsSectionTitle } from "@/components/settings/shared/SettingsControls";
 import { SettingsFeature } from "@/components/settings/shared/SettingsFeature";
@@ -83,9 +84,9 @@ function FilesPreview() {
   const [display, setDisplay] = useState<"summary" | "diff" | "collapsed_diff">("diff");
   const [opened, setOpened] = useState("");
   const diffs = {
-    create: '@@ -0,0 +1 @@\n+export const greeting = "Hello, Nanobot";\n',
-    edit: '@@ -1,2 +1,2 @@\n-export const greeting = "Hello";\n+export const greeting = "Hello, Nanobot";\n export const ready = true;\n',
-    delete: '@@ -1 +0,0 @@\n-export const greeting = "Hello";\n',
+    create: '--- /dev/null\n+++ b/src/greeting.ts\n@@ -0,0 +1 @@\n+export const greeting = "Hello, Nanobot";\n',
+    edit: '--- a/src/greeting.ts\n+++ b/src/greeting.ts\n@@ -1,2 +1,2 @@\n-export const greeting = "Hello";\n+export const greeting = "Hello, Nanobot";\n export const ready = true;\n',
+    delete: '--- a/src/greeting.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-export const greeting = "Hello";\n',
   };
   const edit: FileEditSummary = {
     key: "example-edit", path: "src/greeting.ts", added: operation === "delete" ? 0 : 1, deleted: operation === "create" ? 0 : 1, approximate: false, binary: false,
@@ -95,7 +96,7 @@ function FilesPreview() {
   return <><StatePicker label={t("controls.files.state")} value={state} options={["done", "editing", "error"]} onChange={setState} />
     <StatePicker label={t("controls.files.operation")} value={operation} options={["create", "edit", "delete"]} onChange={setOperation} />
     <StatePicker label={t("controls.files.display")} value={display} options={["summary", "diff", "collapsed_diff"]} onChange={setDisplay} />
-    <FileEditGroup edits={[edit]} displayMode={display} onOpenFilePreview={setOpened} />
+    <TrajectoryFileEditRow edit={edit} displayMode={display} onOpenFilePreview={setOpened} />
     <p role="status" className="mt-4 text-xs text-muted-foreground">{opened ? t("controls.files.selected", { path: opened }) : t("controls.files.hint")}</p></>;
 }
 
@@ -193,9 +194,9 @@ export const sharedExamples: ComponentExample[] = [
   { title: "controls.activity.title", files: ["thread/activity/ActivityStep", "thread/activity/ReasoningRow", "thread/activity/ThinkingReasoningShell", "thread/activity/GenericToolRun"], Preview: ActivityPreview,
     description: "controls.activity.description", options: "controls.activity.options",
     code: '<ReasoningRow text={reasoning} streaming={running} />\n<ActivityStep label="Read source" detail="button.tsx" active={running} />' },
-  { title: "controls.files.title", files: ["thread/activity/FileEditRow", "thread/activity/DiffPair", "thread/activity/DiffSyntaxHighlight"], Preview: FilesPreview,
+  { title: "controls.files.title", files: ["thread/activity/FileEditRow", "thread/activity/FileDiffDisclosure", "thread/activity/DiffPair", "thread/activity/DiffSyntaxHighlight"], Preview: FilesPreview,
     description: "controls.files.description", options: "controls.files.options",
-    code: '<FileEditGroup edits={edits} displayMode="diff" onOpenFilePreview={openFile} />' },
+    code: '<TrajectoryFileEditRow edit={edit} displayMode="diff" onOpenFilePreview={openFile} />' },
   { title: "controls.imageGallery.title", files: ["ImageGallery"], Preview: ImageGalleryPreview,
     description: "controls.imageGallery.description", options: "controls.imageGallery.options",
     code: '<ImageGallery images={images} />\n<ImageGallery images={images} size="compact" />' },

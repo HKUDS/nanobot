@@ -5,6 +5,7 @@ import {
   changeAutomationChat,
   parseWebuiThreadPayload,
   cancelMcpOAuth,
+  cancelSubagentTask,
   configureChannel,
   completeMcpOAuth,
   completeProviderOAuth,
@@ -33,10 +34,9 @@ import {
   fetchSidebarState,
   fetchSkillDetail,
   fetchSkills,
+  fetchSubagentTasks,
   fetchTrendingMarketplaceSkills,
   fetchWebuiThread,
-  fetchSubagentThread,
-  fetchSubagentTasks,
   fetchWebuiThreadTraceDetail,
   fetchWorkspaces,
   importMcpConfig,
@@ -45,6 +45,7 @@ import {
   listSlashCommands,
   loginProviderOAuth,
   logoutProviderOAuth,
+  promoteSubagentTask,
   migrateModelConfigurations,
   disableNanobotFeature,
   enableNanobotFeature,
@@ -64,6 +65,7 @@ import {
   updateModelConfiguration,
   updateMcpServerTools,
   updateNetworkSafetySettings,
+  testProviderConnection,
   updateProviderSettings,
   updateSkillEnabled,
   updateWebSearchSettings,
@@ -119,25 +121,96 @@ describe("webui API helpers", () => {
     expect(matches.map(m => m.chatId)).toEqual([...ids.slice(0, 60), ...ids.slice(4096, 4136)]);
   });
 
-  it("fetches subagent threads and splits large task windows into bounded reads", async () => {
-    await fetchSubagentThread("tok", "websocket:chat-1", "task-1");
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/sessions/websocket%3Achat-1/subagents/task-1/webui-thread",
-      expect.objectContaining({ headers: { Authorization: "Bearer tok" } }),
-    );
+  it("follows ranked channel suffixes until no unscanned chat can displace a top-100 hit", async () => {
+    const native = Array.from({ length: 100 }, (_, i) => `chat-${i}`);
+    const [first, second, last] = ["channel.z", "channel.a", "channel.m"];
+    const ids = [first, native[0], second, ...native.slice(1, 98), last, ...native.slice(98)];
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ matches: native.map(chatId => ({ chatId })) }))
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: first }], nextChannel: second }))
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: second }], nextChannel: last }));
+    vi.stubGlobal("fetch", fetch);
+    const { matches } = await searchSessionHistory("token", "body", ids, new AbortController().signal);
+    expect(fetch.mock.calls.map(([, req]) => JSON.parse(String(req?.body)).chatIds)).toEqual([
+      native, [first, second, last], [second, last],
+    ]);
+    expect(matches.map(m => m.chatId)).toEqual(ids.slice(0, 100));
+  });
 
-    resetMocks();
-    vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ tasks: [] }) } as Response);
-    const turnIds = Array.from({ length: 400 }, (_, index) => `turn-${index}-${"x".repeat(32)}`);
-    await expect(fetchSubagentTasks("tok", "websocket:chat-1", {
-      turnIds, trackedIds: ["task-1"],
-    })).resolves.toEqual({ tasks: [] });
-    const urls = vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url), "http://localhost"));
-    expect(urls.length).toBeGreaterThan(1);
-    expect(urls.every((url) => url.search.length <= 5001)).toBe(true);
-    expect(urls.every((url) => url.searchParams.get("scope") === "window")).toBe(true);
-    expect(urls.flatMap((url) => url.searchParams.getAll("turn_id"))).toEqual(turnIds);
-    expect(urls.flatMap((url) => url.searchParams.getAll("track"))).toEqual(["task-1"]);
+  it("publishes native hits beyond a full channel batch even when the channel read fails", async () => {
+    const channels = Array.from({ length: 4096 }, (_, i) => `channel.room${i}`);
+    const publish = vi.fn();
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (_, init) => {
+      const { chatIds } = JSON.parse(String(init?.body));
+      if (chatIds.some((id: string) => id.startsWith("channel."))) return new Response("Channel failed", { status: 503 });
+      return Response.json({ matches: [{ chatId: "native" }] });
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(searchSessionHistory("token", "body", [...channels, "native"], new AbortController().signal, publish))
+      .rejects.toThrow("Channel failed");
+    expect(publish).toHaveBeenCalledWith([{ chatId: "native" }]);
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).chatIds).toEqual(["native"]);
+  });
+
+  it("yields a long channel to later chats and resumes it alone without changing result rank", async () => {
+    const [first, long, last] = ["channel.a", "channel.b", "channel.c"];
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: first }], nextChannel: long, channelCursor: "page1" }))
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: last }] }))
+      .mockResolvedValueOnce(Response.json({ matches: [], nextChannel: long, channelCursor: "page2" }))
+      .mockResolvedValueOnce(Response.json({ matches: [{ chatId: long }] }));
+    vi.stubGlobal("fetch", fetch);
+    const progress: string[][] = [];
+    const ids = [first, long, last];
+    await searchSessionHistory("token", "body", ids, new AbortController().signal, hits => progress.push(hits.map(h => h.chatId)));
+    expect(progress).toEqual([[first], [first, last], ids]);
+    expect(fetch.mock.calls.map(([, req]) => JSON.parse(String(req?.body)))).toEqual([
+      { query: "body", chatIds: ids }, { query: "body", chatIds: [last] },
+      { query: "body", chatIds: [long], channelCursor: "page1" }, { query: "body", chatIds: [long], channelCursor: "page2" },
+    ]);
+  });
+
+  it.each([
+    [["chat", "channel.a", "channel.b"], "channel.b"], // Native-only reads cannot yield channel cursors.
+    [["channel.a", "channel.b"], "channel.a"], // Channel-only reads must advance.
+    [["channel.a"], "channel.other"],
+    [["channel.a", "chat"], "chat"],
+    [["channel.a"], ""],
+    [["channel.a"], null],
+  ] as const)("rejects a malformed channel cursor for %j: %j", async (ids, nextChannel) => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ matches: [], nextChannel }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(searchSessionHistory("token", "body", [...ids], new AbortController().signal)).rejects.toThrow(/cursor/i);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("stops if a channel page repeats its checkpoint", async () => {
+    const read = vi.fn(async () => Response.json({ matches: [], nextChannel: "channel.a", channelCursor: "same" }));
+    vi.stubGlobal("fetch", read);
+    await expect(searchSessionHistory("token", "body", ["channel.a"], new AbortController().signal)).rejects.toThrow(/cursor/i);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("splits longer channel aliases by request size without dropping or reordering them", async () => {
+    const ids = Array.from({ length: 350 }, (_, i) => `channel.${"x".repeat(1800)}${i}`);
+    const batches: string[][] = [];
+    vi.stubGlobal("fetch", async (_url: string, { body }: RequestInit) => {
+      expect(new Blob([String(body)]).size).toBeLessThanOrEqual(320 * 1024);
+      batches.push(JSON.parse(String(body)).chatIds);
+      return Response.json({ matches: [] });
+    });
+    await searchSessionHistory("token", "查".repeat(256), ids, new AbortController().signal);
+    expect(batches).toHaveLength(2);
+    expect(batches.flat()).toEqual(ids);
+  });
+
+  it("submits a single oversized ID once and propagates the gateway rejection", async () => {
+    const id = "a".repeat(320 * 1024);
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ error: "Request too large" }, { status: 413 }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(searchSessionHistory("token", "body", [id], new AbortController().signal)).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).chatIds).toEqual([id]);
   });
 
   it("fetches WebUI thread snapshots with pagination, 304 revalidation, and deferred trace details", async () => {
@@ -806,7 +879,7 @@ describe("webui API helpers", () => {
       contextWindowTokens: 128000,
       temperature: 0.4,
       reasoningEffort: "high",
-    }, true);
+    });
     expect(requestMutation).toHaveBeenCalledWith(
       "settings.model_configuration.create",
       {
@@ -833,7 +906,7 @@ describe("webui API helpers", () => {
       contextWindowTokens: 65536,
       temperature: 0,
       reasoningEffort: null,
-    }, true);
+    });
     expect(requestMutation).toHaveBeenCalledWith(
       "settings.model_configuration.update",
       {
@@ -925,6 +998,14 @@ describe("webui API helpers", () => {
     await vi.advanceTimersByTimeAsync(20_000);
 
     await pending;
+  });
+
+  it("sends unsaved provider checks only over the authenticated WebSocket", async () => {
+    const draft = { provider: "minimax", apiKey: "draft-key", apiBase: "https://api.minimax.cn/v1" };
+    requestMutation.mockResolvedValueOnce({ status: "ok", ok: true, provider: "minimax", model_count: 1 });
+    await expect(testProviderConnection(mutationTransport, draft)).resolves.toEqual({ status: "ok", ok: true, provider: "minimax", model_count: 1 });
+    expect(requestMutation).toHaveBeenCalledWith("settings.provider.test", draft, 20_000);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("serializes provider updates, custom creation, and fetches provider models", async () => {
@@ -1356,6 +1437,92 @@ describe("webui API helpers", () => {
         headers: { Authorization: "Bearer tok" },
       }),
     );
+  });
+
+  it("parses promoted subagent parent provenance in listSessions and runs subagent endpoints", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        sessions: [
+          {
+            key: "websocket:task-1",
+            created_at: "2026-12-13T10:00:00",
+            updated_at: "2026-12-13T10:01:00",
+            title: "Audit config",
+            preview: "Verified",
+            parent_session_key: "websocket:parent-1",
+            parent_handle: "main",
+            handle: { id: "handle_0123456789abcdef0123456789abcdef", name: "audit" },
+          },
+        ],
+      }),
+    } as Response);
+    const sessions = await listSessions("tok");
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]).toMatchObject({
+      key: "websocket:task-1",
+      chatId: "task-1",
+      parentSessionKey: "websocket:parent-1",
+      parentHandle: "main",
+    });
+
+    const taskSnapshot = {
+      task_id: "task-1",
+      session_key: "websocket:task-1",
+      parent_session_key: "websocket:parent-1",
+      title: "Audit config",
+      task_description: "Inspect",
+      model_preset: "fast",
+      state: "running",
+      promoted: false,
+      revision: 1,
+      origin_turn_id: null,
+      origin_message_id: null,
+      created_at: 1,
+      completed_at: null,
+      elapsed_seconds: 1,
+      result: null,
+      stop_reason: null,
+      error: null,
+    };
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ tasks: [taskSnapshot] }),
+    } as Response);
+    const listed = await fetchSubagentTasks("tok", "websocket:parent-1");
+    expect(listed.tasks).toEqual([taskSnapshot]);
+
+    const promotedSnapshot = { ...taskSnapshot, promoted: true, revision: 2 };
+    requestMutation.mockResolvedValueOnce({
+      chat_id: "task-1",
+      session_key: "websocket:task-1",
+      parent_session_key: "websocket:parent-1",
+      task: promotedSnapshot,
+    });
+    const promoted = await promoteSubagentTask(mutationTransport, "websocket:parent-1", "task-1");
+    expect(requestMutation).toHaveBeenCalledWith(
+      "subagent.promote",
+      { session_key: "websocket:parent-1", task_id: "task-1" },
+      20_000,
+    );
+    expect(promoted).toEqual({
+      chat_id: "task-1",
+      session_key: "websocket:task-1",
+      parent_session_key: "websocket:parent-1",
+      task: promotedSnapshot,
+    });
+
+    const cancelledSnapshot = { ...taskSnapshot, state: "cancelled", revision: 3 };
+    requestMutation.mockResolvedValueOnce({ task: cancelledSnapshot });
+    const cancelled = await cancelSubagentTask(mutationTransport, "websocket:parent-1", "task-1");
+    expect(requestMutation).toHaveBeenCalledWith(
+      "subagent.cancel",
+      { session_key: "websocket:parent-1", task_id: "task-1" },
+      20_000,
+    );
+    expect(cancelled).toEqual(cancelledSnapshot);
   });
 });
 

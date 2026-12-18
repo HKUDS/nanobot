@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { MarkdownText, preloadMarkdownText } from "@/components/MarkdownText";
 import { Button } from "@/components/ui/button";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useToastAttempt } from "@/hooks/useToastAttempt";
 import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
@@ -142,7 +143,7 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
               type="button"
               className={
                 isFooter
-                  ? "inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg px-1.5 text-[12px] font-normal leading-none text-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none"
+                  ? "touch-target inline-flex h-7 max-w-full items-center gap-1.5 rounded-lg px-1.5 text-[12px] font-normal leading-none text-foreground/80 transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   : "goal-island-trigger"
               }
               aria-label={t("thread.composer.goalStateExpandAria")}
@@ -151,9 +152,11 @@ export function GoalIsland({ goal, cancelDisabled, onCancel, placement = "header
               onFocus={() => { void preloadMarkdownText(); }}
             >
               {!isFooter ? <span className="goal-island-surface" aria-hidden /> : null}
-              {status === "blocked"
-                ? <CircleAlert className="goal-island-status-icon h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                : <LoadingRing className={isFooter ? "h-3.5 w-3.5 shrink-0 text-muted-foreground" : "h-3 w-3 shrink-0 text-muted-foreground"} />}
+              <BlurMorph contentKey={status} variant="icon" className="shrink-0">
+                {status === "blocked"
+                  ? <CircleAlert className="goal-island-status-icon h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  : <LoadingRing className={isFooter ? "h-3.5 w-3.5 shrink-0 text-muted-foreground" : "h-3 w-3 shrink-0 text-muted-foreground"} />}
+              </BlurMorph>
               {collapsedLabel ? (
                 <span className={status === "blocked" ? "goal-island-label goal-island-reason min-w-0 truncate" : "goal-island-label min-w-0 truncate"}>
                   {collapsedLabel}

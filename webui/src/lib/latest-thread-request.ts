@@ -1,7 +1,6 @@
 import { fetchWebuiThread } from "./api";
 import type { NanobotClient } from "./nanobot-client";
 import type { WebuiThreadPersistedPayload } from "./types";
-import { webuiThreadCache } from "./webui-thread-cache";
 
 interface LatestThreadRequest {
   cached: WebuiThreadPersistedPayload | undefined;
@@ -31,7 +30,7 @@ export function fetchLatestWebuiThread(
   const requests = requestsByClient.get(client) ?? new Map<string, LatestThreadRequest>();
   requestsByClient.set(client, requests);
   const requestKey = JSON.stringify([token, key]);
-  const cached = webuiThreadCache.get(key);
+  const cached = client.threadCache.get(key);
   let request = requests.get(requestKey);
   if (!request || !request.shareable || request.controller.signal.aborted || request.cached !== cached) {
     const controller = new AbortController();
@@ -57,7 +56,7 @@ export function fetchLatestWebuiThread(
     });
     const ownsChat = (id: string) => chatId === null ? client.sessionKeyForChat(id) === key : id === chatId;
     const unsubscribeSessionUpdate = client.onSessionUpdate((updatedChatId, scope) => {
-      if (scope !== "metadata" && ownsChat(updatedChatId)) {
+      if (scope !== "metadata" && scope !== "subagents" && ownsChat(updatedChatId)) {
         current.controller.abort(INVALIDATED_THREAD_READ);
       }
     });

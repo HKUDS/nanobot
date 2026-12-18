@@ -39,6 +39,7 @@ function DiffValue({ sign, value, live, className }: { sign: string; value: numb
       clear();
     };
   }, [safeValue, live, sign]);
+  if (safeValue === 0) return null;
   return (
     <span className={cn("inline-flex items-baseline leading-[inherit]", className)} aria-label={`${sign}${safeValue}`}>
       <span className="sr-only">{sign}{safeValue}</span>

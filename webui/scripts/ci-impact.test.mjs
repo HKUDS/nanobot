@@ -160,6 +160,7 @@ test("fail-closed fallbacks trigger full suites for global, untested, deleted, o
       { changedFiles: ["webui/src/components/Untested.tsx"] },
       { changedFiles: ["webui/src/components/Deleted.tsx"] },
       { changedFiles: ["packages/client-events/events.ts"] },
+      { changedFiles: ["packages/client-core/client-run-ledger.ts"] },
       { changedFiles: ["nanobot/webui/server.py"] },
     ];
     for (const opts of cases) {

@@ -67,7 +67,7 @@ def _validate_patch_path(path: object) -> str:
 )
 class ApplyPatchTool(_WritableFsTool):
     """Apply file edits by providing structured edit instructions."""
-    _scopes = {"core", "subagent", "memory"}
+    _scopes = {"core", "memory"}
 
     @property
     def name(self) -> str:

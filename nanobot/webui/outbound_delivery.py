@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import weakref
 from collections.abc import Callable, Mapping, Sequence
@@ -37,7 +38,6 @@ from nanobot.bus.outbound_events import (
     UserInputEvent,
 )
 from nanobot.bus.queue import MessageBus
-from nanobot.bus.runtime_events import SubagentTaskChanged
 from nanobot.command.results import message_text
 from nanobot.context_graph import ContextGraph, ContextGraphParts, ContextSnapshot, graph_from_parts
 from nanobot.context_sources import PromptSourcesEvent
@@ -78,7 +78,6 @@ from nanobot.webui.outbound_wire import (
 from nanobot.webui.session_identity import (
     channel_session_key,
     webui_display_session_key,
-    webui_session_key,
 )
 from nanobot.webui.session_projection import WebUISessionProjection
 from nanobot.webui.temporary_chats import WebUITemporaryChats
@@ -124,10 +123,13 @@ class _StreamBuffer:
 
     chunks: list[str] = field(default_factory=list)
     from_seq: int | None = None
+    last_delta: Mapping[str, Any] | None = None
 
     def observe(self, event: Mapping[str, Any]) -> None:
         if self.from_seq is None:
             self.from_seq = event.get("turn_seq")
+        # A merge_next end keeps the chunks, but history already owns that prefix.
+        self.last_delta = event if event["event"] in {"delta", "reasoning_delta"} else None
 
     def snapshot(self) -> dict[str, Any]:
         return {"text_from_seq": self.from_seq} if self.from_seq is not None else {}
@@ -214,6 +216,21 @@ class WebUIOutboundDelivery:
             for key in tuple(buffers):
                 if key[0] == chat_id:
                     buffers.pop(key, None)
+
+    async def resume_streams(self, connection: ServerConnection, chat_id: str) -> None:
+        """Queue cumulative text only for the attaching tab, before subsequent deltas."""
+        async with self.history_lock(chat_id):
+            streams = [
+                stream for buffers in (self._stream_text_buffers, self._reasoning_text_buffers)
+                for (chat, _), stream in buffers.items()
+                if chat == chat_id
+            ]
+            for stream in sorted(streams, key=lambda item: item.from_seq or 0):
+                delta = stream.last_delta
+                if delta is None or stream.from_seq is None:
+                    continue
+                body = {**delta, **stream.snapshot(), "text": "".join(stream.chunks)}
+                await self._fanout((connection,), body, label=" stream snapshot ")
 
     async def hydrate(self, chat_id: str) -> None:
         for event in await self._session_projection.hydration_events(
@@ -420,7 +437,7 @@ class WebUIOutboundDelivery:
         if not recipients:
             quiet_events = (
                 ModelRequestEvent, ProgressEvent, RetryStatusEvent, UserInputEvent, TurnEndEvent, SessionUpdatedEvent,
-                GoalStatusEvent, GoalStateSyncEvent, SubagentTaskChanged, ContextCompactionEvent,
+                GoalStatusEvent, GoalStateSyncEvent, ContextCompactionEvent,
             )
             log = logger.debug if isinstance(event, quiet_events) else logger.warning
             log("no active subscribers for chat_id={}", msg.chat_id)
@@ -483,15 +500,6 @@ class WebUIOutboundDelivery:
             )
             await self.session_updated(msg.chat_id, scope=scope)
             return
-        if isinstance(event, SubagentTaskChanged):
-            if recipients:
-                task = self._session_projection.subagent_task(webui_session_key(msg.chat_id), event.task_id)
-                if task is not None:
-                    await self._send_payload(
-                        msg.chat_id, {"event": "subagent_task", "chat_id": msg.chat_id, "task": task},
-                        persistence="transient",
-                    )
-            return
         if isinstance(event, SessionUpdatedEvent):
             if recipients or channel_session_key(msg.chat_id) is not None:
                 await self.session_updated(msg.chat_id, scope=event.scope)
@@ -528,6 +536,8 @@ class WebUIOutboundDelivery:
         ):
             return True
         record = {**event, **(transcript_overrides or {})}
+        if "media_urls" in record:
+            record["media_urls"] = [{k: v for k, v in item.items() if k != "document"} for item in record["media_urls"]]
         if (metadata or {}).get(INBOUND_META_TRIGGER_CONTROL) is True:
             # The idle worker emits a completion; the inline (busy) path does not.
             if phase == "complete" and event.get("outcome", "completed") == "completed":
@@ -609,7 +619,10 @@ class WebUIOutboundDelivery:
             payload["media"] = msg.media
             urls: list[dict[str, str]] = []
             for entry in msg.media:
-                signed = await asyncio.to_thread(self._media.sign_or_stage_media_path, Path(entry))
+                signed = await asyncio.to_thread(
+                    self._media.sign_or_stage_media_path, Path(entry),
+                    session_key=webui_display_session_key(msg.chat_id),
+                )
                 if signed is not None:
                     urls.append(signed)
             if urls:
@@ -701,10 +714,10 @@ class WebUIOutboundDelivery:
             )
             if delta:
                 buffered.chunks.append(delta)
-            full_text = "".join(buffered.chunks)
-            rewritten = await self._rewrite_markdown_images(full_text)
-            completed_text = rewritten
-            if delta or rewritten != full_text:
+            # Persist source Markdown so a restarted gateway can sign the images again.
+            completed_text = "".join(buffered.chunks)
+            rewritten = await self._rewrite_markdown_images(completed_text)
+            if delta or rewritten != completed_text:
                 payload["text"] = rewritten
         else:
             payload = {"event": "delta", "chat_id": chat_id, "text": delta}
@@ -777,7 +790,20 @@ class WebUIOutboundDelivery:
             payload["turn_id"] = turn_id
         await self._fanout(recipients, payload, label=" goal_status ")
 
+    async def _is_private_chat(self, chat_id: str) -> bool:
+        sessions = self._transcripts.sessions
+        if sessions is None:
+            return False
+        key = webui_display_session_key(chat_id)
+        state = getattr(sessions, "state", None)
+        checker = getattr(state, "is_private", None)
+        if inspect.iscoroutinefunction(checker):
+            return (await checker(key)) is True
+        return sessions.is_private(key) is True
+
     async def session_updated(self, chat_id: str, *, scope: str | None = None) -> None:
+        if await self._is_private_chat(chat_id):
+            return
         recipients = self._transport.webui_recipients(
             "authenticated_webui" if channel_session_key(chat_id) is not None else "all_connections",
         )

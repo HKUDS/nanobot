@@ -99,14 +99,6 @@ class _BoundedOutputBuffer:
         self._total_chars = 0
         self._truncated = False
 
-    @property
-    def has_output(self) -> bool:
-        return self._total_chars > 0
-
-    @property
-    def retained_chars(self) -> int:
-        return len(self._content) + self._tail_chars
-
     def append(self, text: str) -> None:
         if not text:
             return
@@ -784,7 +776,7 @@ def format_session_poll(session_id: str, poll: _SessionPoll) -> str:
 class ExecSessionTool(Tool):
     """Interact with or wait for a running exec session."""
 
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
     config_key = "exec"
 
     @classmethod
@@ -943,7 +935,7 @@ class ExecSessionTool(Tool):
 class ListExecSessionsTool(Tool):
     """List active exec sessions."""
 
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
     config_key = "exec"
 
     @classmethod

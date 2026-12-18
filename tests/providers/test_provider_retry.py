@@ -75,6 +75,20 @@ def test_public_authentication_diagnosis_requires_credential_evidence() -> None:
         assert LLMProvider.public_error_kind(response) == expected, f"response={response}"
 
 
+def test_public_context_overflow_requires_an_input_limit_error() -> None:
+    for fields, expected in [
+        ({"error_kind": "context_window_exceeded"}, "context_window_exceeded"),
+        ({"error_code": "context_length_exceeded", "error_status_code": 400}, "context_window_exceeded"),
+        ({"error_type": "context_length_exceeded"}, "context_window_exceeded"),
+        ({"content": "This model's maximum context length is 8192 tokens", "error_status_code": 400}, "context_window_exceeded"),
+        ({"content": "context_length_exceeded"}, "context_window_exceeded"),
+        ({"content": "max_tokens exceeds the allowed output limit", "error_status_code": 400}, "unknown"),
+        ({"content": "Prompt is too long", "error_status_code": 429}, "rate_limit"),
+    ]:
+        response = LLMResponse(finish_reason="error", **{"content": None, **fields})
+        assert LLMProvider.public_error_kind(response) == expected, fields
+
+
 def test_extract_retry_after_body_and_headers() -> None:
     # Common provider text formats
     assert LLMProvider._extract_retry_after('{"error":{"retry_after":20}}') == 20.0

@@ -57,7 +57,6 @@ __all__ = [
     "channel_update_instance_config",
     "channel_value_present",
     "refresh_channel_feature_metadata",
-    "stringify_channel_value",
 ]
 
 

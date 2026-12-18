@@ -7,11 +7,10 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-from nanobot.bus.events import INBOUND_META_TURN_ID
+from nanobot.bus.events import INBOUND_META_RESTART_CONTROL, INBOUND_META_TURN_ID
 from nanobot.bus.outbound_events import CommandLine
 from nanobot.command.results import line, render
 from nanobot.session.display_history import HISTORY_GENERATION_METADATA_KEY
-from nanobot.webui.metadata import WEBUI_RESTART_CONTROL_METADATA_KEY
 
 RESTART_NOTIFY_CHANNEL_ENV = "NANOBOT_RESTART_NOTIFY_CHANNEL"
 RESTART_NOTIFY_CHAT_ID_ENV = "NANOBOT_RESTART_NOTIFY_CHAT_ID"
@@ -31,7 +30,7 @@ class RestartNotice:
         """WebSocket reconnects are silent except for explicit restarts in admitted WebUI chats."""
         return self.channel != "websocket" or (
             self.metadata.get("webui") is True
-            and self.metadata.get(WEBUI_RESTART_CONTROL_METADATA_KEY) is not True
+            and self.metadata.get(INBOUND_META_RESTART_CONTROL) is not True
             and bool(self.metadata.get(HISTORY_GENERATION_METADATA_KEY))
         )
 
@@ -59,7 +58,7 @@ def set_restart_notice_to_env(
     persisted_metadata = dict(metadata or {})
     if channel == "websocket":
         # Keep the admitted history destination, not the command's turn, owner or input context.
-        fields = ("webui", "locale", HISTORY_GENERATION_METADATA_KEY, WEBUI_RESTART_CONTROL_METADATA_KEY)
+        fields = ("webui", "locale", HISTORY_GENERATION_METADATA_KEY, INBOUND_META_RESTART_CONTROL)
         persisted_metadata = {key: persisted_metadata[key] for key in fields if key in persisted_metadata}
     else:
         persisted_metadata.pop(INBOUND_META_TURN_ID, None)

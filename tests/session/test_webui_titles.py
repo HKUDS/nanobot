@@ -2,14 +2,16 @@ from dataclasses import replace
 
 import pytest
 
+from nanobot.agent.subagent import SUBAGENT, SUBAGENT_METADATA_KEY
 from nanobot.agent.tools.context import RequestContext
 from nanobot.bus.outbound_events import SessionUpdatedEvent
 from nanobot.bus.queue import MessageBus
-from nanobot.session.manager import SessionManager
+from nanobot.session.manager import SessionManager, SessionPolicy
 from nanobot.session.recovery import REQUEST_ORIGIN_METADATA_KEY
+from nanobot.session.types import SESSION_TYPE_KEY
 from nanobot.session.webui_titles import set_webui_title
 from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY
-from nanobot.webui.sidebar_state import write_webui_sidebar_state
+from nanobot.webui.sidebar_state import write_webui_sidebar_preferences
 from nanobot.webui.title_context import WEBUI_TITLE_MAX_CHARS, normalize_webui_title
 
 _KEY = "websocket:work"
@@ -50,7 +52,7 @@ async def test_rename_survives_turn_save_and_notifies_chat_once(turn):
 
 async def test_manual_sidebar_rename_wins_even_after_request_admission(turn):
     sessions, bus, context, _ = turn
-    write_webui_sidebar_state({"title_overrides": {_KEY: "Pinned topic"}})
+    write_webui_sidebar_preferences({"title_overrides": {_KEY: "Pinned topic"}})
     before = await sessions.state.read_header(_KEY)
     assert not await set_webui_title(sessions=sessions, bus=bus, context=context, title="Invitation")
     after = await sessions.state.read_header(_KEY)
@@ -98,3 +100,44 @@ async def test_title_requires_own_webui_route(turn, route):
 )
 def test_normalize_webui_title(raw, expected):
     assert normalize_webui_title(raw) == expected
+
+
+@pytest.mark.asyncio
+async def test_background_webui_subagent_can_rename_and_notifies_parent_subagents(tmp_path):
+    sessions = SessionManager(tmp_path)
+    sessions.types.register(SUBAGENT)
+    bus = MessageBus()
+    parent_key = "websocket:parent-1"
+    child_key = "websocket:child-1"
+    try:
+        await sessions.state.get_header(parent_key)
+        child = await sessions.state.create_child(
+            parent_key,
+            child_key,
+            metadata={
+                "webui": True,
+                SESSION_TYPE_KEY: SUBAGENT.name,
+                SUBAGENT_METADATA_KEY: {"task_id": "child-1", "state": "running"},
+                REQUEST_ORIGIN_METADATA_KEY: {"turn_id": "subagent:child-1"},
+            },
+            content=None,
+            policy=SessionPolicy(),
+        )
+        context = RequestContext(
+            "websocket",
+            "child-1",
+            session_key=child_key,
+            session_generation=child.generation,
+            metadata={"webui": True, WEBUI_SESSION_TOOLS_METADATA_KEY: ["child-1", child_key]},
+            turn_id="subagent:child-1",
+        )
+        assert await set_webui_title(sessions=sessions, bus=bus, context=context, title="Beijing weather")
+        header = await sessions.state.read_header(child_key)
+        assert header is not None and header.metadata["title"] == "Beijing weather"
+        # Private child notifies parent's subagents dock without broadcasting a public metadata update.
+        assert bus.outbound_size == 1
+        notice = await bus.consume_outbound()
+        assert (notice.channel, notice.chat_id) == ("websocket", "parent-1")
+        assert isinstance(notice.event, SessionUpdatedEvent) and notice.event.scope == "subagents"
+    finally:
+        await sessions.state.aclose()

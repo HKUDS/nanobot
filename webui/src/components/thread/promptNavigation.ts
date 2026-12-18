@@ -1,3 +1,4 @@
+import i18n from "i18next";
 import type { UIMessage } from "@/lib/types";
 
 export interface PromptAnchor {
@@ -10,6 +11,53 @@ export interface PromptAnchor {
   createdAt: number;
   index: number;
   cursor?: string;
+}
+
+export interface PromptAnchorCache {
+  users: UIMessage[];
+  settledAnswers: string;
+  locale: string;
+  prompts: PromptAnchor[];
+}
+
+export function samePromptUserMessage(left: UIMessage, right: UIMessage): boolean {
+  return left === right || (
+    left.id === right.id
+    && left.inputId === right.inputId
+    && left.turnId === right.turnId
+    && left.createdAt === right.createdAt
+    && left.content === right.content
+  );
+}
+
+export function cachedUserPromptAnchors(
+  cache: { current: PromptAnchorCache | null },
+  messages: UIMessage[],
+  locale = i18n.resolvedLanguage || i18n.language || "",
+): PromptAnchor[] {
+  const users: UIMessage[] = [];
+  let settledAnswers = "";
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (message.role === "user") {
+      users.push(message);
+    } else if (message.role === "assistant" && !message.isStreaming) {
+      settledAnswers += `${message.id}\0${(message.responseInputIds ?? []).join(",")}\0${message.content.slice(0, 300)}\x01`;
+    }
+  }
+  const previous = cache.current;
+  if (
+    previous
+    && previous.locale === locale
+    && previous.settledAnswers === settledAnswers
+    && previous.users.length === users.length
+    && previous.users.every((user, index) => samePromptUserMessage(user, users[index]))
+  ) {
+    return previous.prompts;
+  }
+  const prompts = userPromptAnchors(messages);
+  cache.current = { users, settledAnswers, locale, prompts };
+  return prompts;
 }
 
 export function userPromptAnchors(messages: UIMessage[]): PromptAnchor[] {
@@ -39,15 +87,22 @@ export function userPromptAnchors(messages: UIMessage[]): PromptAnchor[] {
   });
 }
 
+function promptFallback(index: number): string {
+  return i18n.t("thread.promptNavigator.promptFallback", {
+    index: index + 1,
+    defaultValue: `Prompt ${index + 1}`,
+  });
+}
+
 function promptLabel(content: string, index: number): string {
   const text = content.replace(/\s+/g, " ").trim();
-  if (!text) return `Prompt ${index + 1}`;
+  if (!text) return promptFallback(index);
   return truncatePreview(text, 80);
 }
 
 function promptPreview(content: string, index: number): string {
   const text = compactPreview(content);
-  if (!text) return `Prompt ${index + 1}`;
+  if (!text) return promptFallback(index);
   return truncatePreview(text, 320);
 }
 

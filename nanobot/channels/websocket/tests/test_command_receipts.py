@@ -2,6 +2,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from agent.session_helpers import append_session_history
 
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
@@ -70,7 +71,7 @@ async def test_ui_silences_only_successful_stop(history, chat):
 def test_stored_structured_receipt_replays_the_original_text(history):
     key = "websocket:chat"
     text = "已切换到 `Fast`。"
-    history.sessions.append_history(key, [HistoryFact(HistoryKind.ANSWER, {
+    append_session_history(history.sessions, key, [HistoryFact(HistoryKind.ANSWER, {
         "text": text, "side_channel": True, "command_result": {"command": "/model", "parts": [
             line("model.switched", preset="Fast"),
         ]},

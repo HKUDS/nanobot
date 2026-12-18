@@ -40,6 +40,21 @@ InputLocator = Callable[[Session, HistoryReader], tuple[int, int, int, HistoryFa
 HistoryScope = bool | Literal["replay"]
 
 
+def _copy_checkpoint_value(value: object) -> object:
+    """Copy the recovery tree without dispatching deepcopy for every message key and string."""
+    if type(value) is str or value is None:
+        return value
+    if type(value) is dict:
+        return _copy_checkpoint(cast("dict[str, object]", value))
+    if type(value) is list:
+        return [_copy_checkpoint_value(item) for item in cast("list[object]", value)]
+    return deepcopy(value)
+
+
+def _copy_checkpoint(payload: Mapping[str, object]) -> dict[str, object]:
+    return {key: _copy_checkpoint_value(value) for key, value in payload.items()}
+
+
 @dataclass(slots=True)
 class _CachedSession:
     session: Session
@@ -375,6 +390,7 @@ class SessionState:
 
     def _publish(
         self, session: Session, *, history: bool = True, message_start: int | None = None,
+        owned_header: bool = False,
     ) -> None:
         """Publish owner-private records only after the enclosing transaction committed."""
         with self._cache_lock:
@@ -385,7 +401,8 @@ class SessionState:
                     return
                 updated = replace(
                     session,
-                    metadata=deepcopy(session.metadata), provider_state=deepcopy(session.provider_state),
+                    metadata=session.metadata if owned_header else deepcopy(session.metadata),
+                    provider_state=session.provider_state if owned_header else deepcopy(session.provider_state),
                     messages=cached.session.messages, last_consolidated=cached.session.last_consolidated,
                     _message_offset=cached.session.message_offset,
                 )
@@ -441,16 +458,6 @@ class SessionState:
                 return entry.session
             return None
 
-    def peek(self, key: str) -> Session | None:
-        """Return a detached full committed view without storage I/O."""
-        session = self._cached_view(key)
-        # Published records are replaced, never mutated. Copying a stable view
-        # outside the lock lets narrow controls read while history is detached.
-        # Partial replay windows are never exposed as full snapshots.
-        if session is None or session.message_offset > 0:
-            return None
-        return self._draft(session)
-
     def peek_metadata(self, key: str) -> dict[str, Any] | None:
         """Return detached committed metadata without copying conversation history."""
         session = self._cached_view(key)
@@ -474,22 +481,6 @@ class SessionState:
         )
         header.last_archived = session.last_archived
         return header
-
-    async def set_policy(self, key: str, policy: SessionPolicy) -> None:
-        """Configure runtime privacy and tools for an existing durable session."""
-        if not policy.persist:
-            raise ValueError("use register_transient for non-persistent sessions")
-
-        def configure() -> None:
-            session = self._load(key)
-            if session is None or not session.policy.persist:
-                raise ValueError("policy requires an existing durable session")
-            with self._cache_lock:
-                self._policies[key] = policy
-            session.policy = policy
-            self._publish(session)
-
-        await self._execute(key, configure)
 
     async def register_transient(
         self, key: str, *, disabled_tools: frozenset[str] = frozenset(),
@@ -572,7 +563,8 @@ class SessionState:
 
     async def create_child(
         self, parent_key: str, key: str, *, metadata: Mapping[str, Any],
-        content: str, policy: SessionPolicy,
+        content: str | None = None, policy: SessionPolicy,
+        expected_parent_generation: str | None = None,
     ) -> Session:
         """Establish a child and its parent before execution leaves the owner."""
         values = deepcopy(dict(metadata))
@@ -580,6 +572,10 @@ class SessionState:
         def create() -> Session:
             def write() -> Session:
                 parent = self._load(parent_key, history=False)
+                if expected_parent_generation is not None and (
+                    parent is None or parent.generation != expected_parent_generation
+                ):
+                    raise SessionConflictError("child belongs to a replaced session")
                 if parent is None:
                     with self._cache_lock:
                         if parent_key in self._retired:
@@ -593,20 +589,52 @@ class SessionState:
                 )
                 child = Session(key=key, policy=effective, metadata=values)
                 child.metadata[PARENT_SESSION_KEY] = parent_key
-                child.add_message("user", content)
+                if content is not None:
+                    child.add_message("user", content)
                 self._commit(child)
                 return child
 
             child = self._store.run_write(write)
+            if child.policy.persist and (not child.policy.log_content or child.policy.disabled_tools):
+                with self._cache_lock:
+                    self._policies[key] = child.policy
             self._publish(child)
             return self._draft(child)
 
         return await self._execute((parent_key, key), create, operation_name="create_child")
 
+    async def is_private(self, key: str) -> bool:
+        """Return whether *key* currently refers to a non-public (background) session."""
+        header = self.peek_header(key) or await self.read_header(key)
+        return header is not None and not self._types.public_history(header.metadata)
+
     @staticmethod
     def _refresh(draft: Session, fresh: Session) -> None:
         for item in fields(Session):
             setattr(draft, item.name, getattr(fresh, item.name))
+
+    @staticmethod
+    def _matches_turn_history(current: Session, baseline: Session) -> bool:
+        if current.message_offset == baseline.message_offset:
+            return current.messages == baseline.messages
+        start = baseline.message_offset - current.message_offset
+        return (start > 0 and current.total_message_count == baseline.total_message_count
+                and current.messages[start:] == baseline.messages)
+
+    def _merge_turn_history(self, current: Session, baseline: Session, draft: Session) -> bool:
+        """Merge transcript edits; return whether the draft can publish its model context."""
+        if self._matches_turn_history(current, baseline):
+            if draft.messages != baseline.messages:
+                current.messages = self._copy_changed_messages(draft.messages, current.messages)
+            return True
+        if draft.messages != baseline.messages:
+            boundary = len(baseline.messages)
+            if draft.messages[:boundary] != baseline.messages or current.messages[:boundary] != baseline.messages:
+                raise SessionConflictError("session history changed")
+            current.messages = current.messages + deepcopy(draft.messages[boundary:])
+            # Neither model saw the joined transcript.
+            current.invalidate_model_context()
+        return False
 
     def _apply_turn(self, draft: Session) -> tuple[Session, int]:
         from nanobot.session.recovery import PENDING_FOLLOWUPS_KEY, acknowledge_pending_followups
@@ -625,11 +653,15 @@ class SessionState:
             current.generation != baseline.generation
         ):
             raise SessionConflictError("session was reset")
-        for key in baseline.metadata.keys() | draft.metadata.keys():
-            if key == PENDING_FOLLOWUPS_KEY:
-                # queue_followup owns this journal; a draft may predate its inputs.
-                continue
-            missing = object()
+        metadata_keys = (baseline.metadata.keys() | draft.metadata.keys()) - {PENDING_FOLLOWUPS_KEY}
+        fields_to_merge = ["last_consolidated"]
+        if self._merge_turn_history(current, baseline, draft):
+            fields_to_merge.append("provider_state")
+        else:
+            metadata_keys.discard("_last_usage")
+            metadata_keys.discard("_archive_input_digest")
+        missing = object()
+        for key in metadata_keys:
             before = baseline.metadata.get(key, missing)
             after = draft.metadata.get(key, missing)
             if before == after:
@@ -641,17 +673,7 @@ class SessionState:
                 current.metadata.pop(key, None)
             else:
                 current.metadata[key] = deepcopy(after)
-        if draft.messages != baseline.messages:
-            if current.messages == baseline.messages:
-                current.messages = self._copy_changed_messages(draft.messages, before_messages)
-            elif (
-                draft.messages[:len(baseline.messages)] == baseline.messages
-                and current.messages[:len(baseline.messages)] == baseline.messages
-            ):
-                current.messages = current.messages + deepcopy(draft.messages[len(baseline.messages):])
-            else:
-                raise SessionConflictError("session history changed")
-        for name in ("last_consolidated", "provider_state"):
+        for name in fields_to_merge:
             before, after = getattr(baseline, name), getattr(draft, name)
             if before != after:
                 existing = getattr(current, name)
@@ -775,16 +797,38 @@ class SessionState:
         """Commit a recovery decision against the version it classified."""
         await self._submit_draft(session)
 
+    def _checkpoint_matches_history(self, current: Session, baseline: Session) -> bool:
+        if current.policy.persist:
+            if current.revision == baseline.revision:
+                return True
+            # A revision can change for a title edit alone. Compare the same window
+            # as the draft, using the committed snapshot before going back to SQLite.
+            cached = self._cached_view(current.key)
+            if (cached is not None and cached.generation == current.generation
+                    and cached.revision == current.revision and cached.message_offset <= baseline.message_offset):
+                current = cached
+            else:
+                current = self._store.load_message_window(current, baseline.message_offset)
+        return self._matches_turn_history(current, baseline)
+
     async def checkpoint_view(self, draft: Session, payload: Mapping[str, Any]) -> None:
         """Store a turn's recovery boundary without publishing unrelated draft edits."""
         baseline = draft._baseline  # pyright: ignore[reportPrivateUsage]
         generation = baseline.generation if baseline is not None else None
         def commit() -> Session:
-            request = deepcopy(dict(payload))
-            provider = deepcopy(draft.provider_state)
+            request = _copy_checkpoint(payload)
 
             def write() -> Session:
-                current = self._load(draft.key, history=False)
+                # A checkpoint replaces the previous recovery record. Avoid reading and
+                # decoding it again when the owner's snapshot still matches SQLite.
+                cached = self._cached_view(draft.key)
+                if (
+                    cached is not None and cached.policy.persist
+                    and self._store.read_version(draft.key) == (cached.generation, cached.revision)
+                ):
+                    current = replace(cached, messages=[], metadata=dict(cached.metadata))
+                else:
+                    current = self._load(draft.key, history=False)
                 if current is None:
                     raise SessionConflictError("checkpoint requires accepted input")
                 if current.generation != generation:
@@ -794,7 +838,11 @@ class SessionState:
                 if isinstance(previous, dict) and "summary_checkpoint" in previous:
                     request.setdefault("summary_checkpoint", cast(dict[str, Any], previous)["summary_checkpoint"])
                 current.metadata[_CHECKPOINT_KEY] = request
-                current.provider_state = provider
+                if (
+                    current.provider_state != draft.provider_state and baseline is not None
+                    and self._checkpoint_matches_history(current, baseline)
+                ):
+                    current.provider_state = deepcopy(draft.provider_state)
                 if not current.policy.persist:
                     self._commit(current)
                 else:
@@ -802,11 +850,11 @@ class SessionState:
                 return current
 
             current = self._store.run_write(write)
-            self._publish(current, history=not current.policy.persist)
+            self._publish(current, history=not current.policy.persist, owned_header=True)
             return current
         committed = await self._execute(draft.key, commit)
         # Only the checkpoint fields have committed; preserve other local changes.
-        draft.metadata[_CHECKPOINT_KEY] = deepcopy(committed.metadata[_CHECKPOINT_KEY])
+        draft.metadata[_CHECKPOINT_KEY] = _copy_checkpoint(committed.metadata[_CHECKPOINT_KEY])
         if baseline is not None:
             metadata = {**baseline.metadata, _CHECKPOINT_KEY: committed.metadata[_CHECKPOINT_KEY]}
             next_revision = (
@@ -859,8 +907,7 @@ class SessionState:
             if session.generation != expected_generation:
                 raise SessionConflictError("delivery belongs to a replaced session")
             session.add_message("assistant", content, **values)
-            session.provider_state = None
-            session.metadata.pop("_last_usage", None)
+            session.invalidate_model_context()
 
         await self._execute(
             key,
@@ -930,8 +977,10 @@ class SessionState:
             session.commit_summary_checkpoint(
                 summary, insert_at=archive_end, last_active=source.updated_at,
             )
-            session.provider_state = None
-            session.metadata.pop("_last_usage", None)
+            if archive_end < source.total_message_count:
+                # Count the inserted marker but not messages that arrived during compaction.
+                session.metadata["_last_summary"]["captured_end"] = source.total_message_count + 1
+            session.invalidate_model_context()
 
         await self._execute(
             source.key,
@@ -1005,10 +1054,10 @@ class SessionState:
         if values:
             await self._execute(values, lambda: self._store.set_archived(values, archived), operation_name="set_archived")
 
-    async def typed_session_headers(self, session_type: str) -> list[tuple[str, dict[str, Any]]]:
+    async def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
         return await self._execute(
-            None, lambda: self._store.typed_session_headers(session_type),
-            operation_name="typed_session_headers", write=False,
+            None, self._store.active_subagent_headers,
+            operation_name="active_subagent_headers", write=False,
         )
 
     async def recovery_candidates(self, key_prefix: str) -> list[tuple[str, bool]]:
@@ -1037,8 +1086,12 @@ class SessionState:
         return await self.query_metadata(lambda rows: rows)
 
     async def query_metadata(
-        self, project: Callable[[list[dict[str, Any]]], _T], *, archived: bool | None = None,
-        keys: Sequence[str] | None = None, webui_only: bool = False,
+        self,
+        project: Callable[[list[dict[str, Any]]], _T],
+        *,
+        archived: bool | None = None,
+        keys: Sequence[str] | None = None,
+        key_patterns: Sequence[str] | None = None,
     ) -> _T:
         """Read one committed display snapshot without waiting for active turns.
 
@@ -1049,18 +1102,29 @@ class SessionState:
         context = copy_context()
 
         def read() -> _T:
-            listing = self._store.list_webui_metadata if webui_only else self._store.list_metadata
-            return context.run(project, listing(archived=archived, keys=keys))
+            rows = (
+                self._store.list_metadata(archived=archived, keys=keys)
+                if key_patterns is None
+                else self._store.list_webui_metadata(
+                    archived=archived, keys=keys, key_patterns=key_patterns,
+                )
+            )
+            return context.run(project, rows)
 
         return await self._execute(None, read, operation_name="query_metadata", write=False, barrier=False)
 
     async def project_webui_histories(
-        self, keys: Sequence[str], project: Callable[[Iterator[HistoryReader]], _T], *,
-        listed: Callable[[dict[str, Any]], bool], cancelled: threading.Event,
+        self,
+        keys: Sequence[str],
+        project: Callable[[Iterator[HistoryReader]], _T],
+        *,
+        key_patterns: Sequence[str],
+        listed: Callable[[dict[str, Any]], bool],
+        cancelled: threading.Event,
     ) -> _T:
         """Authorize and project selected catalog entries from the same committed snapshot."""
         def read() -> _T:
-            rows = self._store.list_webui_metadata(keys=keys)
+            rows = self._store.list_webui_metadata(keys=keys, key_patterns=key_patterns)
             allowed = {row['key'] for row in rows if listed(row['metadata'])}
             with self._store.transaction(write=False) as db:
                 return project(HistoryReader(db, key, self._store.path) for key in keys if key in allowed)
@@ -1068,22 +1132,26 @@ class SessionState:
         return await self._execute(None, lambda: self._store.run_read(read, cancelled=cancelled),
                                    operation_name="project_webui_histories", write=False, barrier=False)
 
-    async def webui_history_keys(self) -> list[str]:
+    async def webui_history_keys(self, key_prefix: str) -> list[str]:
         return await self._execute(
-            None, lambda: [key for key, metadata in self._store.list_webui_key_types()
+            None, lambda: [key for key, metadata in self._store.list_webui_key_types(key_prefix)
                            if self._types.public_history(metadata)],
             operation_name="webui_history_keys", write=False, barrier=False,
         )
 
     async def query_webui_catalog(
-        self, project: Callable[[list[dict[str, Any]], list[dict[str, Any]]], _T], *, archived: bool | None = None,
+        self,
+        project: Callable[[list[dict[str, Any]], list[dict[str, Any]]], _T],
+        *,
+        key_patterns: Sequence[str],
+        archived: bool | None = None,
     ) -> _T:
         """Validate global handles and display rows from the same committed snapshot."""
         context = copy_context()
 
         def read() -> _T:
             with self._store.transaction(write=False):
-                rows = self._store.list_webui_metadata(archived=archived)
+                rows = self._store.list_webui_metadata(archived=archived, key_patterns=key_patterns)
                 headers = self._store.list_handle_metadata() if rows else []
             return context.run(project, rows, headers)
 
@@ -1304,7 +1372,10 @@ class SessionState:
                     if current in removed:
                         continue
                     removed.add(current)
-                    pending.extend(self._store.child_session_keys(current))
+                    for child_key in self._store.child_session_keys(current):
+                        child_meta = self._store.read_metadata(child_key)
+                        if child_meta is None or not self._types.public_history(child_meta["metadata"]):
+                            pending.append(child_key)
                     pending.extend(transient_children.get(current, ()))
                     deleted = self._store.delete(current) or deleted
                 return deleted, removed
@@ -1377,8 +1448,7 @@ class SessionState:
                 raise SessionConflictError("restore target is not empty")
             if records:
                 session.messages.extend(records)
-                session.provider_state = None
-                session.metadata.pop("_last_usage", None)
+                session.invalidate_model_context()
             session.metadata.update(values)
             session.updated_at = datetime.now()
             return session

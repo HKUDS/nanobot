@@ -39,6 +39,7 @@ from nanobot.channels.contracts import (
     resolve_channel_action_target,
 )
 from nanobot.channels.outbox import RETRY_SECONDS, DeliveryOutbox
+from nanobot.channels.reply_images import is_reply
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import command_result
 from nanobot.config.live_settings import SettingsStore
@@ -54,7 +55,7 @@ from nanobot.utils.restart import (
 if TYPE_CHECKING:
     import socket
 
-    from nanobot.agent.subagent import SubagentManager
+    from nanobot.agent.subagent import SubagentService
     from nanobot.cron.service import CronService
     from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
@@ -132,8 +133,8 @@ class ChannelManager:
         webui_recovery_action: (
             Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None
         ) = None,
-        webui_subagent_manager: SubagentManager | None = None,
         webui_discard_session: Callable[[str], Awaitable[None]] | None = None,
+        webui_subagent_service: SubagentService | None = None,
         enqueue_if_idle: EnqueueIfIdle | None = None,
         config_path: Path | None = None,
     ):
@@ -163,8 +164,8 @@ class ChannelManager:
         self._webui_skill_state_action = webui_skill_state_action
         self._webui_recovery_action = webui_recovery_action
         self._webui_request_gateway_stop = webui_request_gateway_stop
-        self._webui_subagent_manager = webui_subagent_manager
         self._webui_discard_session = webui_discard_session
+        self._webui_subagent_service = webui_subagent_service
         self._enqueue_if_idle = enqueue_if_idle
         self.channels: dict[str, BaseChannel] = {}
         self._channel_owners: dict[str, str] = {}
@@ -266,8 +267,8 @@ class ChannelManager:
                 skill_state_action=self._webui_skill_state_action,
                 recovery_action=self._webui_recovery_action,
                 request_gateway_stop=self._webui_request_gateway_stop,
-                subagent_manager=self._webui_subagent_manager,
                 discard_session=self._webui_discard_session,
+                subagent_service=self._webui_subagent_service,
                 enqueue_if_idle=self._enqueue_if_idle,
                 logger=logger,
             )
@@ -852,12 +853,19 @@ class ChannelManager:
                 async with self._outbound_sends:
                     # Partial delivery must never cause a blind replay of the batch.
                     await channel.send_batch(batch)
-            elif msg.delivery_id is not None:
-                # Acquire before claiming: queued cancellation must remain pending.
-                async with self._outbound_sends:
-                    await self._send_scheduled(channel, msg)
-            else:
-                await self._send_with_retry(channel, msg)
+                return
+            # Render once, in destination order, not on every transport retry.
+            if is_reply(msg):
+                batch = await channel.prepare_reply(
+                    msg, workspace=self.config.workspace_path, media_dir=self._data_dir / "media",
+                )
+            for part in batch:
+                if part.delivery_id is not None:
+                    # Acquire before claiming: queued cancellation must remain pending.
+                    async with self._outbound_sends:
+                        await self._send_scheduled(channel, part)
+                else:
+                    await self._send_with_retry(channel, part)
 
         task = asyncio.create_task(send(), name=f"outbound-{msg.channel}-{msg.chat_id}")
         self._outbound_tasks[task] = key

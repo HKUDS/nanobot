@@ -274,12 +274,7 @@ def remove_legacy_archived_keys() -> None:
         except FileNotFoundError:
             return
         if isinstance(raw, dict) and "archived_keys" in raw:
-            _write_webui_sidebar_state(cast(dict[str, Any], raw))
-
-
-def write_webui_sidebar_state(raw: dict[str, Any]) -> dict[str, Any]:
-    with _SIDEBAR_STATE_WRITE_LOCK:
-        return _write_webui_sidebar_state(raw)
+            _persist_webui_sidebar_state(normalize_webui_sidebar_state(raw))
 
 
 def write_webui_sidebar_preferences(raw: dict[str, Any]) -> dict[str, Any]:
@@ -303,10 +298,6 @@ def write_webui_sidebar_preferences(raw: dict[str, Any]) -> dict[str, Any]:
                 if target == current:
                     return target
         return _persist_webui_sidebar_state(target)
-
-
-def _write_webui_sidebar_state(raw: dict[str, Any]) -> dict[str, Any]:
-    return _persist_webui_sidebar_state(normalize_webui_sidebar_state(raw))
 
 
 def _persist_webui_sidebar_state(state: dict[str, Any]) -> dict[str, Any]:
@@ -345,11 +336,6 @@ async def ensure_webui_archives_imported(sessions: SessionState) -> None:
         legacy = await asyncio.to_thread(read_legacy_archived_keys)
         await sessions.import_archives(legacy)
         await asyncio.to_thread(remove_legacy_archived_keys)
-
-
-async def ensure_webui_session_archives(sessions: SessionState) -> list[str]:
-    await ensure_webui_archives_imported(sessions)
-    return await sessions.archived_keys()
 
 
 class WebUISidebarState:

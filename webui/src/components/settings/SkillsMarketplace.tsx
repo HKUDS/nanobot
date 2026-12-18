@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { m } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { Check, ExternalLink, Info, PackagePlus, ShieldAlert } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -15,7 +16,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { HoverHint } from "@/components/ui/hover-hint";
 import { CatalogFilter } from "@/components/settings/shared/CatalogToolbar";
+import { MOTION_EASE } from "@/components/ui/motion-presets";
+import { BlurMorph, useMotionAllowed } from "@/components/ui/motion-primitives";
+import { PersistentToast, ToastViewport, useToast, type ToastController } from "@/components/ui/toast";
 import {
   ApiError,
   fetchMarketplaceSkillTrends,
@@ -32,6 +37,12 @@ import type {
 import { cn } from "@/lib/utils";
 import { useClient } from "@/providers/ClientProvider";
 
+function hasSearchableMarketplaceQuery(query: string): boolean {
+  const normalized = query.trim();
+  return normalized.length >= 2
+    || (normalized.length === 1 && Array.from(normalized).some((ch) => (ch.codePointAt(0) ?? 0) > 0x7f));
+}
+
 export function SkillsMarketplace({
   query,
   provider,
@@ -47,6 +58,9 @@ export function SkillsMarketplace({
 }) {
   const { client, getToken } = useClient();
   const { t } = useTranslation();
+  const showToast = useToast();
+  const searchErrorToastRef = useRef<ToastController | null>(null);
+  const hasLoadedTrendingRef = useRef(false);
   const [results, setResults] = useState<MarketplaceSkillSummary[]>([]);
   const [trending, setTrending] = useState<MarketplaceSkillSummary[]>([]);
   const [trends, setTrends] = useState<Record<string, number[]>>({});
@@ -56,6 +70,7 @@ export function SkillsMarketplace({
   const [installError, setInstallError] = useState("");
   const [selected, setSelected] = useState<MarketplaceSkillSummary | null>(null);
   const installTrigger = useRef<HTMLElement | null>(null);
+  const searchableQuery = hasSearchableMarketplaceQuery(query);
   const selectSkill = (skill: MarketplaceSkillSummary) => {
     installTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelected(skill);
@@ -80,14 +95,15 @@ export function SkillsMarketplace({
 
   useEffect(() => {
     let cancelled = false;
-    setTrendingLoading(true);
+    if (!hasLoadedTrendingRef.current) setTrendingLoading(true);
     fetchTrendingMarketplaceSkills(getToken())
       .then((payload) => {
         if (cancelled) return;
+        hasLoadedTrendingRef.current = true;
         setTrending(payload.skills);
       })
       .catch(() => {
-        if (!cancelled) setTrending([]);
+        if (!cancelled && !hasLoadedTrendingRef.current) setTrending([]);
       })
       .finally(() => {
         if (!cancelled) setTrendingLoading(false);
@@ -98,7 +114,7 @@ export function SkillsMarketplace({
   }, [getToken, inventory, installRevision]);
 
   useEffect(() => {
-    const skills = query.trim().length < 2 ? trending : results;
+    const skills = !searchableQuery ? trending : results;
     const unresolved = skills.filter(
       (skill) => skill.provider === "skills_sh" && !(skill.id in trends),
     );
@@ -118,20 +134,24 @@ export function SkillsMarketplace({
     return () => {
       cancelled = true;
     };
-  }, [getToken, query, results, trending, trends]);
+  }, [getToken, searchableQuery, results, trending, trends]);
 
   useEffect(() => {
     const normalized = query.trim();
-    if (normalized.length < 2) {
+    if (!hasSearchableMarketplaceQuery(normalized)) {
       setResults([]);
       setLoading(false);
       setError("");
+      searchErrorToastRef.current?.dismiss();
+      searchErrorToastRef.current = null;
       return;
     }
 
     let cancelled = false;
     setLoading(true);
     setError("");
+    searchErrorToastRef.current?.dismiss();
+    searchErrorToastRef.current = null;
     const timer = window.setTimeout(() => {
       searchMarketplaceSkills(getToken(), normalized)
         .then((payload) => {
@@ -141,13 +161,19 @@ export function SkillsMarketplace({
         .catch((reason: unknown) => {
           if (cancelled) return;
           setResults([]);
-          setError(
-            reason instanceof Error
-              ? reason.message
-              : t("settings.skills.marketplaceSearchFailed", {
-                  defaultValue: "Could not search skill marketplaces.",
-                }),
-          );
+          const message = reason instanceof Error
+            ? reason.message
+            : t("settings.skills.marketplaceSearchFailed", {
+                defaultValue: "Could not search skill marketplaces.",
+              });
+          setError(message);
+          if (showToast) {
+            searchErrorToastRef.current = showToast({
+              tone: "error",
+              message,
+              dedupeKey: "skills-marketplace-search-error",
+            });
+          }
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -158,7 +184,11 @@ export function SkillsMarketplace({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [getToken, query, t, inventory, installRevision]);
+  }, [getToken, query, showToast, t, inventory, installRevision]);
+
+  useEffect(() => () => {
+    searchErrorToastRef.current?.dismiss();
+  }, []);
 
   const install = async (skill: MarketplaceSkillSummary) => {
     setSelected(null);
@@ -174,15 +204,22 @@ export function SkillsMarketplace({
       );
       notifySkillsChanged(payload);
     } catch (reason) {
-      setInstallError(
-        reason instanceof ApiError && reason.status === 409
-          ? t("settings.skills.marketplaceInstallConflict")
-          : reason instanceof Error
-          ? reason.message
-          : t("settings.skills.marketplaceInstallFailed", {
-              defaultValue: "Could not install this skill.",
-            }),
-      );
+      const message = reason instanceof ApiError && reason.status === 409
+        ? t("settings.skills.marketplaceInstallConflict")
+        : reason instanceof Error
+        ? reason.message
+        : t("settings.skills.marketplaceInstallFailed", {
+            defaultValue: "Could not install this skill.",
+          });
+      if (showToast) {
+        showToast({
+          tone: "error",
+          message,
+          dedupeKey: "skills-marketplace-install-error",
+        });
+      } else {
+        setInstallError(message);
+      }
     } finally {
       setInstallRevision((revision) => revision + 1);
       onInstallingChange("");
@@ -193,13 +230,23 @@ export function SkillsMarketplace({
     <section className="grid gap-4">
       {loading ? <span className="sr-only" role="status">{t("settings.skills.marketplaceSearching")}</span> : null}
 
-      {error || installError ? (
-        <p role="alert" className="px-1 text-[13px] leading-5 text-destructive">
-          {installError || error}
-        </p>
+      {!showToast && (error || installError) ? (
+        <ToastViewport>
+          <PersistentToast
+            tone="error"
+            message={installError || error}
+            secondaryAction={{
+              label: t("common.dismiss"),
+              run: () => {
+                setInstallError("");
+                setError("");
+              },
+            }}
+          />
+        </ToastViewport>
       ) : null}
 
-      {(query.trim().length < 2 ? visibleTrending : visibleResults).some((skill) =>
+      {(!searchableQuery ? visibleTrending : visibleResults).some((skill) =>
         skill.installation_status === "conflict" || skill.installation_status === "unknown"
         || (!skill.installation_status && skill.installed),
       ) ? (
@@ -208,66 +255,68 @@ export function SkillsMarketplace({
         </p>
       ) : null}
 
-      {query.trim().length < 2 ? (
-        <section className="overflow-hidden rounded-panel bg-settings-surface">
-          <div className="flex flex-col items-start gap-2 px-4 pb-2 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <h2 className="text-[14px] font-semibold">
-              {t("settings.skills.marketplaceTrendingTitle", {
-                defaultValue: "Trending by marketplace",
-              })}
-            </h2>
-            {provider !== "all" ? (
-              <a
-                href={providerUrl(provider)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {t("settings.skills.marketplaceViewAll", { defaultValue: "View all" })}
-                <ExternalLink className="h-3 w-3" aria-hidden />
-              </a>
-            ) : null}
-          </div>
-          {trendingLoading ? (
-            <MarketplaceSkeleton ranked provider={provider} />
-          ) : visibleTrending.length ? (
-            <MarketplaceSkillGroups
-              skills={visibleTrending}
-              installing={installing}
-              trends={trends}
-              grouped={provider === "all"}
-              onSelect={selectSkill}
-            />
-          ) : (
-            <div className="px-5 py-10 text-center text-[13px] text-muted-foreground">
-              {t("settings.skills.marketplaceTrendingUnavailable", {
-                defaultValue: "Trending skills are temporarily unavailable.",
-              })}
+      <BlurMorph contentKey={searchableQuery ? "search" : "trending"} variant="block">
+        {!searchableQuery ? (
+          <section className="overflow-hidden rounded-panel bg-settings-surface">
+            <div className="flex flex-col items-start gap-2 px-4 pb-2 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+              <h2 className="text-[14px] font-semibold">
+                {t("settings.skills.marketplaceTrendingTitle", {
+                  defaultValue: "Trending by marketplace",
+                })}
+              </h2>
+              {provider !== "all" ? (
+                <a
+                  href={providerUrl(provider)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {t("settings.skills.marketplaceViewAll", { defaultValue: "View all" })}
+                  <ExternalLink className="h-3 w-3" aria-hidden />
+                </a>
+              ) : null}
             </div>
-          )}
-        </section>
-      ) : !loading && visibleResults.length === 0 && !error ? (
-        <div className="rounded-panel bg-settings-surface px-5 py-12 text-center text-sm text-muted-foreground">
-          {t("settings.skills.marketplaceEmpty", {
-            query: query.trim(),
-            defaultValue: "No skills found for “{{query}}”.",
-          })}
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-panel bg-settings-surface">
-          {loading && !visibleResults.length ? (
-            <MarketplaceSkeleton provider={provider} />
-          ) : (
-            <MarketplaceSkillGroups
-              skills={visibleResults}
-              installing={installing}
-              trends={trends}
-              grouped={provider === "all"}
-              onSelect={selectSkill}
-            />
-          )}
-        </div>
-      )}
+            {trendingLoading && !trending.length ? (
+              <MarketplaceSkeleton ranked provider={provider} />
+            ) : visibleTrending.length ? (
+              <MarketplaceSkillGroups
+                skills={visibleTrending}
+                installing={installing}
+                trends={trends}
+                grouped={provider === "all"}
+                onSelect={selectSkill}
+              />
+            ) : (
+              <div className="px-5 py-10 text-center text-[13px] text-muted-foreground">
+                {t("settings.skills.marketplaceTrendingUnavailable", {
+                  defaultValue: "Trending skills are temporarily unavailable.",
+                })}
+              </div>
+            )}
+          </section>
+        ) : !loading && visibleResults.length === 0 && !error ? (
+          <div className="rounded-panel bg-settings-surface px-5 py-12 text-center text-sm text-muted-foreground">
+            {t("settings.skills.marketplaceEmpty", {
+              query: query.trim(),
+              defaultValue: "No skills found for “{{query}}”.",
+            })}
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-panel bg-settings-surface">
+            {loading && !visibleResults.length ? (
+              <MarketplaceSkeleton provider={provider} />
+            ) : (
+              <MarketplaceSkillGroups
+                skills={visibleResults}
+                installing={installing}
+                trends={trends}
+                grouped={provider === "all"}
+                onSelect={selectSkill}
+              />
+            )}
+          </div>
+        )}
+      </BlurMorph>
 
       <AlertDialog
         open={selected !== null}
@@ -467,6 +516,10 @@ function MarketplaceSkillRow({
           ? "settings.skills.marketplaceNameConflict"
           : "settings.skills.marketplaceInstall",
   );
+  const buttonLabel = `${actionLabel} ${skill.name}`;
+  const hint = skill.install_supported ? buttonLabel : t("settings.skills.marketplaceNpxRequired", {
+    defaultValue: "Node.js with npx is required",
+  });
 
   return (
     <div className="group flex min-w-0 items-center gap-2 px-1 py-3.5 sm:gap-3 sm:px-2">
@@ -520,36 +573,36 @@ function MarketplaceSkillRow({
         ) : null}
       </div>
       {skill.provider === "skills_sh" ? <TrendSparkline values={trend} /> : null}
-      <Button
-        type="button"
-        aria-label={`${actionLabel} ${skill.name}`}
-        size="icon"
-        variant="ghost"
-        disabled={installed || conflict || installBusy || !skill.install_supported}
-        onClick={() => onSelect(skill)}
-        className={cn(
-          "h-9 w-9 shrink-0 rounded-full bg-muted/70 text-muted-foreground transition-[opacity,color] hover:text-foreground focus-visible:bg-foreground focus-visible:text-background focus-visible:opacity-100 sm:opacity-[0.55] sm:group-hover:opacity-100",
-          installed &&
-            "bg-emerald-500/10 text-emerald-700 disabled:opacity-100 dark:text-emerald-300",
-        )}
-        title={
-          !skill.install_supported
-            ? t("settings.skills.marketplaceNpxRequired", {
-                defaultValue: "Node.js with npx is required",
-              })
-            : `${actionLabel} ${skill.name}`
-        }
-      >
-        {isInstalling ? (
-          <LoadingRing className="h-4 w-4" />
-        ) : installed ? (
-          <Check className="h-4 w-4" aria-hidden />
-        ) : conflict ? (
-          <Info className="h-4 w-4" aria-hidden />
-        ) : (
-          <PackagePlus className="h-4 w-4" aria-hidden />
-        )}
-      </Button>
+      <HoverHint content={hint}>
+        <Button
+          type="button"
+          aria-label={buttonLabel}
+          size="icon"
+          variant="ghost"
+          disabled={installed || conflict || installBusy || !skill.install_supported}
+          onClick={() => onSelect(skill)}
+          className={cn(
+            "h-9 w-9 shrink-0 rounded-full bg-muted/70 text-muted-foreground transition-[opacity,color] hover:text-foreground focus-visible:bg-foreground focus-visible:text-background focus-visible:opacity-100 sm:opacity-[0.55] sm:group-hover:opacity-100",
+            installed &&
+              "bg-emerald-500/10 text-emerald-700 disabled:opacity-100 dark:text-emerald-300",
+          )}
+        >
+          <BlurMorph
+            contentKey={isInstalling ? "installing" : installed ? "installed" : conflict ? "conflict" : "install"}
+            variant="icon"
+          >
+            {isInstalling ? (
+              <LoadingRing className="h-4 w-4" />
+            ) : installed ? (
+              <Check className="h-4 w-4" aria-hidden />
+            ) : conflict ? (
+              <Info className="h-4 w-4" aria-hidden />
+            ) : (
+              <PackagePlus className="h-4 w-4" aria-hidden />
+            )}
+          </BlurMorph>
+        </Button>
+      </HoverHint>
     </div>
   );
 }
@@ -593,6 +646,7 @@ function providerUrl(provider: Exclude<MarketplaceProvider, "all">): string {
 
 function TrendSparkline({ values }: { values?: number[] }) {
   const { t } = useTranslation();
+  const motionAllowed = useMotionAllowed();
   const trendLabel = t("settings.skills.marketplaceTrendLabel", {
     defaultValue: "8-week install trend",
   });
@@ -633,14 +687,23 @@ function TrendSparkline({ values }: { values?: number[] }) {
       aria-label={trendLabel}
     >
       <title>{trendLabel}</title>
-      <path d={area} fill="currentColor" opacity="0.06" />
-      <path
+      <m.path
+        d={area}
+        fill="currentColor"
+        initial={motionAllowed ? { opacity: 0 } : false}
+        animate={{ opacity: 0.06 }}
+        transition={{ duration: 0.5, delay: 0.15, ease: MOTION_EASE }}
+      />
+      <m.path
         d={line}
         fill="none"
         stroke="currentColor"
         strokeWidth="1.4"
         strokeLinecap="round"
         strokeLinejoin="round"
+        initial={motionAllowed ? { pathLength: 0, opacity: 0.4 } : false}
+        animate={{ pathLength: 1, opacity: 1 }}
+        transition={{ duration: 0.65, ease: MOTION_EASE }}
       />
     </svg>
   );

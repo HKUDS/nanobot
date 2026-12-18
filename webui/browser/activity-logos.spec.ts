@@ -24,6 +24,10 @@ for (const width of [1280, 360]) {
             const image = logo.locator("img");
             await expect(image).toBeVisible();
             await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(32);
+            await logo.evaluate(async (node) => {
+              const row = node.closest(".trajectory-row-enter");
+              if (row) await Promise.all(row.getAnimations().map((animation) => animation.finished));
+            });
             const imageBox = (await image.boundingBox())!;
             const frame = (await logo.boundingBox())!;
             const markerBox = (await logo.locator("xpath=ancestor::*[@data-activity-marker]").boundingBox())!;
@@ -42,9 +46,9 @@ for (const width of [1280, 360]) {
           }
           expect(positions[0]).toBe(positions[1]);
         }
-        await expect(page.getByRole("region", { name: "end", exact: true })).toContainText("Used Blender");
-        await expect(page.getByRole("region", { name: "start", exact: true })).toContainText("Using Blender");
-        await expect(page.getByRole("region", { name: "error", exact: true })).toContainText("Could not use Blender");
+        await expect(page.getByRole("region", { name: "end", exact: true })).toContainText("Blender");
+        await expect(page.getByRole("region", { name: "start", exact: true })).toContainText("Running Blender");
+        await expect(page.getByRole("region", { name: "error", exact: true })).toContainText("Blender failed");
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
         await page.locator("main").screenshot({ path: testInfo.outputPath("activity-logos.png") });
       });

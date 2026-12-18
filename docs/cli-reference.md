@@ -16,7 +16,7 @@ Use this page when you know what you want to run and need the command shape. For
 | Send one test message | `nanobot -m "Hello!"` | First proof that install, config, provider, model, and workspace all work |
 | Chat in the terminal | `nanobot` | Interactive local chat; `nanobot agent` remains an explicit alias |
 | Use nanobot with an ACP client | `nanobot acp` | [Connect a client](#use-nanobot-with-an-acp-client) over local stdio |
-| Run the gateway directly | `nanobot gateway` | Service/ops command for WebUI, chat apps, cron, and heartbeat |
+| Run the gateway directly | `nanobot gateway` | Service/ops command for WebUI, chat apps, and cron |
 | Deliver a local trigger | `nanobot trigger <id> "message"` | Ask nanobot to create the trigger in the target chat, or use `/trigger <name>` there |
 | Check chat channel setup | `nanobot channels status` | Useful before starting `nanobot gateway` |
 | Manage optional features | `nanobot plugins list` | Shows channels and optional capabilities you can turn on |
@@ -147,8 +147,8 @@ Status does not send a model request. On success, run the printed `nanobot agent
 | `nanobot --classic` | Use the classic Python prompt instead of the native terminal UI |
 | `nanobot --theme auto\|dark\|light` | Auto-detect the terminal appearance or force a TUI palette |
 | `nanobot agent --open config` | Launch the Agent TUI directly into the full-screen configuration view |
-| `nanobot --no-markdown` | Use the classic prompt and print plain text instead of Markdown |
-| `nanobot --logs` | Use the classic prompt and show runtime logs while chatting |
+| `nanobot --classic --no-markdown` | Use the classic prompt and print plain text instead of Markdown |
+| `nanobot --classic --logs` | Use the classic prompt and show runtime logs while chatting |
 
 Inside the native TUI, `/config` opens full-screen configuration (guided setup, models & fallback call order, providers, channels, capabilities, and runtime/security settings with global `/` search), `/sessions` switches saved conversations, `/new-chat` starts another saved conversation, and `/context` explains the compacted summary and raw session suffix available to the next agent turn. `/branch` forks a saved conversation from a completed reply, and `/diff` opens the latest turn's file changes as a full-screen unified diff. `PageUp` loads older transcript pages when you reach the top. By default, each launch starts a new session using the launch directory as its workspace. `--session` selects a specific existing session, and `--workspace` overrides the launch directory. Launching `nanobot agent` on an uninitialized home automatically prepares default config/workspace and opens guided setup. When the TUI exits, it prints a ready-to-run `nanobot agent --session ...` command for the current session.
 
@@ -168,7 +168,7 @@ Platform wheels bundle the matching native terminal executable for macOS 13+ (Ap
 
 Source-distribution builds do not contain a native executable; where supported, their launcher can still fetch the version-matched GitHub release archive. `NANOBOT_TUI_NO_DOWNLOAD=1` disables that fallback, not the bundled TUI. Use `--classic` to explicitly select the Python prompt. Windows ARM64 and musl-based Linux (such as Alpine) do not have a supported native TUI wheel; use the classic prompt or WebUI. In particular, Windows ARM64 cannot run OpenTUI because Bun disables the required FFI there. A local editable source install requires Bun and runs its own `tui/` source while the original checkout remains available; it never silently falls back to a release binary.
 
-Non-interactive input/output, `--logs`, and `--no-markdown` automatically retain the classic prompt so existing scripts and diagnostic workflows do not acquire terminal control sequences or silently ignore their options.
+Because interactive mode defaults to the native TUI, non-interactive input/output, `--logs`, and `--no-markdown` require `--classic` (or `-m`/`--message` for one-shot runs) and are rejected without it.
 
 Interactive mode exits with `exit`, `quit`, `/exit`, `/quit`, `:q`, or `Ctrl+D`. Use `/detach` instead to close the TUI without stopping the shared gateway or its active agent work. The restored terminal prints a copyable stop command with the same `--config` and explicit `--workspace` selectors.
 
@@ -192,7 +192,7 @@ First-run WebUI setup binds to `127.0.0.1` by default. Use manual configuration 
 
 ## Gateway
 
-`nanobot gateway` starts enabled chat channels, WebUI/WebSocket when configured, cron-backed system jobs, Dream, heartbeat, and the health endpoint. Most local browser users should start with `nanobot webui`; use `gateway` directly for service management, chat app operation, and advanced deployment. By default it runs in the foreground, which keeps existing scripts and terminal workflows unchanged. Use `--background` when you want a local macOS, Linux, or Windows process that you can manage from the CLI.
+`nanobot gateway` starts enabled chat channels, WebUI/WebSocket when configured, scheduled automations, Dream, and the health endpoint. Most local browser users should start with `nanobot webui`; use `gateway` directly for service management, chat app operation, and advanced deployment. By default it runs in the foreground, which keeps existing scripts and terminal workflows unchanged. Use `--background` when you want a local macOS, Linux, or Windows process that you can manage from the CLI.
 
 | Command | Description |
 |---|---|
@@ -259,7 +259,7 @@ Options:
 | `nanobot trigger --config <path> <id> "message"` | Use the workspace from a specific config |
 | `nanobot trigger --workspace <path> <id> "message"` | Use a specific workspace |
 
-Triggers are managed in the WebUI Automations view instead of through separate `list`, `revoke`, or `delete` CLI subcommands. From there you can pause/resume, rename, delete, search, and copy the command for each trigger.
+Triggers are managed in the WebUI Automations view instead of through separate `list`, `revoke`, or `delete` CLI subcommands. From there you can filter by status, disable/enable, rename, delete, and copy the command for each trigger.
 
 For webhooks, have a trusted service verify the event before running the command on the gateway host.
 

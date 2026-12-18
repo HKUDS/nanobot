@@ -1,15 +1,17 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactElement, type ReactNode, type SyntheticEvent } from "react";
+import { useContext, useEffect, useState, type ReactElement, type SyntheticEvent } from "react";
 import { Globe2 } from "@/icons";
+import { LinkPreviewContext, LinkPreviewProvider, type LoadLinkPreview as LoadPreview } from "@/components/link-preview-context";
 import { floatingSurfaceMotionClassName } from "@/components/ui/floating-surface";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip-primitives";
-import { fetchLinkPreview, type LinkPreviewData } from "@/lib/api";
+import { BlurMorph } from "@/components/ui/motion-primitives";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip-primitives";
+import type { LinkPreviewData } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-type LoadPreview = (url: string) => Promise<LinkPreviewData | null>;
+export { LinkPreviewProvider };
+
 type ImageMode = "banner" | "thumb" | "small-thumb" | "error";
 
-const PreviewContext = createContext<LoadPreview | null>(null);
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|webp|gif);base64,/;
 
 function safeHost(href: string): string {
@@ -20,25 +22,8 @@ function safeHost(href: string): string {
   }
 }
 
-export function LinkPreviewProvider({ token, children }: { token?: string; children: ReactNode }) {
-  const load = useMemo((): LoadPreview | null => {
-    if (!token) return null;
-    const cache = new Map<string, { expires: number; data: ReturnType<LoadPreview> }>();
-    return (url) => {
-      const recent = cache.get(url);
-      if (recent && recent.expires > Date.now()) return recent.data;
-      cache.delete(url);
-      if (cache.size >= 24) cache.delete(cache.keys().next().value!);
-      const data = fetchLinkPreview(token, url).catch(() => null);
-      cache.set(url, { data, expires: Date.now() + 60_000 });
-      return data;
-    };
-  }, [token]);
-  return <PreviewContext.Provider value={load}><TooltipProvider>{children}</TooltipProvider></PreviewContext.Provider>;
-}
-
 export function LinkPreview({ href, children }: { href: string; children: ReactElement }) {
-  const load = useContext(PreviewContext);
+  const load = useContext(LinkPreviewContext);
   return load ? <PreviewTrigger load={load} href={href}>{children}</PreviewTrigger> : children;
 }
 
@@ -61,12 +46,15 @@ function PreviewDomain({ domain }: { domain: string }) {
 function PreviewCard({ data }: { data: LinkPreviewData }) {
   const validImage = data.image && SAFE_DATA_IMAGE_RE.test(data.image) ? data.image : null;
   const [imageFit, setImageFit] = useState<{ src: string; mode: ImageMode } | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const mode: ImageMode = validImage && imageFit?.src === validImage ? imageFit.mode : "banner";
   const showImage = Boolean(validImage && mode !== "error");
   const isThumb = showImage && (mode === "thumb" || mode === "small-thumb");
+  const imageLoaded = Boolean(validImage && loadedSrc === validImage);
 
   const handleImageLoad = (event: SyntheticEvent<HTMLImageElement>) => {
     if (!validImage) return;
+    setLoadedSrc(validImage);
     const { naturalWidth, naturalHeight } = event.currentTarget;
     if (naturalWidth <= 0 || naturalHeight <= 0) return;
     if (naturalWidth < 64 && naturalHeight < 64) {
@@ -116,8 +104,13 @@ function PreviewCard({ data }: { data: LinkPreviewData }) {
             alt=""
             decoding="async"
             draggable={false}
+            onLoad={() => setLoadedSrc(validImage)}
             onError={handleImageError}
-            className={mode === "small-thumb" ? "size-full object-contain p-1.5" : "size-full object-cover"}
+            className={cn(
+              "transition-opacity duration-200",
+              imageLoaded ? "opacity-100" : "opacity-0",
+              mode === "small-thumb" ? "size-full object-contain p-1.5" : "size-full object-cover",
+            )}
           />
         </div>
       </div>
@@ -127,7 +120,7 @@ function PreviewCard({ data }: { data: LinkPreviewData }) {
   return (
     <>
       {showImage && validImage ? (
-        <div className="overflow-hidden rounded-control bg-muted/35 ring-1 ring-inset ring-border/55 dark:ring-white/[0.08]">
+        <div className="flex min-h-10 overflow-hidden rounded-control bg-muted/35 ring-1 ring-inset ring-border/55 dark:ring-white/[0.08]">
           <img
             src={validImage}
             alt=""
@@ -135,11 +128,14 @@ function PreviewCard({ data }: { data: LinkPreviewData }) {
             draggable={false}
             onLoad={handleImageLoad}
             onError={handleImageError}
-            className="block h-auto max-h-44 w-full object-cover"
+            className={cn(
+              "block h-auto max-h-44 w-full object-cover transition-opacity duration-200",
+              imageLoaded ? "opacity-100" : "opacity-0",
+            )}
           />
         </div>
       ) : null}
-      <div className={cn("[overflow-wrap:anywhere]", showImage ? "px-2.5 pb-2 pt-2.5" : "px-2.5 py-2")}>
+      <div className={cn("shrink-0 [overflow-wrap:anywhere]", showImage ? "px-2.5 pb-2 pt-2.5" : "px-2.5 py-2")}>
         {text}
       </div>
     </>
@@ -173,20 +169,26 @@ function PreviewTrigger({ href, children, load }: { href: string; children: Reac
         className={cn(
           floatingSurfaceMotionClassName,
           visible
-            ? "w-80 max-w-[calc(100vw-1.5rem)] rounded-floating p-1.5 text-left"
+            ? "flex max-h-[var(--radix-tooltip-content-available-height)] w-80 max-w-[calc(100vw-1.5rem)] flex-col rounded-floating p-1.5 text-left"
             : data === undefined
               ? "w-auto max-w-[min(18rem,calc(100vw-1.5rem))] rounded-floating px-3 py-1.5 text-left"
               : "hidden",
         )}
       >
-        {data === undefined ? (
-          <span className="flex items-center gap-2 text-ui-label text-muted-foreground">
-            <LoadingRing className="size-3.5 shrink-0 text-muted-foreground/80" strokeWidth="2.4" />
-            <span className="truncate">{host}</span>
-          </span>
-        ) : visible && data ? (
-          <PreviewCard data={data} />
-        ) : null}
+        <BlurMorph
+          contentKey={data === undefined ? "loading" : visible && data ? "ready" : "empty"}
+          variant="block"
+          className="flex min-h-0 flex-col"
+        >
+          {data === undefined ? (
+            <span className="flex items-center gap-2 text-ui-label text-muted-foreground">
+              <LoadingRing className="size-3.5 shrink-0 text-muted-foreground/80" strokeWidth="2.4" />
+              <span className="truncate">{host}</span>
+            </span>
+          ) : visible && data ? (
+            <PreviewCard data={data} />
+          ) : null}
+        </BlurMorph>
       </TooltipContent>
     </Tooltip>
   );

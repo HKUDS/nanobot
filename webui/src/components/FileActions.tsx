@@ -1,28 +1,19 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import * as Menu from "@radix-ui/react-menu";
 import { useTranslation } from "react-i18next";
 
+import { FileActionsContext, FileActionsProvider, useFilePreviewLoader } from "@/components/file-actions-context";
 import { floatingItemClassName, floatingItemFocusClassName, floatingSurfaceClassName, floatingSurfaceMotionClassName } from "@/components/ui/floating-surface";
 import { useFloatingPortal } from "@/components/ui/floating-portal";
+import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
 import { useToast } from "@/components/ui/toast";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { markKeyboardFocus } from "@/lib/focus-modality";
-import type { FileReferenceMetadata, FilePreviewPayload } from "@/lib/types";
+import type { FileReferenceMetadata } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-interface FileActionsContextValue {
-  resolveMetadata: (path: string) => Promise<FileReferenceMetadata>;
-  loadPreview?: (path: string) => Promise<FilePreviewPayload>;
-}
-
-const FileActionsContext = createContext<FileActionsContextValue | undefined>(undefined);
-
-export const FileActionsProvider = FileActionsContext.Provider;
-
-export function useFilePreviewLoader() {
-  return useContext(FileActionsContext)?.loadPreview;
-}
+export { FileActionsProvider, useFilePreviewLoader };
 
 const itemClassName = `${floatingItemClassName} ${floatingItemFocusClassName} cursor-default data-[disabled]:pointer-events-none data-[disabled]:opacity-50`;
 
@@ -144,9 +135,13 @@ export function FileActions({
             event.preventDefault();
             void copy(path);
           }}>{t("fileActions.copyReference")}</Menu.Item> : null}
-          {status ? <div role="status" className="max-w-64 px-2.5 py-1.5 text-xs text-muted-foreground">
-            {t(`fileActions.${status}`)}
-          </div> : null}
+          <AnimatedPresencePanel open={Boolean(status)}>
+            {status ? (
+              <div role="status" className="max-w-64 px-2.5 py-1.5 text-xs text-muted-foreground">
+                {t(`fileActions.${status}`)}
+              </div>
+            ) : null}
+          </AnimatedPresencePanel>
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>

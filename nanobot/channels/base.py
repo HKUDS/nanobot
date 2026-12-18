@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -12,6 +13,7 @@ from loguru import logger
 from nanobot.bus.events import INBOUND_META_INPUT_ID, InboundMessage, OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, TurnFailureNotice
 from nanobot.bus.queue import MessageBus
+from nanobot.channels.reply_images import ReplyImageStream, prepare_reply_images
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import as_text_message
 from nanobot.config.live_settings import SettingsStore
@@ -60,6 +62,7 @@ class BaseChannel(ABC):
         self.logger = logger.bind(channel=self.name)
         self.bus = bus
         self._settings_store: SettingsStore | None = None
+        self._reply_images: defaultdict[tuple[str, str | None], ReplyImageStream] = defaultdict(ReplyImageStream)
         self._running = False
 
     async def transcribe_audio(self, file_path: str | Path) -> str:
@@ -156,6 +159,12 @@ class BaseChannel(ABC):
     def tool_hint_max_length(self) -> int:
         """Read the current hint limit when projecting structured tool activity."""
         return self._settings_store.current.tool_hint_max_length if self._settings_store is not None else 40
+
+    async def prepare_reply(
+        self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
+    ) -> tuple[OutboundMessage, ...]:
+        """Render local images as attachments unless the channel handles Markdown natively."""
+        return await prepare_reply_images(msg, self._reply_images, workspace, media_dir)
 
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
         """Project tool activity once before delivery; override for native UI.
@@ -334,6 +343,36 @@ class BaseChannel(ABC):
     def _pairing_changed(self) -> None:
         self.bus.publish_nowait(PairingChanged())
 
+    async def _send_pairing_reply(self, sender_id: str, chat_id: str) -> None:
+        """Issue and deliver a DM pairing code for an unauthorized sender."""
+        try:
+            code = generate_code(self.name, str(sender_id), on_change=self._pairing_changed)
+        except OSError:
+            # Transient pairing-store I/O failure: skip the pairing
+            # reply for this message rather than crash the handler.
+            self.logger.warning(
+                "Pairing store unavailable; dropping DM from {}", sender_id
+            )
+            return
+        record_delivery(code, "sending", on_change=self._pairing_changed)
+        try:
+            await self.send(
+                OutboundMessage(
+                    channel=self.name,
+                    chat_id=str(chat_id),
+                    content=format_pairing_reply(code),
+                    metadata={PAIRING_CODE_META_KEY: code},
+                )
+            )
+        except Exception:
+            record_delivery(code, "failed", on_change=self._pairing_changed)
+            raise
+        record_delivery(code, "sent", on_change=self._pairing_changed)
+        self.logger.info(
+            "Sent pairing code {} to sender {} in chat {}",
+            code, sender_id, chat_id,
+        )
+
     async def _handle_message(
         self,
         sender_id: str,
@@ -363,33 +402,7 @@ class BaseChannel(ABC):
         permission_id = authorization_id if authorization_id is not None else sender_id
         if not self.is_allowed(permission_id):
             if is_dm:
-                try:
-                    code = generate_code(self.name, str(sender_id), on_change=self._pairing_changed)
-                except OSError:
-                    # Transient pairing-store I/O failure: skip the pairing
-                    # reply for this message rather than crash the handler.
-                    self.logger.warning(
-                        "Pairing store unavailable; dropping DM from {}", sender_id
-                    )
-                    return False
-                record_delivery(code, "sending", on_change=self._pairing_changed)
-                try:
-                    await self.send(
-                        OutboundMessage(
-                            channel=self.name,
-                            chat_id=str(chat_id),
-                            content=format_pairing_reply(code),
-                            metadata={PAIRING_CODE_META_KEY: code},
-                        )
-                    )
-                except Exception:
-                    record_delivery(code, "failed", on_change=self._pairing_changed)
-                    raise
-                record_delivery(code, "sent", on_change=self._pairing_changed)
-                self.logger.info(
-                    "Sent pairing code {} to sender {} in chat {}",
-                    code, sender_id, chat_id,
-                )
+                await self._send_pairing_reply(sender_id, chat_id)
             else:
                 self.logger.warning(
                     "Access denied for sender {}. "

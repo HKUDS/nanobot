@@ -20,11 +20,9 @@ from nanobot.providers.oauth_model_catalog import OAuthModelCatalogSnapshot
 from nanobot.providers.registry import ProviderModelSpec, find_by_name
 from nanobot.providers.routing import resolve_provider_route
 from nanobot.session.manager import SessionManager
-from nanobot.session.model_selection import SESSION_MODEL_PRESET_METADATA_KEY, SessionModelPreset
+from nanobot.session.model_selection import SessionModelPreset
 from nanobot.webui.settings_api import (
     WebUISettingsError,
-    _docs_version,
-    _model_catalog_kind,
     _oauth_provider_status,
     complete_oauth_provider,
     create_model_configuration,
@@ -33,6 +31,7 @@ from nanobot.webui.settings_api import (
     login_oauth_provider,
     logout_oauth_provider,
     migrate_model_configurations,
+    provider_connection_test_payload,
     provider_models_payload,
     settings_payload,
     settings_usage_payload,
@@ -44,7 +43,9 @@ from nanobot.webui.settings_api import (
     update_transcription_settings,
     update_web_search_settings,
 )
+from nanobot.webui.settings_models import model_catalog_kind
 from nanobot.webui.settings_services import WebUIOAuthFlowRegistry
+from nanobot.webui.settings_system import docs_version
 
 DYNAMIC_PROVIDER_NAME = "my-company-api"
 DYNAMIC_PROVIDER_API_BASE = "https://example.test/v1"
@@ -101,20 +102,20 @@ def test_settings_payload_docs_capabilities_catalog_kinds_and_errors(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # _docs_version handles released vs dev/editable strings
-    assert _docs_version("0.2.3") == "0.2.3"
-    assert _docs_version("0.2.3.post1") == "0.2.3.post1"
-    assert _docs_version("0.2.3.dev0") == "latest"
-    assert _docs_version("0.2.3+editable") == "latest"
+    # docs_version handles released vs dev/editable strings
+    assert docs_version("0.2.3") == "0.2.3"
+    assert docs_version("0.2.3.post1") == "0.2.3.post1"
+    assert docs_version("0.2.3.dev0") == "latest"
+    assert docs_version("0.2.3+editable") == "latest"
 
-    # _model_catalog_kind uses provider spec metadata
-    assert _model_catalog_kind(find_by_name("skywork")) == "official"
-    assert _model_catalog_kind(find_by_name("anthropic")) == "unsupported"
-    assert _model_catalog_kind(find_by_name("openrouter")) == "catalog"
-    assert _model_catalog_kind(find_by_name("orcarouter")) == "catalog"
-    assert _model_catalog_kind(find_by_name("openai_codex")) == "hybrid"
-    assert _model_catalog_kind(find_by_name("xai_grok")) == "hybrid"
-    assert _model_catalog_kind(find_by_name("github_copilot")) == "hybrid"
+    # model_catalog_kind uses provider spec metadata
+    assert model_catalog_kind(find_by_name("skywork")) == "official"
+    assert model_catalog_kind(find_by_name("anthropic")) == "official"
+    assert model_catalog_kind(find_by_name("openrouter")) == "catalog"
+    assert model_catalog_kind(find_by_name("orcarouter")) == "catalog"
+    assert model_catalog_kind(find_by_name("openai_codex")) == "hybrid"
+    assert model_catalog_kind(find_by_name("xai_grok")) == "hybrid"
+    assert model_catalog_kind(find_by_name("github_copilot")) == "hybrid"
 
     # Versioned docs, langfuse observability, and modelscope image model
     with monkeypatch.context() as mp:
@@ -272,6 +273,101 @@ def test_settings_payload_exposes_builtin_oauth_and_azure_providers(
                     assert azure["api_key_hint"] is None, case_name
 
 
+def test_provider_picker_distinguishes_inference_platforms_from_model_vendors(tmp_path) -> None:
+    save_config(Config(), tmp_path / "config.json")
+    rows = {row["name"]: row for row in settings_payload()["providers"]}
+
+    for name in ("openrouter", "siliconflow", "volcengine", "dashscope", "qianfan",
+                 "nvidia", "groq", "azure_openai", "bedrock"):
+        assert rows[name]["is_inference_platform"], name
+    for name in ("openai", "anthropic", "gemini", "deepseek", "minimax", "minimax_anthropic"):
+        assert not rows[name]["is_inference_platform"], name
+
+
+@pytest.mark.parametrize(("name", "protocol", "path", "backend"), [
+    ("minimax_anthropic", "Anthropic", "anthropic", "anthropic"),
+    ("minimax", "OpenAI", "v1", "openai_compat"),
+])
+def test_minimax_region_presets_save_to_the_selected_adapter(tmp_path, name, protocol, path, backend) -> None:
+    config_path = tmp_path / "config.json"
+    save_config(Config(), config_path)
+    rows = {row["name"]: row for row in settings_payload()["providers"]}
+    options = rows[name]["endpoint_presets"]
+    assert options["family"] == "MiniMax"
+    assert options["protocol"] == protocol
+    assert options["recommended"] is (protocol == "Anthropic")
+    regions = {choice["region"]: choice["api_base"] for choice in options["choices"]}
+    assert regions == {
+        "cn": f"https://api.minimax.cn/{path}",
+        "global": f"https://api.minimax.io/{path}",
+    }
+
+    for region, api_base in regions.items():
+        update_provider_settings({"provider": [name], "apiKey": ["test-key"], "apiBase": [api_base]})
+        config = load_config(config_path)
+        preset = ModelPresetConfig(model="MiniMax-M4", provider=name)
+        assert resolve_provider_route(config, preset=preset).backend == backend
+        assert config.get_api_base(preset=preset) == api_base, region
+        other = "minimax" if name == "minimax_anthropic" else "minimax_anthropic"
+        assert not getattr(config.providers, other).api_key
+
+
+@pytest.mark.parametrize(("provider", "region", "plan", "base"), [
+    ("moonshot", "cn", "", "https://api.moonshot.cn/v1"),
+    ("moonshot", "global", "", "https://api.moonshot.ai/v1"),
+    ("kimi_coding", "global", "", "https://api.kimi.ai/coding"),
+    ("zhipu", "cn", "Coding Plan", "https://open.bigmodel.cn/api/coding/paas/v4"),
+    ("zhipu", "global", "", "https://api.z.ai/api/paas/v4"),
+    ("zhipu", "global", "Coding Plan", "https://api.z.ai/api/coding/paas/v4"),
+    ("stepfun", "cn", "Step Plan", "https://api.stepfun.com/step_plan/v1"),
+    ("stepfun", "global", "Step Plan", "https://api.stepfun.ai/step_plan/v1"),
+    ("xiaomi_mimo", "cn", "Token Plan", "https://token-plan-cn.xiaomimimo.com/v1"),
+    ("xiaomi_mimo", "eu", "Token Plan", "https://token-plan-ams.xiaomimimo.com/v1"),
+    ("dashscope", "sg", "", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"),
+    ("dashscope", "hk", "", "https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1"),
+    ("dashscope", "beijing", "Coding Plan", "https://coding.dashscope.aliyuncs.com/v1"),
+    ("siliconflow", "global", "", "https://api.siliconflow.com/v1"),
+    ("qianfan", "", "Coding Plan", "https://qianfan.baidubce.com/v2/coding"),
+    ("volcengine_coding_plan", "", "Agent Plan", "https://ark.cn-beijing.volces.com/api/plan/v3"),
+    ("byteplus_coding_plan", "", "Agent Plan", "https://ark.ap-southeast.bytepluses.com/api/plan/v3"),
+    ("mistral", "us", "", "https://api.us.mistral.ai/v1"),
+    ("assemblyai", "eu", "", "https://api.eu.assemblyai.com/v2"),
+])
+def test_provider_endpoint_choices_match_saved_connection(tmp_path, provider, region, plan, base):
+    path = tmp_path / "config.json"
+    save_config(Config(), path)
+    row = next(row for row in settings_payload()["providers"] if row["name"] == provider)
+    choices = row["endpoint_presets"]["choices"]
+    assert row["default_api_base"] in {choice["api_base"] for choice in choices}
+    assert [c["api_base"] for c in choices if (c["region"], c["plan"]) == (region, plan)] == [base]
+    update_provider_settings({"provider": [provider], "apiKey": ["test-key"], "apiBase": [base]})
+    config = load_config(path)
+    assert getattr(config.providers, provider).api_base == base
+    if row["model_selectable"]:
+        preset = ModelPresetConfig(provider=provider, model="example")
+        assert config.get_api_base(preset=preset) == base
+        assert resolve_provider_route(config, preset=preset).backend == (
+            "anthropic" if provider == "kimi_coding" else "openai_compat"
+        )
+
+
+def test_endpoint_families_keep_their_own_provider_ids(tmp_path):
+    save_config(Config(), tmp_path / "config.json")
+    payload = settings_payload()
+    rows = {row["name"]: row for row in payload["providers"]}
+    assert rows["ovms"]["label"] == "OpenVINO"
+    for family, names, plans in (
+        ("OpenCode", ["opencode", "opencode_go"], ["Zen", "Go"]),
+        ("BytePlus", ["byteplus", "byteplus_coding_plan"], ["", "Coding Plan", "Agent Plan"]),
+        ("VolcEngine", ["volcengine", "volcengine_coding_plan"], ["", "Coding Plan", "Agent Plan"]),
+    ):
+        presets = [rows[name]["endpoint_presets"] for name in names]
+        assert all(p["family"] == family and "protocol" not in p for p in presets)
+        assert [c["plan"] for p in presets for c in p["choices"]] == plans
+        for name, endpoint in zip(names, presets, strict=True):
+            assert endpoint["choices"][0]["api_base"] == rows[name]["default_api_base"]
+
+
 def test_settings_payload_exposes_dynamic_custom_and_opencode_providers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -387,6 +483,28 @@ def test_legacy_shengsuanyun_keeps_custom_route_and_settings(tmp_path: Path) -> 
         assert row["label"] == "My private router"
 
 
+@pytest.mark.parametrize("provider, model", [
+    ("openai", "openai/gpt-4o-mini"),
+    ("anthropic", "claude-sonnet-4-5"),
+])
+def test_first_preset_becomes_primary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str, model: str,
+) -> None:
+    config = Config()
+    config.agents.defaults.bot_name = "Desk"
+    getattr(config.providers, provider).api_key = "sk-test"
+    path = _use_config(tmp_path, monkeypatch, "first_append", config)
+    assert settings_payload()["model_configuration_migratable"] is False
+    result = create_model_configuration(
+        {"name": ["Writer"], "provider": [provider], "model": [model], "append_to_order": ["true"]},
+        config_path=path,
+    )
+    assert result["model_call_order"] == ["Writer"]
+    saved = load_config(path)
+    assert saved.agents.defaults.model_preset == "Writer"
+    assert saved.agents.defaults.fallback_models == []
+
+
 def test_create_model_configuration_naming_and_append_semantics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -420,25 +538,6 @@ def test_create_model_configuration_naming_and_append_semantics(
         assert updated["model_call_order"] == ["primary", "Writer"]
         assert "usage" not in updated
 
-    # Create-and-append first preset becomes primary once
-    with monkeypatch.context() as mp:
-        config = Config()
-        config.providers.openai.api_key = "sk-test"
-        config_path = _use_config(tmp_path, mp, "first_append", config)
-        result = create_model_configuration(
-            {
-                "name": ["Writer"],
-                "provider": ["openai"],
-                "model": ["openai/gpt-4o-mini"],
-                "append_to_order": ["true"],
-            },
-            config_path=config_path,
-        )
-        assert result["model_call_order"] == ["Writer"]
-        saved = load_config(config_path)
-        assert saved.agents.defaults.model_preset == "Writer"
-        assert saved.agents.defaults.fallback_models == []
-
     # Create-and-append does not persist when legacy order needs migration
     with monkeypatch.context() as mp:
         config = Config()
@@ -447,7 +546,7 @@ def test_create_model_configuration_naming_and_append_semantics(
         config.agents.defaults.provider = "openai"
         config_path = _use_config(tmp_path, mp, "legacy_append_reject", config)
         before = config_path.read_bytes()
-        with pytest.raises(WebUISettingsError, match="convert"):
+        with pytest.raises(WebUISettingsError) as migration:
             create_model_configuration(
                 {
                     "name": ["Writer"],
@@ -457,42 +556,45 @@ def test_create_model_configuration_naming_and_append_semantics(
                 },
                 config_path=config_path,
             )
+        assert migration.value.status == 409
+        assert str(migration.value) == "convert the existing model configuration to presets first"
         assert config_path.read_bytes() == before
 
-    # Legacy label slugification without changing call order + duplicate 409
+    # Creating a preset when legacy default is configured leaves call order unchanged + duplicate 409
     with monkeypatch.context() as mp:
         config = Config()
         config.agents.defaults.model = "openai/gpt-4o"
         config.agents.defaults.provider = "openai"
         config.providers.openai.api_key = "sk-test"
-        config_path = _use_config(tmp_path, mp, "legacy_label", config)
+        config_path = _use_config(tmp_path, mp, "preserve_legacy_order", config)
 
         payload = create_model_configuration(
             {
-                "label": ["Fast writing"],
+                "name": ["Fast writing"],
                 "provider": ["openai"],
                 "model": ["openai/gpt-4.1-mini"],
             }
         )
         assert payload["agent"]["model_preset"] == "default"
         assert payload["agent"]["model"] == "openai/gpt-4o"
-        assert payload["created_model_preset"] == "fast-writing"
+        assert payload["created_model_preset"] == "Fast writing"
         rows = {row["name"]: row for row in payload["model_presets"]}
-        assert rows["fast-writing"]["label"] == "fast-writing"
+        assert "Fast writing" in rows
         saved = load_config(config_path)
         assert saved.agents.defaults.model_preset is None
-        assert saved.model_presets["fast-writing"].model == "openai/gpt-4.1-mini"
-        assert saved.model_presets["fast-writing"].provider == "openai"
+        assert saved.model_presets["Fast writing"].model == "openai/gpt-4.1-mini"
+        assert saved.model_presets["Fast writing"].provider == "openai"
 
         with pytest.raises(WebUISettingsError) as duplicate:
             create_model_configuration(
                 {
-                    "label": ["Fast writing"],
+                    "name": ["Fast writing"],
                     "provider": ["openai"],
                     "model": ["openai/gpt-4.1-mini"],
                 }
             )
         assert duplicate.value.status == 409
+        assert str(duplicate.value) == "configuration already exists"
 
     # First configuration replaces unused schema default
     with monkeypatch.context() as mp:
@@ -528,7 +630,7 @@ def test_create_model_configuration_naming_and_append_semantics(
         )
         assert payload["created_model_preset"] == "Fast Writing"
         rows = {row["name"]: row for row in payload["model_presets"]}
-        assert rows["Fast Writing"]["label"] == "Fast Writing"
+        assert "Fast Writing" in rows
         assert "Fast Writing" in load_config(config_path).model_presets
 
         with pytest.raises(WebUISettingsError) as duplicate:
@@ -551,16 +653,16 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         config_path = _use_config(tmp_path, mp, "dynamic_ok", _dynamic_provider_config())
         payload = create_model_configuration(
             {
-                "label": ["Tenant model"],
+                "name": ["Tenant model"],
                 "provider": [DYNAMIC_PROVIDER_NAME],
                 "model": ["gpt-4o-mini"],
             }
         )
-        assert payload["agent"]["model_preset"] == "tenant-model"
-        assert payload["created_model_preset"] == "tenant-model"
+        assert payload["agent"]["model_preset"] == "Tenant model"
+        assert payload["created_model_preset"] == "Tenant model"
         saved = load_config(config_path)
-        assert saved.model_presets["tenant-model"].provider == DYNAMIC_PROVIDER_NAME
-        assert saved.model_presets["tenant-model"].model == "gpt-4o-mini"
+        assert saved.model_presets["Tenant model"].provider == DYNAMIC_PROVIDER_NAME
+        assert saved.model_presets["Tenant model"].model == "gpt-4o-mini"
 
     # Dynamic custom provider rejected without apiBase
     with monkeypatch.context() as mp:
@@ -571,14 +673,14 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         with pytest.raises(WebUISettingsError, match="provider is not configured"):
             create_model_configuration(
                 {
-                    "label": ["Tenant model"],
+                    "name": ["Tenant model"],
                     "provider": [DYNAMIC_PROVIDER_NAME],
                     "model": ["gpt-4o-mini"],
                 }
             )
 
     # Unconfigured builtin / Azure without base rejected
-    for case_id, label, provider_name, model in [
+    for case_id, name, provider_name, model in [
         ("unconfigured_provider", "Deep", "openai", "openai/gpt-4.1"),
         ("azure_openai_without_base", "Azure", "azure_openai", "my-deployment"),
     ]:
@@ -586,7 +688,7 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
             _use_config(tmp_path, mp, case_id)
             with pytest.raises(WebUISettingsError, match="provider is not configured"):
                 create_model_configuration(
-                    {"label": [label], "provider": [provider_name], "model": [model]}
+                    {"name": [name], "provider": [provider_name], "model": [model]}
                 )
 
     # Transcription-only provider rejected
@@ -597,7 +699,7 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         with pytest.raises(WebUISettingsError, match="does not support chat models"):
             create_model_configuration(
                 {
-                    "label": ["Voice only"],
+                    "name": ["Voice only"],
                     "provider": ["assemblyai"],
                     "model": ["universal-3-pro"],
                 }
@@ -617,14 +719,14 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         )
         payload = create_model_configuration(
             {
-                "label": ["Codex"],
+                "name": ["Codex"],
                 "provider": ["openai_codex"],
                 "model": ["openai-codex/gpt-5.6-sol"],
             }
         )
-        assert payload["agent"]["model_preset"] == "codex"
-        assert payload["created_model_preset"] == "codex"
-        assert load_config(config_path).model_presets["codex"].provider == "openai_codex"
+        assert payload["agent"]["model_preset"] == "Codex"
+        assert payload["created_model_preset"] == "Codex"
+        assert load_config(config_path).model_presets["Codex"].provider == "openai_codex"
 
     # Azure OpenAI AAD mode (apiBase only) accepted
     with monkeypatch.context() as mp:
@@ -633,16 +735,16 @@ def test_create_model_configuration_provider_validation_and_auth_modes(
         config_path = _use_config(tmp_path, mp, "azure_aad_ok", config)
         payload = create_model_configuration(
             {
-                "label": ["Azure AAD"],
+                "name": ["Azure AAD"],
                 "provider": ["azure_openai"],
                 "model": ["my-deployment"],
             }
         )
-        assert payload["agent"]["model_preset"] == "azure-aad"
-        assert payload["created_model_preset"] == "azure-aad"
+        assert payload["agent"]["model_preset"] == "Azure AAD"
+        assert payload["created_model_preset"] == "Azure AAD"
         saved = load_config(config_path)
-        assert saved.model_presets["azure-aad"].provider == "azure_openai"
-        assert saved.model_presets["azure-aad"].model == "my-deployment"
+        assert saved.model_presets["Azure AAD"].provider == "azure_openai"
+        assert saved.model_presets["Azure AAD"].model == "my-deployment"
 
 
 def test_update_and_delete_model_configuration_lifecycle(
@@ -712,7 +814,7 @@ def test_update_and_delete_model_configuration_lifecycle(
             sessions_root=tmp_path / "rename_refs" / "sessions",
         )
         session = session_manager.get_or_create("websocket:selected")
-        session.metadata[SESSION_MODEL_PRESET_METADATA_KEY] = "openai"
+        session.metadata.update(SessionModelPreset("openai").metadata_update())
         session_manager.save(session)
 
         payload = update_model_configuration(
@@ -748,6 +850,7 @@ def test_update_and_delete_model_configuration_lifecycle(
         with pytest.raises(WebUISettingsError) as duplicate:
             update_model_configuration({"name": ["openai"], "new_name": ["codex"]})
         assert duplicate.value.status == 409
+        assert str(duplicate.value) == "configuration already exists"
         assert set(load_config(config_path).model_presets) == {"openai", "Codex"}
 
     # Roll back session renames when config save fails
@@ -845,6 +948,14 @@ def test_model_call_order_and_legacy_migration(
         assert saved.agents.defaults.model_preset is None
         assert saved.agents.defaults.model == "openai/gpt-4o"
 
+    # A custom generation setting is a real choice, even with the built-in model.
+    with monkeypatch.context() as mp:
+        config = Config()
+        config.providers.anthropic.api_key = "sk-test"
+        config.agents.defaults.temperature = 0.6
+        _use_config(tmp_path, mp, "custom_temperature", config)
+        assert settings_payload()["model_configuration_migratable"] is True
+
     # Schema default is not exposed or materialized as legacy configuration
     with monkeypatch.context() as mp:
         config_path = _use_config(tmp_path, mp, "schema_default")
@@ -927,7 +1038,7 @@ def test_model_preset_options_fast_mode_and_image_capability(
 
         created = create_model_configuration(
             {
-                "label": ["Reasoning"],
+                "name": ["Reasoning"],
                 "provider": ["openai"],
                 "model": ["openai/o3"],
                 "max_tokens": ["16384"],
@@ -936,7 +1047,7 @@ def test_model_preset_options_fast_mode_and_image_capability(
                 "reasoning_effort": ["high"],
             }
         )
-        row = next(row for row in created["model_presets"] if row["name"] == "reasoning")
+        row = next(row for row in created["model_presets"] if row["name"] == "Reasoning")
         assert row["max_tokens"] == 16384
         assert row["context_window_tokens"] == 262144
         assert row["temperature"] == 0.4
@@ -944,13 +1055,13 @@ def test_model_preset_options_fast_mode_and_image_capability(
 
         updated = update_model_configuration(
             {
-                "name": ["reasoning"],
+                "name": ["Reasoning"],
                 "max_tokens": ["8192"],
                 "temperature": ["0"],
                 "reasoning_effort": [""],
             }
         )
-        row = next(row for row in updated["model_presets"] if row["name"] == "reasoning")
+        row = next(row for row in updated["model_presets"] if row["name"] == "Reasoning")
         assert row["max_tokens"] == 8192
         assert row["temperature"] == 0
         assert row["reasoning_effort"] is None
@@ -1033,9 +1144,6 @@ def test_model_preset_api_round_trip_and_validation(
             row = next(r for r in created["model_presets"] if r["name"] == "reasoning")
             assert row["api"] == api
             providers = {r["name"]: r for r in created["providers"]}
-            assert providers["tenant"]["model_api_configurable"] is True
-            assert providers["github_copilot"]["model_api_configurable"] is True
-            assert providers["anthropic"]["model_api_configurable"] is False
             assert providers["tenant"]["request_apis"] == [
                 "chat_completions",
                 "responses",
@@ -1324,7 +1432,6 @@ def test_custom_connection_api_policies_and_openai_reset(
             )
             key = payload["created_provider"]
             row = next(r for r in payload["providers"] if r["name"] == key)
-            assert payload["provider_api_configuration_supported"] is True
             assert row["api"] == api
             assert row["request_apis"] == [protocol]
             assert row["adapter_request_apis"] == [
@@ -1333,7 +1440,6 @@ def test_custom_connection_api_policies_and_openai_reset(
                 "anthropic_messages",
             ]
             assert row["provider_api_configurable"] is True
-            assert row["model_api_configurable"] is False
             assert (
                 load_config(config_path).providers.model_extra[key].api.to_capabilities().preferred_api
                 == protocol
@@ -1694,7 +1800,11 @@ def test_settings_usage_payloads_and_lazy_inclusion(
     light = settings_usage_payload()
     assert sum(day["total_tokens"] for day in light["days"]) == 37
     assert sum(day["requests"] for day in light["days"]) == 2
-    assert set(light) == {"days", "range_start", "range_end", "revision"}
+    assert light["total_tokens_30d"] == 37
+    assert light["total_tokens_365d"] == 37
+    assert light["current_streak_days"] == 1
+    assert "revision" in light
+    assert "providers_30d" not in light
     details = settings_usage_payload(details=True)
     assert details["days"] == light["days"]
     assert details["providers_30d"][0]["total_tokens"] == 37
@@ -2060,7 +2170,7 @@ def test_oauth_login_and_completion_invalidate_catalog_cache(
         invalidate.assert_called_once_with("github_copilot")
 
     # Completing OAuth clears same-account catalog auth failure for openai_codex and xai_grok
-    from nanobot.providers.oauth_model_catalog import OAuthModelCatalog
+    from nanobot.providers.oauth_catalog_cache import OAuthModelCatalog
 
     for provider in ("openai_codex", "xai_grok"):
         with monkeypatch.context() as mp:
@@ -2201,6 +2311,8 @@ def test_provider_models_payload_http_endpoints_and_filtering(
     # MiniMax Anthropic endpoint normalization + X-Api-Key header
     for i, (api_base, expected_url) in enumerate(
         (
+            ("https://api.minimax.cn/anthropic", "https://api.minimax.cn/anthropic/v1/models"),
+            ("https://api.minimax.io/anthropic", "https://api.minimax.io/anthropic/v1/models"),
             ("https://api.minimaxi.com/anthropic", "https://api.minimaxi.com/anthropic/v1/models"),
             ("https://api.minimaxi.com/anthropic/v1", "https://api.minimaxi.com/anthropic/v1/models"),
         )
@@ -2268,6 +2380,52 @@ def test_provider_models_payload_http_endpoints_and_filtering(
             assert [m["id"] for m in payload["models"]] == models
 
 
+def test_codex_draft_and_preset_capabilities_share_cache_only_catalog(monkeypatch):
+    from nanobot.webui.settings_models import model_settings_payload
+
+    model = "catalog-only-model"
+    snapshot = OAuthModelCatalogSnapshot(models=(
+        ProviderModelSpec(id=f"openai-codex/{model}", supports_ultrafast=True, reasoning_efforts=("deep",)),
+        ProviderModelSpec(id="openai-codex/gpt-6.2-sol", supports_ultrafast=False),
+    ), source="cache", fetched_at=123)
+    peek = Mock(return_value=snapshot)
+    monkeypatch.setattr("nanobot.providers.openai_codex_provider.peek_openai_codex_model_catalog", peek)
+    monkeypatch.setattr("nanobot.webui.settings_models.get_oauth_model_catalog", lambda *a, **kw: pytest.fail("discovery"))
+    config = Config.model_validate({
+        "network": {"proxy": "http://proxy.test"}, "providers": {"openai_codex": {"use_proxy": True}},
+        "model_presets": {
+            "novel": {"provider": "openai_codex", "model": model},
+            "denied": {"provider": "openai_codex", "model": "openai_codex/gpt-6.2-sol"},
+            "other": {"provider": "openai", "model": model},
+        },
+    })
+    payload = model_settings_payload(config, oauth_status=lambda _: {
+        "configured": True, "account": None, "expires_at": None, "login_supported": True,
+    })
+    peek.assert_called_once_with("http://proxy.test")
+    provider = next(row for row in payload["providers"] if row["name"] == "openai_codex")
+    assert model in provider["codex_ultrafast_models"]
+    assert "gpt-6.2-sol" not in provider["codex_ultrafast_models"]
+    assert "gpt-6.2-astra" in provider["codex_ultrafast_models"]
+    options = {row["name"]: row["model_options"] for row in payload["model_presets"]}
+    assert options["novel"]["codex_fast_mode"]["ultrafast_supported"]
+    assert options["novel"]["reasoning_effort"]["values"] == ["deep"]
+    assert not options["denied"]["codex_fast_mode"].get("ultrafast_supported")
+    assert "codex_fast_mode" not in options["other"]
+    assert "deep" not in options["other"]["reasoning_effort"]["values"]
+
+    peek.reset_mock()
+    peek.side_effect = PermissionError("unreadable credentials")
+    for configured in (False, True):
+        fallback = model_settings_payload(config, oauth_status=lambda _: {
+            "configured": configured, "account": None, "expires_at": None, "login_supported": True,
+        })
+        assert peek.call_count == int(configured)
+        row = next(row for row in fallback["providers"] if row["name"] == "openai_codex")
+        assert model not in row["codex_ultrafast_models"]
+        assert "gpt-6.2-sol" in row["codex_ultrafast_models"]
+
+
 def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2278,8 +2436,9 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
             lambda *_args, **_kwargs: OAuthModelCatalogSnapshot(
                 models=(
                     ProviderModelSpec(
-                        id="openai-codex/gpt-5.6-sol",
-                        label="GPT-5.6-Sol",
+                        id="openai-codex/catalog-only-model",
+                        supports_ultrafast=True,
+                        label="Catalog only",
                         description="Latest frontier agentic coding model.",
                         owned_by="OpenAI Codex",
                         context_window=272_000,
@@ -2296,8 +2455,9 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
         assert payload["source"] == "remote"
         assert payload["model_count"] == 1
         assert payload["models"][0] == {
-            "id": "openai-codex/gpt-5.6-sol",
-            "label": "GPT-5.6-Sol",
+            "id": "openai-codex/catalog-only-model",
+            "supports_ultrafast": True,
+            "label": "Catalog only",
             "description": "Latest frontier agentic coding model.",
             "owned_by": "OpenAI Codex",
             "context_window": 272000,
@@ -2400,3 +2560,225 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
                 "supports_backend_search": True,
             },
         ]
+
+
+@pytest.mark.parametrize(("base", "url"), [
+    (None, "https://api.anthropic.com/v1/models"),
+    ("https://proxy.example/claude/v1/", "https://proxy.example/claude/v1/models"),
+])
+def test_anthropic_models_use_versioned_messages_endpoint(tmp_path, monkeypatch, base, url):
+    config = Config()
+    config.providers.anthropic.api_key = "test-key"
+    config.providers.anthropic.api_base = base
+    save_config(config, tmp_path / "config.json")
+
+    def fake_get(request_url, **kwargs):
+        assert request_url == url
+        headers = httpx.Headers(kwargs["headers"])
+        assert headers["authorization"] == "Bearer test-key"
+        assert headers["anthropic-version"]
+        return httpx.Response(
+            200, json={"data": [{"id": "claude-test"}]}, request=httpx.Request("GET", url),
+        )
+
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", fake_get)
+    payload = provider_models_payload({"provider": ["anthropic"]})
+    assert payload["status"] == "available"
+    assert payload["models"][0]["id"] == "claude-test"
+
+
+def _connection_check(query):
+    return provider_connection_test_payload({"provider": ["custom"], **query}).get("verification")
+
+
+@pytest.mark.parametrize(("provider", "base", "path", "auth", "value"), [
+    ("minimax", "https://api.minimax.cn/v1", "/models", "Authorization", "Bearer draft"),
+    ("minimax_anthropic", "https://api.minimax.io/anthropic", "/v1/models", "X-Api-Key", "draft"),
+    ("minimax_anthropic", "https://api.minimax.cn/anthropic/v1", "/models", "X-Api-Key", "draft"),
+    ("azure_openai", "https://example.azure.com", "/openai/v1/models", "Authorization", "Bearer draft"),
+    ("opencode_go", "https://proxy.test/openai/v1", "/models", "Authorization", "Bearer draft"),
+])
+def test_provider_connection_test_checks_only_selected_endpoint(
+    tmp_path, monkeypatch, provider, base, path, auth, value,
+):
+    config_path = tmp_path / "config.json"
+    save_config(Config(), config_path)
+    before = config_path.read_bytes()
+    get = Mock(side_effect=[httpx.Response(200, json={"data": [{"id": "example"}]}), httpx.Response(401)])
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+    result = _connection_check({"provider": [provider], "apiKey": ["draft"], "apiBase": [base]})
+    assert result == "verified"
+    first, anonymous = get.call_args_list
+    assert first.args == anonymous.args == (base + path,)
+    assert first.kwargs["headers"][auth] == value
+    assert auth not in anonymous.kwargs["headers"]
+    assert not first.kwargs["follow_redirects"] and not anonymous.kwargs["follow_redirects"]
+    assert config_path.read_bytes() == before
+
+
+@pytest.mark.parametrize(("provider", "url", "payload"), [
+    ("opencode_go", "https://opencode.ai/inference/go/v1/usage", {"usage": {"rolling": "ok"}}),
+    ("openrouter", "https://openrouter.ai/api/v1/key", {"data": {"label": "private key label"}}),
+])
+def test_provider_connection_test_uses_authenticated_metadata_only_for_official_base(
+    tmp_path, monkeypatch, provider, url, payload,
+):
+    save_config(Config(), tmp_path / "config.json")
+    get = Mock(return_value=httpx.Response(200, json=payload))
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+    result = _connection_check({"provider": [provider], "apiKey": ["draft"]})
+    assert result == "verified"
+    assert get.call_count == 1
+    assert get.call_args.args == (url,)
+    assert get.call_args.kwargs["headers"]["Authorization"] == "Bearer draft"
+
+
+def test_provider_connection_test_requires_new_minimax_region(tmp_path, monkeypatch):
+    save_config(Config(), tmp_path / "config.json")
+    get = Mock()
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+    assert _connection_check({"provider": ["minimax"], "apiKey": ["draft"]}) == "invalid"
+    get.assert_not_called()
+
+
+@pytest.mark.parametrize(("response", "expected"), [
+    (httpx.Response(200, json={"data": []}), "reachable"),
+    (httpx.Response(200, json={"base_resp": {"status_code": 1004}}), "unauthorized"),
+    (httpx.Response(200, json={"error": {"message": "contains secret"}, "data": []}), "failed"),
+    (httpx.Response(200, text="<html>Login</html>"), "unsupported"),
+    (httpx.Response(403), "forbidden"),
+    (httpx.Response(404), "unsupported"),
+    (httpx.Response(429), "rateLimited"),
+    (httpx.Response(500, text="contains secret"), "failed"),
+    (httpx.ReadTimeout("contains secret"), "timeout"),
+    (httpx.ConnectError("contains secret"), "networkError"),
+])
+def test_provider_connection_test_does_not_expose_errors_or_trust_public_lists(
+    tmp_path, monkeypatch, response, expected,
+):
+    save_config(Config(), tmp_path / "config.json")
+    get = Mock(side_effect=[response, response])
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+    assert _connection_check({
+        "provider": ["minimax"], "apiBase": ["https://api.minimax.cn/v1"], "apiKey": ["secret"],
+    }) == expected
+
+
+def test_provider_save_does_not_move_saved_credentials_to_another_endpoint(tmp_path):
+    config = Config()
+    config.providers.minimax.api_key = "stored-key"
+    path = tmp_path / "config.json"
+    save_config(config, path)
+    query = {"provider": ["minimax"]}
+    update_provider_settings({**query, "apiBase": ["https://api.minimax.io/v1/"]})
+    before = path.read_bytes()
+    switch = {**query, "apiBase": ["https://api.minimax.cn/v1"]}
+    for fields in ({}, {"apiKey": ["stor••••-key"]}):
+        with pytest.raises(WebUISettingsError, match="Re-enter"):
+            update_provider_settings({**switch, **fields})
+        assert path.read_bytes() == before
+    update_provider_settings({**switch, "apiKey": ["new-key"]})
+    saved = load_config(path).providers.minimax
+    assert saved.api_key == "new-key"
+    assert saved.api_base == "https://api.minimax.cn/v1"
+
+
+def test_optional_key_provider_can_test_and_save_keyless_endpoint_without_reusing_old_key(tmp_path, monkeypatch):
+    config = Config()
+    config.providers.ollama.api_key = "old-remote-key"
+    config.providers.ollama.api_base = "https://remote-ollama.example/v1"
+    path = tmp_path / "config.json"
+    save_config(config, path)
+
+    get = Mock(return_value=httpx.Response(200, json={"data": [{"id": "llama3"}]}))
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+
+    test_res = provider_connection_test_payload(
+        {"provider": ["ollama"], "apiBase": ["http://localhost:11434/v1"], "apiKey": [""]},
+    )
+    assert test_res["ok"] is True
+    assert "Authorization" not in (get.call_args.kwargs.get("headers") or {})
+
+    update_provider_settings({"provider": ["ollama"], "apiBase": ["http://localhost:11434/v1"], "apiKey": [""]})
+    saved = load_config(path).providers.ollama
+    assert saved.api_base == "http://localhost:11434/v1"
+    assert saved.api_key is None
+
+
+@pytest.mark.parametrize("field", ["extra_headers", "extra_query", "extra_body"])
+def test_provider_save_cannot_restore_masked_secrets_across_plans(tmp_path, field):
+    path = tmp_path / "config.json"
+    config = Config()
+    config.providers.byteplus_coding_plan.api_key = "coding-key"
+    setattr(config.providers.byteplus_coding_plan, field, {"api_key": "stored-secret"})
+    save_config(config, path)
+    before = path.read_bytes()
+    query = {
+        "provider": ["byteplus_coding_plan"], "apiKey": ["agent-key"],
+        "apiBase": ["https://ark.ap-southeast.bytepluses.com/api/plan/v3"],
+    }
+    for fields in ({}, {field: [json.dumps({"api_key": "••••••••"})]}):
+        with pytest.raises(WebUISettingsError, match="Re-enter"):
+            update_provider_settings({**query, **fields})
+        assert path.read_bytes() == before
+    update_provider_settings({**query, field: [""]})
+    assert getattr(load_config(path).providers.byteplus_coding_plan, field) is None
+
+
+def test_provider_connection_test_saved_credential_stays_with_original_endpoint(tmp_path, monkeypatch):
+    config = Config()
+    config.providers.openai.api_key = "stored-key"
+    config.providers.openai.extra_headers = {"X-Api-Key": "stored-header"}
+    save_config(config, tmp_path / "config.json")
+    get = Mock(return_value=httpx.Response(401))
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+    new_base = {"apiBase": ["https://elsewhere.test/v1"]}
+    assert _connection_check({"provider": ["openai"], **new_base}) == "reenter"
+    assert _connection_check({
+        "provider": ["openai"], "apiKey": ["draft"], "extraHeaders": ['{"X-Api-Key":"••••••••"}'], **new_base,
+    }) == "reenter"
+    assert _connection_check({"apiKey": ["${PRIVATE_VAR}"], **new_base}) == "invalid"
+    assert _connection_check({"apiBase": ["file:///tmp/"]}) == "invalid"
+    get.assert_not_called()
+    assert _connection_check({"provider": ["openai"]}) == "unauthorized"
+    headers = get.call_args.kwargs["headers"]
+    assert headers["Authorization"] == "Bearer stored-key"
+    assert headers["X-Api-Key"] == "stored-header"
+
+
+def test_provider_connection_test_new_custom_has_no_saved_secrets_and_uses_draft(tmp_path, monkeypatch):
+    config = Config()
+    config.providers.custom.api_key = "unrelated"
+    save_config(config, tmp_path / "config.json")
+    get = Mock(return_value=httpx.Response(200, json={"data": [{"id": "local"}]}))
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+    result = _connection_check({
+        "apiBase": ["http://localhost:8080"], "extraHeaders": ['{"X-Client":"draft"}'],
+        "extraQuery": ['{"api-version":"1"}'], "api": ['{"supported_apis":["anthropic_messages"]}'],
+    })
+    assert result is None
+    assert get.call_args.args == ("http://localhost:8080/v1/models",)
+    assert "unrelated" not in str(get.call_args)
+    assert get.call_args.kwargs["headers"]["X-Client"] == "draft"
+    assert get.call_args.kwargs["params"] == {"api-version": "1"}
+
+
+def test_provider_connection_test_resolves_saved_settings_without_exposing_them(tmp_path, monkeypatch):
+    config = Config()
+    config.providers.deepseek.api_key = "${SAVED_TEST_KEY}"
+    config.network.proxy = "http://127.0.0.1:8181"
+    save_config(config, tmp_path / "config.json")
+    monkeypatch.setenv("SAVED_TEST_KEY", "test-key")
+    get = Mock(side_effect=[httpx.Response(200, json={"data": [{"id": "model"}]}), httpx.ReadTimeout("secret")])
+    monkeypatch.setattr("nanobot.webui.settings_api.httpx.get", get)
+    params = {"provider": ["deepseek"], "use_proxy": ["true"]}
+    assert _connection_check({**params, "apiKey": ["••••"]}) == "invalid"
+    assert _connection_check({
+        **params, "apiKey": ["${SAVED_TEST_KEY}"], "apiBase": ["https://other.example/v1"],
+    }) == "reenter"
+    get.assert_not_called()
+    assert _connection_check(params) == "reachable"
+    first, second = get.call_args_list
+    assert first.kwargs["headers"]["Authorization"] == "Bearer test-key"
+    assert "Authorization" not in second.kwargs["headers"]
+    assert first.kwargs["proxy"] == second.kwargs["proxy"] == "http://127.0.0.1:8181"

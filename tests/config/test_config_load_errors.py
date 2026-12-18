@@ -81,8 +81,8 @@ def test_load_config_fails_fast_on_invalid_json_root_and_schema(tmp_path) -> Non
     assert "input_value" not in message
     assert "errors.pydantic.dev" not in message
 
-    # Malformed legacy tools sections produce structured invalid_schema errors.
-    for i, tools in enumerate(([], {"exec": []}, {"my": 1, "myEnabled": True})):
+    # Malformed tools and exec sections produce structured invalid_schema errors.
+    for i, tools in enumerate(([], {"exec": []})):
         legacy_tools = tmp_path / f"legacy_tools_{i}.json"
         legacy_tools.write_text(json.dumps({"tools": tools}), encoding="utf-8")
         with pytest.raises(ConfigLoadError) as exc_info:

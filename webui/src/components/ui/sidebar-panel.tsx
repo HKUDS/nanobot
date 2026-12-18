@@ -38,7 +38,7 @@ export const SidebarPanel = forwardRef<HTMLElement, SidebarPanelProps>(function 
 }, ref) {
   const [present, setPresent] = useState(open);
   const panel = useRef<HTMLElement | null>(null);
-  const active = Boolean(open && !isClosing);
+  const active = Boolean(open || present);
   useLayoutEffect(() => {
     if (!active) return;
     const token = Symbol();

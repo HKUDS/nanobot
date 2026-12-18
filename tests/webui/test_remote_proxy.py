@@ -7,12 +7,12 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import ClientConnection, connect
 from websockets.asyncio.server import serve
 from websockets.datastructures import Headers
 from websockets.exceptions import InvalidStatus
@@ -113,6 +113,7 @@ async def remote(tmp_path, monkeypatch):
 
     real_spawn = asyncio.create_subprocess_exec
     monkeypatch.setattr(remote_ssh.shutil, "which", lambda _: "fixture-ssh")
+    monkeypatch.setattr(remote_ssh.SSHMaster, "arguments", AsyncMock(side_effect=lambda channel: channel))
     bridge = BinaryHTTPBridge(services.handle_body_request)
     async with serve(messages, "127.0.0.1", 0, process_request=process,
                      create_connection=bridge.connection_factory, max_size=64 * 1024 * 1024) as server:
@@ -252,11 +253,13 @@ async def test_bootstrap_origin_contract_and_token_issuer_guards(remote):
 
 
 async def test_search_post_direct_and_through_remote_origin(remote, monkeypatch, tmp_path):
+    from agent.session_helpers import append_session_history
+
     from nanobot.session.manager import SessionManager
     from nanobot.webui.history import fact_from_record
 
     sessions = SessionManager(tmp_path / 'search-workspace')
-    sessions.append_history('websocket:old', [fact_from_record({'event': 'user', 'text': 'old needle'})])
+    append_session_history(sessions, 'websocket:old', [fact_from_record({'event': 'user', 'text': 'old needle'})])
     monkeypatch.setattr(remote.services.session_search, 'sessions', sessions)
     issued = await bootstrap(remote)
     local_token = issued['api_token']
@@ -592,6 +595,29 @@ async def test_token_expiry_pause_resume_and_restarts_lifecycle(remote):
         assert urlsplit(restarted["ws_url"]).path != urlsplit(resumed["ws_url"]).path
     finally:
         await remote.proxy.close()
+
+
+async def test_disconnect_during_websocket_close_releases_transport_before_reconnect(remote, monkeypatch):
+    issued = await bootstrap(remote)
+    closing = asyncio.get_running_loop().create_future()
+    close = ClientConnection.close
+
+    async def delay_upstream_close(ws, *args, **kwargs):
+        if ws.remote_address == ("127.0.0.1", remote.tunnel.port):
+            closing.set_result(ws)
+            await asyncio.Future()  # Disconnect while the upstream close handshake is pending.
+        await close(ws, *args, **kwargs)
+
+    monkeypatch.setattr(ClientConnection, "close", delay_upstream_close)
+    async with connect(issued["ws_url"] + "?token=" + issued["token"], proxy=None) as browser:
+        assert json.loads(await browser.recv())["ready"]
+    upstream = await asyncio.wait_for(closing, 3)
+    await remote.proxy.pause()
+    assert upstream.transport.is_closing()
+    await asyncio.wait_for(upstream.wait_closed(), 3)
+    remote.tunnel.resume(remote.profile, remote.port, None)
+    remote.proxy.resume(ROOT, remote.services.tokens.instance_id)
+    await bootstrap(remote)
 
 
 async def test_shutdown_cancels_inflight_proxy_requests_before_closing_private_origin(remote):

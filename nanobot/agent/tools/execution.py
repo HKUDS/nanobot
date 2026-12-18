@@ -77,9 +77,20 @@ async def execute_tool_calls(
         }
     tool_results: list[ToolCallResult | None] = [None] * len(tool_calls)
 
-    async def execute(index: int, tool_call: ToolCallRequest) -> None:
+    async def execute(
+        index: int,
+        tool_call: ToolCallRequest,
+        *,
+        batch_id: str | None = None,
+    ) -> None:
         _, event_call = discovery_target(tools, tool_call)
-        call_context = replace(context, tool_calls=[event_call], tool_results=[], tool_events=[])
+        call_context = replace(
+            context,
+            tool_calls=[event_call],
+            tool_results=[],
+            tool_events=[],
+            tool_batch_id=batch_id,
+        )
         try:
             await hook.on_tool_execution_event(call_context)
             result, event = await _execute_tool_call_inner(
@@ -107,10 +118,11 @@ async def execute_tool_calls(
 
     try:
         offset = 0
-        for batch in _partition_tool_batches(tools, tool_calls, concurrent=concurrent):
+        for batch_index, batch in enumerate(_partition_tool_batches(tools, tool_calls, concurrent=concurrent)):
             if concurrent and len(batch) > 1:
+                batch_id = f"i{context.iteration}:b{batch_index}"
                 tasks = [
-                    asyncio.create_task(execute(offset + index, tool_call))
+                    asyncio.create_task(execute(offset + index, tool_call, batch_id=batch_id))
                     for index, tool_call in enumerate(batch)
                 ]
                 try:
@@ -184,7 +196,7 @@ async def _execute_tool_call_inner(
             return handled
         return payload, event
 
-    # Capture the discovered wrapper; direct calls keep their normal prepare/execute contract.
+    # Capture the MCP wrapper; direct calls keep their normal prepare/execute contract.
     binding = tools.get(tool_call.name) if tools is not run_tools else None
     await hook.before_execute_tool(context, tool_call, tool, params)
     try:
@@ -227,7 +239,7 @@ async def _execute_tool_call_inner(
             "status": "error",
             "detail": result.replace("\n", " ").strip()[:120],
         }
-        if isinstance(result, ToolResult) and result.error_code:
+        if result.error_code:
             event["error_code"] = result.error_code
         handled = _classify_violation(
             raw_text=result,
@@ -263,8 +275,6 @@ def _is_workspace_violation(text: str) -> bool:
     if not text:
         return False
     lowered = text.lower()
-    if is_ssrf_violation(lowered):
-        return True
     return any(marker in lowered for marker in _WORKSPACE_VIOLATION_MARKERS)
 
 

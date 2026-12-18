@@ -35,7 +35,9 @@ def source_from_request(
 ) -> LLMUsageSource:
     """Classify a turn from trusted ingress metadata without retaining identifiers."""
     values = metadata or {}
-    if isinstance(values.get("_cron_trigger"), Mapping):
+    if values.get("_background_check") is True:
+        return "cron"
+    if values.get("injected_event") == "subagent_result" and values.get("_delivery_run_id"):
         return "cron"
     if isinstance(values.get("_local_trigger"), Mapping):
         return "cron"

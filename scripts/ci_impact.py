@@ -87,6 +87,7 @@ IGNORED_NON_PYTHON_PATTERNS = (
     "CLAUDE.md",
     "COMMUNICATION.md",
     "CONTRIBUTING.md",
+    "ICONS.md",
     "SECURITY.md",
     "README.md",
     "LICENSE",
@@ -95,6 +96,7 @@ IGNORED_NON_PYTHON_PATTERNS = (
     "webui/*",
     "tui/*",
     "packages/client-events/*",
+    "packages/client-core/*",
     "nanobot/channels/*/webui/*",
     "nanobot/channels/*/tests/webui/*",
     "tests/fixtures/sigstore/README.md",
@@ -109,8 +111,8 @@ EXPLICIT_DATA_TEST_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Dockerfile", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
     ("Dockerfile.*", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
     ("docker-compose*.yml", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
-    ("entrypoint.sh", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
-    ("render-config.json", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
+    ("deploy/entrypoint.sh", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
+    ("deploy/render-config.json", ("tests/test_docker_config.py", "tests/test_docker_smoke.py")),
     ("nanobot/update_contract.json", ("tests/test_update_jobs.py", "tests/test_update.py", "tests/test_update_restart.py")),
     ("nanobot/webui/mcp_presets.json", ("tests/webui/test_mcp_presets_api.py",)),
     ("nanobot/command/locales/*.json", ("tests/command/", "tests/webui/")),
@@ -384,7 +386,7 @@ def build_reverse_graph(root: Path = ROOT) -> tuple[dict[str, set[str]], list[st
     ]
     audio_contract_tests = [
         t for t in all_tests
-        if "transcription" in t or t.startswith("tests/audio/")
+        if "transcription" in t
     ]
 
     for rel in all_py:
@@ -778,9 +780,6 @@ def main() -> int:
         flags = _lane_flags(result)
         with open(gh_out, "a", encoding="utf-8") as stream:
             stream.write(f"python_impact_mode={result['mode']}\n")
-            stream.write(f"mode={result['mode']}\n")
-            stream.write(f"selected_test_count={result['selected_test_count']}\n")
-            stream.write(f"coverage_map_used={str(result['coverage_map_used']).lower()}\n")
             for key, value in flags.items():
                 stream.write(f"{key}={str(value).lower()}\n")
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

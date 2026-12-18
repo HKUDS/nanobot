@@ -51,9 +51,13 @@ export function pendingTurnReply(
     return receivedTurnReply(turnId, event, (end) => {
       const key = replyStreamKey(turnId, end.stream_id);
       if (!key || end.text_from_seq === undefined || disconnectedStreams?.has(key)) return;
-      const chunks = events.slice(0, i).filter((e): e is Extract<InboundEvent, { event: "delta" }> =>
-        e.event === "delta" && e.turn_id === turnId && e.stream_id === end.stream_id);
-      if (chunks[0]?.turn_seq === end.text_from_seq) return chunks.map((e) => e.text).join("");
+      const chunks: string[] = [];
+      for (let j = i - 1; j >= 0; j--) {
+        const chunk = events[j];
+        if (chunk.event !== "delta" || chunk.turn_id !== turnId || chunk.stream_id !== end.stream_id) continue;
+        chunks.push(chunk.text);
+        if ((chunk.text_from_seq ?? chunk.turn_seq) === end.text_from_seq) return chunks.reverse().join("");
+      }
     });
   }
 }

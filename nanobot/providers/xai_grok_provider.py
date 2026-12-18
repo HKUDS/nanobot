@@ -703,7 +703,7 @@ def _parse_xai_grok_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
                     or catalog.positive_int(meta, "context_window", "context_length")
                     or (fallback.context_window if fallback is not None else None)
                 ),
-                reasoning_efforts=catalog.reasoning_efforts(
+                reasoning_efforts=catalog.text_values(
                     row.get("reasoning_efforts", meta.get("reasoning_efforts")), "effort", "value", "id",
                 ),
                 supports_backend_search=_catalog_bool_field(

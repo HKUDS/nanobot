@@ -115,3 +115,7 @@ export function useVersionCheck() {
   if (!value) throw new Error("useVersionCheck must be used within a VersionCheckProvider");
   return value;
 }
+
+export function useOptionalVersionCheck() {
+  return useContext(VersionCheckContext);
+}

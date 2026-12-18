@@ -184,6 +184,10 @@ function shellRouteHash(route: ShellRoute): string {
   return `#/${route.view}${query ? `?${query}` : ""}`;
 }
 
+export function shellRouteKey(route: ShellRoute): string {
+  return `${shellRouteHash(route)}|${route.landing ? "1" : "0"}|${route.activeKey ?? ""}|${route.temporary ? "1" : "0"}|${route.settingsFocus ?? ""}`;
+}
+
 export function writeShellRoute(route: ShellRoute, replace = false): void {
   if (typeof window === "undefined") return;
   const nextHash = shellRouteHash(route);

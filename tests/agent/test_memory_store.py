@@ -17,26 +17,12 @@ def _store(tmp_path: Path, name: str, **kwargs) -> MemoryStore:
 
 
 class TestMemoryStoreBasicIO:
-    def test_memory_soul_user_and_context_io(self, tmp_path):
+    def test_memory_io(self, tmp_path):
         store = _store(tmp_path, "basic_io")
 
         assert store.read_memory() == ""
         store.write_memory("hello")
         assert store.read_memory() == "hello"
-
-        assert store.read_soul() == ""
-        store.write_soul("soul content")
-        assert store.read_soul() == "soul content"
-
-        assert store.read_user() == ""
-        store.write_user("user content")
-        assert store.read_user() == "user content"
-
-        empty_store = _store(tmp_path, "empty_ctx")
-        assert empty_store.get_memory_context() == ""
-        empty_store.write_memory("important fact")
-        ctx = empty_store.get_memory_context()
-        assert "Long-term Memory" in ctx and "important fact" in ctx
 
 
 class TestHistoryWithCursor:

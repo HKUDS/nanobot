@@ -929,6 +929,42 @@ describe("Linear channel UI", () => {
       screen.getByRole("button", { name: "Manage Example workspace" }),
     ).toBeEnabled());
   });
+
+  it("keeps secrets focusable while dirty, shows live callback URLs, and confirms discarding unsaved secret drafts", async () => {
+    mockFeature(linearFeature);
+    mountSettingsView({ initialSection: "channels" });
+    fireEvent.click(await screen.findByRole("button", { name: "View Linear settings" }));
+
+    const urlInput = await screen.findByPlaceholderText("https://nanobot.example.com");
+    const secretInput = screen.getByLabelText("OAuth client secret", { exact: true, selector: "input" });
+    fireEvent.change(urlInput, { target: { value: "https://nanobot.example.com" } });
+
+    expect(secretInput).toBeEnabled();
+    const createLink = screen.getByRole("link", { name: "Create Linear app" });
+    expect(createLink).toHaveAttribute("href", expect.stringContaining("https://linear.app/settings/api/applications/new"));
+    expect(screen.getByText("https://nanobot.example.com/linear/webhook")).toBeVisible();
+    expect(screen.getByText("https://nanobot.example.com/linear/oauth/callback")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy webhook URL" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Copy OAuth callback URL" })).toBeEnabled();
+
+    fireEvent.change(secretInput, { target: { value: "unsaved-secret-draft" } });
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    const closePrompt = await screen.findByRole("alertdialog", { name: "Unsaved secret draft" });
+    fireEvent.click(within(closePrompt).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(dialog).toBeVisible();
+    expect(secretInput).toHaveValue("unsaved-secret-draft");
+
+    fireEvent.click(screen.getByRole("button", { name: "Configure Linear MCP" }));
+    const mcpPrompt = await screen.findByRole("alertdialog", { name: "Unsaved secret draft" });
+    requestMutationMock.mockResolvedValueOnce({
+      saved: true,
+      nanobot_features: { features: [linearFeature], enabled_count: 0 },
+    });
+    fireEvent.click(within(mcpPrompt).getByRole("button", { name: "Discard draft" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
 });
 
 const mountedViews: Array<{ unmount: () => void }> = [];

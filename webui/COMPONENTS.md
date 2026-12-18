@@ -31,7 +31,7 @@ Channel fixture fields, defaults, and requirements come from the Python channel 
 
 Bundled channel marks in `public/brand/channels/` use the SVG paths and brand colors from [Simple Icons v16.38.0](https://github.com/simple-icons/simple-icons/tree/16.38.0) ([CC0](https://github.com/simple-icons/simple-icons/blob/16.38.0/LICENSE.md); trademarks belong to their respective owners). Channel packages select a bundled mark or keep their built-in icon or initials. Channel branding does not fetch remote favicons; account avatars supplied by a connected service are separate.
 
-For channels without a brand mark, set `presentation.icon` to an icon from `src/icons/` or keep the initials. Feishu and its Lark alias share the bot icon. NapCat uses the plug icon for its OneBot bridge. MoChat keeps `MC`.
+For channels without a brand mark, set `presentation.icon` to an icon from `src/icons/` or keep the initials. Feishu and its Lark alias share the bot icon. NapCat uses the plug icon for its OneBot bridge.
 
 ## Where components belong
 
@@ -39,13 +39,14 @@ For channels without a brand mark, set `presentation.icon` to an icon from `src/
 | --- | --- | --- |
 | `src/components/ui/` | Foundation controls and small presentation primitives shared across features | `Button`, `Input`, `ToggleButton`, dialog/menu/tooltip primitives, `StreamingLabelSheen` |
 | `src/components/` | Shared content renderers and application-shell compositions | `MarkdownText`, `CodeBlock`, `ImageGallery`, `MessageBubble`, `UpdateNotice` |
+| `src/components/shell/` | Application-wide navigation and session actions | Sign-in, routing, temporary chats, restart, rename and deletion |
 | `src/components/thread/` | Conversation UI and its display models | Composer, viewport, prompt navigation, activity rows |
 | `src/components/settings/shared/` | Reusable settings-specific compositions | Settings rows/groups, feature editors, provider controls |
 | `src/components/settings/` | Settings feature screens and their controllers | Models, capabilities, channels, automations |
 | `src/components/remote/` | Host selection and connection interfaces | Host switcher, pairing and remote connections |
 | `src/components/pairing/` | Chat-channel pairing requests, approval lifecycle, and code input | `ChannelPairingProvider`, `PairingCodePopup` |
 | `src/components/workbench/` | Pane layout and its interaction model | `PaneWorkbench` |
-| `src/icons/` | Bespoke nanobot icon system (`16×16` and `24×24` SVGs and React components) | `index.tsx`, `factory.tsx`, `svg/*.svg` |
+| `src/icons/` | Bespoke nanobot icon system (`16×16` and `24×24` SVGs and React components; see [ICONS.md](../ICONS.md)) | `index.tsx`, `factory.tsx`, `svg/*.svg` |
 | `src/components/icons/` | Stateful animated icon wrappers | `ThemeToggleIcon.tsx` |
 | `nanobot/channels/<channel>/webui/` | Channel-owned screens, components, and translations | Feishu assistants, Linear setup, Weixin connection |
 

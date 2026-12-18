@@ -15,6 +15,7 @@ from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
+from types import MethodType
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 from urllib.parse import urlparse
 
@@ -47,7 +48,7 @@ from nanobot.providers.openai_responses.errors import (
     is_unsupported_feature_error,
     response_error_details,
 )
-from nanobot.providers.registry import KIMI_K3_MODELS
+from nanobot.providers.registry import KIMI_K3_MODELS, MINIMAX_EFFORT_MODELS
 from nanobot.providers.request_body import merge_request_body as _deep_merge
 
 if TYPE_CHECKING:
@@ -106,13 +107,16 @@ _KIMI_SERVER_MANAGED_TEMPERATURE_MODELS: frozenset[str] = frozenset({
 # Thinking-capable MiMo models per Xiaomi docs (see
 # tests/providers/test_xiaomi_mimo_thinking.py). mimo-v2-flash is omitted
 # because it does not support thinking.
+_MIMO_V26_MODELS = frozenset({"mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.6-pro-ultraspeed"})
 _MIMO_THINKING_MODELS: frozenset[str] = frozenset({
+    *_MIMO_V26_MODELS,
     "mimo-v2.5-pro",
     "mimo-v2.5",
     "mimo-v2-pro",
     "mimo-v2-omni",
 })
 _OPENAI_COMPAT_REQUEST_TIMEOUT_S = 120.0
+_PERSISTENT_REASONING_TIMEOUT_S = 24 * 60 * 60.0
 
 
 class _ChatStreamCloseError(Exception):
@@ -413,6 +417,34 @@ def _merge_responses_extra_body(
     return merged
 
 
+async def _chat_completion(client: AsyncOpenAIType, **body: Any) -> object:
+    from openai import AsyncOpenAI as StandardClient
+    from openai import AsyncStream, RequestOptions
+    from openai.types.chat import ChatCompletion
+
+    # Langfuse can wrap create process-wide without changing the client class.
+    # A proxy can pass isinstance checks, so require an ordinary bound method.
+    create = client.chat.completions.create
+    if type(client) is not StandardClient or type(create) is not MethodType or tracing.requested():
+        return cast(object, await create(**body))
+
+    # Messages and tools are already JSON. Keep the SDK's transport and SSE
+    # decoder, without walking the entire history through its typed parameter schema.
+    options: RequestOptions = {"security": {"bearer_auth": True}}
+    if "extra_headers" in body:
+        options["headers"] = body.pop("extra_headers")
+    if "extra_body" in body:
+        options["extra_json"] = body.pop("extra_body")
+    if "timeout" in body:
+        options["timeout"] = body.pop("timeout")
+    # The accumulator consumes each JSON event directly, including vendor fields.
+    stream = body.get("stream", False)
+    return await client.post(
+        "/chat/completions", body=body, options=options, cast_to=object if stream else ChatCompletion,
+        stream=stream, stream_cls=AsyncStream[object],
+    )
+
+
 class OpenAICompatProvider(LLMProvider):
     """Provider for OpenAI-compatible Chat Completions and Responses endpoints.
 
@@ -444,6 +476,8 @@ class OpenAICompatProvider(LLMProvider):
             spec.responses.request_extra_body(extra_body)
             if spec and spec.responses is not None else dict(extra_body or {})
         )
+        experimental = _get(self._extra_body.get("reasoning"), "experimental")
+        self._persistent_requested = isinstance(experimental, dict) and "persistent" in experimental
         self._extra_query = extra_query or {}
         self._proxy = proxy or None
         self._responses = ResponsesBackend()
@@ -892,6 +926,12 @@ class OpenAICompatProvider(LLMProvider):
 
         wire_effort = reasoning_effort
         slug = _model_slug(model_name)
+        if (
+            spec and spec.name == "xiaomi_mimo" and slug in _MIMO_V26_MODELS
+            and semantic_effort not in ("none", "minimal")
+        ):
+            # MiMo 2.6 enables thinking by default and controls its own temperature.
+            kwargs.pop("temperature", None)
         if slug in KIMI_K3_MODELS and semantic_effort is not None:
             # K3 always reasons and accepts top-level low/high/max effort.
             # Keep disabled presets on the default and normalize other legacy
@@ -1011,6 +1051,9 @@ class OpenAICompatProvider(LLMProvider):
         reasoning_effort: str | None,
     ) -> bool:
         api = self._model_api_capabilities(model, reasoning_effort)
+        if self._persistent_requested:
+            self._validate_persistent_request(model, reasoning_effort, api)
+            return True
         if self._hosted_web_search_enabled() and "responses" in api.supported_apis:
             return True
         if api.preferred_api != "responses":
@@ -1018,6 +1061,33 @@ class OpenAICompatProvider(LLMProvider):
         if self._responses_is_required(model, reasoning_effort):
             return True
         return self._responses_circuit_allows_probe(model, reasoning_effort)
+
+    def _validate_persistent_request(
+        self, model: str | None, reasoning_effort: str | None, api: ModelAPICapabilities,
+    ) -> None:
+        # Check the actual SDK destination: OPENAI_BASE_URL can override its default.
+        base = str(self._client.base_url) if self._client else self._effective_base
+        if (
+            not self._spec or self._spec.name != "openai"
+            or (base or "https://api.openai.com/v1").rstrip("/") != "https://api.openai.com/v1"
+            or api.preferred_api != "responses"
+        ):
+            raise ValueError("Persistent reasoning requires direct OpenAI Responses.")
+        name = self._request_model_name(model or self.default_model)
+        metadata = self._spec.wire_model_metadata(name)
+        if not metadata or not metadata.supports_persistent_reasoning:
+            raise ValueError(f"Model {name!r} does not support persistent reasoning.")
+        if self._extra_body.get("model", name) != name:
+            raise ValueError("Persistent reasoning does not allow a model override in extraBody.")
+        reasoning = self._extra_body["reasoning"]
+        if _get(reasoning["experimental"]["persistent"], "deadline") != "24h":
+            raise ValueError('Persistent reasoning requires deadline "24h".')
+        if reasoning_effort is not None or "effort" in reasoning or "reasoning_effort" in self._extra_body:
+            raise ValueError("Leave reasoning effort unset when using persistent reasoning.")
+        if "extra_body" in self._extra_body:
+            raise ValueError("Put persistent request fields directly in extraBody, not in a nested extra_body.")
+        if self._extra_body.get("background", False) is not False:
+            raise ValueError("Persistent reasoning runs in the foreground; omit background or set it to false.")
 
     def _model_api_capabilities(
         self, model: str | None = None, reasoning_effort: str | None = None,
@@ -1035,7 +1105,9 @@ class OpenAICompatProvider(LLMProvider):
         self, model: str | None = None, reasoning_effort: str | None = None,
     ) -> bool:
         api = self._model_api_capabilities(model, reasoning_effort)
-        return "chat_completions" not in api.supported_apis or self._hosted_web_search_enabled()
+        return (
+            self._persistent_requested or "chat_completions" not in api.supported_apis or self._hosted_web_search_enabled()
+        )
 
     def _hosted_web_search_enabled(self) -> bool:
         return hosted_web_search_enabled(self._extra_body)
@@ -1155,6 +1227,14 @@ class OpenAICompatProvider(LLMProvider):
         supports_reasoning_none = bool(
             self._spec and self._spec.name in {"deepseek", "xiaomi_mimo"}
         )
+        if (
+            self._spec and self._spec.name == "minimax"
+            and model_name.lower() in MINIMAX_EFFORT_MODELS
+            and reasoning_effort
+        ):
+            reasoning_effort = dict(self._spec.reasoning_effort_remap).get(
+                reasoning_effort.lower(), reasoning_effort,
+            )
         capabilities = self._responses_capabilities()
         preserve_reasoning = (
             capabilities is not None and capabilities.reasoning_replay == "plaintext"
@@ -1191,6 +1271,16 @@ class OpenAICompatProvider(LLMProvider):
         extra_body = getattr(self, "_extra_body", {})
         if extra_body:
             body = _merge_responses_extra_body(body, extra_body)
+
+        if self._persistent_requested:
+            configured = body.get("tools", [])
+            if not isinstance(configured, list):
+                raise ValueError("Persistent reasoning requires tools to be a list.")
+            body["tools"] = [
+                tool for tool in cast(list[object], configured)
+                if _get(tool, "type") != "clock" and not _is_named_function_tool(tool, "clock")
+            ]
+            body["tools"].append({"type": "clock"})
 
         if self._hosted_web_search_enabled():
             configured_tools = body.get("tools")
@@ -1501,6 +1591,7 @@ class OpenAICompatProvider(LLMProvider):
                     result = await self._responses.sdk_request(
                         client, body, provider=self._responses_state_provider(),
                         extra_headers=affinity,
+                        timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
                     )
                     self._record_responses_success(model, reasoning_effort)
                     return result
@@ -1519,11 +1610,14 @@ class OpenAICompatProvider(LLMProvider):
             kwargs = await prepare_inline_images(kwargs)
             chat_raw = cast(
                 Any,
-                await client.chat.completions.create(**kwargs),
+                await _chat_completion(client, **kwargs),
             )
             return self._parse(chat_raw)
         except Exception as e:
-            return self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            response = self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            if self._persistent_requested:
+                response.error_should_retry = False
+            return response
 
     async def chat_stream(
         self,
@@ -1553,7 +1647,9 @@ class OpenAICompatProvider(LLMProvider):
                     body["stream"] = True
                     result = await self._responses.sdk_request(
                         client, body, provider=self._responses_state_provider(),
-                        extra_headers=affinity, on_content_delta=on_content_delta,
+                        extra_headers=affinity,
+                        timeout_s=_PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else None,
+                        on_content_delta=on_content_delta,
                         on_thinking_delta=on_thinking_delta, on_tool_call_delta=on_tool_call_delta,
                     )
                     self._record_responses_success(model, reasoning_effort)
@@ -1582,7 +1678,7 @@ class OpenAICompatProvider(LLMProvider):
             kwargs["stream_options"] = {"include_usage": True}
             chat_stream = cast(
                 Any,
-                await client.chat.completions.create(**kwargs),
+                await _chat_completion(client, **kwargs),
             )
             async with _managed_chat_stream(chat_stream) as stream:
                 accumulator = self._ChatStreamAccumulator(type(self))
@@ -1598,14 +1694,12 @@ class OpenAICompatProvider(LLMProvider):
                     except StopAsyncIteration:
                         break
                     indexed_calls = None
-                    if chunk.choices:
-                        completed |= bool(chunk.choices[0].finish_reason)
-                        delta_obj = chunk.choices[0].delta
-                        raw_delta_content = getattr(delta_obj, "content", None)
+                    if choices := _get(chunk, "choices"):
+                        completed |= bool(_get(choices[0], "finish_reason"))
+                        delta_obj = _get(choices[0], "delta")
+                        raw_delta_content = _get(delta_obj, "content")
                         if on_thinking_delta:
-                            reasoning = getattr(delta_obj, "reasoning_content", None) or getattr(
-                                delta_obj, "reasoning", None,
-                            )
+                            reasoning = _get(delta_obj, "reasoning_content") or _get(delta_obj, "reasoning")
                             r_text = self._extract_text_content(reasoning)
                             if not r_text:
                                 # Mistral keeps the thinking trace inside the
@@ -1629,7 +1723,7 @@ class OpenAICompatProvider(LLMProvider):
                                         str(_get(fn, "arguments") or "") if fn is not None else ""
                                     ),
                                 })
-                            function_call = getattr(delta_obj, "function_call", None)
+                            function_call = _get(delta_obj, "function_call")
                             if function_call:
                                 await _emit_chat_delta(on_tool_call_delta, {
                                     "index": 0,
@@ -1663,16 +1757,21 @@ class OpenAICompatProvider(LLMProvider):
                 error_should_retry=False,
             )
         except asyncio.TimeoutError:
+            stalled_s = _PERSISTENT_REASONING_TIMEOUT_S if self._persistent_requested else idle_timeout_s
             return LLMResponse(
                 content=(
                     f"Error calling LLM: stream stalled for more than "
-                    f"{idle_timeout_s:g} seconds"
+                    f"{stalled_s:g} seconds"
                 ),
                 finish_reason="error",
                 error_kind="timeout",
+                error_should_retry=False if self._persistent_requested else None,
             )
         except Exception as e:
-            return self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            response = self._handle_error(e, spec=self._spec, api_base=self.api_base)
+            if self._persistent_requested:
+                response.error_should_retry = False
+            return response
 
     def get_default_model(self) -> str:
         return self.default_model

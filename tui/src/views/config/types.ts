@@ -31,7 +31,6 @@ export interface ConfigEditorTheme {
   text: ColorInput
   muted: ColorInput
   faint: ColorInput
-  border: ColorInput
   accent: ColorInput
   success: ColorInput
   warning: ColorInput
@@ -56,7 +55,6 @@ export interface ConfigEditorOptions {
     onCallback: (callbackUrl: string) => void,
   ) => (() => void) | null
   onVisibilityChange?: (visible: boolean) => void
-  onStatus?: (message: string) => void
   onSettingsUpdated?: (settings: SettingsPayloadSnapshot) => void
   onStartNewChat?: () => void
 }
@@ -68,8 +66,10 @@ export interface SetupContext {
   returnPage: ConfigPage
 }
 
+export type ProviderTestNotice = { tone: "success" | "warning" | "error"; text: string }
+export type SandboxCheckNotice = { tone: "success" | "warning" | "error"; text: string }
+
 export interface ProviderDraft {
-  provider: string
   displayName: string
   apiKey: string
   apiKeyEdited: boolean
@@ -109,7 +109,6 @@ export interface PresetDraft {
 }
 
 export interface ChannelDraft {
-  channelName: string
   values: Record<string, string>
   touched: Set<string>
   clearedSecrets: Set<string>
@@ -136,8 +135,6 @@ export interface InputSession {
   label: string
   hint: string
   secret: boolean
-  multiline: boolean
   initialValue: string
   onSubmit: (value: string) => string | null | Promise<string | null>
-  onCancel?: () => void
 }

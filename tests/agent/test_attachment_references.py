@@ -15,7 +15,7 @@ from nanobot.agent.tools.context import RequestContext
 from nanobot.agent.tools.filesystem import ReadFileTool
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
-from nanobot.providers.base import LLMResponse
+from nanobot.providers.base import LLMProvider, LLMResponse
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 from nanobot.providers.registry import ModelAPICapabilities
 from nanobot.runtime_context import public_history_message
@@ -35,13 +35,15 @@ def _make_loop(workspace: Path) -> AgentLoop:
 
 
 def _turn_context(loop: AgentLoop, msg: InboundMessage) -> TurnContext:
+    session_key = f"{msg.channel}:{msg.chat_id}"
     return TurnContext(
         msg=msg,
-        session_key=f"{msg.channel}:{msg.chat_id}",
+        session=loop.sessions.get_or_create(session_key),
+        session_key=session_key,
         turn_id="turn-1",
         runtime=loop.llm_runtime(),
         kind=TurnKind.USER,
-        delivery=loop.turn_delivery_factory.create(msg, f"{msg.channel}:{msg.chat_id}"),
+        delivery=loop.turn_delivery_factory.create(msg, session_key),
     )
 
 
@@ -81,6 +83,22 @@ async def test_document_attachment_is_referenced_and_read_on_demand(
     assert "2| nanobot,1" in result
 
 
+def test_svg_attachment_is_referenced_as_text_not_image(tmp_path: Path) -> None:
+    svg_path = tmp_path / "diagram.svg"
+    svg_path.write_text('<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>', encoding="utf-8")
+
+    content, images = reference_non_image_attachments("check this icon", [str(svg_path)])
+
+    assert content == f"check this icon\n\n[Attachment: {svg_path}]"
+    assert images == []
+
+    from nanobot.agent.context import ContextBuilder
+
+    builder = ContextBuilder(tmp_path)
+    built = builder.build_user_content("check this icon", [str(svg_path)])
+    assert built == "check this icon"
+
+
 @pytest.mark.asyncio
 async def test_document_reference_survives_session_reload(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
@@ -102,7 +120,7 @@ async def test_document_reference_survives_session_reload(tmp_path: Path) -> Non
         await loop._process_message(msg)
 
     session_key = "websocket:persisted-attachment"
-    loop.sessions.invalidate(session_key)
+    loop.sessions.state.forget_transient(session_key)
     persisted = loop.sessions.get_or_create(session_key)
 
     assert [message["role"] for message in persisted.messages] == ["user"]
@@ -130,7 +148,7 @@ async def test_pending_document_attachment_keeps_body_out_of_prompt(
         return LLMResponse(content=f"answer-{call_count}", tool_calls=[], usage=None)
 
     loop = _make_loop(workspace)
-    loop.provider.chat_stream_with_retry = chat_stream_with_retry
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_stream_with_retry
     loop.tools.get_definitions = MagicMock(return_value=[])
 
     pending_queue: asyncio.Queue[InboundMessage] = asyncio.Queue()
@@ -227,8 +245,6 @@ def test_same_named_documents_match_their_verified_paths_not_caption_order(tmp_p
 
 @pytest.mark.asyncio
 async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -> None:
-    from nanobot.webui.transcript import build_session_thread_response
-
     source = tmp_path / "borrowed.png"
     source.write_bytes(base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yF9kAAAAASUVORK5CYII="
@@ -241,14 +257,9 @@ async def test_borrowed_image_origin_survives_canonical_reload(tmp_path: Path) -
     )
     with pytest.raises(RuntimeError, match="interrupt"):
         await loop._process_message(message)
-    loop.sessions.invalidate(message.session_key)
+    loop.sessions.state.forget_transient(message.session_key)
     persisted = loop.sessions.get_or_create(message.session_key)
     assert persisted.messages[0]["local_media_paths"] == [str(source)]
-    augment = MagicMock(return_value=[{"kind": "image", "url": "/borrowed"}])
-    response = build_session_thread_response(persisted, augment_user_media=augment)
-    augment.assert_called_once_with([str(source)], [str(source)])
-    assert response["events"][0]["text"] == "look"
-    assert response["events"][0]["media_urls"][0]["url"] == "/borrowed"
 
 
 @pytest.mark.asyncio
@@ -260,7 +271,9 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
     first.write_bytes(base64.b64decode(png))
     second.write_bytes(base64.b64decode(gif))
     expected = [
+        {"type": "text", "text": f"[image: {first}]"},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}},
+        {"type": "text", "text": f"[image: {second}]"},
         {"type": "image_url", "image_url": {"url": f"data:image/gif;base64,{gif}"}},
     ]
     if prompt:
@@ -296,7 +309,9 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
     finally:
         await loop.aclose()
 
+    # Changes on disk must not rewrite a previously sent model prefix.
     first.unlink()
+    second.write_bytes(b"GIF89a" + bytes(second.stat().st_size - 6))
     cold = new_loop()
     try:
         await cold.process_direct("What was in the first image?", session_key=key)
@@ -307,6 +322,10 @@ async def test_user_images_replay_in_order_after_cold_reload(tmp_path: Path, pro
         assert previous["content"] == first_request
         stored = cold.sessions.get_or_create(key).messages[0]
         assert stored["media"] == [str(first), str(second)]
+        assert str(second) not in repr(stored["content"])
         assert "base64," not in repr(stored)
+        fork = await cold.sessions.state.fork(key, "websocket:fork", 1)
+        assert fork is not None
+        assert LLMProvider._sanitize_empty_content(fork.get_history())[0]["content"] == expected
     finally:
         await cold.aclose()

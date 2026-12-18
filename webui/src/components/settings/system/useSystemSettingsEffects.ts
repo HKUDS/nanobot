@@ -7,6 +7,7 @@ import {
   CLI_APPS_REFRESH_RETRY_MS,
 } from "@/components/settings/system/AppsSettings";
 import { catalogRequestErrorMessage } from "@/components/settings/system/catalog-request-error";
+import { registerAppsCatalogRetry } from "@/components/settings/system/systemSettingsHelpers";
 import type { SystemSettingsState } from "@/components/settings/system/useSystemSettingsState";
 import {
   fetchAutomations,
@@ -37,6 +38,10 @@ export function useSystemSettingsEffects({
   const { t } = useTranslation();
   const {
     automationRevision,
+    mcpOAuthAbortRef,
+    mcpOAuthFlowRef,
+    mcpOAuthPollTimerRef,
+    mountedRef,
     setAutomations,
     setAutomationsError,
     setAutomationsLoading,
@@ -50,6 +55,28 @@ export function useSystemSettingsEffects({
     setNanobotFeaturesError,
     setNanobotFeaturesLoading,
   } = state;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      mcpOAuthFlowRef.current = null;
+      if (mcpOAuthPollTimerRef.current !== null) {
+        window.clearTimeout(mcpOAuthPollTimerRef.current);
+        mcpOAuthPollTimerRef.current = null;
+      }
+      mcpOAuthAbortRef.current?.abort();
+      mcpOAuthAbortRef.current = null;
+    };
+  }, [mcpOAuthAbortRef, mcpOAuthFlowRef, mcpOAuthPollTimerRef, mountedRef]);
+
+  useEffect(() => {
+    return registerAppsCatalogRetry(() => {
+      setCliAppsError(null);
+      setMcpError(null);
+      toolsCatalog.invalidate();
+    });
+  }, [setCliAppsError, setMcpError, toolsCatalog]);
 
   useEffect(() => {
     setCliAppsError(null);

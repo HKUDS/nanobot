@@ -1,5 +1,6 @@
 import asyncio
 import json
+import socket
 import tempfile
 import time
 from pathlib import Path
@@ -56,39 +57,6 @@ def _msg_obj(chat_id: str = "wx-user", content: str = "", event=None):
     if event is not None:
         attrs["event"] = event
     return type("Msg", (), attrs)()
-
-
-class _DummyHttpResponse:
-    def __init__(self, *, headers: dict[str, str] | None = None, status_code: int = 200) -> None:
-        self.headers = headers or {}
-        self.status_code = status_code
-
-    def raise_for_status(self) -> None:
-        return None
-
-
-class _DummyDownloadResponse:
-    def __init__(self, content: bytes, status_code: int = 200) -> None:
-        self.content = content
-        self.status_code = status_code
-
-    def raise_for_status(self) -> None:
-        return None
-
-
-class _DummyErrorDownloadResponse(_DummyDownloadResponse):
-    def __init__(self, url: str, status_code: int) -> None:
-        super().__init__(content=b"", status_code=status_code)
-        self._url = url
-
-    def raise_for_status(self) -> None:
-        request = httpx.Request("GET", self._url)
-        response = httpx.Response(self.status_code, request=request)
-        raise httpx.HTTPStatusError(
-            f"download failed with status {self.status_code}",
-            request=request,
-            response=response,
-        )
 
 
 @pytest.fixture
@@ -711,34 +679,78 @@ async def test_media_aes_upload_and_download_fallbacks(tmp_path, monkeypatch) ->
     ]
 
     # 2. Outbound media upload: upload_full_url, upload_param fallback, and voice item type
+    from nanobot.security.network import PinnedDNSAsyncTransport as RealPinnedDNSAsyncTransport
+
+    def _patch_weixin_media(mp: pytest.MonkeyPatch, handler) -> list[str]:
+        original_gai = socket.getaddrinfo
+        seen: list[str] = []
+
+        def fake_gai(host, port, *args, **kwargs):
+            if host in ("upload-full.example.test", "cdn.example.test", "novac2c.cdn.weixin.qq.com"):
+                return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", port or 0))]
+            return original_gai(host, port, *args, **kwargs)
+
+        def wrapped(req: httpx.Request) -> httpx.Response:
+            seen.append(str(req.url))
+            return handler(req)
+
+        mp.setattr("nanobot.security.network.socket.getaddrinfo", fake_gai)
+        mp.setattr(
+            weixin_mod,
+            "PinnedDNSAsyncTransport",
+            lambda **kw: RealPinnedDNSAsyncTransport(inner=httpx.MockTransport(wrapped), **kw),
+        )
+        return seen
+
     media_file = tmp_path / "photo.jpg"
     media_file.write_bytes(b"hello-weixin")
 
     ch_u1, _ = _make_channel()
-    cdn_post1 = AsyncMock(return_value=_DummyHttpResponse(headers={"x-encrypted-param": "dl-param"}))
-    ch_u1._client = SimpleNamespace(post=cdn_post1)
+    ch_u1._client = object()
     ch_u1._api_post = AsyncMock(side_effect=[
         {"upload_full_url": "https://upload-full.example.test/path?foo=bar", "upload_param": "should-not-be-used"},
         {"ret": 0},
     ])
-    await ch_u1._send_media_file("wx-user", str(media_file), "ctx-1")
-    assert cdn_post1.await_args_list[0].args[0] == "https://upload-full.example.test/path?foo=bar"
+    class HeaderOnlyAck(httpx.AsyncByteStream):
+        closed = False
+
+        def __aiter__(self):
+            raise AssertionError("CDN acknowledgments require only the response headers")
+
+        async def aclose(self):
+            self.closed = True
+
+    ack = HeaderOnlyAck()
+    with monkeypatch.context() as mp:
+        urls_u1 = _patch_weixin_media(
+            mp, lambda _req: httpx.Response(200, headers={"x-encrypted-param": "dl-param"}, stream=ack)
+        )
+        await ch_u1._send_media_file("wx-user", str(media_file), "ctx-1")
+    assert ack.closed
+    assert urls_u1 == ["https://upload-full.example.test/path?foo=bar"]
 
     ch_u2, _ = _make_channel()
-    cdn_post2 = AsyncMock(return_value=_DummyHttpResponse(headers={"x-encrypted-param": "dl-param"}))
-    ch_u2._client = SimpleNamespace(post=cdn_post2)
+    ch_u2._client = object()
     ch_u2._api_post = AsyncMock(side_effect=[{"upload_param": "enc-need-fallback"}, {"ret": 0}])
-    await ch_u2._send_media_file("wx-user", str(media_file), "ctx-1")
-    cdn_url2 = cdn_post2.await_args_list[0].args[0]
+    with monkeypatch.context() as mp:
+        urls_u2 = _patch_weixin_media(
+            mp, lambda _req: httpx.Response(200, headers={"x-encrypted-param": "dl-param"})
+        )
+        await ch_u2._send_media_file("wx-user", str(media_file), "ctx-1")
+    assert len(urls_u2) == 1
+    cdn_url2 = urls_u2[0]
     assert cdn_url2.startswith(f"{ch_u2.config.cdn_base_url}/upload?encrypted_query_param=enc-need-fallback") and "&filekey=" in cdn_url2
 
     voice_file = tmp_path / "voice.mp3"
     voice_file.write_bytes(b"voice-bytes")
     ch_u3, _ = _make_channel()
-    cdn_post3 = AsyncMock(return_value=_DummyHttpResponse(headers={"x-encrypted-param": "voice-dl-param"}))
-    ch_u3._client = SimpleNamespace(post=cdn_post3)
+    ch_u3._client = object()
     ch_u3._api_post = AsyncMock(side_effect=[{"upload_full_url": "https://upload-full.example.test/voice?foo=bar"}, {"ret": 0}])
-    await ch_u3._send_media_file("wx-user", str(voice_file), "ctx-voice")
+    with monkeypatch.context() as mp:
+        _patch_weixin_media(
+            mp, lambda _req: httpx.Response(200, headers={"x-encrypted-param": "voice-dl-param"})
+        )
+        await ch_u3._send_media_file("wx-user", str(voice_file), "ctx-voice")
     assert ch_u3._api_post.await_args_list[0].args[1]["media_type"] == 4
     item = ch_u3._api_post.await_args_list[1].args[1]["msg"]["item_list"][0]
     assert item["type"] == 3 and "voice_item" in item and "file_item" not in item
@@ -752,38 +764,39 @@ async def test_media_aes_upload_and_download_fallbacks(tmp_path, monkeypatch) ->
 
         full_url = "https://cdn.example.test/download/full"
         ch_d1, _ = _make_channel()
-        ch_d1._client = SimpleNamespace(get=AsyncMock(return_value=_DummyDownloadResponse(content=b"raw-image-bytes")))
+        urls_d1 = _patch_weixin_media(mp, lambda _req: httpx.Response(200, content=b"raw-image-bytes"))
         p1 = await ch_d1._download_media_item({"media": {"full_url": full_url, "encrypt_query_param": "unused"}}, "image")
         assert p1 is not None and Path(p1).read_bytes() == b"raw-image-bytes"
-        ch_d1._client.get.assert_awaited_once_with(full_url)
+        assert urls_d1 == [full_url]
 
         full_url2 = "https://cdn.example.test/download/full?taskid=123"
         ch_d2, _ = _make_channel()
-        ch_d2._client = SimpleNamespace(get=AsyncMock(side_effect=[
-            _DummyErrorDownloadResponse(full_url2, 500),
-            _DummyDownloadResponse(content=b"fallback-bytes"),
-        ]))
+        responses_d2 = [
+            httpx.Response(500),
+            httpx.Response(200, content=b"fallback-bytes"),
+        ]
+        urls_d2 = _patch_weixin_media(mp, lambda _req: responses_d2.pop(0))
         p2 = await ch_d2._download_media_item({"media": {"full_url": full_url2, "encrypt_query_param": "enc-fallback"}}, "image")
         assert p2 is not None and Path(p2).read_bytes() == b"fallback-bytes"
-        assert ch_d2._client.get.await_count == 2
-        assert ch_d2._client.get.await_args_list[0].args[0] == full_url2
-        assert ch_d2._client.get.await_args_list[1].args[0].startswith(f"{ch_d2.config.cdn_base_url}/download?encrypted_query_param=enc-fallback")
+        assert len(urls_d2) == 2
+        assert urls_d2[0] == full_url2
+        assert urls_d2[1].startswith(f"{ch_d2.config.cdn_base_url}/download?encrypted_query_param=enc-fallback")
 
         ch_d3, _ = _make_channel()
-        ch_d3._client = SimpleNamespace(get=AsyncMock(return_value=_DummyDownloadResponse(content=b"fallback-bytes")))
+        urls_d3 = _patch_weixin_media(mp, lambda _req: httpx.Response(200, content=b"fallback-bytes"))
         p3 = await ch_d3._download_media_item({"media": {"encrypt_query_param": "enc-fallback"}}, "image")
         assert p3 is not None and Path(p3).read_bytes() == b"fallback-bytes"
-        assert ch_d3._client.get.await_args_list[0].args[0].startswith(f"{ch_d3.config.cdn_base_url}/download?encrypted_query_param=enc-fallback")
+        assert urls_d3[0].startswith(f"{ch_d3.config.cdn_base_url}/download?encrypted_query_param=enc-fallback")
 
         ch_d4, _ = _make_channel()
-        ch_d4._client = SimpleNamespace(get=AsyncMock(return_value=_DummyErrorDownloadResponse(full_url, 500)))
+        urls_d4 = _patch_weixin_media(mp, lambda _req: httpx.Response(500))
         assert await ch_d4._download_media_item({"media": {"full_url": full_url}}, "image") is None
-        ch_d4._client.get.assert_awaited_once_with(full_url)
+        assert urls_d4 == [full_url]
 
         ch_d5, _ = _make_channel()
-        ch_d5._client = SimpleNamespace(get=AsyncMock(return_value=_DummyDownloadResponse(content=b"ciphertext")))
+        urls_d5 = _patch_weixin_media(mp, lambda _req: httpx.Response(200, content=b"ciphertext"))
         assert await ch_d5._download_media_item({"media": {"full_url": "https://cdn.example.test/download/voice"}}, "voice") is None
-        ch_d5._client.get.assert_not_awaited()
+        assert urls_d5 == []
 
 
 @pytest.mark.asyncio

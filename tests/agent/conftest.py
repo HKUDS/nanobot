@@ -4,13 +4,15 @@ import os
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
 from agent.session_helpers import make_agent_loop
 from nanobot.agent.loop import AgentLoop
 from nanobot.bus.queue import MessageBus
+from nanobot.config.network import NetworkConfig
+from nanobot.config.schema import ToolsConfig
 from nanobot.providers.base import LLMProvider
 
 
@@ -42,16 +44,27 @@ def make_provider(
 @pytest.fixture
 def loop_factory(tmp_path: Path):
     def create(
-        *, provider: LLMProvider | None = None, session_ttl_minutes: int = 0, patch_deps: bool = False,
+        *,
+        provider: LLMProvider | None = None,
+        session_ttl_minutes: int = 0,
+        patch_deps: bool = False,
+        context_window_tokens: int = 128_000,
+        tools_config: ToolsConfig | None = None,
+        network_config: NetworkConfig | None = None,
     ) -> AgentLoop:
         build = partial(
-            make_agent_loop, bus=MessageBus(), workspace=tmp_path, model="test-model", context_window_tokens=128_000,
-            provider=provider if provider is not None else make_provider(), session_ttl_minutes=session_ttl_minutes,
+            make_agent_loop,
+            bus=MessageBus(),
+            workspace=tmp_path,
+            model="test-model",
+            context_window_tokens=context_window_tokens,
+            provider=provider if provider is not None else make_provider(),
+            session_ttl_minutes=session_ttl_minutes,
+            tools_config=tools_config,
+            network_config=network_config,
         )
         if patch_deps:
-            with patch("nanobot.agent.loop.SubagentManager") as subagents:
-                subagents.return_value.cancel_by_session = AsyncMock(return_value=0)
-                return build(context_builder=MagicMock(workspace=tmp_path))
+            return build(context_builder=MagicMock(workspace=tmp_path))
         return build()
 
     return create

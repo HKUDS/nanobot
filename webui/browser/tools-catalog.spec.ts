@@ -207,7 +207,7 @@ test("keeps Apps section controls usable on narrow screens across supported loca
     await cli.locator("..").click();
     await expect(cli).toBeChecked();
     await expect(cli).toBeFocused();
-    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press(locale === "he" ? "ArrowLeft" : "ArrowRight");
     await expect(types.nth(2)).toBeChecked();
     await expect(types.nth(2)).toBeFocused();
     await page.keyboard.press("Tab");
@@ -405,8 +405,8 @@ async function catalogGeometry(page: Page, startup = false) {
   })));
 }
 
-test("Apps startup skeletons and Automations share toolbar and conversation column geometry across widths", async ({ context }) => {
-  for (const width of [390, 1440]) {
+for (const width of [390, 1440]) {
+  test(`Apps startup skeletons and Automations share toolbar and conversation column geometry at ${width}px`, async ({ context }) => {
     {
       const page = await context.newPage();
       try {
@@ -450,6 +450,15 @@ test("Apps startup skeletons and Automations share toolbar and conversation colu
         expect(await bounds(".automation-panel")).toEqual(apps);
         expect(await bounds(".automation-create-composer .thread-composer-surface")).toEqual(apps);
         await expect(page.locator(width === 1440 ? ".automation-calendar-grid" : ".automation-calendar-agenda")).toBeVisible();
+        const input = page.getByRole("textbox", { name: "Describe an automation" });
+        const attach = page.getByRole("button", { name: "Attach files" });
+        await expect(attach).toBeVisible();
+        const idle = await attach.boundingBox();
+        expect(await input.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+        await input.click();
+        expect(await attach.boundingBox()).toEqual(idle);
+        await input.fill("Every Monday");
+        expect(await attach.boundingBox()).toEqual(idle);
         await page.goto(`${fixture}&section=automations&startup`);
         expect(await bounds(".startup-calendar")).toEqual(apps);
 
@@ -473,5 +482,5 @@ test("Apps startup skeletons and Automations share toolbar and conversation colu
         await page.close();
       }
     }
-  }
-});
+  });
+}

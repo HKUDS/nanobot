@@ -20,6 +20,7 @@ import httpx
 from loguru import logger
 
 from nanobot.agent.skill_metadata import parse_skill_metadata, valid_skill_metadata
+from nanobot.apps.cli.discovery import catalog_command_available, invalidate_catalog_commands
 from nanobot.apps.protocol import app_manifest, compact_dict
 from nanobot.config.paths import get_runtime_subdir
 from nanobot.installation_receipt import application_package_blocked_reason
@@ -461,6 +462,7 @@ class CliAppManager:
 
     def _save_installed(self, installed: dict[str, Any]) -> None:
         _write_json(self.installed_path, {"schema_version": 1, "apps": installed})
+        invalidate_catalog_commands()
 
     def installed_names(self) -> list[str]:
         """Return registry names explicitly installed through CLI Apps."""
@@ -666,7 +668,7 @@ class CliAppManager:
         strategy = self._strategy(app)
         install_supported = self._install_supported(app, strategy)
         is_installed = name in installed
-        available = bool(entry_point and shutil.which(entry_point))
+        available = bool(entry_point and catalog_command_available(entry_point))
         if is_installed and available:
             status = "installed"
         elif is_installed:
@@ -703,7 +705,8 @@ class CliAppManager:
         elif strategy in {"pip", "brew", "uv"}:
             try:
                 if strategy == "pip":
-                    uninstall = self._pip_uninstall_argv(app)
+                    can_uninstall = self._pip_available() or catalog_command_available("uv")
+                    uninstall = self._pip_uninstall_packages(app) if can_uninstall else None
                 else:
                     uninstall = self._argv_for_action(app, "uninstall")
             except CliAppError:
@@ -873,18 +876,23 @@ class CliAppManager:
             prefix = ["uv", "pip", "uninstall", "--python", sys.executable]
         else:
             raise CliAppError("pip is not available and uv is not installed")
+        return prefix + self._pip_uninstall_packages(app, installed_entry)
+
+    def _pip_uninstall_packages(
+        self, app: dict[str, Any], installed_entry: dict[str, Any] | None = None,
+    ) -> list[str]:
         distribution = str((installed_entry or {}).get("pip_distribution") or "").strip()
         if distribution:
-            return [*prefix, distribution]
+            return [distribution]
         uninstall_cmd = str(app.get("uninstall_cmd") or "")
         packages = _pip_uninstall_args_from_command(uninstall_cmd)
         if packages:
-            return [*prefix, *packages]
+            return packages
         package = str(app.get("pip_package") or "").strip() or self._pip_package_from_install(app)
         if not package:
             entry_point = str(app.get("entry_point") or "").strip()
             package = entry_point if entry_point.startswith("cli-anything-") else f"cli-anything-{_brand_key(str(app['name']))}"
-        return [*prefix, package]
+        return [package]
 
     def _npm_argv(self, app: dict[str, Any], action: str) -> list[str]:
         npm = shutil.which("npm")
@@ -1255,6 +1263,7 @@ Use the `run_cli_app` tool with `name="{name}"` for command execution. Do not in
                     f"Uninstall for {app['display_name']} completed, but {reason}, "
                     "so nanobot kept it installed."
                 )
+                invalidate_catalog_commands()
                 return self.payload() | {
                     "last_action": {
                         "ok": False,

@@ -8,8 +8,9 @@ on:
     branches: [main]
 
 concurrency:
-  # Re-runs retain their original SHA; only checks of the same revision may supersede each other.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  # PR refs are stable across pushes. Keep re-runs keyed by SHA so retrying an
+  # older commit cannot cancel checks for the current head.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && 'auto' || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -911,7 +912,8 @@ jobs:
   required:
     name: CI required
     needs: [changes, test, windows_process, windows_installers, windows_update_jobs, webui_checks, webui_unit, webui_browser, tui, docker, native]
-    if: always()
+    # Still report test failures, but release the PR group when the workflow is cancelled.
+    if: ${{ github.event_name != 'pull_request' || !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

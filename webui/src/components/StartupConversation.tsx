@@ -24,7 +24,6 @@ export function StartupConversation() {
     </div>
     <div className="startup-conversation">
       <div className="startup-conversation-layout">
-        <div className="startup-chat-empty"><div className="startup-welcome-mark" /></div>
         <div className="conversation-transcript"><TranscriptSkeleton /></div>
         <div className="startup-composer">
           <div className="startup-composer-surface">

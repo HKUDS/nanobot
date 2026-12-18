@@ -1,0 +1,23 @@
+{
+  "setup": {
+    "docsLabel": "Открыть настройки WeCom",
+    "officialLabel": "Открыть консоль WeCom",
+    "fields": {
+      "botId": {
+        "label": "ID бота",
+        "placeholder": "ID бота WeCom"
+      },
+      "secret": {
+        "label": "Секрет",
+        "placeholder": "••••••"
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "ID пользователей через запятую"
+      },
+      "welcomeMessage": {
+        "label": "Приветственное сообщение"
+      }
+    }
+  }
+}

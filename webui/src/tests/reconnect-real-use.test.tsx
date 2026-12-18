@@ -1,16 +1,15 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useEffect, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GatewayOfflineBanner } from "@/components/GatewayOfflineBanner";
-import { ThreadShell } from "@/components/thread/ThreadShell";
+import { preloadThreadShellSubtrees, ThreadShell } from "@/components/thread/ThreadShell";
 import { ToastProvider } from "@/components/ui/toast";
 import { useNanobotStream } from "@/hooks/useNanobotStream";
 import { useReconnectRuns } from "@/hooks/useReconnectRuns";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
 import type { WebuiThreadPersistedPayload } from "@/lib/types";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { ClientProvider } from "@/providers/ClientProvider";
 
 class Socket {
@@ -103,14 +102,45 @@ function resetScenario() {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  webuiThreadCache.clear();
   vi.clearAllTimers();
 }
 
-beforeEach(() => { vi.useFakeTimers(); webuiThreadCache.clear(); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); webuiThreadCache.clear(); });
+beforeAll(async () => { await preloadThreadShellSubtrees(); });
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("reconnect across chat selection and transport generations", () => {
+  it.each([false, true])("keeps only the current socket's prefix when switching during recovery (second outage: %s)", async (secondOutage) => {
+    const h = harness();
+    const selected = h.mount("alpha");
+    await act(async () => { h.reads[0].resolve(history("alpha", [], "old")); });
+    const prefix = (turn: string) => act(() => h.socket().receive({
+      event: "delta", chat_id: "alpha", turn_id: turn, stream_id: `${turn}-stream`,
+      turn_seq: 3, text_from_seq: 3, text: `${turn} prefix`,
+    }));
+    const contents = () => selected.result.current.messages.map((row) => row.content);
+    prefix("old");
+    await h.reopen();
+    prefix("new");
+    expect(contents()).toContain("new prefix");
+    selected.rerender({ chat: "beta" });
+    if (secondOutage) await h.reopen();
+    selected.rerender({ chat: "alpha" });
+
+    // The replacement page can arrive before the remount's cumulative attach frame.
+    const turn = secondOutage ? "latest" : "new";
+    const page = history("alpha", [], turn);
+    page.page!.history_generation = "replacement";
+    const read = h.reads.filter((item) => item.chat === "alpha" && !item.signal.aborted).at(-1)!;
+    await act(async () => { read.resolve(page); });
+    const question = `alpha question ${turn}`;
+    expect(contents()).toEqual(secondOutage ? [question] : [question, "new prefix"]);
+    prefix(turn);
+    expect(contents()).toEqual([question, `${turn} prefix`]);
+    selected.unmount();
+    h.close();
+  });
+
   it("settles mounted turns and anonymous recovery across shared reconnect handoffs", async () => {
     const h1 = harness();
     act(() => h1.running("alpha", "turn-1", 100));
@@ -194,10 +224,10 @@ describe("reconnect across chat selection and transport generations", () => {
       const beforeStale = [h.client.getRunState("alpha"), h.client.getRunState("beta")];
       const deliverObsolete = async () => {
         const states = [h.client.getRunState("alpha"), h.client.getRunState("beta")];
-        const cached = [webuiThreadCache.get("websocket:alpha"), webuiThreadCache.get("websocket:beta")];
+        const cached = [h.client.threadCache.get("websocket:alpha"), h.client.threadCache.get("websocket:beta")];
         await act(async () => { for (const read of firstRecovery) read.resolve(history(read.chat, ["turn-1"])); });
         expect([h.client.getRunState("alpha"), h.client.getRunState("beta")], obsoleteTiming).toEqual(states);
-        expect([webuiThreadCache.get("websocket:alpha"), webuiThreadCache.get("websocket:beta")], obsoleteTiming).toEqual(cached);
+        expect([h.client.threadCache.get("websocket:alpha"), h.client.threadCache.get("websocket:beta")], obsoleteTiming).toEqual(cached);
       };
       if (obsoleteTiming === "before") await deliverObsolete();
       // Unmount beta while its shared current read survives in background recovery.
@@ -389,7 +419,7 @@ describe("reconnect across chat selection and transport generations", () => {
     expect(h.client.getUnsettledRunChatIds()).toEqual([]);
     for (const chat of chats) {
       expect(h.client.getRunState(chat)).toMatchObject({ active: false, unsettled: false });
-      expect(webuiThreadCache.get(`websocket:${chat}`)?.completed_turn_ids).toEqual(["turn-1"]);
+      expect(h.client.threadCache.get(`websocket:${chat}`)?.completed_turn_ids).toEqual(["turn-1"]);
     }
     h.close();
   });
@@ -430,9 +460,21 @@ describe("reconnect across chat selection and transport generations", () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
     });
     expect(bannerSockets.length).toBe(socketsBeforeRetry + 1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Reconnecting");
+
+    // If the manual retry fails, switch back from connecting status to the offline error toast.
+    act(() => bannerSockets.at(-1)!.close());
     expect(screen.getByRole("alert")).toHaveTextContent("Local gateway disconnected. Reconnecting…");
 
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    });
+    expect(bannerSockets.length).toBe(socketsBeforeRetry + 2);
+    expect(screen.getByRole("status")).toHaveTextContent("Reconnecting");
+
     act(() => bannerSockets.at(-1)!.open());
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // Browser offline events (e.g., network drop or DevTools Offline) also surface the toast after 2s.
@@ -483,7 +525,7 @@ describe("reconnect across chat selection and transport generations", () => {
     fireEvent.keyDown(waitInput, { key: "Enter" });
 
     expect(onCreateWait).toHaveBeenCalledOnce();
-    expect(screen.getByText("Opening a new topic")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: /^Thinking\b/ })).toBeVisible();
 
     // Disconnect while chat creation is in flight: label updates and Cancel escapes cleanly.
     act(() => waitSockets[0].close());
@@ -531,8 +573,9 @@ describe("reconnect across chat selection and transport generations", () => {
     fireEvent.change(cancelInput, { target: { value: "Keep my draft" } });
     fireEvent.keyDown(cancelInput, { key: "Enter" });
 
-    expect(screen.getByText("Opening a new topic")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
     act(() => cancelSockets[0].close());
+    expect(screen.queryByRole("status", { name: /^Thinking\b/ })).not.toBeInTheDocument();
     expect(screen.getByText("Waiting for connection to restore…")).toBeInTheDocument();
 
     await act(async () => {

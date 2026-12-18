@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEven
 export type PanelPoint = { x: number; y: number };
 export type ActiveDialogueGroupBy = "none" | "status" | "project";
 export type PanelPreferences = { pinned: boolean | null; position: PanelPoint | null; groupBy: ActiveDialogueGroupBy };
-export const PINNED_PANEL_MIN_VIEWPORT_WIDTH = 1360;
+const PINNED_PANEL_MIN_VIEWPORT_WIDTH = 1360;
 const key = "nanobot-webui.active-dialogues-panel";
 const margin = 8;
 

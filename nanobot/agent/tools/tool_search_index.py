@@ -45,7 +45,10 @@ def _parameter_text(schema: object) -> Iterator[str]:
                 if key == "properties":
                     yield name
                 yield from _parameter_text(child)
-    for key in ("items", "prefixItems", "oneOf", "anyOf", "allOf", "additionalProperties"):
+    for key in (
+        "items", "prefixItems", "oneOf", "anyOf", "allOf", "additionalProperties",
+        "if", "then", "else",
+    ):
         if key in fields:
             yield from _parameter_text(fields[key])
 

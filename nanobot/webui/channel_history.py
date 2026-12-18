@@ -244,14 +244,16 @@ def _channel_text_record(key: str, role: str, message: dict[str, Any]) -> dict[s
     return _session_user_event(key, fields)
 
 
-def _channel_record(
+def channel_replay_identity(key: str, generation: str, index: int) -> str:
+    return f"canonical:{key}:{generation}:{index}"
+
+
+def channel_message_record(
     key: str, chat_id: str, generation: str, index: int, message: dict[str, Any],
     *, finished_tools: Collection[str] = (),
 ) -> dict[str, Any] | None:
     role = message.get("role")
     if role not in ("user", "assistant") or message.get("_command") or is_hidden_history_message(message):
-        return None
-    if message.get("injected_event") == "subagent_result":
         return None
     if role == "assistant" and (calls := message.get("tool_calls")):
         if not (tools := _recorded_tool_events(calls, finished_tools)):
@@ -263,7 +265,7 @@ def _channel_record(
         if role == "assistant":
             _annotate_assistant(row, message)
         row["chat_id"] = chat_id
-        row[WEBUI_REPLAY_IDENTITY_KEY] = f"canonical:{key}:{generation}:{index}"
+        row[WEBUI_REPLAY_IDENTITY_KEY] = channel_replay_identity(key, generation, index)
     return row
 
 
@@ -297,7 +299,7 @@ def build_channel_thread(
         if page.before is not None and index >= page.before and more_after:
             finished_tools.clear()
             continue
-        row = _channel_record(key, chat_id, generation, index, message, finished_tools=finished_tools)
+        row = channel_message_record(key, chat_id, generation, index, message, finished_tools=finished_tools)
         finished_tools.clear()
         if row is None:
             continue
@@ -348,7 +350,6 @@ def build_channel_thread(
             "has_more_before": bool(selected) and more_before,
             "after_cursor": encode_page_cursor(selected[-1][0] + 1) if selected and more_after else None,
             "has_more_after": bool(selected) and more_after,
-            "loaded_event_count": len(events),
         },
     }
 
@@ -359,7 +360,7 @@ def build_channel_prompt_index(
     prompts: list[PromptSummary] = []
     answers: dict[str, str] = {}
     for index, message in messages:
-        row = _channel_record(key, chat_id, generation, index, message)
+        row = channel_message_record(key, chat_id, generation, index, message)
         if row is None:
             continue
         if row["event"] == "message":

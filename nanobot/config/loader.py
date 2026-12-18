@@ -161,6 +161,16 @@ def _apply_ssrf_whitelist(config: Config) -> None:
     configure_ssrf_whitelist(config.tools.ssrf_whitelist)
 
 
+def read_legacy_heartbeat_enabled(path: Path) -> object:
+    """Read just the file override needed for the one-time Heartbeat import."""
+    if not path.is_file():
+        return None
+    data = _as_config_object(json.loads(path.read_text(encoding="utf-8"))) or {}
+    gateway = _as_config_object(data.get("gateway")) or {}
+    heartbeat = _as_config_object(gateway.get("heartbeat")) or {}
+    return heartbeat.get("enabled")
+
+
 def save_config(config: Config, config_path: Path | None = None) -> None:
     """
     Save configuration to file.
@@ -173,6 +183,15 @@ def save_config(config: Config, config_path: Path | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
     data = config.model_dump(mode="json", by_alias=True)
+    # Setup may rewrite the profile before import, even with a fresh Config.
+    # Keep only the explicit override, not retired scheduling settings or env defaults.
+    try:
+        enabled = read_legacy_heartbeat_enabled(path)
+    except ValueError:
+        enabled = None
+    if enabled is not None:
+        data["gateway"]["heartbeat"] = {"enabled": enabled}
+
     # OAuth credentials live in dedicated token stores. Persist only the
     # non-credential request settings consumed by these provider backends.
     for alias, provider in (
@@ -348,26 +367,6 @@ def _migrate_config(data: dict[str, Any]) -> dict[str, Any]:
         and "restrictToWorkspace" not in tools
     ):
         tools["restrictToWorkspace"] = exec_cfg.pop("restrictToWorkspace")
-
-    # Move tools.myEnabled / tools.mySet → tools.my.{enable, allowSet}.
-    # The old flat keys shipped in the initial MyTool landing; wrapping them in a
-    # sub-config keeps `web` / `exec` / `my` symmetric and gives room to grow.
-    if "myEnabled" in tools or "mySet" in tools:
-        my_cfg = tools.get("my")
-        if my_cfg is None:
-            my_cfg = {}
-            tools["my"] = my_cfg
-        if not isinstance(my_cfg, dict):
-            return data
-        my_cfg = cast(dict[str, Any], my_cfg)
-        if "myEnabled" in tools and "enable" not in my_cfg:
-            my_cfg["enable"] = tools.pop("myEnabled")
-        else:
-            tools.pop("myEnabled", None)
-        if "mySet" in tools and "allowSet" not in my_cfg:
-            my_cfg["allowSet"] = tools.pop("mySet")
-        else:
-            tools.pop("mySet", None)
 
     return data
 

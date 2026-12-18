@@ -34,6 +34,7 @@ from typing import Any, BinaryIO, Literal, cast
 from urllib.parse import unquote, urlparse
 
 import aiohttp
+import httpx
 from loguru import logger
 from pydantic import Field
 
@@ -43,7 +44,12 @@ from nanobot.bus.outbound_events import ContextCompactionEvent
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.base import BaseChannel
 from nanobot.config_base import Base
-from nanobot.security.network import validate_url_target
+from nanobot.execution.http import RedirectLimitError, open_redirected_get
+from nanobot.security.network import (
+    PinnedDNSAsyncTransport,
+    UnsafeURLRequestError,
+    validate_url_target,
+)
 from nanobot.utils.logging_bridge import redirect_lib_logging
 
 try:
@@ -67,6 +73,8 @@ except ImportError:  # pragma: no cover
 # (2=voice, 3=video are restricted; we only use image vs file)
 QQ_FILE_TYPE_IMAGE = 1
 QQ_FILE_TYPE_FILE = 4
+QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES = 20 * 1024 * 1024
+QQ_REMOTE_MEDIA_TIMEOUT_S = 120
 
 _IMAGE_EXTS = {
     ".png",
@@ -554,9 +562,10 @@ class QQChannel(BaseChannel):
         if not media_ref:
             return None, None
 
-        if not media_ref.startswith("http://") and not media_ref.startswith("https://"):
+        scheme = urlparse(media_ref).scheme.lower()
+        if scheme not in ("http", "https"):
             try:
-                if media_ref.startswith("file://"):
+                if scheme == "file":
                     parsed = urlparse(media_ref)
                     # Windows: path in netloc; Unix: path in path
                     raw = parsed.path or parsed.netloc
@@ -574,27 +583,50 @@ class QQChannel(BaseChannel):
                 self.logger.warning("outbound media read error ref={} err={}", media_ref, e)
                 return None, None
 
-        ok, err = validate_url_target(media_ref)
-        if not ok:
-            self.logger.warning("outbound media URL validation failed url={} err={}", media_ref, err)
-            return None, None
-
-        if not self._http:
-            self._http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120))
         try:
-            async with self._http.get(media_ref, allow_redirects=True) as resp:
-                if resp.status >= 400:
-                    self.logger.warning(
-                        "outbound media download failed status={} url={}",
-                        resp.status,
-                        media_ref,
+            async with asyncio.timeout(QQ_REMOTE_MEDIA_TIMEOUT_S), httpx.AsyncClient(
+                transport=PinnedDNSAsyncTransport(public_only=True),
+                trust_env=False,
+                timeout=httpx.Timeout(10.0, connect=10.0, read=60.0, write=30.0, pool=10.0),
+            ) as client:
+                async with open_redirected_get(
+                    client,
+                    media_ref,
+                    check_target=None,
+                ) as (resp, _chain):
+                    if resp.status_code >= 400:
+                        self.logger.warning(
+                            "outbound media download failed status={} url={}",
+                            resp.status_code,
+                            media_ref,
+                        )
+                        return None, None
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in resp.aiter_bytes():
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES:
+                            self.logger.warning(
+                                "outbound media download too large url={} bytes>{}",
+                                media_ref,
+                                QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES,
+                            )
+                            return None, None
+                        chunks.append(chunk)
+                    data = b"".join(chunks)
+                    if not data:
+                        return None, None
+                    filename = (
+                        os.path.basename(urlparse(media_ref).path)
+                        or os.path.basename(urlparse(str(resp.url)).path)
+                        or "file.bin"
                     )
-                    return None, None
-                data = await resp.read()
-                if not data:
-                    return None, None
-                filename = os.path.basename(urlparse(media_ref).path) or "file.bin"
-                return data, filename
+                    return data, filename
+        except (UnsafeURLRequestError, RedirectLimitError) as e:
+            self.logger.warning("outbound media URL blocked url={} err={}", media_ref, e)
+            return None, None
         except Exception as e:
             self.logger.warning("outbound media download error url={} err={}", media_ref, e)
             return None, None

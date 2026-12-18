@@ -153,6 +153,61 @@ def _tool_message(result, tool_call_id: str) -> dict:
     ][0]
 
 
+async def _run_status_checks(name, arguments, outputs, *, followup=False):
+    provider, tools = MagicMock(), MagicMock()
+    tools.get_definitions.return_value = []
+    tools.execute = AsyncMock(side_effect=outputs)
+    replies = [
+        LLMResponse(content=None, tool_calls=[ToolCallRequest(id=str(i), name=name, arguments=args)])
+        for i, args in enumerate(arguments)
+    ]
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[*replies, LLMResponse(content="done")])
+
+    async def drain():
+        if followup and tools.execute.await_count == 3:
+            return [{"role": "user", "content": "Check again now.", "_meta": {"input_id": "followup"}}]
+        return []
+
+    result = await AgentRunner().run(make_run_spec(
+        provider, tools=tools, model="test-model", max_iterations=len(replies) + 1,
+        initial_messages=[{"role": "user", "content": "Check the status.", "_meta": {"input_id": "start"}}],
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS, injection_callback=drain,
+    ))
+    assert tools.execute.await_count == len(outputs)
+    requests = [call.kwargs["messages"] for call in provider.chat_stream_with_retry.await_args_list]
+    assert all(new[:len(old)] == old for old, new in zip(requests, requests[1:]))
+    return result, requests
+
+
+@pytest.mark.parametrize("followup", [False, True])
+async def test_repeated_command_adds_one_notice_without_interrupting_polling(followup):
+    result, requests = await _run_status_checks(
+        "exec", [{"command": "status"}] * 6, ["waiting"] * 6, followup=followup,
+    )
+    assert [_tool_message(result, str(i))["content"] for i in range(6)] == ["waiting"] * 6
+    (notice,) = [m for m in result.messages if m.get("_hidden_history")]
+    assert requests[6 if followup else 3][-1]["content"] == notice["content"]
+    assert result.messages[-1]["_meta"]["response_input_ids"] == ["followup" if followup else "start"]
+    if followup:
+        assert requests[3][-1]["content"] == "Check again now."
+
+
+@pytest.mark.parametrize(
+    "name, arguments, outputs",
+    [
+        ("exec", [{"command": "status"}] * 3, ["waiting", "waiting", "done"]),
+        ("exec", [{"command": f"status job-{i}"} for i in range(3)], ["waiting"] * 3),
+        ("exec_session", [{"session_id": "job"}] * 3, ["waiting"] * 3),
+        ("exec", [{"command": "status"}] * 3, [ToolResult.error("Error: permission denied")] * 3),
+    ],
+    ids=["progress", "different_commands", "session_poll", "denied"],
+)
+async def test_other_status_checks_leave_the_tool_result_last(name, arguments, outputs):
+    _, requests = await _run_status_checks(name, arguments, outputs)
+    assert requests[-1][-1]["role"] == "tool"
+    assert requests[-1][-1]["content"].startswith(outputs[-1])
+
+
 @pytest.mark.asyncio
 async def test_mcp_arguments_can_be_corrected_without_rewriting_model_history():
     from mcp.server.lowlevel import Server

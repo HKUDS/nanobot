@@ -28,6 +28,7 @@ from nanobot.session.manager import (
     metadata_title,
 )
 from nanobot.session.model_selection import SESSION_MODEL_KEYS, SessionModelPreset
+from nanobot.session.sqlite_archive import decode_object as _object
 from nanobot.session.summary import is_summary_checkpoint
 from nanobot.session.types import PARENT_SESSION_KEY, SESSION_TYPE_KEY
 
@@ -45,22 +46,26 @@ _SUBAGENT_ORIGIN_FILTER = (
 )
 
 # Field names above are fixed by the schema; all caller-supplied values are bound.
-_METADATA_SELECT = "SELECT key, created_at, updated_at, metadata FROM sessions"
-_CHILD_OF = f"{_SUBAGENT_PARENT}=? AND json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'"
-_SUBAGENT_METADATA_QUERY = f"""{_METADATA_SELECT} WHERE {_SUBAGENT_ORIGIN_FILTER}
-    AND {_SUBAGENT_PARENT}=?
-    AND json_extract(metadata, '$.subagent_task.{_SUBAGENT_ORIGIN}') IN (SELECT value FROM json_each(?))"""
+_CHILD_HEADERS = "SELECT key, created_at, updated_at, metadata FROM sessions INDEXED BY sessions_child_listing"
+_HAS_PARENT = f"json_type(metadata, '$.{PARENT_SESSION_KEY}')='text'"
+_CHILD_OF = f"{_SUBAGENT_PARENT}=? AND {_HAS_PARENT}"
+_SCHEDULED_HISTORY_LIMIT = 20
+_TASK_CREATED = "json_extract(metadata, '$.subagent_task.created_at')"
+_TERMINAL_SCHEDULED = f"""CASE WHEN json_extract(metadata, '$.{SESSION_TYPE_KEY}')='subagent'
+    AND json_type(metadata, '$.subagent_task.scheduled')='true'
+    AND json_extract(metadata, '$.subagent_task.state') IN ('done','incomplete','error','cancelled','interrupted')
+    THEN 1 ELSE 0 END"""
+_ACTIVE_SUBAGENT_FILTER = "json_extract(metadata, '$.subagent_task.state') IN ('queued', 'running')"
+_RECOVERY_JOURNALED_FILTER = (
+    "json_type(metadata, '$.pending_user_turn')='true' "
+    "OR (json_extract(metadata, '$.webui_recovery.status') IN ('resuming', 'awaiting_user', 'failed') "
+    "AND json_type(metadata, '$.webui_recovery.recovery_id')='text')"
+)
+_INCOMPLETE_HISTORY_FILTER = "json_type(record, '$.content.transcript_incomplete')='true'"
 
 
 def _encode(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-
-
-def _object(value: str | bytes) -> dict[str, Any]:
-    parsed: object = json.loads(sqlite_archive.inflate(value) if isinstance(value, bytes) else value)
-    if not isinstance(parsed, dict):
-        raise ValueError("stored session record must be an object")
-    return cast(dict[str, Any], parsed)
 
 
 def _create_schema_v1(db: sqlite3.Connection) -> None:
@@ -305,16 +310,28 @@ class SqliteSessionStore:
             sqlite_catalog.ensure_indexes(db)
             db.execute("""CREATE INDEX IF NOT EXISTS history_message_bodies ON history_entries
                        (session_key,turn_ordinal,position) WHERE kind IN ('input','answer','answer_segment')""")
-            db.execute(
-                """CREATE INDEX IF NOT EXISTS sessions_parent_session_key ON sessions (
-                    json_extract(metadata, '$.parent_session_key')
-                ) WHERE json_type(metadata, '$.parent_session_key') = 'text'"""
-            )
+            # Separate seeks for uncapped children and the newest scheduled history per parent.
+            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_child_listing ON sessions (
+                {_SUBAGENT_PARENT}, {_TERMINAL_SCHEDULED}, {_TASK_CREATED}
+            ) WHERE {_HAS_PARENT}""")
+            db.execute("DROP INDEX IF EXISTS sessions_parent_session_key")
             db.execute(
                 """CREATE INDEX IF NOT EXISTS history_entries_session_kind ON history_entries (
                     session_key, kind, turn_ordinal, position
                 )"""
             )
+            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_active_subagents ON sessions (
+                updated_at DESC
+            ) WHERE {_ACTIVE_SUBAGENT_FILTER}""")
+            db.execute(f"""CREATE INDEX IF NOT EXISTS sessions_recovery_journaled ON sessions (
+                key
+            ) WHERE {_RECOVERY_JOURNALED_FILTER}""")
+            db.execute("""CREATE INDEX IF NOT EXISTS history_turns_uncompleted ON history_turns (
+                session_key
+            ) WHERE completed = 0""")
+            db.execute(f"""CREATE INDEX IF NOT EXISTS history_entries_incomplete ON history_entries (
+                session_key
+            ) WHERE {_INCOMPLETE_HISTORY_FILTER}""")
 
     def _metadata(self, db: sqlite3.Connection, key: str, raw: str) -> dict[str, Any]:
         metadata = _object(raw)
@@ -379,14 +396,22 @@ class SqliteSessionStore:
             )])
 
     def has_unarchived_messages(self, key: str) -> bool:
-        """Check the indexed suffix without loading the archived transcript."""
+        """Check the indexed suffix without rescanning an idle checkpoint's retained tail."""
         with self.transaction(write=False) as db:
+            header = db.execute(
+                """SELECT s.last_archived, json_extract(s.metadata, '$._last_summary.captured_end'), m.position + 1
+                   FROM sessions s JOIN messages m ON m.session_key=s.key
+                   WHERE s.key=? ORDER BY m.position DESC LIMIT 1""", (key,),
+            ).fetchone()
+            if header is None:
+                return False
+            start, captured_end, total = header
+            # A partial checkpoint contains the marker and at least one retained row.
+            if isinstance(captured_end, int) and start + 1 < captured_end <= total:
+                start = captured_end
             for row in db.execute(
-                """SELECT record FROM messages
-                   WHERE session_key=? AND position >= (
-                       SELECT last_archived FROM sessions WHERE key=?
-                   ) ORDER BY position""",
-                (key, key),
+                "SELECT record FROM messages WHERE session_key=? AND position>=? ORDER BY position",
+                (key, start),
             ):
                 message = _object(row[0])
                 if not message.get("_command") and not is_summary_checkpoint(message):
@@ -394,9 +419,7 @@ class SqliteSessionStore:
             return False
 
     @staticmethod
-    def _write_metadata(db: sqlite3.Connection, key: str, values: dict[str, Any], *, bump_revision: bool = True) -> None:
-        metadata = dict(values)
-        checkpoint = metadata.pop(_CHECKPOINT, None)
+    def _write_checkpoint(db: sqlite3.Connection, key: str, checkpoint: object) -> None:
         if checkpoint is None:
             db.execute("DELETE FROM checkpoints WHERE session_key=?", (key,))
         else:
@@ -404,6 +427,11 @@ class SqliteSessionStore:
                 "INSERT INTO checkpoints (session_key, record) VALUES (?, ?) ON CONFLICT(session_key) DO UPDATE SET record=excluded.record",
                 (key, _encode(checkpoint)),
             )
+
+    @classmethod
+    def _write_metadata(cls, db: sqlite3.Connection, key: str, values: dict[str, Any], *, bump_revision: bool = True) -> None:
+        metadata = dict(values)
+        cls._write_checkpoint(db, key, metadata.pop(_CHECKPOINT, None))
         for kind in _INPUTS:
             inputs = metadata.pop(kind, [])
             if not isinstance(inputs, list):
@@ -423,14 +451,22 @@ class SqliteSessionStore:
         *,
         existing_preview: str = "",
         existing_visible: str | None = None,
+        encoded_suffix: Sequence[str] = (),
+        suffix_start: int = 0,
     ) -> tuple[str, str | None]:
         offset = session.message_offset
         preview = existing_preview if offset > 0 else ""
         if not preview and offset < 200:
             fallback = ""
             scanned_chars = 0
-            for message in session.messages[: 200 - offset]:
-                scanned_chars += len(_encode(message)) + 1
+            for index, message in enumerate(session.messages[: 200 - offset]):
+                encoded_index = index - suffix_start
+                encoded = (
+                    encoded_suffix[encoded_index]
+                    if 0 <= encoded_index < len(encoded_suffix)
+                    else _encode(message)
+                )
+                scanned_chars += len(encoded) + 1
                 if scanned_chars > 1_000_000:
                     break
                 if is_hidden_history_message(message):
@@ -457,7 +493,8 @@ class SqliteSessionStore:
             raise ValueError("partial session cannot overwrite omitted prefix")
         if not offset <= message_start <= total:
             raise ValueError("invalid message suffix boundary")
-        records = [_encode(message) for message in session.messages[message_start - offset:]]
+        suffix_start = message_start - offset
+        records = [_encode(message) for message in session.messages[suffix_start:]]
         provider = _encode(session.provider_state.to_private_record()) if session.provider_state else None
         with self.transaction() as db:
             row = db.execute(
@@ -480,6 +517,7 @@ class SqliteSessionStore:
             preview, last_visible = self._message_list_summary(
                 session, existing_preview=row["preview"] if row and offset else "",
                 existing_visible=row["visible_updated_at"] if row and offset else None,
+                encoded_suffix=records, suffix_start=suffix_start,
             )
             db.execute("UPDATE sessions SET updated_at=?, provider_state=?, last_archived=?, revision=revision+1, preview=?, visible_updated_at=? WHERE key=?", (
                 session.updated_at.isoformat(), provider, session.last_archived,
@@ -500,22 +538,16 @@ class SqliteSessionStore:
 
     def save_runtime_checkpoint(self, session: Session) -> None:
         with self.transaction() as db:
-            row = db.execute("SELECT generation FROM sessions WHERE key=?", (session.key,)).fetchone()
-            if row is None or row[0] != session.generation:
+            # Only the recovery record and provider state belong to this step.
+            updated = db.execute(
+                "UPDATE sessions SET provider_state=?, revision=revision+1 WHERE key=? AND generation=?",
+                (_encode(session.provider_state.to_private_record()) if session.provider_state else None,
+                 session.key, session.generation),
+            )
+            if not updated.rowcount:
                 raise SessionConflictError("checkpoint belongs to a replaced session")
-            metadata = self.read_metadata(session.key)
-            assert metadata is not None
-            values = metadata["metadata"]
-            if _CHECKPOINT in session.metadata:
-                values[_CHECKPOINT] = session.metadata[_CHECKPOINT]
-            else:
-                values.pop(_CHECKPOINT, None)
-            self._write_metadata(db, session.key, values)
+            self._write_checkpoint(db, session.key, session.metadata.get(_CHECKPOINT))
             session.revision += 1
-            db.execute("UPDATE sessions SET provider_state=? WHERE key=?", (
-                _encode(session.provider_state.to_private_record()) if session.provider_state else None,
-                session.key,
-            ))
 
     def update_metadata(self, key: str, updates: dict[str, Any]) -> bool:
         with self.transaction() as db:
@@ -611,9 +643,25 @@ class SqliteSessionStore:
         takes precedence, including on imported records. The append cursor's
         `completed` flag alone cannot answer either question.
         """
+        pattern = f"{key_prefix}*"
         with self.transaction(write=False) as db:
             rows = db.execute(f"""
-                WITH scan AS (
+                WITH candidates(key) AS (
+                    SELECT key FROM sessions
+                    WHERE key GLOB ? AND ({_RECOVERY_JOURNALED_FILTER})
+                    UNION
+                    SELECT session_key FROM checkpoints WHERE session_key GLOB ?
+                    UNION
+                    SELECT session_key FROM pending_inputs
+                    WHERE session_key GLOB ? AND kind='pending_user_followups'
+                    UNION
+                    SELECT session_key FROM history_turns
+                    WHERE session_key GLOB ? AND completed=0
+                    UNION
+                    SELECT session_key FROM history_entries
+                    WHERE session_key GLOB ? AND {_INCOMPLETE_HISTORY_FILTER}
+                ),
+                scan AS (
                     SELECT s.key, s.updated_at, s.rowid AS tie,
                            json_type(s.metadata, '$.pending_user_turn')='true'
                            OR (json_extract(s.metadata, '$.webui_recovery.status')
@@ -623,10 +671,10 @@ class SqliteSessionStore:
                            OR EXISTS (SELECT 1 FROM pending_inputs WHERE session_key=s.key
                                       AND kind='pending_user_followups') AS journaled,
                            ({sqlite_archive.UNFINISHED_TAIL}) AS unfinished
-                    FROM sessions s WHERE s.key GLOB ?
+                    FROM candidates c JOIN sessions s ON s.key = c.key
                 )
                 SELECT key, unfinished FROM scan WHERE journaled OR unfinished ORDER BY updated_at DESC, tie
-            """, (f"{key_prefix}*",))
+            """, (pattern, pattern, pattern, pattern, pattern))
             return [(key, bool(unfinished)) for key, unfinished in rows]
 
     def read_history_header(self, key: str) -> SessionHistoryPayload | None:
@@ -651,17 +699,10 @@ class SqliteSessionStore:
             header = self.read_history_header(key)
             if header is None:
                 return None
-            # Indices refer to the ordered message list, not SQLite positions.
-            # Count first so sparse positions retain the same observable indices.
-            count = db.execute(
-                "SELECT COUNT(*) FROM messages WHERE session_key=?", (key,),
-            ).fetchone()[0]
-            rows = db.execute(
-                "SELECT record FROM messages WHERE session_key=? ORDER BY position DESC", (key,),
-            )
-            messages = ((count - 1 - index, _object(row[0])) for index, row in enumerate(rows))
+            reader = HistoryReader(db, key, self.path)
+            rows = reader.canonical_messages()
             try:
-                return project(header, messages)
+                return project(header, ((index, message) for index, _, message in rows))
             finally:
                 rows.close()
 
@@ -670,10 +711,10 @@ class SqliteSessionStore:
         with self.transaction(write=False) as db:
             return sqlite_catalog.list_handle_metadata(db)
 
-    def list_webui_key_types(self) -> list[tuple[str, dict[str, Any]]]:
-        """Read persisted WebUI keys and effective kinds, including archived sessions."""
+    def list_webui_key_types(self, key_prefix: str) -> list[tuple[str, dict[str, Any]]]:
+        """Read persisted keys under *key_prefix* and effective kinds, including archived sessions."""
         with self.transaction(write=False) as db:
-            return sqlite_catalog.list_webui_key_types(db)
+            return sqlite_catalog.list_webui_key_types(db, key_prefix)
 
     def project_session_handle_names(
         self, project: Callable[[Iterator[tuple[str, object]]], _T],
@@ -707,12 +748,21 @@ class SqliteSessionStore:
         errors: list[str] = []
         for fact in facts:
             try:
-                record = fact.encode()
-                # Freeze all transaction inputs from the encoded snapshot; never
-                # revisit mutable content after serialization has completed.
-                preview = ""
+                # Freeze all transaction inputs from a single content snapshot; never
+                # revisit caller-owned mutable content after serialization has completed.
                 if fact.kind in {HistoryKind.INPUT, HistoryKind.ANSWER, HistoryKind.ANSWER_SEGMENT}:
-                    preview = message_preview_text({"content": json.loads(record)["content"].get("text", "")})
+                    frozen_content = dict(fact.content)
+                    record = replace(fact, content=frozen_content).encode()
+                    raw_text: object = frozen_content.get("text", "")
+                    text_content: object = (
+                        raw_text
+                        if type(raw_text) is str
+                        else cast(dict[str, Any], json.loads(record))["content"].get("text", "")
+                    )
+                    preview = message_preview_text({"content": text_content}) if text_content else ""
+                else:
+                    record = fact.encode()
+                    preview = ""
                 encoded.append((fact.kind, fact.created_at_ms, record, preview))
             except (ValueError, TypeError) as exc:
                 if not skip_invalid:
@@ -931,12 +981,13 @@ class SqliteSessionStore:
                 (parent_key,),
             )]
 
-    def typed_session_headers(self, session_type: str) -> list[tuple[str, dict[str, Any]]]:
-        """Read just this owner's metadata, without rehydrating messages, checkpoints or inputs."""
+    def active_subagent_headers(self) -> list[tuple[str, dict[str, Any]]]:
+        """Read all sessions (background or promoted) whose subagent_task is still queued or running."""
         with self.transaction(write=False) as db:
             return [(key, _object(metadata)) for key, metadata in db.execute(
-                f"""SELECT key, metadata FROM sessions WHERE json_extract(metadata, '$.{SESSION_TYPE_KEY}')=?
-                    ORDER BY updated_at DESC, rowid""", (session_type,),
+                f"""SELECT key, metadata FROM sessions
+                   WHERE {_ACTIVE_SUBAGENT_FILTER}
+                   ORDER BY updated_at DESC, rowid""",
             )]
 
     def _read_headers(self, query: str, params: tuple[str, ...]) -> list[SessionMetadataPayload]:
@@ -945,37 +996,30 @@ class SqliteSessionStore:
                     for key, created, updated, metadata in db.execute(query, params)]
 
     def list_child_session_metadata(self, parent_key: str) -> list[SessionMetadataPayload]:
-        """Read child headers from one snapshot, excluding checkpoints and pending inputs."""
-        return self._read_headers(f"{_METADATA_SELECT} WHERE {_CHILD_OF} ORDER BY updated_at DESC", (parent_key,))
-
-    def list_subagent_session_metadata(
-        self, parent_key: str, *, turn_ids: Sequence[str],
-    ) -> list[SessionMetadataPayload]:
-        """Read only subagent headers attributed to the requested parent turns."""
-        turns = [value for value in turn_ids if value]
-        if not turns:
-            return []
-        return self._read_headers(_SUBAGENT_METADATA_QUERY, (parent_key, _encode(turns)))
-
-    def read_child_session_metadata(
-        self, parent_key: str, child_keys: Sequence[str],
-    ) -> list[SessionMetadataPayload]:
-        """Read named child headers in one query, excluding checkpoints and pending inputs."""
-        keys = [key for key in child_keys if key]
-        if not keys:
-            return []
-        return self._read_headers(
-            f"{_METADATA_SELECT} WHERE key IN (SELECT value FROM json_each(?)) AND {_CHILD_OF}",
-            (_encode(keys), parent_key),
-        )
+        """Bound only private, finished scheduled tasks; cleanup uses all child_session_keys."""
+        return self._read_headers(f"""
+            WITH recent AS (
+                {_CHILD_HEADERS} WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=1
+                ORDER BY {_TASK_CREATED} DESC, rowid DESC LIMIT {_SCHEDULED_HISTORY_LIMIT}
+            )
+            {_CHILD_HEADERS} WHERE {_CHILD_OF} AND {_TERMINAL_SCHEDULED}=0
+            UNION ALL SELECT * FROM recent
+            ORDER BY updated_at DESC
+        """, (parent_key, parent_key))
 
     def list_metadata(self, *, archived: bool | None = None, keys: Sequence[str] | None = None) -> list[dict[str, Any]]:
         with self.transaction(write=False) as db:
-            return sqlite_catalog.list_metadata(db, str(self.path), archived=archived, keys=keys, webui=False)
+            return sqlite_catalog.list_metadata(db, str(self.path), archived=archived, keys=keys)
 
     def list_webui_metadata(
-        self, *, archived: bool | None = None, keys: Sequence[str] | None = None,
+        self,
+        *,
+        key_patterns: Sequence[str],
+        archived: bool | None = None,
+        keys: Sequence[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Read sidebar rows with only the persisted metadata fields used by the WebUI."""
         with self.transaction(write=False) as db:
-            return sqlite_catalog.list_metadata(db, str(self.path), archived=archived, keys=keys, webui=True)
+            return sqlite_catalog.list_metadata(
+                db, str(self.path), archived=archived, keys=keys, key_patterns=key_patterns,
+            )

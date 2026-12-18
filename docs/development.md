@@ -24,7 +24,7 @@ ProviderSpec(
 2. Add a field to `ProvidersConfig` in `nanobot/config/schema.py`:
 
 ```python
-class ProvidersConfig(BaseModel):
+class ProvidersConfig(Base):
     ...
     myprovider: ProviderConfig = Field(default_factory=ProviderConfig)
 ```
@@ -38,11 +38,9 @@ Useful `ProviderSpec` options:
 | Field | Description |
 |---|---|
 | `default_api_base` | Default OpenAI-compatible base URL. |
-| `env_extras` | Additional environment variables derived from the provider config. |
 | `model_overrides` | Per-model request parameter overrides. |
 | `is_gateway` | Provider can route many model families, like OpenRouter. |
-| `detect_by_key_prefix` | Match configured gateways by API-key prefix. |
-| `detect_by_base_keyword` | Match configured gateways by API base URL. |
+| `detect_by_base_keyword` | Prefer a configured local provider (`is_local=True`) when this substring appears in its `api_base` URL during unqualified-model fallback. |
 | `strip_model_prefix` | Strip `provider/` before sending the model to the upstream API. |
 | `supports_max_completion_tokens` | Use `max_completion_tokens` instead of `max_tokens`. |
 | `responses` | `ResponsesCapabilities` with automatic model rules, reasoning replay, and fallback policy. |
@@ -88,7 +86,7 @@ Credentials still live under `providers.<provider>` so chat channels and WebUI r
 1. Add provider credentials to `ProvidersConfig`.
 
 ```python
-class ProvidersConfig(BaseModel):
+class ProvidersConfig(Base):
     ...
     my_stt: ProviderConfig = Field(default_factory=ProviderConfig)
 ```

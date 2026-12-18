@@ -15,7 +15,7 @@ from loguru import logger
 
 @pytest.fixture(scope="session")
 def byte_encoding() -> tiktoken.Encoding:
-    """Exercise the tokenizer API without downloading an upstream vocabulary."""
+    """Give budget tests a predictable one-token-per-byte encoding."""
     return tiktoken.Encoding(
         name="test-bytes",
         pat_str=r"(?s).",
@@ -24,11 +24,16 @@ def byte_encoding() -> tiktoken.Encoding:
     )
 
 
+@pytest.fixture(scope="session")
+def cl100k_encoding() -> tiktoken.Encoding:
+    from nanobot.utils.token_encoding import _build_encoding
+
+    return _build_encoding()
+
+
 @pytest.fixture(autouse=True)
 def _isolate_tokenizer(monkeypatch: pytest.MonkeyPatch, byte_encoding: tiktoken.Encoding) -> None:
-    """Use a ready offline vocabulary except in tests exercising cold loads."""
     monkeypatch.setattr("nanobot.utils.token_encoding._encoding", byte_encoding)
-    monkeypatch.setattr("nanobot.utils.token_encoding._loading", None)
 
 
 @pytest.fixture(autouse=True)
@@ -56,7 +61,7 @@ def _isolate_runtime_stores(
     import nanobot.llm_usage.service as llm_usage
     import nanobot.pairing.store as pairing_store
     import nanobot.session.location as session_location
-    from nanobot.webui import sidebar_state, star_prompt
+    from nanobot.webui import sidebar_state, star_prompt, workspaces
 
     # Keep lazy per-test stores outside the test workspace.
     data_root = tmp_path_factory.getbasetemp() / "runtime-data" / uuid4().hex
@@ -73,7 +78,7 @@ def _isolate_runtime_stores(
     original_get_data_dir = config_paths.get_data_dir
     default_data_dir = config_paths.resolve_data_dir()
 
-    def sidebar_webui_dir() -> Path:
+    def webui_dir() -> Path:
         if config_paths.get_data_dir is original_get_data_dir and config_paths.resolve_data_dir() == default_data_dir:
             return runtime_subdir("webui")
         return config_paths.get_webui_dir()
@@ -82,7 +87,8 @@ def _isolate_runtime_stores(
     monkeypatch.setattr(session_location, "get_runtime_subdir", runtime_subdir)
     monkeypatch.setattr("nanobot.utils.image_dimensions._index_path", lambda: data_root / "image-dimensions.sqlite3")
     monkeypatch.setattr("nanobot.session.image_attachments.get_data_dir", data_dir)
-    monkeypatch.setattr(sidebar_state, "get_webui_dir", sidebar_webui_dir)
+    monkeypatch.setattr(sidebar_state, "get_webui_dir", webui_dir)
+    monkeypatch.setattr(workspaces, "get_webui_dir", webui_dir)
     monkeypatch.setattr(star_prompt, "get_webui_dir", lambda: runtime_subdir("webui"))
     monkeypatch.setattr(pairing_store, "_store_path", lambda: data_dir() / "pairing.json")
     monkeypatch.setattr(llm_usage, "get_data_dir", data_dir)
@@ -236,31 +242,43 @@ class DisplayHistoryFixture:
         await getattr(channel, method)(chat_id, *args, **kwargs)
 
     def append(self, key, record):
-        from nanobot.webui.transcript import append_transcript_object
+        from agent.session_helpers import append_transcript_object
 
         append_transcript_object(key, record, sessions=self.sessions)
 
     def _project(self, name, key, *args, **kwargs):
         from nanobot.webui import transcript
 
-        return self.sessions.project_history(key, lambda snapshot: getattr(transcript, name)(
+        return self.sessions._store.project_history(key, lambda snapshot: getattr(transcript, name)(
             key, *args, history=snapshot, **kwargs,
         ))
 
     def read(self, key):
-        return self._project("read_transcript_lines", key)
+        from nanobot.webui.history import record_from_fact
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: [record_from_fact(fact, key) for fact in snapshot.all_facts()],
+        )
 
     def build(self, key, **kwargs):
         return self._project("build_webui_thread_response", key, **kwargs)
 
     def trace(self, key, detail_ref):
-        return self._project("build_webui_trace_detail_response", key, detail_ref)
+        from nanobot.webui.transcript import build_webui_trace_detail_response
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: build_webui_trace_detail_response(detail_ref, history=snapshot),
+        )
 
     def revision(self, key, **kwargs):
-        return self._project("webui_transcript_revision", key, **kwargs)
+        from nanobot.webui.transcript import webui_transcript_revision
+
+        return self.sessions._store.project_history(
+            key, lambda snapshot: webui_transcript_revision(history=snapshot, **kwargs),
+        )
 
     def prompts(self, key, **kwargs):
-        return self._project("build_prompt_index", key, **kwargs)
+        return list(self.prompt_response(key, None, **kwargs)["prompts"])
 
     def prompt_response(self, key, previous_revision, **kwargs):
         return self._project("prompt_index_response", key, previous_revision, **kwargs)

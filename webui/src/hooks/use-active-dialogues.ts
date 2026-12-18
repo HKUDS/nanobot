@@ -10,7 +10,12 @@ export interface ActiveDialogue {
   handle?: EnrichedSession["session"]["handle"];
   projectKey?: string;
   projectName?: string;
-  reason: "running" | "queued" | "recovery" | "updated" | "recent" | "viewed";
+  reason: "running" | "queued" | "recovery" | "updated" | "pinned" | "recent" | "viewed";
+  // Recovery and queue labels can mask these independent feed signals.
+  running?: boolean;
+  unread?: boolean;
+  pinned?: boolean;
+  pinnable?: boolean;
   workbenchTabKey?: string | null;
   workbenchTabTitle?: string | null;
 }
@@ -60,7 +65,10 @@ export function useDialogueFeed(client: DialogueClient) {
       client.updateActiveDialogue(key, { viewed: true, unread: false });
     }
   }, [client]);
-  return { sharedRows, online, views, recordView, clearVisible };
+  const togglePin = useCallback((key: string, pinned: boolean) => {
+    client.updateActiveDialogue(key, { pinned });
+  }, [client]);
+  return { sharedRows, online, views, recordView, clearVisible, togglePin };
 }
 
 export type TemporaryDialogue = Pick<EnrichedSession, "session" | "title" | "attention">;
@@ -77,14 +85,17 @@ interface Inputs {
   visible: ReadonlySet<string>;
   deleting: ReadonlySet<string>;
   archived: ReadonlySet<string>;
+  fallbackTitle?: string;
 }
 
 function reasonFor(row: ActiveDialogueRow, now: number): ActiveDialogue["reason"] | null {
   return row.recovery ? "recovery" : row.running ? "running" : row.queued ? "queued" : row.unread ? "updated"
-    : row.active_until_ms > now ? "recent" : row.viewed_until_ms > now ? "viewed" : null;
+    : row.pinned ? "pinned" : row.active_until_ms > now ? "recent" : row.viewed_until_ms > now ? "viewed" : null;
 }
 
-export function useActiveDialogues(client: DialogueClient, { catalog, temporary, feed, deleting, archived, updatedChatIds, visible }: Inputs) {
+export function useActiveDialogues(client: DialogueClient, {
+  catalog, temporary, feed, deleting, archived, updatedChatIds, visible, fallbackTitle = "New topic",
+}: Inputs) {
   const { sharedRows, online, views, clearVisible } = feed;
   useEffect(() => { if (online) clearVisible(visible); }, [clearVisible, online, sharedRows, visible]);
 
@@ -148,12 +159,12 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
       const reason = attention === "running" ? "running" : queued.has(session.chatId) ? "queued"
         : recent > now ? "recent" : viewed > now ? "viewed" : null;
       if (!reason) continue;
-      local.set(session.key, { key: session.key, title, reason });
+      local.set(session.key, { key: session.key, title, reason, pinned: false, pinnable: false });
       if (reason === "recent") expiresAt = Math.min(expiresAt, recent);
       if (reason === "viewed") expiresAt = Math.min(expiresAt, viewed);
     }
     const anchors = new Map<string, number>();
-    let tail = sharedRows.at(-1)?.sequence ?? -1;
+    let tail = sharedRows.reduce((max, row) => Math.max(max, row.sequence), -1);
     for (const [key, sequence] of previousAnchors.current) {
       if (!local.has(key)) continue;
       anchors.set(key, sequence);
@@ -171,7 +182,7 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
       }
     }
     for (const row of sharedRows) {
-      emitLocalBefore(row.sequence);
+      if (!row.pinned) emitLocalBefore(row.sequence);
       if (deleting.has(row.key) || archived.has(row.key)) continue;
       const reason = reasonFor(row, now);
       if (!reason) continue;
@@ -180,18 +191,22 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
       const info = catalog.get(row.key);
       rows.push({
         key: row.key,
-        title: info?.title ?? row.key,
+        title: info?.title ?? fallbackTitle,
         handle: info?.session.handle,
         projectKey: info?.project.key ?? undefined,
         projectName: info && !info.project.isGeneral ? info.project.name : undefined,
         reason,
+        running: row.running,
+        unread: row.unread,
+        pinned: row.pinned,
+        pinnable: true,
         workbenchTabKey: info?.workbenchTabKey ?? null,
         workbenchTabTitle: info?.workbenchTabTitle ?? null,
       });
     }
     emitLocalBefore(Infinity);
     return { rows, anchors, expiresAt };
-  }, [archived, catalog, completions, deleting, queued, sharedRows, temporary, tick, views]);
+  }, [archived, catalog, completions, deleting, fallbackTitle, queued, sharedRows, temporary, tick, views]);
   useLayoutEffect(() => { previousAnchors.current = anchors; }, [anchors]);
   useEffect(() => {
     if (!Number.isFinite(expiresAt)) return;

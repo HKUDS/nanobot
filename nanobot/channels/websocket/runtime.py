@@ -567,19 +567,6 @@ class WebSocketChannel(BaseChannel):
             is_allowed=self.is_allowed,
         )
 
-    def _authorize_websocket_handshake(
-        self,
-        connection: ServerConnection,
-        query: dict[str, list[str]],
-        headers: Any = None,
-    ) -> Any:
-        """Compatibility proxy for handshake tests and integrations."""
-        return self.gateway.endpoint.authorize_websocket_handshake(
-            connection,
-            query,
-            headers,
-        )
-
 
     @staticmethod
     def _socket_is_accepting(sock: socket.socket) -> bool:
@@ -1165,6 +1152,12 @@ class WebSocketChannel(BaseChannel):
 
     async def send_batch(self, messages: Sequence[OutboundMessage]) -> None:
         await self._outbound.deliver(messages)
+
+    async def prepare_reply(
+        self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
+    ) -> tuple[OutboundMessage, ...]:
+        # WebUI signs image destinations in place for live replies and transcript replay.
+        return (msg,)
 
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
         return msg

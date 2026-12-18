@@ -3,7 +3,7 @@ import type { SettingsPayload } from "@/lib/types";
 export type SettingsExitGuard = (leave: () => void, options?: { promptRestart?: boolean }) => void;
 
 export const SETTINGS_SECTION_KEYS = [
-  "overview", "about", "appearance", "notifications", "models", "capabilities", "image", "voice",
+  "overview", "usage", "about", "appearance", "notifications", "models", "capabilities", "image", "voice",
   "browser", "channels", "apps", "automations", "memory", "skills", "runtime", "advanced",
 ] as const;
 export type SettingsSectionKey = typeof SETTINGS_SECTION_KEYS[number];

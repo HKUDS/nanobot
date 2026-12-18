@@ -286,9 +286,7 @@ async def test_archive_stream_failure_and_retry_budget(make_provider, chat_sdk, 
         calls = []
         provider.set_llm_call_observer(calls.append)
         store = MemoryStore(case_dir)
-        archiver = MemoryArchiver(
-            store=store, build_messages=lambda **kwargs: [], get_tool_definitions=lambda: [],
-        )
+        archiver = MemoryArchiver(store)
         messages = [{"role": "user", "content": "Mandatory constraint: PRESERVE_AUDIT_LOGS."}]
 
         with pytest.raises(RuntimeError):
@@ -317,7 +315,7 @@ async def test_archive_stream_failure_and_retry_budget(make_provider, chat_sdk, 
     fallback = Mock()
     chain = FallbackProvider(primary, [ModelPresetConfig(model="backup")], fallback)
     store = MemoryStore(active_dir)
-    archiver = MemoryArchiver(store, lambda **_: [], lambda: [])
+    archiver = MemoryArchiver(store)
     messages = [{"role": "user", "content": "Keep the receipts."}]
 
     with pytest.raises(ArchiveError, match="did not complete"):
@@ -511,8 +509,17 @@ async def test_chat_sdk_stream_parsing_deltas_and_chunk_gc(chat_sdk, monkeypatch
             deltas: list[str] = []
             original_add = OpenAICompatProvider._ChatStreamAccumulator.add
 
+            class Lifetime:
+                pass
+
             def track_add(accumulator, chunk, *args, _refs=references, _orig=original_add):
-                _refs.append(weakref.ref(chunk))
+                # A plain JSON dict cannot be weak-referenced. Only the chunk
+                # owns the sentinel, so retaining the chunk also retains it.
+                if isinstance(chunk, dict):
+                    chunk["_lifetime"] = Lifetime()
+                    _refs.append(weakref.ref(chunk["_lifetime"]))
+                else:
+                    _refs.append(weakref.ref(chunk))
                 _orig(accumulator, chunk, *args)
 
             mp.setattr(OpenAICompatProvider._ChatStreamAccumulator, "add", track_add)

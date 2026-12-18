@@ -3,6 +3,7 @@ import sqlite3
 import threading
 
 import pytest
+from agent.session_helpers import peek_session
 
 from nanobot.bus.events import InboundMessage
 from nanobot.session.manager import SessionManager
@@ -425,7 +426,7 @@ async def test_snapshot_consistency_during_writes_and_catalog_queries(tmp_path, 
         await state2.import_messages(key, [], metadata={"title": "Before", "session_handle": "luma"})
         with monkeypatch.context() as mp:
             mp.setattr(store2, "list_handle_metadata", paused_headers)
-            read = asyncio.create_task(state2.query_webui_catalog(title_and_name))
+            read = asyncio.create_task(state2.query_webui_catalog(title_and_name, key_patterns=("websocket:*",)))
             try:
                 assert await asyncio.to_thread(before_headers.wait, 5)
                 assert await asyncio.to_thread(store2.update_metadata, key, {"title": "After", "session_handle": "sora"})
@@ -433,7 +434,7 @@ async def test_snapshot_consistency_during_writes_and_catalog_queries(tmp_path, 
                 writer_done.set()
                 first_snapshot = await read
         assert first_snapshot == ("Before", "luma")
-        assert await state2.query_webui_catalog(title_and_name) == ("After", "sora")
+        assert await state2.query_webui_catalog(title_and_name, key_patterns=("websocket:*",)) == ("After", "sora")
     finally:
         await state2.aclose()
 
@@ -463,7 +464,7 @@ async def test_header_metadata_peek_isolation_and_lock_separation(tmp_path, monk
         assert header.policy == draft.policy
         header.metadata["nested"]["value"] = "local edit"
         assert state.peek_metadata("chat:header")["nested"]["value"] == "committed"
-        assert len(state.peek("chat:header").messages) == 2
+        assert len(peek_session(state, "chat:header").messages) == 2
     finally:
         await state.aclose()
 
@@ -517,7 +518,7 @@ async def test_header_metadata_peek_isolation_and_lock_separation(tmp_path, monk
 
     with monkeypatch.context() as mp:
         mp.setattr(owner, "deepcopy", paused_copy)
-        history = asyncio.create_task(asyncio.to_thread(state3.peek, "chat:child"))
+        history = asyncio.create_task(asyncio.to_thread(peek_session, state3, "chat:child"))
         try:
             assert await asyncio.to_thread(started.wait, 2)
             assert state3.peek_metadata("chat:child")["title"] == "committed"

@@ -1,7 +1,6 @@
 import asyncio
 import imaplib
 import threading
-from datetime import date
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -42,14 +41,15 @@ def _make_config(**overrides) -> EmailConfig:
 
 def _make_raw_email(
     from_addr: str = "alice@example.com",
-    subject: str = "Hello",
+    subject: str | None = "Hello",
     body: str = "This is the body.",
     auth_results: str | list[str] | None = None,
 ) -> bytes:
     msg = EmailMessage()
     msg["From"] = from_addr
     msg["To"] = "bot@example.com"
-    msg["Subject"] = subject
+    if subject is not None:
+        msg["Subject"] = subject
     msg["Message-ID"] = "<m1@example.com>"
     if isinstance(auth_results, str):
         msg["Authentication-Results"] = auth_results
@@ -435,52 +435,6 @@ def test_fetch_imap_stale_retry_missing_mailbox_and_date_range(monkeypatch) -> N
         mp.setattr("nanobot.channels.email.runtime.imaplib.IMAP4_SSL", lambda _h, _p: MissingMailboxIMAP())
         assert EmailChannel(_make_config(), MessageBus())._fetch_new_messages() == ([], set())
 
-    # fetch_messages_between_dates uses IMAP SINCE/BEFORE without marking seen.
-    raw_status = _make_raw_email(subject="Status", body="Yesterday update")
-
-    class DateRangeIMAP:
-        def __init__(self) -> None:
-            self.search_args = None
-            self.store_calls: list[tuple[bytes, str, str]] = []
-
-        def login(self, _user: str, _pw: str):
-            return "OK", [b"logged in"]
-
-        def response(self, _code: str):
-            return "UIDVALIDITY", [b"1"]
-
-        def select(self, _mailbox: str):
-            return "OK", [b"1"]
-
-        def uid(self, command: str, *args):
-            if command == "SEARCH":
-                self.search_args = args
-                return "OK", [b"999"]
-            if command == "FETCH":
-                return "OK", [(b"5 (UID 999 BODY[] {200})", raw_status), b")"]
-            return "OK", [b""]
-
-        def store(self, imap_id: bytes, op: str, flags: str):
-            self.store_calls.append((imap_id, op, flags))
-            return "OK", [b""]
-
-        def logout(self):
-            return "BYE", [b""]
-
-    date_fake = DateRangeIMAP()
-    with monkeypatch.context() as mp:
-        mp.setattr("nanobot.channels.email.runtime.imaplib.IMAP4_SSL", lambda _h, _p: date_fake)
-        items = EmailChannel(_make_config(), MessageBus()).fetch_messages_between_dates(
-            start_date=date(2026, 2, 6),
-            end_date=date(2026, 2, 7),
-            limit=10,
-        )
-    assert len(items) == 1
-    assert items[0]["subject"] == "Status"
-    assert date_fake.search_args is not None
-    assert date_fake.search_args[1:] == ("SINCE", "06-Feb-2026", "BEFORE", "07-Feb-2026")
-    assert date_fake.store_calls == []
-
 
 def test_apply_post_actions_batch_delete_move_and_fallback(monkeypatch) -> None:
     def _make_batch_imap(
@@ -723,6 +677,25 @@ async def test_start_consent_and_post_action_delivery_gating(monkeypatch) -> Non
         mp.setattr(partial_ch, "_apply_post_actions_batch", partial_actions.extend)
         await partial_ch.start()
     assert partial_actions == ["123"]
+
+
+@pytest.mark.asyncio
+async def test_subjectless_mail_respects_disabled_auto_reply(monkeypatch) -> None:
+    channel = EmailChannel(_make_config(auto_reply_enabled=False, mark_seen=False), MessageBus())
+    imap = _make_fake_imap(_make_raw_email(subject=None))
+    sent = []
+
+    async def accept(**kwargs):
+        await channel.stop()
+        return True
+
+    monkeypatch.setattr(channel, "_open_imap_client", lambda **_: imap)
+    monkeypatch.setattr(channel, "_handle_message", accept)
+    monkeypatch.setattr(channel, "_smtp_send", sent.append)
+    await asyncio.wait_for(channel.start(), timeout=3)
+    with pytest.raises(DeliveryRejectedError, match="auto_reply_enabled"):
+        await channel.send(OutboundMessage(channel="email", chat_id="alice@example.com", content="reply"))
+    assert not sent
 
 
 @pytest.mark.asyncio

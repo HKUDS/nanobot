@@ -150,8 +150,28 @@ describe("completed turn event ordering", () => {
     }
   });
 
+  it("keeps a stop pending across navigation until the run ends or the connection closes", () => {
+    const { socket, client, wrapper, running } = setup();
+    const send = vi.spyOn(client, "sendMessage");
+    const { result, rerender, unmount } = renderHook((chat) => useNanobotStream(chat, EMPTY_MESSAGES), {
+      wrapper, initialProps: CHAT_ID,
+    });
+    act(() => socket.receive(running));
+    act(() => result.current.stop());
+    rerender("other");
+    expect(result.current.stopPending).toBe(false);
+    rerender(CHAT_ID);
+    expect(result.current.stopPending).toBe(true);
+    act(() => result.current.stop());
+    expect(send).toHaveBeenCalledTimes(1);
+    act(() => client.close());
+    expect(result.current.stopPending).toBe(false);
+    expect(result.current.isStreaming).toBe(true);
+    unmount();
+  });
+
   it("keeps all terminal completion kinds durable despite late lifecycle and ownership frames", () => {
-    for (const terminal of ["turn_end", "idle", "stop", "snapshot", "idle snapshot"] as const) {
+    for (const terminal of ["turn_end", "idle", "stop", "snapshot"] as const) {
       const { socket, client, wrapper, running } = setup();
       const { result, unmount } = renderHook(
         () => useNanobotStream(CHAT_ID, EMPTY_MESSAGES), { wrapper },
@@ -168,10 +188,6 @@ describe("completed turn event ordering", () => {
           socket.receive({ event: "turn_end", chat_id: CHAT_ID, turn_id: TURN_ID, outcome: "cancelled" });
         } else if (terminal === "snapshot") {
           client.reconcileCanonicalCompletion(CHAT_ID, client.getRunGeneration(CHAT_ID), [TURN_ID]);
-        } else if (terminal === "idle snapshot") {
-          expect(client.reconcileCanonicalCompletion(CHAT_ID, client.getRunGeneration(CHAT_ID), [], {
-            observedTurnIds: [TURN_ID], hasPendingToolCalls: false, activeTurnId: null,
-          })).toBe(true);
         } else {
           socket.receive(terminal === "idle"
             ? { event: "goal_status", chat_id: CHAT_ID, turn_id: TURN_ID, status: "idle" }

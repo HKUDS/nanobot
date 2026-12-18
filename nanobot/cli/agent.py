@@ -213,6 +213,7 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
     from nanobot.agent.tools.image_generation import register_image_generation_tool
     from nanobot.agent.tools.mcp import MCPProvider
     from nanobot.agent.tools.registry import ToolRegistry
+    from nanobot.agent.turn_delivery import failure_notice_for_exception
     from nanobot.bus.outbound_events import (
         CommandResultEvent,
         StreamDeltaEvent,
@@ -355,10 +356,10 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                         on_stream=renderer.on_delta,
                         on_stream_end=renderer.on_end,
                     )
-                except Exception:
+                except Exception as exc:
                     # Unlike a bus turn, direct execution can raise before returning a notice.
                     await renderer.close()
-                    console.print(turn_failure_notice_text(TurnFailureNotice(failure_kind="internal")))
+                    console.print(turn_failure_notice_text(failure_notice_for_exception(exc)))
                     raise typer.Exit(1) from None
                 if response is not None and isinstance(response.event, TurnFailureNotice):
                     await renderer.close()

@@ -24,7 +24,6 @@ from nanobot.cli.runtime_config import (
 )
 from nanobot.config.schema import Config
 from nanobot.config.selectors import require_home_selectors
-from nanobot.security.network import is_loopback_host
 from nanobot.utils.network_address import local_connect_host, local_url_authority
 from nanobot.webui.build import (
     BuildMode,
@@ -355,6 +354,9 @@ def _gateway_health_url(host: str, port: int) -> str:
 
 
 def _gateway_health_bind_note(host: str) -> str:
+    # The network guard loads httpx; keep that cost out of every CLI command.
+    from nanobot.security.network import is_loopback_host
+
     return "" if is_loopback_host(host) else f" [dim](listening on {host})[/dim]"
 
 
@@ -853,10 +855,7 @@ def _gateway_instance_command(
 class PreparedGatewayProfile:
     """Validated, persisted local gateway profile shared by WebUI, TUI, and onboarding."""
 
-    config_path: Path
-    setup_config: Config
     runtime_config: Config
-    workspace_path: Path
     created_config: bool
     provider_error: str | None
     webui_url: str
@@ -962,10 +961,7 @@ def prepare_local_gateway_profile(
     sync_fn(workspace_path, silent=sync_templates_silent)
 
     return PreparedGatewayProfile(
-        config_path=config_path,
-        setup_config=setup_config,
         runtime_config=resolved_webui_config,
-        workspace_path=workspace_path,
         created_config=created_config,
         provider_error=provider_error,
         webui_url=webui_url,

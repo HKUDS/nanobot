@@ -2,13 +2,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-import App from "@/App";
+import App, { MissionControlView } from "@/App";
+import { LazyThreadShell } from "@/components/thread/lazy-thread-shell";
+import { preloadThreadShellSubtrees } from "@/components/thread/ThreadShell";
 import i18n from "@/i18n";
-import { clearReloadCache } from "@/lib/reload-cache";
 import { normalizeSessionHandle } from "@/lib/session-handle";
 import { ThreadTranscript } from "@/lib/thread-transcript";
 import type { InboundEvent, Outbound, ThreadProjectionEvent } from "@/lib/types";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
 
 vi.mock("@/lib/bootstrap", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/bootstrap")>(),
@@ -81,7 +81,7 @@ const nativeRow = { key: NATIVE_KEY, title: "Native topic", archived: false, cre
 const generalRow = { ...nativeRow, key: "websocket:general", title: "General topic", workspace_scope: { ...workspaceScope, project_path: "" } };
 function makeCatalog() {
   return [nativeRow, ...[CATS, DOGS, WORK, DM].map((session, index) => ({
-    key: session.key, kind: "channel", chat_id: session.id, archived: false, title: session.title,
+    key: session.key, kind: "channel", channel_platform_enabled: true, chat_id: session.id, archived: false, title: session.title,
     handle: { id: `handle_${String(index).padStart(32, "0")}`, name: session.handle },
     created_at: timestamp, updated_at: timestamp, workspace_scope: workspaceScope,
   }))];
@@ -90,7 +90,13 @@ let catalog: ReturnType<typeof makeCatalog>;
 let recorded: Map<string, ThreadProjectionEvent[]>;
 let historyReads: string[];
 
-beforeAll(async () => { await import("@/components/thread/ThreadShell"); });
+beforeAll(async () => {
+  await Promise.all([
+    LazyThreadShell.preload(),
+    preloadThreadShellSubtrees(),
+    MissionControlView.preload(),
+  ]);
+});
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   localStorage.clear();
@@ -129,8 +135,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
-  clearReloadCache();
-  webuiThreadCache.clear();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -163,9 +168,9 @@ it("opens existing topics and DMs by their full keys from the platform filter, s
   expect(thread().queryByText("Telegram")).not.toBeInTheDocument();
   expect(window.location.hash).toBe(`#/chat/${encodeURIComponent(CATS.key)}`);
   expect(historyReads).toEqual(expect.arrayContaining([NATIVE_KEY, CATS.key, DOGS.key, DM.key]));
-  expect(TestSocket.current.sent).toEqual(expect.arrayContaining([
-    { type: "attach", chat_id: CATS.id }, { type: "attach", chat_id: DOGS.id }, { type: "attach", chat_id: DM.id },
-  ]));
+  for (const { id } of [CATS, DOGS, DM]) {
+    expect(TestSocket.current.sent).toContainEqual({ type: "attach", chat_id: id, include_streams: true });
+  }
 });
 
 it("streams WebUI sends by alias and reloads channel-origin turns under the canonical key", async () => {
@@ -260,7 +265,7 @@ it("groups channel chats by platform and preserves native project filters and cr
   expect(overview.queryByRole("button", { name: /^(Cat topic|Dog topic|Work) prompt/ })).not.toBeInTheDocument();
 });
 
-it("keeps an archived-only channel filter across views and falls back to All when the last channel disappears", async () => {
+it("keeps an enabled archive-only channel filter across views and falls back to All when disabled", async () => {
   const user = userEvent.setup();
   const archivedNative = { ...generalRow, archived: true, title: "Archived native" };
   catalog = [nativeRow, archivedNative, ...catalog.filter(row => row.key === CATS.key).map(row => ({ ...row, archived: true }))];
@@ -291,7 +296,7 @@ it("keeps an archived-only channel filter across views and falls back to All whe
   expect(overview.getByRole("tab", { ...telegram, selected: true })).toBeInTheDocument();
   expect(overview.getByText("No active sessions")).toBeInTheDocument();
 
-  catalog = [nativeRow, archivedNative];
+  catalog = catalog.map(row => row.key === CATS.key ? { ...row, channel_platform_enabled: false } : row);
   post({ event: "sessions_changed" });
   await waitFor(() => expect(overview.queryByRole("tab", telegram)).not.toBeInTheDocument());
   expect(overview.getByRole("tab", { name: "All", selected: true })).toBeInTheDocument();
@@ -306,7 +311,7 @@ it("selects channel and native topics together for archiving, without deleting t
   const cats = await overview.findByRole("button", { name: "Cat topic prompt" });
   const catRow = cats.closest("li")!;
   await user.click(within(catRow).getByRole("button", { name: "Topic actions for Cat topic prompt" }));
-  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Pin", "Archive"]);
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Select", "Pin", "Archive"]);
   await user.keyboard("{Escape}");
   const nativeSelection = overview.getByRole("button", { name: "Select: Native topic" });
   await user.click(nativeSelection);
@@ -398,7 +403,7 @@ it("avoids attaching sliced keys on channel deep links, accepts 6-char handles, 
   expect(TestSocket.current.sent.filter((frame) => frame.type === "attach")).toEqual([]);
   releaseSessions();
   await screen.findByText(/See/);
-  await waitFor(() => expect(TestSocket.current.sent).toContainEqual({ type: "attach", chat_id: CATS.id }));
+  await waitFor(() => expect(TestSocket.current.sent).toContainEqual({ type: "attach", chat_id: CATS.id, include_streams: true }));
   const attachedIds = new Set(TestSocket.current.sent.filter((frame) => frame.type === "attach").map((frame) => frame.chat_id));
   expect(attachedIds).toEqual(new Set([CATS.id]));
   expect(requestedUrls.some((url) => url.includes("/file-preview"))).toBe(false);

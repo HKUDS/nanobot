@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from urllib.parse import quote, urlencode
 
 import pytest
+from agent.session_helpers import append_session_history
 from websockets.datastructures import Headers
 from websockets.http11 import Request
 
@@ -43,6 +44,7 @@ async def gateway(tmp_path, monkeypatch, request):
         default_restrict_to_workspace=getattr(request, "param", True),
         runtime_model_name=lambda: "test-model", runtime_surface="gateway",
         runtime_capabilities_overrides=None, config_path=tmp_path / "config.json",
+        channel_runtime_status=lambda: {"feishu.work": {"owner": "feishu", "enabled": True, "running": False}},
     )
     token = services.tokens.issue_api_token(60)
     connection = SimpleNamespace(remote_address=("127.0.0.1", 12345))
@@ -138,6 +140,17 @@ async def test_channel_catalog_titles_use_public_topic_text_before_channel_name(
     assert rows[key]["chat_id"] != rows[other.key]["chat_id"]
 
 
+async def test_archived_channel_rows_report_whether_any_platform_instance_is_enabled(gateway):
+    sessions, _, get = gateway
+    expected = {"feishu.old:chat": True, "wecom:chat": False}
+    for key in expected:
+        _conversation(sessions, key)
+    await sessions.state.set_archived(list(expected), True)
+    response = await get("/api/sessions?archived=true")
+    rows = json.loads(response.body)["sessions"]
+    assert {row["key"]: row["channel_platform_enabled"] for row in rows} == expected
+
+
 @pytest.mark.parametrize("key", [
     "matrix:!room:example.org:thread:$id/with+=base64",
     "matrix:@person:example.org",
@@ -187,7 +200,6 @@ async def test_projection_filters_internal_history_and_preserves_trusted_attribu
     })
     session.add_message("assistant", "<think>private reasoning</think>old reply")
     session.add_message("user", "do not show me", **{HIDDEN_HISTORY_META: {"kind": "internal"}})
-    session.add_message("user", "[Subagent 'private']\n\nTask: secret\n\nResult: private\nSummarize this naturally")
     session.add_message("user", "/new", _command=True)
     session.add_message("assistant", "internal tool call", tool_calls=[{"id": "call-1"}])
     session.add_message("tool", "unsanitized tool output", tool_call_id="call-1")
@@ -198,7 +210,7 @@ async def test_projection_filters_internal_history_and_preserves_trusted_attribu
     session.add_message("assistant", "web answer", response_input_ids=["user:web-1"])
     sessions.save(session)
     # Old display facts must never mix into the canonical timeline.
-    sessions.append_history(key, [HistoryFact(HistoryKind.INPUT, content={"text": "display-only"})])
+    append_session_history(sessions, key, [HistoryFact(HistoryKind.INPUT, content={"text": "display-only"})])
 
     response = await get(_session_path(key, include_model_requests=1))
     assert response.status_code == 200

@@ -943,7 +943,7 @@ async def test_compaction_keeps_system_sources_and_rebuilt_prompt_in_graph(
         tools.get_definitions.return_value = []
         events = EventSink(send)
 
-        async def consolidate_history(_messages, _summary, _prefix, _soul=soul):
+        async def consolidate_history(_messages, _prefix, _soul=soul):
             _soul.write_text("Be precise. [Guide](guide.md)", encoding="utf-8")
             return "Summary of earlier work"
 
@@ -1032,7 +1032,7 @@ async def test_compaction_keeps_system_sources_and_rebuilt_prompt_in_graph(
 
     tools.execute = AsyncMock(side_effect=apply_patch)
 
-    def estimate(_provider, _model, messages, _tools):
+    def estimate(_provider, _model, messages, _tools, *, prefix=None):
         has_tool_result = any(message.get("role") == "tool" and message.get("content") == "updated" for message in messages)
         has_summary = any(message.get("role") == "system" and "Summary after compaction" in message.get("content", "") for message in messages)
         return (600 if has_tool_result and not has_summary else 100, "test-counter")

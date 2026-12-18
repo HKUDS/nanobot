@@ -263,7 +263,7 @@ def test_fallback_config_validation_and_provider_signature() -> None:
 
 
 def test_fallback_factory_snapshot_identity_and_delegation() -> None:
-    # Provider snapshot uses smallest fallback context window while preserving primary window.
+    # Adding a smaller fallback must not shrink the selected preset.
     window_cfg = Config.model_validate({
         "agents": {
             "defaults": {
@@ -291,9 +291,8 @@ def test_fallback_factory_snapshot_identity_and_delegation() -> None:
     with patch("nanobot.providers.openai_compat_provider.AsyncOpenAI"):
         snapshot = build_provider_snapshot(window_cfg)
 
-    assert snapshot.context_window_tokens == 64000
+    assert snapshot.context_window_tokens == 128000
     assert isinstance(snapshot.provider, FallbackProvider)
-    assert snapshot.provider._primary_context_window_tokens == 128000
 
     # Factory injects configured provider identity into primary and fallback leaves.
     identity_cfg = Config.model_validate({
@@ -676,23 +675,84 @@ async def test_empty_fallback_list_and_provider_lifecycle() -> None:
     close_primary.aclose.assert_awaited_once()
 
 
+@pytest.mark.parametrize("scenario", ["chat", "failed_summary", "failed_chat", "archive", "indivisible"])
+async def test_smaller_fallback_compacts_only_its_own_attempt(tmp_path, scenario):
+    from agent.session_helpers import make_agent_loop
+    from nanobot.bus.queue import MessageBus
+
+    primary = _FakeProvider("primary", _make_response("unauthorized", "error", error_kind="authentication"))
+    failed = _make_response("unavailable", "error", error_should_retry=False)
+    small = _FakeProvider("small", responses=[
+        _make_response("first checkpoint"),
+        failed if scenario == "failed_summary" else _make_response("second checkpoint"),
+        failed if scenario == "failed_chat" else _make_response("final result"),
+    ])
+    large = _FakeProvider("large", _make_response("large reply"))
+    chain = FallbackProvider(
+        primary, [_fallback("small", context_window_tokens=32_768), _fallback("large", context_window_tokens=128_000)],
+        lambda preset: small if preset.model == "small" else large,
+    )
+    parts = [f"part {i}" for i in range(6)]
+
+    def estimate(messages, *_):
+        size = 25_000 if scenario == "indivisible" else 11_000
+        return 1000 + sum(size if m["content"] == parts[0] else 11_000 for m in messages if m["content"] in parts), "test"
+
+    for provider in (chain, small, large):
+        provider.estimate_prompt_tokens = MagicMock(side_effect=estimate)
+    loop = make_agent_loop(
+        bus=MessageBus(), provider=chain, workspace=tmp_path, model="primary", context_window_tokens=128_000,
+    )
+    loop.tools.get_definitions = MagicMock(return_value=[])
+    try:
+        key = "cli:failover"
+        session = loop.sessions.get_or_create(key)
+        for i, part in enumerate(parts):
+            session.add_message("assistant" if i % 2 else "user", part)
+        loop.sessions.save(session)
+        await loop.process_direct("/compact" if scenario == "archive" else "pending question", session_key=key)
+        saved = await loop.sessions.state.get(key)
+        assert len(primary.chat_stream_calls) == 1
+        requests = [c["messages"] for c in small.chat_stream_calls]
+        expected = {"indivisible": 0, "failed_summary": 2}.get(scenario, 3)
+        assert len(requests) == expected
+        for i, request in enumerate(requests):
+            assert [m["content"] for m in request[1:3]] == parts[2 * i:2 * i + 2]
+            assert ("pending question" in str(request)) == (i == 2 and scenario != "archive")
+            assert estimate(request)[0] <= 32_768 - 8192
+            if i:
+                assert ("first checkpoint" if i == 1 else "second checkpoint") in request[0]["content"]
+        journal = loop.context.memory.read_unprocessed_history(0)
+        if scenario in ("failed_summary", "failed_chat", "indivisible"):
+            assert large.chat_stream_calls[0]["messages"] == primary.chat_stream_calls[0]["messages"]
+            assert saved.last_archived == 0
+            assert journal == []
+        else:
+            assert not large.chat_stream_calls
+            assert saved.last_archived == (6 if scenario == "archive" else 4)
+            checkpoint = "final result" if scenario == "archive" else "second checkpoint"
+            assert saved.metadata["_last_summary"]["text"] == checkpoint
+            assert [entry["content"] for entry in journal] == [checkpoint]
+    finally:
+        await loop.aclose()
+
+
 @pytest.mark.asyncio
 async def test_fallback_compaction_context_windows() -> None:
-    # 1. Primary native compaction uses primary_context_window_tokens and preserves session_id.
+    # 1. A smaller fallback does not change the primary's native threshold.
     primary = _FakeProvider("primary", _make_response("primary ok"))
     primary.compact = True
     fb = FallbackProvider(
         primary=primary,
         fallback_presets=[_fallback("small-chat", context_window_tokens=50_000)],
         provider_factory=MagicMock(),
-        primary_context_window_tokens=200_000,
     )
     await fb.chat_with_context(
         messages=[{"role": "user", "content": "hi"}],
         model="gpt-5.6",
         max_tokens=10_000,
         provider_context=ProviderCallContext(
-            context_window_tokens=50_000,
+            context_window_tokens=200_000,
             session_id="webui:cache-test",
         ),
     )
@@ -711,12 +771,11 @@ async def test_fallback_compaction_context_windows() -> None:
         primary=p2,
         fallback_presets=[_fallback("fallback-a", context_window_tokens=120_000)],
         provider_factory=MagicMock(return_value=f2),
-        primary_context_window_tokens=200_000,
     )
     res2 = await fb2.chat_with_context(
         messages=[{"role": "user", "content": "hi"}],
         model="gpt-5.6",
-        provider_context=ProviderCallContext(context_window_tokens=50_000),
+        provider_context=ProviderCallContext(context_window_tokens=200_000),
     )
     assert res2.content == "fallback ok"
     assert p2.context_calls == [ProviderCallContext(context_window_tokens=200_000)]
@@ -730,7 +789,6 @@ async def test_fallback_compaction_context_windows() -> None:
         primary=p3,
         fallback_presets=[_fallback("fallback-a", context_window_tokens=120_000)],
         provider_factory=MagicMock(return_value=f3),
-        primary_context_window_tokens=200_000,
     )
     messages = [{"role": "user", "content": "hi"}]
     controller = ProviderConversationStateController(

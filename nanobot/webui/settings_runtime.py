@@ -41,8 +41,6 @@ RUNTIME_CONFIG_PATHS = (
     "tools.exec.allow_patterns",
     "tools.exec.deny_patterns",
     "tools.file.enable",
-    "tools.my.enable",
-    "tools.my.allow_set",
     "tools.cli_apps.enable",
     "tools.cli_apps.install_timeout",
     "tools.cli_apps.run_timeout",

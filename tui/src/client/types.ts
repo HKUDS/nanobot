@@ -23,7 +23,6 @@ export interface ConnectionStatusInfo {
   endpoint: string
   attempt: number
   elapsedMs: number
-  retryInMs?: number
   health?: GatewayHealthStatus
 }
 
@@ -58,7 +57,7 @@ export interface FileEditEvent {
   diff?: FileDiff
 }
 
-interface FileDiff {
+export interface FileDiff {
   format: "unified" | string
   context?: number
   truncated?: boolean
@@ -96,6 +95,13 @@ export type UserEditInput = {
   session_mentions?: readonly unknown[]
   provenance?: { session_message?: unknown }
   source?: unknown
+}
+
+export interface SidebarStatePayload {
+  schema_version?: number
+  pinned_keys?: string[]
+  title_overrides?: Record<string, string>
+  updated_at?: string | null
 }
 
 export type InboundEvent =
@@ -178,6 +184,8 @@ export type InboundEvent =
       scope?: string
       workspace_scope?: WorkspaceScopePayload
     }
+  | { event: "sessions_changed" }
+  | { event: "sidebar_state_updated"; state: SidebarStatePayload }
   | { event: "runtime_model_updated"; model_name: string; model_preset?: string | null }
   | {
       event: "turn_model_updated"
@@ -270,9 +278,7 @@ export interface TokenUsage {
   total_tokens?: number
   context_tokens?: number
   request_count?: number
-  provider_tokens?: number
   estimated_tokens?: number
-  cost_usd?: number
   generation_ms?: number
   measured_completion_tokens?: number
   ttft_ms?: number
@@ -352,6 +358,12 @@ export interface SessionSummary {
   archived: boolean
 }
 
+export interface SessionCatalog {
+  sessions: SessionSummary[]
+  baseTitles: ReadonlyMap<string, string>
+  sidebarState: SidebarStatePayload | null
+}
+
 export interface ModelAPIConfig {
   supported_apis: string[]
   preferred_api: string
@@ -371,13 +383,14 @@ export interface SettingsProvider {
   apiKeyHint: string | null
   apiBase: string | null
   defaultApiBase: string | null
+  endpointChoices: Array<{ region: string; plan: string; apiBase: string; aliases: string[] }>
+  connectionTestSupported: boolean
   modelSelectable: boolean
   modelCatalog: string
   requestApis: string[]
   adapterRequestApis: string[]
   api: ModelAPIConfig | null
   providerApiConfigurable: boolean
-  modelApiConfigurable: boolean
   codexFastModeSupported: boolean
   codexUltrafastModels: string[]
   advancedFields: string[]
@@ -423,28 +436,17 @@ export interface SettingsPayloadSnapshot {
     maxTokens: number
     contextWindowTokens: number
     temperature: number
-    supportsImages: boolean
-    reasoningEffort: string | null
-    timezone: string
-    toolHintMaxLength: number
   }
   providers: SettingsProvider[]
   modelPresets: SettingsModelPreset[]
   modelCallOrder: string[]
   modelCallOrderEditable: boolean
   modelConfigurationMigratable: boolean
-  modelApiResolutionSupported: boolean
-  providerApiConfigurationSupported: boolean
-  modelRequestOverridesSupported: boolean
   requiresRestart: boolean
-  restartRequiredSections: string[]
-  restartRequiredReasons: string[]
   webSearch: {
     provider: string
     apiKeyHint: string | null
     baseUrl: string | null
-    maxResults: number
-    timeout: number
     providers: Array<{
       name: string
       label: string
@@ -454,8 +456,6 @@ export interface SettingsPayloadSnapshot {
   }
   web: {
     enable: boolean
-    useProxy: boolean
-    userAgent: string | null
     useJinaReader: boolean
   }
   imageGeneration: {
@@ -464,9 +464,6 @@ export interface SettingsPayloadSnapshot {
     providerConfigured: boolean
     model: string
     defaultAspectRatio: string
-    defaultImageSize: string
-    maxImagesPerTurn: number
-    saveDir: string
     providers: Array<{
       name: string
       label: string
@@ -479,26 +476,14 @@ export interface SettingsPayloadSnapshot {
     enabled: boolean
     provider: string
     providerConfigured: boolean
-    model: string
-    language: string
     providers: Array<{ name: string; label: string; configured: boolean }>
   }
   runtimeConfig: Record<string, unknown>
-  runtime: {
-    configPath: string
-    workspacePath: string
-    gatewayHost: string
-    gatewayPort: number
-  }
   advanced: {
     restrictToWorkspace: boolean
     webuiDefaultAccessMode: "restricted" | "full"
-    webuiAllowLocalServiceAccess: boolean
-    mcpServerCount: number
-    execEnabled: boolean
     execSandbox: string | null
   }
-  raw: Record<string, unknown>
 }
 
 export interface ProviderModelItem {
@@ -511,23 +496,18 @@ export interface ProviderModelItem {
   inputModalities: string[] | null
   reasoningEfforts: string[]
   defaultReasoningEffort: string | null
-  api: ModelAPIConfig | null
 }
 
 export interface ProviderModelsResult {
-  provider: string
   status: string
-  catalogKind: string
   source: string | null
   errorKind: string | null
   models: ProviderModelItem[]
-  modelCount: number
   message: string | null
 }
 
 export interface ProviderConnectionTestResult {
-  provider: string
-  status: string
+  verification: string | null
   ok: boolean
   modelCount: number
   message: string | null
@@ -539,7 +519,6 @@ export interface OAuthAuthorizationFlow {
   authorizationUrl: string
   completionInput: "callback_url" | "device_code" | "authorization_code"
   userCode: string | null
-  expiresIn: number
 }
 
 export type OAuthAccessStatus = "checking" | "available" | "signin_required" | "unreachable" | "error"
@@ -564,12 +543,10 @@ export interface ChannelFeatureInfo {
   displayName: string
   enabled: boolean
   running: boolean
-  runtimeStatus: string | null
   runtimeError: string | null
   configured: boolean
   installed: boolean
   installSupported: boolean
-  requiresRestart: boolean
   restartPending: boolean
   settingsVisible: boolean
   alwaysEnabled: boolean
@@ -583,17 +560,6 @@ export interface ChannelFeatureInfo {
 
 export interface ChannelValidationResult {
   ok: boolean
-  status: string
   message: string
   fieldErrors: Record<string, string>
-}
-
-export interface ChannelConnectResult {
-  status: string
-  sessionId: string | null
-  message: string | null
-  qrUrl: string | null
-  qrText: string | null
-  userCode: string | null
-  error: string | null
 }

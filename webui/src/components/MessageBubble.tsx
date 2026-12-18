@@ -1,6 +1,7 @@
 import {
   useCallback,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -8,12 +9,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { m } from "motion/react";
 import {
-  Activity,
-  Check,
+  ChevronDown,
   ChevronRight,
   CircleAlert,
-  Copy,
   EditIcon,
   ForkArrow,
   Quote,
@@ -22,6 +22,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { DisclosureContent } from "@/components/ui/disclosure";
 import { LoadingRing } from "@/components/ui/loading-ring";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { BlurMorph, MorphCopyIcon, ShakeBox, useMotionAllowed } from "@/components/ui/motion-primitives";
 
 import { AttachmentTile } from "@/components/AttachmentTile";
 import { CodeBlock } from "@/components/CodeBlock";
@@ -39,10 +41,13 @@ import { StreamingLabelSheen } from "@/components/ui/streaming-label-sheen";
 import { ThreadDivider } from "@/components/thread/ThreadDivider";
 import { ContextCompactionNotice } from "@/components/thread/ContextCompactionNotice";
 import { UserMessageText } from "@/components/UserMessageText";
+import { isAnswerClosed } from "@/lib/activity-timeline";
 import { linkMessageAttachments, type LinkedAttachment } from "@/lib/inline-attachments";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HoverHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
+import { useOverlayEscapeFocus } from "@/hooks/useOverlayEscapeFocus";
 import { fmtDateTime, formatMessageEndTime, formatMessageHoverTime } from "@/lib/format-time";
 import { toMediaAttachment } from "@/lib/media";
 import { matchingSlashCommand } from "@/lib/slash-command";
@@ -89,20 +94,12 @@ export function MessageCopyButton({ message, className }: { message: UIMessage; 
     onClick={onCopy} aria-label={label}
     className={cn(
       "icon-action relative inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control",
-      "text-muted-foreground transition-[color] hover:text-foreground",
+      "text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground motion-safe:active:scale-90",
       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none",
       className,
     )}>
-    {copied ? <Check className="h-3.5 w-3.5" aria-hidden />
-      : <Copy className="h-3.5 w-3.5" aria-hidden />}
+    <MorphCopyIcon copied={copied} className="h-3.5 w-3.5" />
   </button></HoverHint>;
-}
-
-interface MessageBlockMenuActivity {
-  label: string;
-  expanded: boolean;
-  controls: string;
-  onToggle: () => void;
 }
 
 interface MessageBlockMenuActionsProps {
@@ -111,7 +108,6 @@ interface MessageBlockMenuActionsProps {
   onForkFromHere?: () => void;
   onEdit?: () => void;
   editDisabledReason?: string | null;
-  activity?: MessageBlockMenuActivity;
   sheet?: boolean;
 }
 
@@ -121,7 +117,6 @@ export function MessageBlockMenuActions({
   onForkFromHere,
   onEdit,
   editDisabledReason,
-  activity,
   sheet = false,
 }: MessageBlockMenuActionsProps) {
   const { t } = useTranslation();
@@ -163,20 +158,11 @@ export function MessageBlockMenuActions({
       {timestampLabel}
     </time>
   );
-  const activityAction = activity && (
-    <button type="button" data-message-block-activity-action onClick={activity.onToggle}
-      aria-expanded={activity.expanded} aria-controls={activity.controls} aria-label={activity.label}
-      className={cn("inline-flex h-[var(--message-block-control-size)] w-[var(--message-block-action-width)] items-center justify-center rounded-control text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        sheet && "w-full justify-start gap-2 px-2 text-sm hover:bg-muted/70")}>
-      <Activity className="h-3.5 w-3.5" aria-hidden />
-      {sheet ? activity.label : null}
-    </button>
-  );
   return (
     <div className={sheet ? "flex w-full flex-col gap-1" : "flex min-w-0 flex-col items-start"}>
       <div className={sheet ? "flex flex-col items-stretch gap-1" : "flex max-w-full items-center"}>
         {!sheet && hasText ? <MessageCopyButton message={message} className="shrink-0" /> : null}
-        {!sheet && fallbackSources}
+        {!sheet && !isTurnStreaming && fallbackSources}
         {onEdit ? (
           <HoverHint enabled={!sheet} content={editDisabledReason || t("message.editMessage")}>
             <span
@@ -207,10 +193,9 @@ export function MessageBlockMenuActions({
             </button>
           </HoverHint>
         ) : null}
-        {activityAction && !sheet ? <HoverHint content={activity.label}>{activityAction}</HoverHint> : activityAction}
       </div>
       {sheet && fallbackSources}
-      {(time || automation) && (
+      {!isTurnStreaming && (time || automation) && (
         <div data-message-block-metadata className={cn("leading-4 text-muted-foreground", sheet
           ? "mt-0.5 w-full border-t border-border/45 px-2 pt-1 text-xs"
           : "flex max-w-full items-center gap-1 ps-[calc((var(--message-block-action-width)-0.875rem)/2)] text-ui-label")}>
@@ -264,6 +249,8 @@ function UserDeliveryStatus({
   errorDetail?: string;
 }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const escapeFocus = useOverlayEscapeFocus();
   if (status !== "failed") return null;
 
   if (errorDetail === "temporary_chat_command_rejected") {
@@ -272,31 +259,50 @@ function UserDeliveryStatus({
 
   const label = t("message.delivery.failed");
   const { title, body } = deliveryErrorCopy(errorKind, t);
+  const details = (
+    <>
+      <p className="font-medium text-popover-foreground">{title}</p>
+      <p className="mt-1 leading-relaxed text-muted-foreground">{body}</p>
+    </>
+  );
   return (
     <>
-      <HoverHint
-        side="top"
-        align="end"
-        contentClassName="max-w-72 px-3 py-2.5 text-left"
-        content={<>
-          <p className="font-medium text-popover-foreground">{title}</p>
-          <p className="mt-1 leading-relaxed text-muted-foreground">{body}</p>
-        </>}
-      >
-          <button
-            type="button"
-            aria-label={`${label}: ${title}`}
-            className={cn(
-              "inline-flex items-center gap-1 rounded-sm text-[12px] leading-none",
-              "text-destructive/80 transition-colors hover:text-destructive",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              "dark:text-red-400/80 dark:hover:text-red-400",
-            )}
-          >
-            <CircleAlert className="h-3.5 w-3.5" aria-hidden />
-            {label}
-          </button>
-      </HoverHint>
+      <Popover open={open} onOpenChange={setOpen}>
+        <HoverHint
+          enabled={!open}
+          side="top"
+          align="end"
+          contentClassName="max-w-72 px-3 py-2.5 text-left"
+          content={details}
+        >
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              {...escapeFocus.triggerProps}
+              aria-label={`${label}: ${title}`}
+              className={cn(
+                "touch-target inline-flex items-center gap-1 rounded-sm text-[12px] leading-none",
+                "text-destructive/80 transition-colors hover:text-destructive",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "dark:text-red-400/80 dark:hover:text-red-400",
+              )}
+            >
+              <CircleAlert className="h-3.5 w-3.5" aria-hidden />
+              {label}
+            </button>
+          </PopoverTrigger>
+        </HoverHint>
+        <PopoverContent
+          side="top"
+          align="end"
+          aria-label={title}
+          {...escapeFocus.contentProps}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="max-w-72 rounded-control px-3 py-2.5 text-left text-xs"
+        >
+          {details}
+        </PopoverContent>
+      </Popover>
       <span role="alert" aria-live="assertive" className="sr-only">
         {title}. {body}
       </span>
@@ -324,10 +330,15 @@ export function MessageBubble({
     () => mergeMcpMentionPresets(mcpPresets, message.mcpPresets),
     [mcpPresets, message.mcpPresets],
   );
+  const motionAllowed = useMotionAllowed();
+  const [launchedLive] = useState(
+    () => message.role === "user" && message.deliveryStatus === "sending",
+  );
   const { edgeState, completeSeal } = usePendingEdgeState(
     message.id,
     message.role === "user" ? message.processingStatus : undefined,
     temporary || message.role !== "user",
+    message.role === "user" ? message.deliveryStatus : undefined,
   );
 
   if (message.kind === "turn_stopped") {
@@ -370,8 +381,9 @@ export function MessageBubble({
     const isFailed = message.deliveryStatus === "failed";
     const processingStatus = message.processingStatus;
     const showProcessingStatus = !temporary && processingStatus === "pending";
-    const mediaEdgeState: PendingEdgeState = showTextBubble ? "solid" : edgeState;
-    const mediaSealEnd = showTextBubble ? undefined : completeSeal;
+    const showDashedSurface = showProcessingStatus || (!temporary && isSending);
+    const mediaEdgeState: PendingEdgeState = edgeState;
+    const mediaSealEnd = completeSeal;
     const userMedia = message.images?.length
       ? <ImageGallery images={media} align="right" size="compact" edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} />
       : media.length ? <MessageMedia media={media} align="right" pending={isSending} edgeState={mediaEdgeState} onSealEnd={mediaSealEnd} /> : null;
@@ -406,17 +418,15 @@ export function MessageBubble({
         />
       </>
     );
-    return (
-      <div className="group relative ml-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5">
+    const userStackClassName = cn(
+      "group relative ml-auto flex w-fit max-w-[min(85%,36rem)] flex-col items-end gap-1.5",
+      launchedLive && motionAllowed && "origin-bottom-right",
+    );
+    const userStackChildren = (
+      <>
         {!showTextBubble ? contextMenu : null}
         {!showTextBubble ? sendingIndicator : null}
-        {userMedia ? (
-          !showTextBubble ? (
-            <div className={cn("transition-opacity duration-200 ease-out motion-reduce:transition-none", isSending && "opacity-65")}>
-              {userMedia}
-            </div>
-          ) : userMedia
-        ) : null}
+        {userMedia}
         {quotedContext ? (
           <UserQuotedContext
             text={quotedContext}
@@ -433,9 +443,7 @@ export function MessageBubble({
             bodyClassName={cn(
               "ml-auto w-fit text-left text-reading whitespace-pre-wrap [overflow-wrap:anywhere]",
               temporary ? "border border-dashed border-muted-foreground/40 bg-transparent" : "user-message-surface bg-secondary/70",
-              showProcessingStatus && "user-message-surface-dashed",
-              "transition-opacity duration-200 ease-out motion-reduce:transition-none",
-              isSending && "opacity-65",
+              showDashedSurface && "user-message-surface-dashed",
             )}
             edgeState={edgeState}
             onSealEnd={completeSeal}
@@ -455,27 +463,73 @@ export function MessageBubble({
           </span>
         ) : null}
         {isFailed ? (
-            <div className="flex min-h-6 items-center justify-end gap-1.5 text-muted-foreground">
-              <UserDeliveryStatus
-                status={message.deliveryStatus}
-                errorKind={message.deliveryErrorKind}
-                errorDetail={message.deliveryErrorDetail}
-              />
-            </div>
+          <ShakeBox trigger={isFailed} className="flex min-h-6 items-center justify-end gap-1.5 text-muted-foreground">
+            <UserDeliveryStatus
+              status={message.deliveryStatus}
+              errorKind={message.deliveryErrorKind}
+              errorDetail={message.deliveryErrorDetail}
+            />
+          </ShakeBox>
         ) : null}
+      </>
+    );
+    return launchedLive && motionAllowed ? (
+      <m.div
+        initial={{ opacity: 0, y: 14, scale: 0.965 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={MOTION_SPRINGS.smooth}
+        className={userStackClassName}
+      >
+        {userStackChildren}
+      </m.div>
+    ) : (
+      <div className={userStackClassName}>
+        {userStackChildren}
       </div>
     );
   }
 
+  return (
+    <AssistantMessageBody
+      message={message}
+      contextMenu={contextMenu}
+      onOpenFilePreview={onOpenFilePreview}
+    />
+  );
+}
+
+function AssistantMessageBody({
+  message,
+  contextMenu,
+  onOpenFilePreview,
+}: {
+  message: UIMessage;
+  contextMenu?: ReactNode;
+  onOpenFilePreview?: (path: string) => void;
+}) {
+  const { t } = useTranslation();
   const assistantContent = message.content;
   const empty = assistantContent.trim().length === 0;
   const media = message.media ?? [];
   const reasoning = message.role === "assistant" ? message.reasoning ?? "" : "";
   const reasoningStreaming = !!(message.role === "assistant" && message.reasoningStreaming);
   const hasReasoning = reasoning.length > 0 || reasoningStreaming;
+  const [announceCompleted, setAnnounceCompleted] = useState(false);
+  const sawStreamingRef = useRef(!!message.isStreaming);
+  useEffect(() => {
+    if (message.isStreaming) {
+      sawStreamingRef.current = true;
+      setAnnounceCompleted(false);
+    } else if (sawStreamingRef.current && !empty) {
+      sawStreamingRef.current = false;
+      setAnnounceCompleted(true);
+    }
+  }, [empty, message.isStreaming]);
+
   return (
     <div
       data-assistant-message
+      aria-busy={message.isStreaming || undefined}
       className="group/assistant relative w-full text-reading"
     >
       {contextMenu}
@@ -490,9 +544,16 @@ export function MessageBubble({
         <ThinkingState />
       ) : empty && message.isStreaming ? null : (
         <InlineImageProvider>
-          <div data-assistant-selectable={message.isStreaming ? undefined : "true"}>
+          <div data-assistant-selectable={isAnswerClosed(message) ? "true" : undefined}>
             {message.renderAs === "text" ? (
-              <CodeBlock language="text" code={assistantContent} highlight={false} ansi={false} />
+              <CodeBlock
+                language="text"
+                code={assistantContent}
+                highlight={false}
+                ansi={false}
+                streamingBlur={!!message.isStreaming}
+                streamingPaced={!!message.isStreaming}
+              />
             ) : (
               /* A mode switch rebuilds Streamdown's subtree and moves the scroll anchor. */
               <MarkdownText
@@ -507,6 +568,11 @@ export function MessageBubble({
           {media.length > 0 ? <MessageMedia media={media} align="left" /> : null}
         </InlineImageProvider>
       )}
+      {announceCompleted ? (
+        <span role="status" aria-live="polite" className="sr-only">
+          {t("message.assistantAnswerReady")}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -516,7 +582,6 @@ const USER_MESSAGE_COLLAPSED_HEIGHT_RATIO = 0.38;
 const MIN_USER_MESSAGE_COLLAPSE_THRESHOLD_PX = 200;
 const MIN_USER_MESSAGE_COLLAPSED_BUBBLE_PX = 160;
 const MIN_USER_MESSAGE_COLLAPSED_TEXT_PX = 96;
-const DEFAULT_COLLAPSIBLE_PADDING_BOTTOM_PX = 40;
 const COLLAPSE_SCROLL_TOP_INSET_PX = 48;
 
 interface UserTextCollapseLayout {
@@ -609,16 +674,13 @@ function UserTextBubble({
         setLayout(null);
         return;
       }
-      const collapsedPaddingY = content
-        ? paddingTop + paddingBottom
-        : paddingTop + DEFAULT_COLLAPSIBLE_PADDING_BOTTOM_PX;
       const targetBubbleHeight = Math.max(
         MIN_USER_MESSAGE_COLLAPSED_BUBBLE_PX,
         Math.round(referenceHeight * USER_MESSAGE_COLLAPSED_HEIGHT_RATIO),
       );
       const collapsedTextHeight = Math.min(
         fullTextHeight,
-        Math.max(MIN_USER_MESSAGE_COLLAPSED_TEXT_PX, targetBubbleHeight - collapsedPaddingY),
+        Math.max(MIN_USER_MESSAGE_COLLAPSED_TEXT_PX, targetBubbleHeight - normalPaddingY),
       );
 
       setLayout((current) => (
@@ -684,7 +746,7 @@ function UserTextBubble({
         data-temporary-message={temporary ? "true" : undefined}
         data-pending-edge={edgeState !== "solid" ? edgeState : undefined}
         className={cn(
-          "relative max-w-full min-w-0 rounded-floating px-4 py-2",
+          "relative z-[2] max-w-full min-w-0 rounded-floating px-4 py-2",
           bodyClassName,
           isCollapsible && "user-message-collapsible",
         )}
@@ -707,39 +769,50 @@ function UserTextBubble({
         )}
       </div>
       {isCollapsible ? (
-        <>
-          <div
+        <button
+          type="button"
+          data-thread-disclosure=""
+          data-user-message-toggle
+          data-temporary={temporary ? "true" : undefined}
+          aria-expanded={!isCollapsed}
+          aria-controls={contentId}
+          onClick={toggleCollapsed}
+          className={cn(
+            "user-message-toggle touch-target group/stack relative z-[1] flex w-full flex-col items-center",
+            "cursor-pointer select-none focus-visible:outline-none",
+          )}
+        >
+          <span
             data-user-message-stack
             data-state={isCollapsed ? "visible" : "hidden"}
             data-temporary={temporary ? "true" : undefined}
             aria-hidden="true"
-            className="user-message-stack pointer-events-none flex flex-col"
+            className="user-message-stack flex w-full flex-col"
           >
             <span className="user-message-stack-sheet user-message-stack-sheet-first" />
             <span className="user-message-stack-sheet user-message-stack-sheet-second" />
-          </div>
-          <div
-            data-user-message-toggle-bar
-            className="user-message-toggle-bar pointer-events-none absolute inset-x-0 z-[2] flex items-center justify-center px-3 pb-1.5 pt-1"
+          </span>
+          <span
+            data-user-message-pull-tab
+            className="user-message-pull-tab inline-flex items-center justify-center text-ui-label"
           >
-            <button
-              type="button"
-              data-thread-disclosure=""
-              data-user-message-toggle
-              aria-expanded={!isCollapsed}
-              aria-controls={contentId}
-              onClick={toggleCollapsed}
+            <span className="user-message-pull-label-wrap">
+              <span className="user-message-pull-label">
+                <BlurMorph contentKey={isCollapsed ? "expand" : "collapse"}>
+                  {isCollapsed ? t("message.expandUserMessage") : t("message.collapseUserMessage")}
+                </BlurMorph>
+              </span>
+            </span>
+            <ChevronDown
               className={cn(
-                "pointer-events-auto touch-target inline-flex h-7 items-center rounded-full px-3.5",
-                "text-ui-label text-muted-foreground transition-colors",
-                "hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/[0.09]",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "user-message-toggle-chevron h-3 w-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+                !isCollapsed && "rotate-180",
               )}
-            >
-              {isCollapsed ? t("message.expandUserMessage") : t("message.collapseUserMessage")}
-            </button>
-          </div>
-        </>
+              strokeWidth={2}
+              aria-hidden
+            />
+          </span>
+        </button>
       ) : null}
     </div>
   );
@@ -890,7 +963,7 @@ function ThinkingState() {
   return (
     <span
       aria-label={t("message.assistantTyping")}
-      className="inline-flex min-h-7 items-center py-1 text-[13px]"
+      className="inline-flex min-h-7 items-center py-1 text-[13px] motion-safe:animate-in fade-in-0 duration-200"
     >
       <StreamingLabelSheen active>
         {t("message.reasoningStreaming", { defaultValue: "Thinking…" })}
@@ -958,7 +1031,7 @@ function TraceGroup({ message }: TraceGroupProps) {
         <ChevronRight
           aria-hidden
           className={cn(
-            "ml-auto h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none",
+            "ml-auto h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none",
             open && "rotate-90",
           )}
         />

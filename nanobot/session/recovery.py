@@ -14,6 +14,7 @@ from nanobot.bus.events import InboundMessage
 from nanobot.session.manager import Session
 from nanobot.session.message_metadata import persisted_message
 from nanobot.session.session_messages import session_message_envelope, session_message_input
+from nanobot.session.summary import RECOVERED_TOOL_BATCH
 
 RUNTIME_CHECKPOINT_KEY = "runtime_checkpoint"
 PENDING_USER_TURN_KEY = "pending_user_turn"
@@ -368,6 +369,11 @@ def restore_runtime_checkpoint(session: Session) -> bool:
         assistant_row = {}
     if assistant_row.get("role") == "assistant":
         row = dict(assistant_row)
+        if data.get("phase") == "tools_completed" and any(
+            isinstance(result, dict) and cast(dict[str, object], result).get("name") == "read_file"
+            for result in completed
+        ):
+            row[RECOVERED_TOOL_BATCH] = True
         row.setdefault("timestamp", datetime.now().isoformat())
         restored.append(row)
     for value in completed:
@@ -512,7 +518,8 @@ def append_superseded_interruption(session: Session) -> None:
 
 _RECOVERY_FAILURE_KINDS = frozenset({
     "authentication", "billing", "connection", "timeout", "rate_limit", "server", "unknown",
-    "unsupported_image", "image_request_rejected", "empty_final_response", "empty_final_response_length",
+    "context_window_exceeded", "unsupported_image", "image_request_rejected",
+    "empty_final_response", "empty_final_response_length",
 })
 _RECOVERY_DETAIL_MAX_CHARS = 240
 _SENSITIVE_RECOVERY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (

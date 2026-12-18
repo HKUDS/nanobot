@@ -22,6 +22,7 @@ from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
 from nanobot.webui.session_identity import (
     channel_session_chat_id,
     is_valid_webui_chat_id,
+    session_catalog_key_patterns,
     webui_chat_id,
 )
 from nanobot.webui.session_list_index import conversation_activity_ms
@@ -38,6 +39,7 @@ class PanelSlot(BaseModel):
     viewed_until_ms: int = 0
     queued: bool = False
     unread: bool = False
+    pinned: bool = False
 
 
 class PanelRow(PanelSlot):
@@ -46,7 +48,10 @@ class PanelRow(PanelSlot):
     recovery: bool = False
 
     def live(self, now: int) -> bool:
-        return self.queued or self.unread or self.running or self.recovery or max(self.viewed_until_ms, self.active_until_ms) > now
+        return (
+            self.pinned or self.queued or self.unread or self.running or self.recovery
+            or max(self.viewed_until_ms, self.active_until_ms) > now
+        )
 
 
 _SLOTS = TypeAdapter(Sequence[PanelSlot])
@@ -84,12 +89,13 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
                 row.viewed_until_ms = now + VIEW_MS
             row.queued = hints.get("queued", row.queued)
             row.unread = hints.get("unread", row.unread)
+            row.pinned = hints.get("pinned", row.pinned)
         if row.live(now):
             if not row.sequence or not keep_slot:
                 sequence += 1
                 row.sequence = sequence
             rows.append(row)
-    return sorted(rows, key=lambda row: row.sequence), accepted
+    return sorted(rows, key=lambda row: (not row.pinned, row.sequence)), accepted
 
 
 class ActiveDialogueFeed:
@@ -127,7 +133,7 @@ class ActiveDialogueFeed:
         key = envelope.get("key")
         hints = {k: v for k, v in envelope.items() if k not in ("type", "key")}
         if (not isinstance(key, str) or _panel_chat_id(key) is None or not hints
-                or hints.keys() - {"viewed", "queued", "unread"} or not all(type(v) is bool for v in hints.values())
+                or hints.keys() - {"viewed", "queued", "unread", "pinned"} or not all(type(v) is bool for v in hints.values())
                 or hints.get("viewed", True) is not True):
             await self._send(connection, "error", detail="invalid_active_dialogue")
         elif not await shield_and_drain(self._refresh([key], hints=hints)):
@@ -136,6 +142,10 @@ class ActiveDialogueFeed:
     async def changed(self, keys: Sequence[str], *, confirmed_removal: bool = False) -> None:
         if self._sessions is not None and (self._rows is not None or confirmed_removal):
             await shield_and_drain(self._refresh(keys))
+
+    async def mark_viewed(self, key: str) -> None:
+        if self._sessions is not None:
+            await shield_and_drain(self._refresh([key], hints={"viewed": True}))
 
     async def _refresh(self, keys: Sequence[str] | None, *, requester: ServerConnection | None = None,
                        hints: dict[str, bool] | None = None) -> bool:
@@ -155,10 +165,10 @@ class ActiveDialogueFeed:
             rows, accepted = await sessions.state.query_metadata(
                 lambda stored: _project(stored, sessions.types, slots, sequence=self._sequence, cold=cold,
                                         target=target, hints=hints or {}),
-                archived=False, keys=lookup, webui_only=True,
+                archived=False, keys=lookup, key_patterns=await asyncio.to_thread(session_catalog_key_patterns),
             )
             if rows:
-                self._sequence = max(self._sequence, rows[-1].sequence)
+                self._sequence = max(self._sequence, max(row.sequence for row in rows))
             # Serialize only panel-owned fields. Running, recovery and interaction time are projections.
             recipients: set[ServerConnection] = set()
             if rows != previous:

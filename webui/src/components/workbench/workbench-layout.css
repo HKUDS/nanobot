@@ -134,6 +134,25 @@
     margin-bottom: calc(-1 * var(--pane-composer-overlap, 0px));
     transform-origin: top left;
   }
+
+  .workbench-pane[data-dragging="true"] {
+    z-index: 10;
+    box-shadow:
+      0 0 0 1px hsl(var(--foreground) / 0.15),
+      0 12px 28px -10px rgb(15 23 42 / 0.18);
+  }
+
+  .dark .workbench-pane[data-dragging="true"] {
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.16),
+      0 14px 32px -10px rgb(0 0 0 / 0.52);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .workbench-pane[data-dragging="true"] {
+      scale: 0.992;
+    }
+  }
 }
 
 @media (pointer: coarse) {

@@ -10,7 +10,8 @@
     "pt-BR": "Iniciar o bot",
     "vi": "Khởi động bot",
     "id": "Mulai bot",
-    "he": "הפעלת הבוט"
+    "he": "הפעלת הבוט",
+    "ru": "Запустить бота"
   },
   "native.presetDescription": {
     "en": "Model preset name, such as default",
@@ -23,7 +24,8 @@
     "pt-BR": "Nome da predefinição do modelo, por exemplo, default",
     "vi": "Tên cấu hình mô hình, ví dụ: default",
     "id": "Nama preset model, misalnya default",
-    "he": "שם של תצורת מודל שמורה, למשל default"
+    "he": "שם של תצורת מודל שמורה, למשל default",
+    "ru": "Название пресета модели, например default"
   },
   "native.triggerNameDescription": {
     "en": "Trigger name",
@@ -36,6 +38,7 @@
     "pt-BR": "Nome do gatilho",
     "vi": "Tên trình kích hoạt",
     "id": "Nama pemicu",
-    "he": "שם הטריגר"
+    "he": "שם הטריגר",
+    "ru": "Название триггера"
   }
 }

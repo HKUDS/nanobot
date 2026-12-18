@@ -307,15 +307,6 @@
     "cancelled": "已取消範例切換。",
     "selected": "預覽中的主機：{{name}}"
   },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · 側邊欄尺寸",
-    "description": "用滑鼠或鍵盤調整、收合與展開側邊欄。",
-    "options": "width 與 open 為受控狀態；onResize 更新尺寸與展開狀態；onDraggingChange 通知拖曳狀態。",
-    "content": "側邊欄內容",
-    "hint": "拖曳分隔線，或聚焦後使用方向鍵、Home、End 與 Enter。",
-    "collapsed": "已收合",
-    "dragging": "拖曳中"
-  },
   "language": {
     "title": "LanguageSwitcher · 介面語言",
     "description": "切換元件庫與正式元件的介面語言。",

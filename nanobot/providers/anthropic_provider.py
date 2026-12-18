@@ -26,6 +26,7 @@ from nanobot.providers.claude_models import (
     model_version_at_least,
 )
 from nanobot.providers.images import prepare_message_images
+from nanobot.providers.registry import MINIMAX_EFFORT_MODELS
 
 if TYPE_CHECKING:
     from nanobot.providers.registry import ProviderSpec
@@ -560,7 +561,14 @@ class AnthropicProvider(LLMProvider):
         if system:
             kwargs["system"] = system
 
-        if disable_thinking:
+        minimax_effort = self.provider_name == "minimax_anthropic" and model_name.lower() in MINIMAX_EFFORT_MODELS
+        if minimax_effort:
+            # Always-on reasoning uses output_config, never a Claude token budget.
+            if reasoning_effort_lower in ("none", "minimal"):
+                kwargs["output_config"] = {"effort": "low"}
+            elif reasoning_effort_lower and reasoning_effort_lower != "adaptive":
+                kwargs["output_config"] = {"effort": reasoning_effort_lower}
+        elif disable_thinking:
             # These models think by default, so omission would not honor an
             # explicit request to disable thinking.
             kwargs["thinking"] = {"type": "disabled"}
@@ -589,7 +597,7 @@ class AnthropicProvider(LLMProvider):
 
         if anthropic_tools:
             kwargs["tools"] = anthropic_tools
-            tc = self._convert_tool_choice(tool_choice, thinking_enabled)
+            tc = self._convert_tool_choice(tool_choice, thinking_enabled or minimax_effort)
             if tc:
                 kwargs["tool_choice"] = tc
 

@@ -41,8 +41,8 @@ class TestSanitizeSurrogates:
         lone.encode("utf-8")
 
         # Clean text is returned unchanged.
-        clean = "plain ascii + 中文 + 🤖"
-        assert sanitize_surrogates(clean) == clean
+        for clean in ("plain ascii", "中文 + 🤖", "\ud7ff\ue000"):
+            assert sanitize_surrogates(clean) is clean
 
         # Non-strings pass through untouched.
         assert sanitize_surrogates(None) is None  # type: ignore[arg-type]
@@ -140,17 +140,6 @@ class TestProviderSanitizeEmptyContent:
         assert cleaned[0]["content"] == "You are a 🐱 assistant."
         assert cleaned[1]["content"] == "🤖 fixed?"
         assert cleaned[2]["content"][0]["text"] == "answer with a lone \ufffd half and paired 🤖"
-
-
-class TestBackwardCompatReExport:
-    def test_cli_reexport_points_to_shared_helper(self):
-        """The CLI module continues to expose ``_sanitize_surrogates`` as a
-        thin alias so existing imports (e.g. ``SafeFileHistory`` in the
-        legacy tests) keep working."""
-        from nanobot.cli.commands import _sanitize_surrogates as cli_alias
-
-        assert cli_alias is sanitize_surrogates
-        assert cli_alias("hello \ud83e\udd16") == "hello 🤖"
 
 
 if __name__ == "__main__":

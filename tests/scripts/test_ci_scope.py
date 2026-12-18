@@ -41,10 +41,13 @@ def _init_repo(root: Path):
 def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
     existing_cases = [
         ("docs/releasing.md", set()),
+        ("ICONS.md", set()),
         ("webui/README.md", set()),
+        ("webui/COMPONENTS.md", set()),
         ("README.md", {"docker"}),
         ("Dockerfile", {"docker"}),
-        ("entrypoint.sh", {"docker"}),
+        ("deploy/entrypoint.sh", {"docker"}),
+        ("deploy/render-config.json", {"docker"}),
         ("render.yaml", {"python"}),
         ("tests/test_docker_config.py", {"python", "docker"}),
         ("tests/test_docker_smoke.py", {"python", "docker"}),
@@ -72,6 +75,7 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
         ("nanobot/webui/ws_http.py", {"python", "webui", "tui", "docker"}),
         ("nanobot/session/session_messages.py", {"python", "webui", "tui", "docker"}),
         ("packages/client-events/notifications.ts", {"webui", "tui", "docker"}),
+        ("packages/client-core/client-run-ledger.ts", {"webui", "docker"}),
         ("nanobot/command/locales/core.json", {"python", "webui", "tui", "docker"}),
         ("nanobot/update_recovery.py", {"python", "docker", "native"}),
         ("nanobot/release_trust.py", {"python", "docker", "native"}),

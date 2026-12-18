@@ -14,7 +14,7 @@ function payload(id: string): WebuiThreadPersistedPayload {
 
 describe("WebuiThreadCache", () => {
   it("evicts the least recently used session", () => {
-    const cache = new WebuiThreadCache(10_000, 2);
+    const cache = new WebuiThreadCache(undefined, 10_000, 2);
     cache.set("a", payload("a"));
     cache.set("b", payload("b"));
     expect(cache.get("a")).toBeDefined();
@@ -27,7 +27,7 @@ describe("WebuiThreadCache", () => {
   });
 
   it("publishes payloads to mounted threads even when they exceed the byte budget", () => {
-    const cache = new WebuiThreadCache(64, 2);
+    const cache = new WebuiThreadCache(undefined, 64, 2);
     const published: WebuiThreadPersistedPayload[] = [];
     const unsubscribe = cache.subscribe("large", (body) => published.push(body));
     const large = payload("x".repeat(100));

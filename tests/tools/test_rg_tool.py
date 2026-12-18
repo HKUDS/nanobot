@@ -24,7 +24,7 @@ def test_loader_search_backend_selection_and_fallbacks(tmp_path, monkeypatch):
     # Matrix of installed / exec_enabled / file_enabled / scope / class order selects one backend.
     class_orders = ([RgTool, GrepTool, FindFilesTool], [GrepTool, FindFilesTool, RgTool])
     for installed, exec_enabled, file_enabled, scope, classes in itertools.product(
-        (True, False), (True, False), (True, False), ("core", "subagent"), class_orders,
+        (True, False), (True, False), (True, False), ("core",), class_orders,
     ):
         with monkeypatch.context() as mp:
             mp.setattr("nanobot.agent.tools.rg.shutil.which", lambda *a, inst=installed, **kw: "rg" if inst else None)

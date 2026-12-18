@@ -421,6 +421,12 @@ export function buildSetupProviderRows(ctx: ConfigPageController): ConfigRow[] {
   return rows
 }
 
+const ENDPOINT_REGIONS: Record<string, string> = {
+  cn: "Mainland China", global: "Global", worldwide: "Worldwide",
+  beijing: "Beijing", hk: "Hong Kong", sg: "Singapore",
+  virginia: "US (Virginia)", us: "US", eu: "Europe",
+}
+
 export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
   const provider = ctx.findProvider(ctx.activeProviderName)
   const draft = ctx.providerDraft
@@ -439,10 +445,44 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         label: "Provider display name",
         hint: "Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.displayName,
         onSubmit: (val) => { draft.displayName = val.trim(); return null },
       }),
+    })
+  }
+
+  const choices = provider.endpointChoices
+  const hasChoices = choices.length > 1
+  const defaultBase = hasChoices && provider.apiBaseRequired ? "" : provider.defaultApiBase ?? ""
+  const base = draft.apiBase || defaultBase
+  if (hasChoices) {
+    const indexFor = (url: string) => {
+      const value = url.trim().replace(/\/+$/, "")
+      return choices.findIndex((c) => c.apiBase === value || c.aliases.includes(value))
+    }
+    const index = indexFor(base)
+    const choice = choices[index]
+    const cycle = (delta: -1 | 1) => {
+      const next = index < 0
+        ? (delta === 1 ? 0 : choices.length - 1)
+        : (index + delta + choices.length) % choices.length
+      // Keep aliases and implicit defaults when returning to a saved endpoint.
+      const saved = provider.apiBase ?? (provider.configured ? defaultBase : "")
+      draft.apiBase = indexFor(saved) === next ? (provider.apiBase ?? "") : choices[next]!.apiBase
+      ctx.clearProviderTest()
+      ctx.rebuildAndRender()
+    }
+    rows.push({
+      kind: "action",
+      id: "connect-endpoint",
+      label: "API endpoint",
+      value: choice
+        ? [ENDPOINT_REGIONS[choice.region] ?? choice.region, choice.plan].filter(Boolean).join(" / ") || "Standard API"
+        : base ? "Custom URL" : "Choose an endpoint",
+      tone: base ? "default" : "warning",
+      description: "Use ←/→ to select the region or plan for your key, or edit the URL below.",
+      run: () => cycle(1),
+      onLeftRight: cycle,
     })
   }
 
@@ -463,45 +503,43 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         label: `${provider.label} API key`,
         hint: "Masked input   Enter apply   Esc cancel",
         secret: true,
-        multiline: false,
         initialValue: draft.apiKey,
         onSubmit: (val) => {
           draft.apiKey = val.trim()
           draft.apiKeyEdited = true
-          ctx.providerTestNotice = null
+          ctx.clearProviderTest()
           return null
         },
       }),
       onDelete: () => {
         draft.apiKey = ""
         draft.apiKeyEdited = true
-        ctx.providerTestNotice = null
+        ctx.clearProviderTest()
         ctx.setFeedback("API key marked to clear on save.", "warning")
         ctx.rebuildAndRender()
       },
     })
   }
 
-  if (provider.apiBaseRequired || provider.isLocal || provider.isCustom || draft.apiBase || draft.showAdvanced) {
+  if (hasChoices || provider.apiBaseRequired || provider.isLocal || provider.isCustom || draft.apiBase || draft.showAdvanced) {
     rows.push({
       kind: "action",
       id: "connect-base",
       label: provider.apiBaseRequired || provider.isLocal ? "API base URL" : "API base URL (optional)",
-      value: draft.apiBase || provider.defaultApiBase || "(default)",
-      description: provider.defaultApiBase
-        ? `Endpoint URL. Default: ${provider.defaultApiBase}`
+      value: base || (provider.apiBaseRequired ? "(required)" : "(default)"),
+      description: defaultBase
+        ? `Endpoint URL. Default: ${defaultBase}`
         : "Full HTTP(S) base URL for this provider.",
       run: () => ctx.openTextInput({
         label: `${provider.label} API base URL`,
         hint: "Must start with http:// or https://   Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
-        initialValue: draft.apiBase || provider.defaultApiBase || "",
+        initialValue: base,
         onSubmit: (val) => {
           const trimmed = val.trim()
           if (trimmed && !/^https?:\/\//i.test(trimmed)) return "API base URL must start with http:// or https://"
           draft.apiBase = trimmed
-          ctx.providerTestNotice = null
+          ctx.clearProviderTest()
           return null
         },
       }),
@@ -520,7 +558,6 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         label: "AWS Region",
         hint: "Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.region,
         onSubmit: (val) => { draft.region = val.trim(); return null },
       }),
@@ -537,7 +574,6 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         label: "AWS Profile",
         hint: "Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.profile,
         onSubmit: (val) => { draft.profile = val.trim(); return null },
       }),
@@ -550,7 +586,10 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
     const flip = () => {
       const applied = toggle.apply(parsedBody, !enabled)
       draft.extraBody = Object.keys(applied.extraBody).length > 0 ? JSON.stringify(applied.extraBody, null, 2) : ""
-      if (applied.forceResponses) draft.api = { supported_apis: ["responses"], preferred_api: "responses" }
+      if (applied.forceResponses) {
+        draft.api = { supported_apis: ["responses"], preferred_api: "responses" }
+        ctx.clearProviderTest()
+      }
       ctx.rebuildAndRender()
     }
     rows.push({
@@ -568,6 +607,7 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
   if (provider.providerApiConfigurable && provider.adapterRequestApis.length > 1) {
     const cycle = () => {
       draft.api = cycleModelApi(provider.adapterRequestApis, draft.api)
+      ctx.clearProviderTest()
       ctx.rebuildAndRender()
     }
     rows.push({
@@ -599,7 +639,11 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
     })
     if (draft.showAdvanced) {
       if (advFields.has("use_proxy")) {
-        const toggleProxy = () => { draft.useProxy = !draft.useProxy; ctx.rebuildAndRender() }
+        const toggleProxy = () => {
+          draft.useProxy = !draft.useProxy
+          ctx.clearProviderTest()
+          ctx.rebuildAndRender()
+        }
         rows.push({
           kind: "action",
           id: "connect-proxy",
@@ -629,10 +673,16 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
         })
       }
       if (advFields.has("extra_headers")) {
-        rows.push(ctx.jsonDraftRow("connect-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => { draft.extraHeaders = val }))
+        rows.push(ctx.jsonDraftRow("connect-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => {
+          draft.extraHeaders = val
+          ctx.clearProviderTest()
+        }))
       }
       if (advFields.has("extra_query")) {
-        rows.push(ctx.jsonDraftRow("connect-query", "Extra query params (JSON)", draft.extraQuery, (val) => { draft.extraQuery = val }))
+        rows.push(ctx.jsonDraftRow("connect-query", "Extra query params (JSON)", draft.extraQuery, (val) => {
+          draft.extraQuery = val
+          ctx.clearProviderTest()
+        }))
       }
       if (advFields.has("extra_body")) {
         rows.push(ctx.jsonDraftRow("connect-body", "Extra body fields (JSON)", draft.extraBody, (val) => { draft.extraBody = val }))
@@ -640,13 +690,13 @@ export function buildSetupConnectRows(ctx: ConfigPageController): ConfigRow[] {
     }
   }
 
-  rows.push({ kind: "divider", label: "Verify & save" })
-  rows.push({
+  rows.push({ kind: "divider", label: provider.connectionTestSupported ? "Verify & save" : "Save" })
+  if (provider.connectionTestSupported) rows.push({
     kind: "action",
     id: "connect-test",
     label: "Test connection",
-    value: ctx.providerTestNotice ? ctx.providerTestNotice.text : "Check credentials against /models",
-    tone: ctx.providerTestNotice ? (ctx.providerTestNotice.ok ? "success" : "error") : "default",
+    value: ctx.providerTestNotice?.text ?? "Check endpoint and credentials",
+    tone: ctx.providerTestNotice?.tone ?? "default",
     description: "Test your draft or saved credentials before saving (no chat tokens billed).",
     run: () => void ctx.runProviderConnectionTest(provider, draft),
   })
@@ -855,6 +905,11 @@ function buildOAuthConnectRows(
 export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] {
   const draft = ctx.providerDraft
   if (!draft) return []
+  const cycleApi = () => {
+    draft.api = cycleModelApi(ctx.findProvider("custom")?.adapterRequestApis ?? [], draft.api)
+    ctx.clearProviderTest()
+    ctx.rebuildAndRender()
+  }
   const rows: ConfigRow[] = [
     {
       kind: "action",
@@ -867,7 +922,6 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         label: "Custom provider name",
         hint: "Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.displayName,
         onSubmit: (val) => { draft.displayName = val.trim(); return null },
       }),
@@ -883,13 +937,12 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         label: "API base URL",
         hint: "Must start with http:// or https://   Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.apiBase,
         onSubmit: (val) => {
           const trimmed = val.trim()
           if (trimmed && !/^https?:\/\//i.test(trimmed)) return "Must start with http:// or https://"
           draft.apiBase = trimmed
-          ctx.providerTestNotice = null
+          ctx.clearProviderTest()
           return null
         },
       }),
@@ -904,9 +957,8 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         label: "Custom provider API key",
         hint: "Masked input   Enter apply   Esc cancel",
         secret: true,
-        multiline: false,
         initialValue: draft.apiKey,
-        onSubmit: (val) => { draft.apiKey = val.trim(); ctx.providerTestNotice = null; return null },
+        onSubmit: (val) => { draft.apiKey = val.trim(); ctx.clearProviderTest(); return null },
       }),
     },
     {
@@ -915,8 +967,8 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
       label: "API protocol",
       value: formatApiLabel(draft.api?.preferred_api ?? null),
       description: "Choose default protocol (Auto, Chat Completions, Responses, or Messages).",
-      run: () => { draft.api = cycleModelApi(["chat_completions", "responses", "messages"], draft.api); ctx.rebuildAndRender() },
-      onLeftRight: () => { draft.api = cycleModelApi(["chat_completions", "responses", "messages"], draft.api); ctx.rebuildAndRender() },
+      run: cycleApi,
+      onLeftRight: cycleApi,
     },
     {
       kind: "action",
@@ -935,6 +987,11 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
       draft.thinkingStyle = styles[(idx + dir + styles.length) % styles.length] ?? ""
       ctx.rebuildAndRender()
     }
+    const toggleProxy = () => {
+      draft.useProxy = !draft.useProxy
+      ctx.clearProviderTest()
+      ctx.rebuildAndRender()
+    }
     rows.push(
       {
         kind: "action",
@@ -943,8 +1000,8 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         value: draft.useProxy ? "On" : "Off",
         tone: draft.useProxy ? "success" : "muted",
         description: "Route requests through network.proxy.",
-        run: () => { draft.useProxy = !draft.useProxy; ctx.rebuildAndRender() },
-        onLeftRight: () => { draft.useProxy = !draft.useProxy; ctx.rebuildAndRender() },
+        run: toggleProxy,
+        onLeftRight: toggleProxy,
       },
       {
         kind: "action",
@@ -955,8 +1012,14 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
         run: () => cycleStyle(1),
         onLeftRight: cycleStyle,
       },
-      ctx.jsonDraftRow("custom-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => { draft.extraHeaders = val }),
-      ctx.jsonDraftRow("custom-query", "Extra query params (JSON)", draft.extraQuery, (val) => { draft.extraQuery = val }),
+      ctx.jsonDraftRow("custom-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => {
+        draft.extraHeaders = val
+        ctx.clearProviderTest()
+      }),
+      ctx.jsonDraftRow("custom-query", "Extra query params (JSON)", draft.extraQuery, (val) => {
+        draft.extraQuery = val
+        ctx.clearProviderTest()
+      }),
       ctx.jsonDraftRow("custom-body", "Extra body fields (JSON)", draft.extraBody, (val) => { draft.extraBody = val }),
     )
   }
@@ -967,7 +1030,7 @@ export function buildCustomProviderRows(ctx: ConfigPageController): ConfigRow[] 
       id: "custom-test",
       label: "Test connection",
       value: ctx.providerTestNotice ? ctx.providerTestNotice.text : "Probe /models endpoint",
-      tone: ctx.providerTestNotice ? (ctx.providerTestNotice.ok ? "success" : "error") : "default",
+      tone: ctx.providerTestNotice?.tone ?? "default",
       description: "Verify endpoint reachability and credentials before creating the provider.",
       run: () => void ctx.runProviderConnectionTest(null, draft),
     },
@@ -1012,7 +1075,6 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
         label: "Preset name",
         hint: "1–48 characters, cannot be 'default'   Enter apply   Esc cancel",
         secret: false,
-        multiline: false,
         initialValue: draft.name,
         onSubmit: (val) => {
           const trimmed = val.trim()
@@ -1119,7 +1181,7 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
   })
 
   if (draft.showAdvanced) {
-    if (provider && provider.modelApiConfigurable && provider.requestApis.length > 1) {
+    if (provider && provider.requestApis.length > 1) {
       const cycleApi = () => { draft.api = cycleModelApi(provider.requestApis, draft.api); ctx.rebuildAndRender() }
       rows.push({
         kind: "action",
@@ -1142,7 +1204,6 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           label: "Context window tokens",
           hint: "Examples: 128k, 200k, 1m, 262144   Enter apply   Esc cancel",
           secret: false,
-          multiline: false,
           initialValue: formatContextWindow(draft.contextWindowTokens),
           onSubmit: (val) => {
             const parsed = parseContextWindow(val)
@@ -1163,7 +1224,6 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           label: "Max output tokens",
           hint: "Positive integer or shorthand like 8k, 16k   Enter apply   Esc cancel",
           secret: false,
-          multiline: false,
           initialValue: String(draft.maxTokens),
           onSubmit: (val) => {
             const parsed = parseContextWindow(val)
@@ -1184,7 +1244,6 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           label: "Temperature (0–2)",
           hint: "Enter a number between 0 and 2   Enter apply   Esc cancel",
           secret: false,
-          multiline: false,
           initialValue: String(draft.temperature),
           onSubmit: (val) => {
             const parsed = Number(val.trim())
@@ -1196,14 +1255,10 @@ export function buildSetupPresetRows(ctx: ConfigPageController): ConfigRow[] {
           },
         }),
       },
+      ctx.jsonDraftRow("preset-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => { draft.extraHeaders = val }),
+      ctx.jsonDraftRow("preset-query", "Extra query params (JSON)", draft.extraQuery, (val) => { draft.extraQuery = val }),
+      ctx.jsonDraftRow("preset-body", "Extra body fields (JSON)", draft.extraBody, (val) => { draft.extraBody = val }),
     )
-    if (settings.modelRequestOverridesSupported) {
-      rows.push(
-        ctx.jsonDraftRow("preset-headers", "Extra headers (JSON)", draft.extraHeaders, (val) => { draft.extraHeaders = val }),
-        ctx.jsonDraftRow("preset-query", "Extra query params (JSON)", draft.extraQuery, (val) => { draft.extraQuery = val }),
-        ctx.jsonDraftRow("preset-body", "Extra body fields (JSON)", draft.extraBody, (val) => { draft.extraBody = val }),
-      )
-    }
   }
 
   rows.push({ kind: "divider", label: "Save" })

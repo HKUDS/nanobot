@@ -63,7 +63,7 @@ export function SettingsTextEditor({ id, title, description, value, placeholder,
       onEscapeKeyDown={(event) => { if (saving) event.preventDefault(); }}
       onPointerDownOutside={(event) => { if (saving) event.preventDefault(); }}>
       <DialogHeader>
-        <DialogTitle className="pr-6 text-base">{title}</DialogTitle>
+        <DialogTitle className="text-base">{title}</DialogTitle>
         {hasDescription && <DialogDescription>{help}</DialogDescription>}
       </DialogHeader>
       <Textarea ref={editor} aria-label={title} value={draft} placeholder={placeholder} disabled={saving}

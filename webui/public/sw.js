@@ -8,7 +8,7 @@ const NOTICE_RECEIPTS = "/__notification_receipts__";
 let noticeQueue = Promise.resolve();
 let noticeReceipts;
 const ASSET_MANIFEST_PATH = "/asset-manifest.json";
-const PRECACHE = ["/", "/manifest.json", ASSET_MANIFEST_PATH];
+const PRECACHE = ["/", "/manifest.json?v=694f0f22", ASSET_MANIFEST_PATH];
 const NETWORK_FIRST_STATIC_PATHS = new Set([
   "/",
   "/manifest.json",

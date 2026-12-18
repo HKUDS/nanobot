@@ -1,6 +1,6 @@
 [project]
 name = "nanobot-ai"
-version = "0.5.0"
+version = "0.5.1"
 description = "A lightweight personal AI assistant framework"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11"
@@ -54,7 +54,6 @@ dependencies = [
     "referencing>=0.30.0,<1.0.0",
     "regex>=2024.11.6",
     "json-repair>=0.57.0,<1.0.0",
-    "chardet>=3.0.2,<6.0.0",
     "openai>=2.8.0",
     "tiktoken>=0.12.0,<1.0.0",
     "jinja2>=3.1.0,<4.0.0",
@@ -122,8 +121,6 @@ dev = [
     "python-docx>=1.1.0,<2.0.0",
     "openpyxl>=3.1.0,<4.0.0",
     "python-pptx>=1.0.0,<2.0.0",
-    "python-socketio>=5.16.0,<6.0.0",
-    "msgpack>=1.1.0,<2.0.0",
 ]
 
 [project.scripts]
@@ -142,6 +139,7 @@ allow-direct-references = true
 [tool.hatch.build]
 include = [
     "nanobot/**/*.py",
+    "nanobot/assets/cl100k_base.tiktoken.gz",
     "nanobot/cli/assets/*.png",
     "nanobot/update_contract.json",
     "nanobot/webui/mcp_presets.json",

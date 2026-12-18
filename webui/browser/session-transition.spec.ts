@@ -12,12 +12,6 @@ async function installPreview(page: Page) {
       { event: "message", chat_id: topic, projection_id: `${topic}-answer`, turn_id: "fixture-turn", text: `Answer for ${topic}\n\n` + "A long conversation stays at its reading position.\n\n".repeat(25) },
     ] } });
   });
-  await page.route("**/api/sessions/*/subagents?*", route => route.fulfill({ json: { tasks: /tasks|together|blocked/.test(route.request().url()) ? [{
-    task_id: "preview-task", revision: 1, label: "Check navigation", task_description: "Synthetic preview task",
-    origin_turn_id: "fixture-turn", origin_message_id: "tasks-prompt", created_at: Date.now() / 1000, completed_at: null,
-    state: "running", phase: "awaiting_model", elapsed_seconds: 12, iteration: 1, tool_events: [],
-    usage: null, receipts: {}, result: null, partial: false, stop_reason: null, error: null,
-  }] : [] } }));
 }
 
 async function select(page: Page, topic: string) {
@@ -27,15 +21,122 @@ async function select(page: Page, topic: string) {
   await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-session-transition"))).toBe(false);
 }
 
-test.describe("touch message search", () => {
+test("rounds the selection during a drag but waits for release to offer quoting", async ({ page }) => {
+  await installPreview(page);
+  await page.goto("/browser/fixture.html?case=session-transition");
+  const paragraphs = page.locator("[data-assistant-selectable] p");
+  const start = paragraphs.nth(20);
+  const end = paragraphs.nth(22);
+  const add = page.getByRole("button", { name: "Add quote and keep reading" });
+  await expect(start).toBeInViewport();
+  await start.hover({ position: { x: 24, y: 10 } });
+  await page.mouse.down();
+  await start.hover({ position: { x: 120, y: 10 } });
+  await expect(start.locator('[data-ink="selection"] rect')).toHaveAttribute("rx", "4");
+  await expect(add).toBeHidden();
+  await end.hover({ position: { x: 120, y: 10 } });
+  const ink = page.locator('[data-ink="selection"] rect');
+  await expect(ink).toHaveCount(3);
+  await expect(add).toBeHidden();
+  await page.mouse.up();
+  await expect(add).toBeVisible();
+  await expect(ink).toHaveCount(3);
+  const middle = paragraphs.nth(21);
+  expect((await ink.nth(1).boundingBox())!.width).toBeLessThan((await middle.boundingBox())!.width);
+  await add.click();
+  await expect(page.locator('[data-ink="quote"] rect')).toHaveCount(3);
+});
+
+test("collects passages in reading order without losing the draft or the source position", async ({ page }) => {
+  await installPreview(page);
+  await page.goto("/browser/fixture.html?case=session-transition");
+  const input = page.getByLabel("Message input");
+  const quotes = page.getByLabel("Quoted context");
+  const lines = page.locator("[data-assistant-selectable] p");
+  const pick = async (line: number, ask = false) => {
+    const passage = lines.nth(line);
+    await passage.click({ clickCount: 3 });
+    await page.getByRole("button", { name: ask ? "Ask about selection" : "Add quote and keep reading" }).click();
+  };
+  await input.fill("Compare these");
+  await pick(1);
+  const firstInk = lines.nth(1).locator(".selection-ink rect");
+  await expect(firstInk).toHaveAttribute("rx", "4");
+  await expect(input).not.toBeFocused();
+  await pick(1);
+  await pick(24, true);
+  await expect(input).toBeFocused();
+  await expect(quotes.getByRole("button", { name: /Remove quote/ })).toHaveCount(2);
+  await select(page, "cold");
+  await expect(quotes).toBeHidden();
+  await select(page, "plain");
+  await expect(input).toHaveValue("Compare these");
+  await quotes.getByRole("button", { name: /A long conversation/ }).first().click();
+  await expect(lines.nth(1)).toBeInViewport();
+  await expect(firstInk).toBeVisible();
+  await lines.nth(1).evaluate(p => { p.style.maxWidth = "20ch"; });
+  await expect(firstInk.nth(1)).toHaveAttribute("rx", "4");
+  await page.getByRole("button", { name: "Remove quote 1" }).click();
+  await expect(firstInk).toHaveCount(0);
+  await expect(lines.nth(24).locator(".selection-ink rect")).toHaveAttribute("rx", "4");
+  await quotes.getByRole("button", { name: /A long conversation/ }).click();
+  await expect(lines.nth(24)).toBeInViewport();
+});
+
+test.describe("touch message actions", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("keeps quote actions in the toolbar while adjusting a selection or scrolling", async ({ page }) => {
+    await installPreview(page);
+    await page.goto("/browser/fixture.html?case=session-transition");
+    const line = page.locator("[data-assistant-selectable] p").nth(20);
+    const input = page.getByLabel("Message input");
+    const toolbar = page.locator(".thread-composer-meta");
+    const ask = toolbar.getByRole("button", { name: "Ask about selection" });
+    const model = toolbar.getByText("Set up model");
+    await expect(line).toBeInViewport();
+    await expect(model).toBeVisible();
+    const before = await input.boundingBox();
+    const selectText = (end: number) => line.evaluate((p, n) => {
+      const text = p.firstChild!;
+      window.getSelection()!.setBaseAndExtent(text, 0, text, n);
+    }, end);
+    await selectText(6);
+    await expect(ask).toBeVisible();
+    await expect(model).toBeHidden();
+    const capsule = toolbar.locator("[data-selection-follow-up]");
+    await expect(capsule).toHaveCSS("backdrop-filter", /blur\(/);
+    await expect(capsule).toHaveAttribute("data-lg-refract", "");
+    expect(await input.boundingBox()).toEqual(before);
+    await selectText(19);
+    const top = (await line.boundingBox())!.y;
+    await page.mouse.move(170, 350);
+    await page.mouse.wheel(0, -50);
+    await expect.poll(async () => (await line.boundingBox())!.y).toBeGreaterThan(top);
+    await page.setViewportSize({ width: 390, height: 839 });
+    await toolbar.getByRole("button", { name: "Add quote and keep reading" }).tap();
+    await expect(input).not.toBeFocused();
+    await expect(page.getByLabel("Quoted context")).toContainText("A long conversation");
+    await expect(ask).toBeHidden();
+    await expect(model).toBeVisible();
+    await selectText(6);
+    await expect(ask).toBeVisible();
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    await expect(ask).toBeHidden();
+    await expect(model).toBeVisible();
+    await selectText(6);
+    await ask.tap();
+    await expect(input).toBeFocused();
+    await expect(ask).toBeHidden();
+  });
+
   test("opens message navigation without a hardware keyboard", async ({ page }) => {
     await installPreview(page);
     await page.goto("/browser/fixture.html?case=session-transition");
     await page.getByRole("button", { name: "Message navigation" }).tap();
     const dialog = page.getByRole("dialog", { name: "My messages" });
-    await dialog.getByRole("textbox", { name: "Search messages" }).fill("Question for plain");
-    await dialog.getByRole("button", { name: /Jump to message: Question for plain/ }).tap();
+    await dialog.getByRole("combobox", { name: "Search messages" }).fill("Question for plain");
+    await dialog.getByRole("option", { name: /Jump to message: Question for plain/ }).tap();
     await expect(dialog).not.toBeVisible();
     await expect(page.getByText("Question for plain", { exact: true })).toBeInViewport();
   });
@@ -160,7 +261,6 @@ for (const dark of [false, true]) {
         await select(page, "goal");
         await expect(page.getByRole("status", { name: "Goal: Keep the composer stable", exact: true })).toBeVisible();
         await select(page, "tasks");
-        await expect(page.getByTestId("subagent-task-dock")).toBeVisible();
         await select(page, "plain");
         await page.getByRole("textbox").fill("Plain draft");
         const composer = await page.locator(".thread-composer-surface").boundingBox();
@@ -224,7 +324,6 @@ for (const dark of [false, true]) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 
         await select(page, "together");
-        await expect(page.getByTestId("subagent-task-dock")).toBeVisible();
         await page.getByRole("textbox").fill("Draft beside a running task");
         const beforeOpen = await page.locator(".thread-composer-surface").boundingBox();
         const goalTrigger = page.getByRole("button", { name: "Show full goal" });

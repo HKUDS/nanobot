@@ -778,9 +778,7 @@ describe("NanobotTui layout and themes", () => {
     {
       const s = await createRenderer({ width: 72, height: 20, screenMode: "alternate-screen" })
       let connected = false
-      let rendered = false
       let resolveMode: (mode: "light") => void = () => undefined
-      s.renderer.start = () => { rendered = true }
       s.renderer.waitForThemeMode = () => new Promise((resolve) => {
         resolveMode = resolve
       })
@@ -794,14 +792,17 @@ describe("NanobotTui layout and themes", () => {
         new MockTreeSitterClient({ autoResolveTimeout: 0 }),
       )
 
+      const initialFrame = s.renderer.frameId
       const starting = app.start()
-      await Bun.sleep(1)
+      await waitUntil(() => s.renderer.frameId > initialFrame)
       expect(connected).toBe(true)
-      expect(rendered).toBe(true)
+      expect(s.renderer.isRunning).toBe(false)
 
       resolveMode("light")
       await starting
       expect((app as unknown as { palette: { referenceBackground: string } }).palette.referenceBackground).toBe("#FAFAFA")
+      await s.mockInput.typeText("next input")
+      await waitUntil(() => s.captureCharFrame().includes("next input"))
     }
 
     // Uses terminal defaults until late dark or light theme response

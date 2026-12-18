@@ -3,13 +3,13 @@ import type { ActiveDialogueGroupBy } from "./active-panel-position";
 
 export type ActiveDialogueStatus = ActiveDialogue["reason"];
 export type SubmenuSide = "left" | "right";
-export type PointerPoint = { x: number; y: number };
+type PointerPoint = { x: number; y: number };
 export type SubmenuGraceIntent = { groupId: string; side: SubmenuSide; area: readonly PointerPoint[] };
 
-export const ACTIVE_DIALOGUE_STATUSES: readonly ActiveDialogueStatus[] = [
-  "recovery", "running", "queued", "updated", "recent", "viewed",
+const ACTIVE_DIALOGUE_STATUSES: readonly ActiveDialogueStatus[] = [
+  "recovery", "running", "queued", "updated", "pinned", "recent", "viewed",
 ];
-export const NO_PROJECT_KEY = "";
+const NO_PROJECT_KEY = "";
 
 export interface ActiveDialogueFilter {
   statuses: readonly ActiveDialogueStatus[];
@@ -17,15 +17,16 @@ export interface ActiveDialogueFilter {
 }
 export const EMPTY_ACTIVE_DIALOGUE_FILTER: ActiveDialogueFilter = { statuses: [], projects: [] };
 
+export type ProjectActivity = "running" | "updated" | null;
 export type ActiveDialogueGroup =
   | { id: string; kind: "status"; status: ActiveDialogueStatus; label: string; items: ActiveDialogue[] }
-  | { id: string; kind: "project"; projectKey: string; isGeneral: boolean; label: string; items: ActiveDialogue[]; needsAttention: boolean };
+  | { id: string; kind: "project"; projectKey: string; isGeneral: boolean; label: string; items: ActiveDialogue[]; needsAttention: boolean; activity: ProjectActivity };
 
-export function dialogueNeedsAttention(reason: ActiveDialogueStatus): boolean {
+function dialogueNeedsAttention(reason: ActiveDialogueStatus): boolean {
   return reason === "recovery" || reason === "updated";
 }
 
-export function dialogueProjectKey(item: Pick<ActiveDialogue, "projectKey" | "projectName">): string {
+function dialogueProjectKey(item: Pick<ActiveDialogue, "projectKey" | "projectName">): string {
   return item.projectKey || (item.projectName ? `name:${item.projectName}` : NO_PROJECT_KEY);
 }
 
@@ -91,6 +92,7 @@ export function buildActiveDialogueGroups(
   items: readonly ActiveDialogue[],
   groupBy: Exclude<ActiveDialogueGroupBy, "none">,
   labels: { statusLabel(status: ActiveDialogueStatus): string; generalLabel: string },
+  allItems: readonly ActiveDialogue[],
 ): ActiveDialogueGroup[] {
   if (groupBy === "status") {
     const map = new Map<ActiveDialogueStatus, ActiveDialogue[]>();
@@ -101,6 +103,13 @@ export function buildActiveDialogueGroups(
     });
   }
 
+  // Filtering changes the displayed rows, not the project's activity.
+  const activity = new Map<string, ProjectActivity>();
+  for (const item of allItems) {
+    const key = dialogueProjectKey(item);
+    if (item.running || item.reason === "running") activity.set(key, "running");
+    else if ((item.unread || item.reason === "updated") && activity.get(key) !== "running") activity.set(key, "updated");
+  }
   const map = new Map<string, { label: string; isGeneral: boolean; items: ActiveDialogue[] }>();
   for (const item of items) {
     const key = dialogueProjectKey(item);
@@ -119,6 +128,7 @@ export function buildActiveDialogueGroups(
         label: bucket.label,
         items: bucket.items,
         needsAttention: bucket.items.some((item) => dialogueNeedsAttention(item.reason)),
+        activity: activity.get(key) ?? null,
       });
     }
   }
@@ -132,6 +142,7 @@ export function buildActiveDialogueGroups(
       label: general.label,
       items: general.items,
       needsAttention: general.items.some((item) => dialogueNeedsAttention(item.reason)),
+      activity: activity.get(NO_PROJECT_KEY) ?? null,
     });
   }
   return groups;

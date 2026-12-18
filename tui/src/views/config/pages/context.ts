@@ -18,7 +18,9 @@ import type {
   PresetDraft,
   ProviderDraft,
   ProviderGroupKind,
+  ProviderTestNotice,
   RowTone,
+  SandboxCheckNotice,
   SetupContext,
 } from "../types"
 
@@ -35,7 +37,8 @@ export interface ConfigPageController {
   providerOffset: number
   readonly activeProviderName: string
   readonly providerDraft: ProviderDraft | null
-  providerTestNotice: { ok: boolean; text: string } | null
+  readonly providerTestNotice: ProviderTestNotice | null
+  clearProviderTest(): void
   presetDraft: PresetDraft | null
   selectedModelInfo: ProviderModelItem | null
   readonly savedPresetName: string
@@ -45,7 +48,7 @@ export interface ConfigPageController {
   readonly modelCatalog: ProviderModelsResult | null
   readonly modelCatalogLoading: boolean
   readonly probeNotice: { ok: boolean; text: string } | null
-  readonly sandboxCheckNotice: { ok: boolean; text: string } | null
+  readonly sandboxCheckNotice: SandboxCheckNotice | null
   readonly oauthAccess: Map<string, OAuthAccessStatus>
   readonly oauthFlow: OAuthAuthorizationFlow | null
   oauthManualHelp: boolean

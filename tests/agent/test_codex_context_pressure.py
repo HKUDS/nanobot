@@ -19,10 +19,12 @@ from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.config.schema import ModelPresetConfig
 from nanobot.providers.base import (
+    GenerationSettings,
     LLMProvider,
     LLMResponse,
     LLMUsage,
     ProviderCallContext,
+    RetryBudget,
     ToolCallRequest,
 )
 from nanobot.providers.compaction import ProviderStateCommitError
@@ -240,6 +242,36 @@ async def test_pressure_compaction_normal_and_parallel_call_paths(transport):
     ]
 
 
+@pytest.mark.parametrize("required", [False, True])
+async def test_compaction_exhausts_shared_budget_before_sending_tool_output(transport, monkeypatch, required):
+    bodies, behavior = transport
+    provider = OpenAICodexProvider()
+    monkeypatch.setattr(provider, "_sleep_with_heartbeat", AsyncMock())
+    state, raw, _ = _request_state(provider, repetitions=12_000 if required else 1)
+    prepared, context = await ContextGovernor().prepare_request(
+        state, raw, tool_definitions=[], transcript=raw,
+    )
+    assert (context.compaction_input_budget is not None) is required
+    behavior["errors"] = [httpx.ReadTimeout("stalled")] * 2
+    budget = RetryBudget(remaining=1)
+    result = await provider.chat_stream_with_retry(
+        prepared, model=state.config.model, max_tokens=8192, provider_context=context, retry_mode=budget,
+    )
+    assert budget.remaining == 0
+    assert bodies[0]["input"] == bodies[1]["input"]
+    assert bodies[0]["input"][-1] == {"type": "compaction_trigger"}
+    assert not any(item.get("type") == "function_call_output" for item in bodies[0]["input"])
+    if required:
+        assert result.finish_reason == "error" and len(bodies) == 2
+        assert result.preserve_provider_state_on_error
+    else:
+        assert result.content == "done" and len(bodies) == 3
+        assert not result.provider_compaction_applied
+        assert bodies[2]["input"][-1] == {
+            "type": "function_call_output", "call_id": "read-1", "output": raw[-1]["content"],
+        }
+
+
 async def test_compaction_survives_generation_retries_and_terminal_error(transport, monkeypatch):
     # Generation retry (non-stream and stream) reuses accepted compaction.
     for stream in (False, True):
@@ -441,7 +473,7 @@ async def test_fallback_policies_and_checkpoint_commit_failures(transport, tmp_p
                         item.get("type") == "compaction"
                         for item in forwarded.conversation_state.payload["items"]
                     )
-                assert forwarded.compaction_input_budget == context.compaction_input_budget
+                assert forwarded.compaction_input_budget == fallback_window - 8192 - 1024
                 assert forwarded.context_window_tokens == fallback_window
             else:
                 fallback.chat_with_context.assert_not_awaited()
@@ -694,3 +726,180 @@ async def test_compaction_survives_stop_restore_and_sdk_ephemeral(transport, tmp
                 assert current is None
         finally:
             await bot.aclose()
+
+
+@pytest.fixture
+def persistent_catalog(monkeypatch):
+    from nanobot.providers.oauth_catalog_cache import OAuthModelCatalogSnapshot
+    from nanobot.providers.openai_codex_provider import _parse_openai_codex_models
+
+    models = _parse_openai_codex_models({"models": [{
+        "slug": "gpt-5.6-sol", "supported_reasoning_levels": ["high", "persistent"],
+        "model_messages": {
+            "persistent_instructions": "Verify the result.",
+            "persistent_turn_budget": {
+                "instructions": "Use clock.curr_time.", "deadline_template": "Finish by {{ deadline }}.",
+                "budget_seconds": 3600, "refresh_interval_seconds": 1800,
+            },
+        },
+    }]})
+    monkeypatch.setattr(
+        "nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog",
+        lambda _: OAuthModelCatalogSnapshot(models, "remote", 0),
+    )
+
+
+async def test_persistent_budget_survives_tool_and_native_compaction(transport, tmp_path, persistent_catalog):
+    provider = OpenAICodexProvider()
+    provider.generation = GenerationSettings(reasoning_effort="persistent")
+    loop = make_agent_loop(
+        bus=MessageBus(), provider=provider, workspace=tmp_path,
+        model=provider.default_model, context_window_tokens=200_000,
+    )
+    bodies, behavior = transport
+    behavior["tool_call"] = ToolCallRequest("time-1", "clock", {})
+    try:
+        await loop.process_direct("Check the time", session_key="cli:budget")
+        first = bodies[0]
+        assert first["reasoning"]["effort"] == "disabled"
+        assert "Verify the result." in first["instructions"]
+        assert any(tool.get("name") == "clock" for tool in first["tools"])
+        _, compact, last, summary = bodies
+        assert compact["input"][-1].get("type") == "compaction_trigger"
+        assert "<persistent_mode>" not in compact["instructions"]
+        assert "<persistent_mode>" not in summary["instructions"]
+        assert first["instructions"] == last["instructions"]
+        reminder = last["input"][-1]["content"]
+        assert "Finish by " in reminder and "{{ deadline }}" not in reminder
+        assert reminder.split("Finish by ")[1] == first["input"][-1]["content"].split("Finish by ")[1]
+        from nanobot.providers.codex_persistent import is_time_reminder
+
+        assert sum(1 for item in last["input"] if is_time_reminder(item)) == 1
+        assert "clock.curr_time" not in last["instructions"]
+        outputs = [item["output"] for item in last["input"] if item.get("type") == "function_call_output"]
+        assert len(outputs) == 1 and "UTC" in outputs[0]
+        assert loop.tools.has("clock")
+    finally:
+        await loop.aclose()
+
+
+@pytest.mark.parametrize("effort", ["high", "persistent"])
+async def test_restricted_tools_do_not_change_effort(transport, tmp_path, persistent_catalog, effort):
+    provider = OpenAICodexProvider()
+    provider.generation = GenerationSettings(reasoning_effort=effort)
+    loop = make_agent_loop(
+        bus=MessageBus(), provider=provider, workspace=tmp_path, model=provider.default_model,
+    )
+    bodies, _ = transport
+    try:
+        restricted = loop.tools.excluding(frozenset({"clock"}))
+        await loop.process_direct("Hello", session_key="cli:clock", tools=restricted)
+        first = bodies[0]
+        assert not any(tool.get("name") == "clock" for tool in first["tools"])
+        assert "clock.curr_time" not in first["instructions"]
+        assert ("Finish by " in json.dumps(first["input"])) == (effort == "persistent")
+        assert first["reasoning"]["effort"] == ("disabled" if effort == "persistent" else "high")
+    finally:
+        await loop.aclose()
+
+
+async def test_clock_stays_available_across_effort_changes(transport, tmp_path, persistent_catalog):
+    from nanobot.providers.model_options import ModelOptions
+
+    provider = OpenAICodexProvider()
+    provider.generation = GenerationSettings(reasoning_effort="high")
+    loop = make_agent_loop(
+        bus=MessageBus(), provider=provider, workspace=tmp_path, model=provider.default_model,
+    )
+    bodies, behavior = transport
+    behavior["tool_call"] = ToolCallRequest("time-1", "clock", {})
+    try:
+        await loop.process_direct("Check the time", session_key="cli:high")
+        first = bodies[0]
+        assert first["reasoning"]["effort"] == "high"
+        assert any(tool.get("name") == "clock" for tool in first["tools"])
+        assert "<persistent_mode>" not in first["instructions"]
+        assert "UTC" in next(item["output"] for body in bodies for item in body["input"]
+                             if item.get("type") == "function_call_output")
+        for effort in ("persistent", "high"):
+            bodies.clear()
+            await loop.process_direct(
+                "Hello", session_key="cli:high", runtime=loop.llm_runtime().with_model_options(ModelOptions(effort)),
+            )
+            assert bodies[0]["tools"] == first["tools"]
+            assert ("<persistent_mode>" in bodies[0]["instructions"]) == (effort == "persistent")
+            assert ("Finish by " in json.dumps(bodies[0]["input"])) == (effort == "persistent")
+    finally:
+        await loop.aclose()
+
+
+async def test_persistent_works_via_extra_body_and_fallback_and_excludes_dream(
+    transport, tmp_path, persistent_catalog,
+):
+    from nanobot.providers.fallback_provider import FallbackProvider
+
+    bodies, behavior = transport
+    # 1. Preset opting into persistent via extra_body still receives policy and budget.
+    extra_provider = OpenAICodexProvider(extra_body={"reasoning": {"effort": "persistent"}})
+    extra_loop = make_agent_loop(
+        bus=MessageBus(), provider=extra_provider, workspace=tmp_path, model=extra_provider.default_model,
+    )
+    try:
+        await extra_loop.process_direct("Check extra_body", session_key="cli:extra")
+        assert "<persistent_mode>" in bodies[0]["instructions"]
+        assert "Finish by " in json.dumps(bodies[0]["input"])
+        assert bodies[0]["reasoning"]["effort"] == "disabled"
+    finally:
+        await extra_loop.aclose()
+
+    # 2. Dream runs never receive persistent guidance, deadlines, or clock even on Codex Persistent.
+    bodies.clear()
+    dream_provider = OpenAICodexProvider()
+    dream_provider.generation = GenerationSettings(reasoning_effort="persistent")
+    dream_loop = make_agent_loop(
+        bus=MessageBus(), provider=dream_provider, workspace=tmp_path, model=dream_provider.default_model,
+    )
+    try:
+        await dream_loop.process_direct("Consolidate memory", session_key="dream:20261218-100000-test", ephemeral=True)
+        assert "<persistent_mode>" not in bodies[0]["instructions"]
+        assert "Finish by " not in json.dumps(bodies[0]["input"])
+        assert not any(tool.get("name") == "clock" for tool in bodies[0]["tools"])
+    finally:
+        await dream_loop.aclose()
+
+    # 3. Failing over from a non-Codex primary to a Codex Persistent preset keeps one turn budget across tool calls.
+    bodies.clear()
+    behavior["tool_call"] = ToolCallRequest("time-fb", "clock", {})
+
+    class _FailingPrimary(LLMProvider):
+        def __init__(self) -> None:
+            super().__init__(provider_name="anthropic")
+
+        def get_default_model(self) -> str:
+            return "claude-primary"
+
+        async def chat(self, messages, **_kwargs):
+            return LLMResponse(content="quota exceeded", finish_reason="error", error_status_code=402, error_should_retry=False)
+
+    fallback_preset = ModelPresetConfig(
+        provider="openai_codex", model="openai-codex/gpt-5.6-sol", reasoning_effort="persistent",
+    )
+    fallback_provider = FallbackProvider(
+        primary=_FailingPrimary(),
+        fallback_presets=[fallback_preset],
+        provider_factory=lambda preset: OpenAICodexProvider(default_model=preset.model),
+        fallback_preset_names=["codex-persistent"],
+    )
+    fb_loop = make_agent_loop(
+        bus=MessageBus(), provider=fallback_provider, workspace=tmp_path, model="claude-primary",
+    )
+    try:
+        await fb_loop.process_direct("Check fallback", session_key="cli:fallback")
+        assert len(bodies) == 2
+        assert "<persistent_mode>" in bodies[0]["instructions"]
+        assert bodies[0]["instructions"] == bodies[1]["instructions"]
+        d0 = bodies[0]["input"][-1]["content"].split("Finish by ")[1]
+        d1 = bodies[1]["input"][-1]["content"].split("Finish by ")[1]
+        assert d0 == d1
+    finally:
+        await fb_loop.aclose()

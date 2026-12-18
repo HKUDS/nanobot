@@ -6,7 +6,7 @@ test("selects a conversation from a hovered project submenu", async ({ page }) =
   await page.route("**/api/sessions/*/webui-thread*", route => route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } }));
   await page.goto("/#/chat/websocket%3Asample-0");
   const detail = page.locator(".session-crumb-detail");
-  // Without a pinned Chats panel, the session title pill stays visible at rest.
+  // Without a pinned Active topics panel, the session title pill stays visible at rest.
   await expect(detail).toHaveCSS("opacity", "1");
   await expect(detail).toHaveCSS("pointer-events", "auto");
 
@@ -35,7 +35,7 @@ test("selects a conversation from a hovered project submenu", async ({ page }) =
   await expect(page).toHaveURL(/#\/chat\/websocket%3Asample-4$/);
 });
 
-test("hides session title at rest only while Chats panel is pinned and starts new topics from menus", async ({ page }) => {
+test("hides session title at rest only while Active topics panel is pinned and starts new topics from menus", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
   await page.addInitScript(() => {
     localStorage.setItem("nanobot-webui.active-dialogues-panel", JSON.stringify({ pinned: true, position: null }));
@@ -52,8 +52,8 @@ test("hides session title at rest only while Chats panel is pinned and starts ne
   await page.route("**/api/sessions/*/webui-thread*", route => route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } }));
   await page.goto("/#/chat/websocket%3Asample-0");
 
-  // With the Chats panel pinned, the session detail pill hides at rest and reveals on hover.
-  await expect(page.getByRole("region", { name: "Chats" })).toBeVisible();
+  // With the Active topics panel pinned, the session detail pill hides at rest and reveals on hover.
+  await expect(page.getByRole("region", { name: "Active topics" })).toBeVisible();
   const project = page.getByRole("button", { name: "Switch project" });
   const detail = page.locator(".session-crumb-detail");
   await page.mouse.move(720, 400);
@@ -64,9 +64,9 @@ test("hides session title at rest only while Chats panel is pinned and starts ne
   await expect(detail).toHaveCSS("opacity", "1");
   await expect(detail).toHaveCSS("pointer-events", "auto");
 
-  // Unpinning the Chats panel restores the always-visible session title at rest.
+  // Unpinning the Active topics panel restores the always-visible session title at rest.
   await page.getByRole("button", { name: "Unpin panel" }).click();
-  await expect(page.getByRole("region", { name: "Chats" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Active topics" })).toHaveCount(0);
   await page.mouse.move(720, 400);
   await expect(detail).toHaveCSS("opacity", "1");
   await expect(detail).toHaveCSS("pointer-events", "auto");

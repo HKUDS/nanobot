@@ -21,10 +21,13 @@ from nanobot.utils.token_encoding import get_token_encoding as _get_token_encodi
 if TYPE_CHECKING:
     from tiktoken import Encoding
 
+    from nanobot.utils.token_encoding import PromptPrefix
+
 
 _TOOLS_TOKEN_CACHE_MAX_ENTRIES = 64
 _TOOLS_TOKEN_CACHE: dict[int, tuple[tuple[int, ...], dict[bool, int]]] = {}
 _TOOLS_TOKEN_CACHE_LOCK = Lock()
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
 _T = TypeVar("_T")
 
 
@@ -49,15 +52,8 @@ def sanitize_surrogates(text: Any) -> Any:
     Non-string inputs are returned unchanged so this helper is safe to call
     on arbitrary message payload leaves.
     """
-    if not isinstance(text, str):
-        return text
-    # Fast path: no surrogate code points → return the original object so
-    # callers can rely on identity to detect an actual mutation.
-    for ch in text:
-        cp = ord(ch)
-        if 0xD800 <= cp <= 0xDFFF:
-            break
-    else:
+    # Preserve clean strings by identity. ASCII needs no scan at all.
+    if not isinstance(text, str) or text.isascii() or not _SURROGATE.search(text):
         return text
     return text.encode("utf-16-le", errors="surrogatepass").decode(
         "utf-16-le", errors="replace"
@@ -72,8 +68,7 @@ def sanitize_surrogates_deep(value: Any) -> Any:
     without allocations.
     """
     if isinstance(value, str):
-        cleaned = sanitize_surrogates(value)
-        return cleaned
+        return sanitize_surrogates(value)
     if isinstance(value, list):
         result_list: list[Any] = []
         mutated = False
@@ -373,24 +368,6 @@ def truncate_text(text: str, max_chars: int) -> str:
     return text[:max_chars] + _TRUNCATED_SUFFIX
 
 
-def truncate_text_to_tokens(text: str, max_tokens: int) -> str:
-    """Truncate text to a cl100k_base token budget with a stable suffix."""
-    if max_tokens <= 0:
-        return text
-    enc = _get_token_encoding()
-    tokens = enc.encode_ordinary(text)
-    if len(tokens) <= max_tokens:
-        return text
-    body_budget = max_tokens - len(enc.encode_ordinary(_TRUNCATED_SUFFIX))
-    if body_budget <= 0:
-        return enc.decode(tokens[:max_tokens])
-    for candidate_budget in range(body_budget, -1, -1):
-        result = enc.decode(tokens[:candidate_budget]) + _TRUNCATED_SUFFIX
-        if len(enc.encode_ordinary(result)) <= max_tokens:
-            return result
-    return enc.decode(tokens[:max_tokens])
-
-
 def recent_message_start_index(
     messages: list[dict[str, Any]],
     max_messages: int,
@@ -418,6 +395,15 @@ def recent_message_start_index(
     if recovered_user > 0 and messages[recovered_user - 1].get("_channel_delivery"):
         return recovered_user - 1
     return recovered_user
+
+
+def message_content_blocks(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return [] if value is None else [{"type": "text", "text": str(value)}]
+    return [
+        cast(dict[str, Any], item) if isinstance(item, dict) else {"type": "text", "text": str(item)}
+        for item in cast(list[Any], value)
+    ]
 
 
 def find_legal_message_start(messages: list[dict[str, Any]]) -> int:
@@ -454,23 +440,15 @@ def stringify_text_blocks(content: list[object]) -> str | None:
     return "\n".join(parts)
 
 
-def _render_tool_result_reference(
-    reference_path: str,
-    *,
-    original_size: int,
-    preview: str,
-    max_chars: int | None = None,
-) -> str:
-    result = (
-        f"[tool output persisted]\n"
-        f"Full output saved to workspace path: {reference_path}\n"
-        f"Original size: {original_size} chars\n"
-        f"Preview:\n{preview}\n...\nPreview is also truncated."
-        "\nResult truncated. Read the saved file if you need the complete output."
-    )
-    if max_chars and len(result) > max_chars:
-        result = f"[truncated: {reference_path}]"
-    return result
+def _tool_result_preview(content: str, budget: int, marker: str) -> str:
+    """Fit both ends of oversized text and the omission marker in a positive budget."""
+    if budget < 3:
+        return content[:budget - 1] + "…"
+    if budget < len(marker) + 2:
+        marker = "…"
+    available = budget - len(marker)
+    tail_chars = min(1200, max(1, available // 4))
+    return content[:available - tail_chars] + marker + content[-tail_chars:]
 
 
 def _bucket_mtime(path: Path) -> float:
@@ -495,21 +473,9 @@ def _cleanup_tool_result_buckets(root: Path, current_bucket: Path) -> None:
         shutil.rmtree(path, ignore_errors=True)
 
 
-def maybe_persist_tool_result(
-    workspace: Path | None,
-    session_key: str | None,
-    tool_call_id: str,
-    content: str,
-    *,
-    max_chars: int,
-) -> str:
-    """Offload oversized text.
-
-    Complete references may exceed the per-block ``max_chars`` budget.
-    """
-    if workspace is None or max_chars <= 0 or len(content) <= max_chars:
-        return content
-
+def _persist_tool_result(
+    workspace: Path, session_key: str | None, tool_call_id: str, content: str,
+) -> Path:
     root = ensure_dir(workspace / _TOOL_RESULTS_DIR)
     bucket = ensure_dir(root / safe_filename(session_key or "default"))
     try:
@@ -519,25 +485,48 @@ def maybe_persist_tool_result(
     path = bucket / f"{safe_filename(tool_call_id)}.txt"
     if not path.exists():
         _write_text_atomic(path, content)
+    return path.resolve()
 
-    reference_path = str(path.resolve())
-    overhead = len(_render_tool_result_reference(
-        reference_path, original_size=len(content), preview="",
-    ))
-    available = max(0, max_chars - overhead)
-    separator = "\n...\n"
-    tail_chars = min(1200, max(0, (available - len(separator)) // 4))
-    if tail_chars:
-        head_chars = available - tail_chars - len(separator)
-        preview = content[:head_chars] + separator + content[-tail_chars:]
-    else:
-        preview = content[:available]
-    return _render_tool_result_reference(
-        reference_path,
-        original_size=len(content),
-        preview=preview,
-        max_chars=max_chars,
+
+def maybe_persist_tool_result(
+    workspace: Path | None,
+    session_key: str | None,
+    tool_call_id: str,
+    content: str,
+    *,
+    max_chars: int,
+) -> str:
+    """Bound one text block, saving the full output when possible.
+
+    Only a complete file reference may exceed the per-block ``max_chars`` budget.
+    """
+    if max_chars <= 0 or len(content) <= max_chars:
+        return content
+    if workspace is None:
+        return _tool_result_preview(content, max_chars, "\n[truncated; not saved]\n")
+
+    try:
+        path = _persist_tool_result(workspace, session_key, tool_call_id, content)
+    except Exception:
+        logger.exception(
+            "Tool result persist failed for {} in {}; using inline preview",
+            tool_call_id, session_key or "default",
+        )
+        return _tool_result_preview(content, max_chars, "\n[truncated; save failed]\n")
+
+    header = (
+        f"[tool output persisted]\n"
+        f"Full output saved to workspace path: {path}\n"
+        f"Original size: {len(content)} chars\nPreview:\n"
     )
+    footer = (
+        "\n...\nPreview is also truncated."
+        "\nResult truncated. Read the saved file if you need the complete output."
+    )
+    budget = max_chars - len(header) - len(footer)
+    if budget < 3:
+        return f"[truncated: {path}]"
+    return header + _tool_result_preview(content, budget, "\n...\n") + footer
 
 
 def split_message(content: str, max_len: int = 2000) -> list[str]:
@@ -602,6 +591,8 @@ def build_assistant_message(
 def estimate_prompt_tokens(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
+    *,
+    prefix: PromptPrefix | None = None,
 ) -> int:
     parts: list[str] = []
     for msg in messages:
@@ -633,7 +624,9 @@ def estimate_prompt_tokens(
     per_message_overhead = len(messages) * 4
     enc = _get_token_encoding()
     tool_tokens = _estimate_tools_tokens(enc, tools, leading_separator=bool(parts)) if tools else 0
-    message_tokens = len(enc.encode_ordinary(message_payload)) if message_payload else 0
+    message_tokens = 0
+    if message_payload:
+        message_tokens = prefix.count(enc, message_payload) if prefix else len(enc.encode_ordinary(message_payload))
     return message_tokens + tool_tokens + per_message_overhead
 
 
@@ -677,6 +670,8 @@ def estimate_prompt_tokens_chain(
     model: str | None,
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]] | None = None,
+    *,
+    prefix: PromptPrefix | None = None,
 ) -> tuple[int, str]:
     """Prefer the provider's counter; otherwise count locally with tiktoken."""
     provider_counter = getattr(provider, "estimate_prompt_tokens", None)
@@ -685,7 +680,7 @@ def estimate_prompt_tokens_chain(
             tokens, source = cast(tuple[object, object], provider_counter(messages, tools, model))
             if isinstance(tokens, (int, float)) and tokens > 0:
                 return int(tokens), str(source or "provider_counter")
-    return estimate_prompt_tokens(messages, tools), "tiktoken"
+    return estimate_prompt_tokens(messages, tools, prefix=prefix), "tiktoken"
 
 
 def sync_workspace_templates(workspace: Path, silent: bool = False) -> list[str]:

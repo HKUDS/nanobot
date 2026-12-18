@@ -1,15 +1,19 @@
-from nanobot.channels._manifest import GROUP_POLICIES, field, required
+from nanobot.channels._manifest import DIRECT_GROUP_POLICIES, field, required
 from nanobot.channels.contracts import ChannelSetupSpec
 from nanobot.channels.plugin import ChannelPlugin
 from nanobot.channels.reply_formats import MESSAGING
 from nanobot.channels.telegram.validation import validate
+from nanobot.command_copy import catalog
+
+BOT_LANGUAGES = tuple(catalog()["native.startDescription"])
 
 SETUP_SPEC = ChannelSetupSpec(
     fields={
         "token": field("secret"),
         "useProxy": field("bool", default=False),
         "allowFrom": field("list"),
-        "groupPolicy": field("enum", choices=GROUP_POLICIES, default="mention"),
+        "language": field("enum", choices=BOT_LANGUAGES, default="", inheritable=True),
+        "groupPolicy": field("enum", choices=DIRECT_GROUP_POLICIES, default="mention"),
         "mode": field("enum", choices={"polling", "webhook"}, default="polling"),
         "replyToMessage": field("bool", default=False),
         "reactEmoji": field(default="👀"),
@@ -18,6 +22,9 @@ SETUP_SPEC = ChannelSetupSpec(
         "streaming": field("bool", default=True),
         "inlineKeyboards": field("bool", default=False),
         "richMessages": field("bool", default=False),
+        "coalesceToolHints": field("bool", default=True),
+        "autoTopicTitle": field("bool", default=False),
+        "autoTopicTitleMaxChars": field("int", default=48),
         "streamEditInterval": field("float", default=0.6),
         "webhookUrl": field(),
         "webhookListenHost": field(default="127.0.0.1"),

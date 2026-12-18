@@ -10,29 +10,32 @@ function describeTrace(line: string, status: GenericToolStatus = "done") {
 
 describe("trace activity semantics", () => {
   it("describes tool traces and status-aware search variants as safe single activity lines", () => {
-    expect(describeTrace("web_search()").label).toBe("Searched the web");
+    expect(describeTrace("web_search()").label).toBe("Searched web");
 
     const cases = [
-      ['web_search({"query":"nanobot latest release"})', "done", "Searched the web", "nanobot latest release"],
+      ['web_search({"query":"nanobot latest release"})', "done", "Searched web", "nanobot latest release"],
       ['web_fetch({"url":"https://example.com/docs?token=private"})', "done", "Read", "example.com/docs"],
       ['read_file({"path":"/Users/alice/project/README.md"})', "done", "Read", "~/project/README.md"],
       ['exec({"command":"date +%Y-%m-%d"})', "done", "Checked time", ""],
-      ['exec_command({"cmd":"API_KEY=secret npm test"})', "running", "Running command", "API_KEY=•••• npm test"],
-      ['write_file({"path":"/home/alice/project/output.txt"})', "done", "Wrote file", "~/project/output.txt"],
-      ['apply_patch({"file_path":"src/app.tsx","patch":"private"})', "error", "Could not edit file", "src/app.tsx"],
-      ['third_party_sync({"token":"secret","payload":"private"})', "done", "Completed Third party sync", ""],
-      ["Finished collecting results", "done", "Completed step", "Finished collecting results"],
+      ['exec_command({"cmd":"API_KEY=secret npm test"})', "running", "Running", "npm test"],
+      ['write_file({"path":"/home/alice/project/output.txt"})', "done", "Wrote", "~/project/output.txt"],
+      ['apply_patch({"file_path":"src/app.tsx","patch":"private"})', "error", "Edit failed", "src/app.tsx"],
+      ['third_party_sync({"token":"secret","payload":"private"})', "done", "Third party sync", ""],
+      ["Finished collecting results", "done", "Done", "Finished collecting results"],
     ] as const;
     for (const [line, status, label, detail] of cases) {
       const result = describeTrace(line, status);
       expect(result, line).toMatchObject({ label, detail });
       expect(`${result.label} ${result.detail}`, line).not.toMatch(/[{}]|private|\/Users\/alice|\/home\/alice/);
     }
+    const envCommand = describeTrace('exec_command({"cmd":"API_KEY=secret npm test"})', "running");
+    expect(envCommand).toMatchObject({ label: "Running", detail: "npm test", fullDetail: "API_KEY=•••• npm test" });
+    expect(JSON.stringify(envCommand)).not.toContain("secret");
 
     for (const [status, label] of [
-      ["running", "Searching the web"],
-      ["done", "Searched the web"],
-      ["error", "Could not search the web"],
+      ["running", "Searching web"],
+      ["done", "Searched web"],
+      ["error", "Search web failed"],
     ] as const) {
       expect(describeTrace('web_search({"query":"status test"})', status), `web_search:${status}`)
         .toMatchObject({ label, detail: "status test" });
@@ -41,7 +44,7 @@ describe("trace activity semantics", () => {
     for (const [status, label] of [
       ["running", "Searching X"],
       ["done", "Searched X"],
-      ["error", "Could not search X"],
+      ["error", "Search X failed"],
     ] as const) {
       expect(describeTrace('x_search({"query":"status test"})', status), `x_search:${status}`)
         .toMatchObject({ label, detail: "status test" });
@@ -69,9 +72,9 @@ describe("trace activity semantics", () => {
       'exec({"command":"npm test\\necho second-secret-line\\necho third-line"})',
     );
     expect(scriptResult).toMatchObject({
-      label: "Ran command",
+      label: "Command",
       detail: "npm test",
-      aside: "script (3 lines)",
+      aside: "3 lines",
     });
     expect(scriptResult.detail).not.toContain("second-secret-line");
   });
@@ -81,11 +84,11 @@ describe("trace activity semantics", () => {
     await setAppLanguage("zh-CN");
     try {
       expect(describeTrace('read_file({"path":"src/app.tsx"})')).toMatchObject({
-        label: "已读取",
+        label: "读取",
         detail: "src/app.tsx",
       });
       expect(describeTrace('exec({"command":"bun test"})')).toMatchObject({
-        label: "已运行命令",
+        label: "命令",
         detail: "bun test",
       });
     } finally {

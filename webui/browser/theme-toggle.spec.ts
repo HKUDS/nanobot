@@ -184,6 +184,16 @@ test("standalone toggle morphs, handles reduced motion, and preserves settings s
       await expect.poll(() => page.locator("html").getAttribute("data-theme-transition")).toBeNull();
       await expect(highlight).toHaveCSS("transition-property", "none");
       await expect(highlight).not.toHaveCSS("background-color", lightPaint);
+
+      const notifications = page.getByRole("navigation").getByRole("button", { name: "Notifications" });
+      await notifications.hover();
+      for (const row of [highlight, notifications]) {
+        await expect(row).toHaveCSS("background-image", "none");
+        await expect(row).toHaveCSS("box-shadow", "none");
+        await expect(row).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      }
+      const selectedFill = await highlight.evaluate(node => getComputedStyle(node).backgroundColor);
+      await expect(notifications).not.toHaveCSS("background-color", selectedFill);
     } finally {
       await context.close();
     }
@@ -203,6 +213,8 @@ test("reduced motion fades shared-composer chat surfaces together across widths 
         await page.goto("/browser/fixture.html?case=theme-toggle&split");
         const input = page.getByRole("textbox");
         await input.fill("Keep this draft while changing theme");
+        // On narrow screens the draft can wrap when Open Sans replaces the fallback font.
+        await page.evaluate(() => document.fonts.ready);
         const inputBox = await input.boundingBox();
         await expect(page.locator("[data-user-text-bubble]").first()).toBeInViewport();
         const selectors = [

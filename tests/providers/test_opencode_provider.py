@@ -37,8 +37,8 @@ def test_opencode_config_registry_and_request_normalization() -> None:
     assert zen.env_key == "OPENCODE_API_KEY"
     assert zen.display_name == "OpenCode Zen"
     assert zen.is_gateway is True
-    assert zen.detect_by_base_keyword == "opencode.ai/zen"
-    assert zen.default_api_base == "https://opencode.ai/zen/v1"
+    assert zen.detect_by_base_keyword == "opencode.ai/inference/openai"
+    assert zen.default_api_base == "https://opencode.ai/inference/openai/v1"
     assert "opencode" in zen.strip_model_prefixes
 
     zen_compat = specs["opencode_zen"]
@@ -50,8 +50,8 @@ def test_opencode_config_registry_and_request_normalization() -> None:
     assert go.env_key == "OPENCODE_API_KEY"
     assert go.display_name == "OpenCode Go"
     assert go.is_gateway is True
-    assert go.detect_by_base_keyword == "opencode.ai/zen/go"
-    assert go.default_api_base == "https://opencode.ai/zen/go/v1"
+    assert go.detect_by_base_keyword == "opencode.ai/inference/go/openai"
+    assert go.default_api_base == "https://opencode.ai/inference/go/openai/v1"
     assert "opencode-go" in go.strip_model_prefixes
 
     for alias, expected_name in (
@@ -63,9 +63,9 @@ def test_opencode_config_registry_and_request_normalization() -> None:
         assert found is not None and found.name == expected_name, alias
 
     forced_cases = [
-        ("opencode", "opencode", "opencode/o3", "https://opencode.ai/zen/v1"),
-        ("opencodeZen", "opencode_zen", "opencode/o3", "https://opencode.ai/zen/v1"),
-        ("opencodeGo", "opencode_go", "opencode-go/o3", "https://opencode.ai/zen/go/v1"),
+        ("opencode", "opencode", "opencode/o3", "https://opencode.ai/inference/openai/v1"),
+        ("opencodeZen", "opencode_zen", "opencode/o3", "https://opencode.ai/inference/openai/v1"),
+        ("opencodeGo", "opencode_go", "opencode-go/o3", "https://opencode.ai/inference/go/openai/v1"),
     ]
     for cfg_key, provider_name, model, expected_base in forced_cases:
         forced = Config.model_validate(
