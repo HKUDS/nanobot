@@ -829,13 +829,18 @@ def _stdio_cwd(value: object, root: Path, data: Path) -> Path | None:
     for placeholder, base in (("${PLUGIN_ROOT}", root), ("${PLUGIN_DATA}", data)):
         if value == placeholder or value.startswith(f"{placeholder}/"):
             relative = value[len(placeholder):].lstrip("/")
-            candidate = (base / relative).resolve()
-            if not candidate.is_relative_to(base):
+            try:
+                candidate = (base / relative).resolve()
+                if not candidate.is_relative_to(base):
+                    return None
+                if base == data:
+                    if candidate.exists() and not candidate.is_dir():
+                        return None
+                    candidate.mkdir(parents=True, exist_ok=True)
+                    candidate.chmod(0o700)
+                return candidate if candidate.is_dir() else None
+            except OSError:
                 return None
-            if base == data:
-                candidate.mkdir(parents=True, exist_ok=True)
-                candidate.chmod(0o700)
-            return candidate if candidate.is_dir() else None
     return None
 
 
