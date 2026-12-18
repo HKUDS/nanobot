@@ -9,13 +9,16 @@ import { request, type WebUIMutationTransport, mutation, readEndpoint } from "./
 import { notifyAutomationBindingsChanged } from "./automations";
 
 export function searchSessionHistory(
-  token: string, query: string, chatIds: string[], signal: AbortSignal,
+  token: string, query: string, scope: string[] | { chatId: string; messageCursor?: string }, signal: AbortSignal,
   onProgress?: (matches: readonly HistorySearchHit[]) => void,
-) {
-  return collectHistoryMatches(chatIds, signal, batch => request<HistorySearchPage>("/api/session-search", token, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query, ...batch }), signal,
-  }), onProgress);
+): Promise<HistorySearchPage> {
+  const read = (batch: { chatIds: string[]; channelCursor?: string; mode?: "messages"; messageCursor?: string }) =>
+    request<HistorySearchPage>("/api/session-search", token, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, ...batch }), signal,
+    });
+  if (!Array.isArray(scope)) return read({ chatIds: [scope.chatId], mode: "messages", messageCursor: scope.messageCursor });
+  return collectHistoryMatches(scope, signal, read, onProgress);
 }
 
 export async function fetchWorkbenchKeys(token: string): Promise<string[]> {
