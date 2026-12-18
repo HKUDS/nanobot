@@ -415,8 +415,7 @@ class BaseChannel(ABC):
         if assign_input_id:
             meta = {**meta, INBOUND_META_INPUT_ID: f"input:{uuid4().hex}"}
         if self.supports_streaming:
-            # A channel can opt individual messages out of its streaming default.
-            meta = {"_wants_stream": True, **meta}
+            meta = {**meta, "_wants_stream": True}
 
         msg = InboundMessage(
             channel=self.name,

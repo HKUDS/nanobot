@@ -41,7 +41,13 @@ from pydantic import Field
 
 from nanobot.bus.delivery import ChannelNotReadyError
 from nanobot.bus.events import OutboundMessage
-from nanobot.bus.outbound_events import ContextCompactionEvent, StreamedResponseEvent, TurnEndEvent
+from nanobot.bus.outbound_events import (
+    ContextCompactionEvent,
+    StreamDeltaEvent,
+    StreamedResponseEvent,
+    StreamEndEvent,
+    TurnEndEvent,
+)
 from nanobot.bus.queue import MessageBus
 from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.channels.base import BaseChannel
@@ -494,10 +500,13 @@ class QQChannel(BaseChannel):
     async def prepare_reply(
         self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
     ) -> tuple[OutboundMessage, ...]:
-        if isinstance(msg.event, StreamedResponseEvent) and "_qq_received" in msg.metadata:
-            # Keep the canonical answer for reconciliation before the dispatcher
-            # drops streamed finals. Still apply the shared local-image projection.
-            msg = replace(msg, event=None, metadata={**msg.metadata, "_qq_final": True})
+        native = "_qq_received" in msg.metadata
+        if not native and isinstance(msg.event, StreamDeltaEvent | StreamEndEvent):
+            return ()
+        if isinstance(msg.event, StreamedResponseEvent):
+            # The dispatcher skips streamed finals. QQ needs the complete answer
+            # to finish a native stream or send one ordinary reply elsewhere.
+            msg = replace(msg, event=None, metadata={**msg.metadata, "_qq_final": native})
         return await super().prepare_reply(msg, workspace=workspace, media_dir=media_dir)
 
     def should_retry_send_error(self, error: Exception) -> bool:
@@ -872,7 +881,7 @@ class QQChannel(BaseChannel):
                 metadata={
                     "message_id": message_id,
                     "attachments": att_meta,
-                    **({"_qq_received": received} if stream else {"_wants_stream": False}),
+                    **({"_qq_received": received} if stream else {}),
                 },
                 is_dm=not is_group,
             )

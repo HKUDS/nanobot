@@ -49,17 +49,35 @@ async def dispatch(channel, message, tmp_path):
         await ChannelManager._send_once(channel, part)
 
 
-async def test_streaming_defaults_to_supported_direct_text_only(channel):
+async def test_streaming_default_and_opt_out(channel):
     assert QQChannel.default_config()["streaming"] is True
+    assert (await inbound(channel)).metadata["_wants_stream"] is True
     channel.config.streaming = False
-    assert (await inbound(channel)).metadata["_wants_stream"] is False
-    channel.config.streaming = True
+    assert "_wants_stream" not in (await inbound(channel, "disabled")).metadata
+
+
+@pytest.mark.parametrize("request_args", [
+    pytest.param({"group": True}, id="group"),
+    pytest.param({"guild_dm": True}, id="guild-dm"),
+    pytest.param({"text": "/help"}, id="command"),
+    pytest.param({"attachments": [object()]}, id="attachment"),
+    pytest.param(None, id="unsupported-sdk"),
+])
+async def test_non_streaming_destination_gets_one_complete_reply(channel, tmp_path, request_args):
+    api = channel._client.api
+    if request_args is None:
+        api._http = None
+        request_args = {}
     channel._handle_attachments = AsyncMock(return_value=([], [], []))
-    for i, kwargs in enumerate([{"group": True}, {"guild_dm": True}, {"text": "/help"}, {"attachments": [object()]}]):
-        assert (await inbound(channel, str(i), **kwargs)).metadata["_wants_stream"] is False
-    assert (await inbound(channel, "supported")).metadata["_wants_stream"]
-    channel._client.api._http = None
-    assert (await inbound(channel, "unsupported")).metadata["_wants_stream"] is False
+    msg = await inbound(channel, **request_args)
+    assert msg.metadata["_wants_stream"] is True
+    await dispatch(channel, envelope(msg, StreamDeltaEvent("Hel", "s")), tmp_path)
+    await dispatch(channel, envelope(msg, StreamEndEvent(stream_id="s")), tmp_path)
+    await dispatch(channel, envelope(msg, StreamedResponseEvent(), "Hello"), tmp_path)
+    channel._http.post.assert_not_called()
+    send = api.post_group_message if request_args.get("group") else api.post_c2c_message
+    send.assert_awaited_once()
+    assert send.await_args.kwargs["content"] == "Hello"
 
 
 async def test_direct_stream_and_canonical_final_once(channel, tmp_path):
@@ -175,7 +193,8 @@ async def test_ordinary_delivery_of_tail_and_media(channel, tmp_path, monkeypatc
     assert channel._client.api.post_c2c_message.await_args.kwargs["content"] == "world"
 
 
-async def test_agent_to_dispatcher_confirms_one_bubble(channel, tmp_path):
+@pytest.mark.parametrize("group", [False, True])
+async def test_agent_to_dispatcher_confirms_one_bubble(channel, tmp_path, group):
     from agent.session_helpers import make_agent_loop, run_session
 
     from nanobot.providers.base import LLMResponse
@@ -195,7 +214,7 @@ async def test_agent_to_dispatcher_confirms_one_bubble(channel, tmp_path):
     unsubscribe = bus.subscribe(channel._turn_completed, TurnCompleted)
     dispatcher = asyncio.create_task(manager._dispatch_outbound())
     try:
-        await run_session(loop, await inbound(channel))
+        await run_session(loop, await inbound(channel, group=group))
         async with asyncio.timeout(3):
             while manager.has_pending_delivery:
                 await asyncio.sleep(0.01)
@@ -204,6 +223,11 @@ async def test_agent_to_dispatcher_confirms_one_bubble(channel, tmp_path):
         dispatcher.cancel()
         await asyncio.gather(dispatcher, return_exceptions=True)
     frames = [c.kwargs["json"] for c in channel._http.post.call_args_list]
-    assert [f["content_raw"] for f in frames if f["input_state"] == 10] == ["Hello"]
+    if group:
+        assert not frames
+        channel._client.api.post_group_message.assert_awaited_once()
+        assert channel._client.api.post_group_message.await_args.kwargs["content"] == "Hello"
+    else:
+        assert [f["content_raw"] for f in frames if f["input_state"] == 10] == ["Hello"]
     channel._client.api.post_c2c_message.assert_not_awaited()
     assert not channel._streams
