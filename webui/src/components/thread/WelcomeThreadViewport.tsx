@@ -83,9 +83,10 @@ export function WelcomeThreadViewport({
       ? frame.ownerDocument.querySelector<HTMLElement>('[data-testid="workspace-top-bar"]')
       : null;
     const measure = () => {
-      const nextOverflow = frame.scrollHeight > frame.clientHeight + 1;
-      setHasVerticalOverflow((current) => (current === nextOverflow ? current : nextOverflow));
-      if (hasBelowComposer) {
+      if (!hasBelowComposer) {
+        const nextOverflow = frame.scrollHeight > frame.clientHeight + 1;
+        setHasVerticalOverflow((current) => (current === nextOverflow ? current : nextOverflow));
+      } else {
         const frameHeight = frame.clientHeight;
         const dock = composerDockRef.current;
         const dockHeight = dock ? (dock.getBoundingClientRect().height || dock.offsetHeight) : 0;

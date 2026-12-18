@@ -174,7 +174,7 @@ test("built-in styles follow the theme and preserve the wallpaper across reloads
   await expect(root).toHaveAttribute("data-custom-background", "");
 });
 
-test("theme styles paint full-width backdrops on settings and management pages while keeping margin masks on overview and chat", async ({ page }) => {
+test("theme styles paint full-width backdrops on settings, management, and hero overview while keeping margin masks on active chats", async ({ page }) => {
   const { root, threadViewport, artwork } = await openAppearance(page, "dark");
   const shell = page.locator("[data-workspace-shell]");
   const stage = page.locator("[data-workspace-stage]");
@@ -230,15 +230,14 @@ test("theme styles paint full-width backdrops on settings and management pages w
   await expect(page.locator('[role="region"][aria-label="Remote connections"]')).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   expect(await page.locator("[data-settings-scrollport]").evaluate((node) => getComputedStyle(node).maskImage)).toContain("linear-gradient");
 
-  // Overview keeps the margin mask over bare topic rows while reaching the top edge.
+  // Overview delegates the full-bleed Hero backdrop to .thread-viewport without double-painting the shell.
   await page.goto("/#/overview");
   const overview = page.getByTestId("mission-control-view");
   await expect(overview).toBeVisible();
-  await expect.poll(shellArtwork).toMatchObject({
-    content: '""',
+  await expect.poll(shellArtwork).toMatchObject({ content: "none" });
+  await expect.poll(artwork).toMatchObject({
     image: expect.stringContaining("sunset-dark"),
-    mask: expect.stringContaining("linear-gradient"),
-    opacity: "0.3",
+    mask: "none",
   });
   await expect(overview).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(topBar).toHaveCSS("background-image", "none");

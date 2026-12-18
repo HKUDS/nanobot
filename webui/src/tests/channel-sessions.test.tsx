@@ -262,7 +262,7 @@ it("groups channel chats by platform and preserves native project filters and cr
   await user.click(overview.getByRole("tab", project));
   expect(overview.getByText("Native topic")).toBeInTheDocument();
   expect(overview.queryByRole("heading", project)).not.toBeInTheDocument();
-  expect(screen.getByTestId("topbar-new-chat-button")).toBeInTheDocument();
+  expect(screen.queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
   expect(overview.queryByRole("region", telegram)).not.toBeInTheDocument();
   expect(overview.queryByRole("button", { name: /^(Cat topic|Dog topic|Work) prompt/ })).not.toBeInTheDocument();
 });

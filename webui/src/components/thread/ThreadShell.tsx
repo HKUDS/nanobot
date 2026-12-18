@@ -203,7 +203,6 @@ function ThreadShellContent({
   onTemporaryChatEnabledChange,
   onToggleSidebar,
   onCreateChat,
-  onHandoffFirstMessage,
   pendingFirstMessage = null,
   onPendingFirstMessageConsumed,
   onForkChat,
@@ -356,12 +355,18 @@ function ThreadShellContent({
     handleWelcomeSend, cancelOpeningMessage, handleThreadSend,
   } = useThreadDelivery({
     channelSession, workspaceScope, notify, t,
-    onCreateChat, onHandoffFirstMessage, pendingFirstMessage, onPendingFirstMessageConsumed,
+    onCreateChat, pendingFirstMessage, onPendingFirstMessageConsumed,
   }, thread.delivery, draft.delivery, model.delivery);
+  const lastHeroResetRef = useRef(heroScrollToTopSignal);
+  useEffect(() => {
+    if (lastHeroResetRef.current === heroScrollToTopSignal) return;
+    lastHeroResetRef.current = heroScrollToTopSignal;
+    if (!session && booting) cancelOpeningMessage();
+  }, [booting, cancelOpeningMessage, heroScrollToTopSignal, session]);
   const availableSlashCommands = useThreadSlashCommands(temporary, channelSession);
 
   // Keep the preview out of history and the run ledger until the gateway assigns its chat.
-  const opening = !onHandoffFirstMessage && !session && !openingHistoryKey && openingMessage?.draftKey === draftKey;
+  const opening = !session && !openingHistoryKey && openingMessage?.draftKey === draftKey;
   const landingChat = !!chatId && chatId === landingChatId;
   const firstPrompt = opening || landingChat ? openingMessage?.prompt : undefined;
   const viewportMessages = useMemo(() => firstPrompt ? [firstPrompt] : displayMessages, [firstPrompt, displayMessages]);

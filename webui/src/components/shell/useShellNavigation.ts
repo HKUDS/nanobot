@@ -23,6 +23,7 @@ export const SettingsView = lazyWithPreload(loadSettingsView);
 interface NavigationOptions {
   replace?: boolean;
   animate?: boolean;
+  preserveTransition?: boolean;
   viewed?: boolean;
   focusComposer?: boolean;
   searchTarget?: SearchMessageTarget;
@@ -48,9 +49,10 @@ export function useShellLocation({
   const [chatVisited, setChatVisited] = useState(false);
   const [blankRestoreRevision, setBlankRestoreRevision] = useState(0);
   const renderChat = view === "chat" && !pendingLanding;
+  const renderWorkspace = (view === "chat" || view === "overview") && !pendingLanding;
   useEffect(() => {
-    if (renderChat) setChatVisited(true);
-  }, [renderChat]);
+    if (renderWorkspace) setChatVisited(true);
+  }, [renderWorkspace]);
   useEffect(() => {
     // Normalize legacy links while retaining their return destination in history.
     if (new URLSearchParams(window.location.hash.split("?")[1]).has("chat")) {
@@ -82,7 +84,7 @@ export function useShellLocation({
 
   return {
     activeKey, setActiveKey, view, setView, pendingLanding, setPendingLanding, chatVisited,
-    setChatVisited, blankRestoreRevision, setBlankRestoreRevision, renderChat,
+    blankRestoreRevision, setBlankRestoreRevision, renderChat,
     settingsInitialSection, setSettingsInitialSection, settingsFocus, setSettingsFocus,
     sessionSearchOpen, setSessionSearchOpen, sessionSearchPresent, setSessionSearchPresent,
     creationNavigation, settingsExitGuardRef, currentShellRouteRef, registerSettingsExitGuard,
@@ -140,14 +142,26 @@ export function useShellNavigation({
     lastAppliedRouteKeyRef.current = shellRouteKey(normalizedRoute);
     writeShellRoute(normalizedRoute, options?.replace);
   }, [recordRouteView]);
+  const isUnifiedHeroRoute = (route: ShellRoute) => (
+    route.view === "overview" || (route.view === "chat" && !route.activeKey)
+  );
+  const isWorkspaceSurfaceRoute = (route: ShellRoute) => (
+    route.view === "chat" || route.view === "overview"
+  );
   const changesVisibleSession = useCallback((current: ShellRoute, next: ShellRoute) => {
-    if (current.view !== "chat" || next.view !== "chat" || current.activeKey === next.activeKey) return false;
+    if (!isWorkspaceSurfaceRoute(current) || !isWorkspaceSurfaceRoute(next)) return false;
+    const currentHero = isUnifiedHeroRoute(current);
+    const nextHero = isUnifiedHeroRoute(next);
+    if (currentHero && nextHero) return false;
+    if (currentHero || nextHero) return true;
+    if (current.activeKey === next.activeKey) return false;
     if (mobileWorkbench || !current.activeKey || !next.activeKey) return true;
     return workbenchTabForPane(workbenchState, current.activeKey).tabKey
       !== workbenchTabForPane(workbenchState, next.activeKey).tabKey;
   }, [mobileWorkbench, workbenchState]);
   const shellTransitionFor = useCallback((current: ShellRoute, next: ShellRoute): ShellTransitionKind | null => {
     if (changesVisibleSession(current, next)) return "session";
+    if (isUnifiedHeroRoute(current) && isUnifiedHeroRoute(next)) return null;
     if (current.view === next.view) return null;
     if (!settingsViewLoaded && (next.view === "settings" || next.view === "apps" || next.view === "automations")) {
       return null;
@@ -162,11 +176,17 @@ export function useShellNavigation({
       setPendingLanding(false);
       const current = currentShellRouteRef.current;
       const transitionKind = shellTransitionFor(current, route);
-      const leave = () => transitionSession(
-        () => commitNavigation(route, options),
-        options?.animate !== false && transitionKind !== null,
-        transitionKind ?? "session",
-      );
+      const leave = () => {
+        if (options?.preserveTransition) {
+          commitNavigation(route, options);
+          return;
+        }
+        transitionSession(
+          () => commitNavigation(route, options),
+          options?.animate !== false && transitionKind !== null,
+          transitionKind ?? "session",
+        );
+      };
       if (changesSettingsSurface(current, route) && settingsExitGuardRef.current) {
         settingsExitGuardRef.current(leave, { promptRestart: current.view !== route.view });
       } else leave();

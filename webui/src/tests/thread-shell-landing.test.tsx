@@ -325,11 +325,13 @@ describe("ThreadShell", () => {
     expect(screen.queryByText("Could not load conversation history")).not.toBeInTheDocument();
   });
 
-  it("mounts heroBelowComposer only on blank hero and hands off first submit cleanly", async () => {
+  it("mounts heroBelowComposer only on blank hero and transitions cleanly on first submit", async () => {
     const client = makeClient();
     const scope = { project_path: "/srv/hero-overview", access_mode: "restricted" as const };
-    const onCreateChat = vi.fn().mockResolvedValue("chat-overview");
-    const onHandoffFirstMessage = vi.fn();
+    const onCreateChat = vi.fn().mockImplementation(async (_scope, _msg, _preset, onAssigned?: (chatId: string) => void) => {
+      onAssigned?.("chat-overview");
+      return "chat-overview";
+    });
     const { rerender } = render(wrap(client, (
       <ThreadShell
         session={null}
@@ -337,7 +339,6 @@ describe("ThreadShell", () => {
         hideHeader
         onToggleSidebar={() => {}}
         onCreateChat={onCreateChat}
-        onHandoffFirstMessage={onHandoffFirstMessage}
         workspaceScope={scope}
         workspaceDefaultScope={scope}
         heroBelowComposer={<div data-testid="embedded-overview-slot">Embedded overview</div>}
@@ -351,13 +352,8 @@ describe("ThreadShell", () => {
     fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "Launch from overview" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    await waitFor(() => expect(onCreateChat).toHaveBeenCalledWith(scope, "Launch from overview", null, undefined));
-    await waitFor(() => expect(onHandoffFirstMessage).toHaveBeenCalledWith(expect.objectContaining({
-      chatId: "chat-overview",
-      content: "Launch from overview",
-      options: expect.objectContaining({ workspaceScope: scope }),
-    })));
-    expect(client.sendMessage).not.toHaveBeenCalled();
+    await waitFor(() => expect(onCreateChat).toHaveBeenCalledWith(scope, "Launch from overview", null, expect.any(Function)));
+    await waitFor(() => expect(screen.queryByTestId("embedded-overview-slot")).not.toBeInTheDocument());
 
     await act(async () => {
       rerender(wrap(client, (
@@ -369,6 +365,12 @@ describe("ThreadShell", () => {
         />
       )));
     });
+    await waitFor(() => expect(client.sendMessage).toHaveBeenCalledWith(
+      "chat-overview",
+      "Launch from overview",
+      undefined,
+      expect.objectContaining({ workspaceScope: scope }),
+    ));
     expect(screen.queryByTestId("embedded-overview-slot")).not.toBeInTheDocument();
   });
 });

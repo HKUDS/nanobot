@@ -692,13 +692,13 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     );
   });
 
-  it("renders embedded Hero-matched Liquid Glass mode, hands off wheel scroll to ancestor frame, and protects external textarea input", async () => {
+  it("renders Hero-matched Liquid Glass surface, hands off wheel scroll to ancestor frame, and protects external textarea input", async () => {
     const user = userEvent.setup();
     const props = missionProps();
     const { container } = render(
       <div className="thread-viewport-frame" data-testid="outer-frame">
         <textarea aria-label="Hero prompt" />
-        <MissionControlView {...props} embedded />
+        <MissionControlView {...props} />
       </div>,
     );
 
@@ -707,7 +707,6 @@ describe("MissionControlView & WorkspaceTopBar", () => {
     const scrollport = screen.getByTestId("mission-control-scrollport");
     const header = view.querySelector("header")!;
 
-    expect(view).toHaveAttribute("data-embedded", "");
     expect(view).not.toHaveClass("bg-background");
     expect(glassPanel).toHaveClass("thread-composer-surface", "liquid-glass-surface", "rounded-prominent");
     expect(header).not.toHaveClass("sticky");

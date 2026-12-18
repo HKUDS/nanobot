@@ -135,14 +135,14 @@ export function useTemporaryChatActions(state: TemporaryState, {
         activeKey: nextSession.key,
         settingsSection: "overview",
         temporary: true,
-      }, { animate: false });
+      }, { animate: false, preserveTransition: Boolean(onAssigned) });
       return nextSession.chatId;
     },
     [client, navigate],
   );
 
   const onTemporaryChatEnabledChange = useCallback((enabled: boolean) => {
-    if (view !== "chat" || activeKey) return;
+    if ((view !== "chat" && view !== "overview") || (view === "chat" && activeKey)) return;
     setTemporaryChatEnabled(enabled);
     setWorkspaceError(null);
   }, [activeKey, view]);

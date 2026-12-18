@@ -181,7 +181,7 @@ describe("App layout", () => {
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       const topBar = getTopBar();
-      fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
+      expect(within(topBar).queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
       const heroTemporaryToggle = await within(topBar).findByRole("button", {
         name: "Temporary chat",
       });
@@ -209,10 +209,12 @@ describe("App layout", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Switch directory" })).toHaveTextContent("docs"));
 
+      expect(screen.getByTestId("mission-control-view")).toBeInTheDocument();
       const temporaryToggle = screen.getByRole("button", { name: "Temporary chat" });
       expect(within(temporaryToggle).queryByText("Temporary chat")).not.toBeInTheDocument();
       fireEvent.click(temporaryToggle);
       expect(temporaryToggle).toHaveAttribute("aria-pressed", "true");
+      expect(screen.queryByTestId("mission-control-view")).not.toBeInTheDocument();
       expect(temporaryToggle).toHaveClass("icon-action");
       expect(within(temporaryToggle).getByTestId("temporary-chat-icon")).toHaveClass(
         "motion-safe:duration-150",
@@ -221,6 +223,7 @@ describe("App layout", () => {
       expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
       fireEvent.click(temporaryToggle);
       expect(temporaryToggle).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByTestId("mission-control-view")).toBeInTheDocument();
       expect(within(temporaryToggle).getByTestId("temporary-chat-icon")).toHaveClass(
         "motion-safe:duration-75",
         "text-current",
@@ -361,7 +364,7 @@ describe("App layout", () => {
       });
       await screen.findByRole("button", file);
       await archiveComposer(outcome === "expiry");
-      await act(async () => { fireEvent.click(screen.getByTestId("topbar-new-chat-button")); });
+      expect(screen.queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
       expect(input()).toHaveValue("");
       expect(screen.queryByRole("button", file)).not.toBeInTheDocument();
       expect(archiveSessionsSpy).not.toHaveBeenCalled();

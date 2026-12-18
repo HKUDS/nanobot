@@ -103,7 +103,7 @@
 
   /* Settings and management pages sit in card/glass panels, so let the backdrop span full width without a center cutout. */
   html[data-theme-style] :is(
-    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])):not(:has([data-mission-header])),
+    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
     [data-testid="remote-management-surface"]
   )::before {
     -webkit-mask-image: none;
@@ -112,7 +112,7 @@
   }
 
   html[data-theme-style="paper"] :is(
-    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])):not(:has([data-mission-header])),
+    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])),
     [data-testid="remote-management-surface"]
   )::before {
     opacity: 0.9;
@@ -219,7 +219,6 @@
   }
 
   html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) [data-workspace-stage],
-  html[data-theme-style] [data-testid="mission-control-view"],
   html[data-theme-style] .bg-settings-canvas {
     background-color: transparent;
   }
@@ -229,7 +228,7 @@
     background-color: transparent;
   }
 
-  html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) :is([data-testid="mission-control-view"], [data-settings-scrollport]) {
+  html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) [data-settings-scrollport] {
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
     mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
   }
@@ -273,7 +272,7 @@
       background-color: hsl(var(--background));
     }
 
-    html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) :is([data-testid="mission-control-view"], [data-settings-scrollport]) {
+    html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) [data-settings-scrollport] {
       -webkit-mask-image: none;
       mask-image: none;
     }

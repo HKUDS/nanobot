@@ -263,13 +263,14 @@ describe("App layout", () => {
 
       await waitFor(() => expect(connectSpy).toHaveBeenCalled());
       const topBar = getTopBar();
-      fireEvent.click(within(topBar).getByTestId("topbar-new-chat-button"));
+      expect(within(topBar).queryByTestId("topbar-new-chat-button")).not.toBeInTheDocument();
       await waitFor(() => expect(document.title).toBe("nanobot"));
 
       await clickTopBarMenuItem(/^Settings/, topBar);
       expect(
         await screen.findByRole("navigation", { name: "Settings sections" }),
       ).toBeInTheDocument();
+      expect(within(topBar).getByTestId("topbar-new-chat-button")).toBeInTheDocument();
       fireEvent.click(within(topBar).getByTestId("topbar-back-to-chat"));
 
       await waitFor(() => expect(window.location.hash).toBe("#/overview"));
@@ -416,9 +417,21 @@ describe("App layout", () => {
           window.dispatchEvent(new HashChangeEvent("hashchange"));
         });
         expect(startTransition).toHaveBeenCalledTimes(1);
+        expect(document.documentElement).toHaveAttribute("data-session-transition", "");
+        expect(document.documentElement).not.toHaveAttribute("data-shell-transition");
         expect(skipSpies[0]).not.toHaveBeenCalled();
         while (captures.length) await act(async () => { captures.shift()!(); });
         expect(await screen.findByTestId("mission-control-view")).toBeInTheDocument();
+
+        // Switching between Overview and blank New Chat stays on the unified Hero with no transition flash.
+        startTransition.mockClear();
+        act(() => {
+          window.history.replaceState(null, "", "#/new");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        });
+        expect(startTransition).not.toHaveBeenCalled();
+        expect(screen.getByTestId("mission-control-view")).toBeInTheDocument();
 
         updateActiveDialogueSpy.mockClear();
         startTransition.mockClear();
@@ -428,6 +441,8 @@ describe("App layout", () => {
           window.dispatchEvent(new HashChangeEvent("hashchange"));
         });
         expect(startTransition).toHaveBeenCalledTimes(1);
+        expect(document.documentElement).toHaveAttribute("data-session-transition", "");
+        expect(document.documentElement).not.toHaveAttribute("data-shell-transition");
         while (captures.length) await act(async () => { captures.shift()!(); });
         expect(updateActiveDialogueSpy).toHaveBeenCalledTimes(1);
       } finally {

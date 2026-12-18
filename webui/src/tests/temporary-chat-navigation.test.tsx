@@ -71,9 +71,9 @@ class TestSocket {
 }
 
 async function openNewTopic() {
-  const newTopic = await screen.findByTestId("topbar-new-chat-button");
   if (!screen.queryByRole("button", { name: "Temporary chat" })) {
-    fireEvent.click(newTopic);
+    const newTopic = screen.queryByTestId("topbar-new-chat-button");
+    if (newTopic) fireEvent.click(newTopic);
   }
   await screen.findByRole("button", { name: "Temporary chat" });
 }
@@ -125,7 +125,8 @@ async function startTemporaryChat(text: string) {
 
 async function selectTopic(name: string) {
   if (name === "New topic") {
-    fireEvent.click(screen.getByTestId("topbar-new-chat-button"));
+    const newTopic = screen.queryByTestId("topbar-new-chat-button");
+    if (newTopic) fireEvent.click(newTopic);
     return;
   }
   const activeClose = within(screen.getByTestId("workspace-top-bar")).queryByRole("button", { name });
@@ -256,7 +257,8 @@ describe("temporary chat navigation", () => {
       return original(...args);
     }));
     render(<App />);
-    fireEvent.click(await screen.findByTestId("topbar-new-chat-button"));
+    await screen.findByTestId("workspace-top-bar");
+    fireEvent.keyDown(window, { key: "O", shiftKey: true, ctrlKey: true });
     await screen.findByLabelText("Message input");
     await act(async () => { release(); });
     expect(window.location.hash).toBe("#/new");
