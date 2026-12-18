@@ -134,7 +134,7 @@
   }
 
   @media (pointer: coarse) {
-    .icon-action:not(.thread-composer-round-action) {
+    :where(.icon-action:not(.thread-composer-round-action)) {
       position: relative;
     }
 
