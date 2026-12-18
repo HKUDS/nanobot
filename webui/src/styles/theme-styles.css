@@ -101,6 +101,23 @@
     mask-image: linear-gradient(to right, black, transparent var(--art-margin), transparent calc(100% - var(--art-margin)), black);
   }
 
+  /* Settings and management pages sit in card/glass panels, so let the backdrop span full width without a center cutout. */
+  html[data-theme-style] :is(
+    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])):not(:has([data-mission-header])),
+    [data-testid="remote-management-surface"]
+  )::before {
+    -webkit-mask-image: none;
+    mask-image: none;
+    opacity: 0.45;
+  }
+
+  html[data-theme-style="paper"] :is(
+    [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])):not(:has([data-mission-header])),
+    [data-testid="remote-management-surface"]
+  )::before {
+    opacity: 0.9;
+  }
+
   html[data-theme-style] .thread-viewport:has(.thread-layout[data-layout="hero"])::before {
     -webkit-mask-image: none;
     mask-image: none;
@@ -217,6 +234,40 @@
     mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, #000 16px);
   }
 
+  /* Keep settings/management cards softly frosted over the full-width theme backdrop. */
+  html[data-theme-style] .settings-group:not(:where(.liquid-glass-modal *)),
+  html[data-theme-style] .bg-settings-surface,
+  html[data-theme-style] .automation-panel,
+  html[data-theme-style] .appearance-reading-card {
+    background-color: hsl(var(--settings-surface) / 0.72);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+
+  html[data-theme-style] .automation-panel .automation-calendar {
+    background-color: transparent;
+  }
+
+  html[data-theme-style] .appearance-theme-card {
+    background-color: hsl(var(--settings-surface) / 0.62);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+
+  html[data-theme-style] .appearance-style-grid :is(button[aria-pressed="true"], input:checked + .appearance-theme-card) {
+    background-color: color-mix(in srgb, hsl(var(--settings-surface) / 0.84) 90%, hsl(var(--foreground)));
+  }
+
+  @media (hover: hover) {
+    html[data-theme-style] .appearance-theme-option:hover .appearance-theme-card {
+      background-color: hsl(var(--settings-surface) / 0.78);
+    }
+  }
+
+  html[data-theme-style] .appearance-thread-canvas {
+    background-color: hsl(var(--background) / 0.72);
+  }
+
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
     html[data-theme-style] [data-workspace-topbar]:not([data-topbar-overlay]) {
       background-color: hsl(var(--background));
@@ -225,6 +276,21 @@
     html[data-theme-style] [data-workspace-shell]:has(> [data-workspace-topbar]:not([data-topbar-overlay])) :is([data-testid="mission-control-view"], [data-settings-scrollport]) {
       -webkit-mask-image: none;
       mask-image: none;
+    }
+
+    html[data-theme-style] .settings-group:not(:where(.liquid-glass-modal *)),
+    html[data-theme-style] .bg-settings-surface,
+    html[data-theme-style] .automation-panel,
+    html[data-theme-style] .appearance-reading-card,
+    html[data-theme-style] .appearance-theme-card,
+    html[data-theme-style] .appearance-style-grid :is(button[aria-pressed="true"], input:checked + .appearance-theme-card) {
+      background-color: hsl(var(--settings-surface));
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    html[data-theme-style] .appearance-thread-canvas {
+      background-color: hsl(var(--background));
     }
   }
 
