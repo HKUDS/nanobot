@@ -144,6 +144,7 @@ function channelSetupContract(
             choices: ["markdown", "plain"],
             defaultValue: "plain",
           }),
+          field("streaming", "bool", { choices: ["true", "false"], defaultValue: "true" }),
           field("ackMessage", "string", { defaultValue: "⏳ Processing..." }),
           field("showCompactionNotices", "bool", { choices: ["true", "false"] }),
           field("mediaDir", "string"),
@@ -2220,6 +2221,7 @@ describe("Settings channels", () => {
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       fireEvent.click(screen.getByRole("button", { name: "View QQ settings" }));
       fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+      expect(screen.getByRole("switch", { name: "Stream direct text replies as Markdown" })).toBeChecked();
       const format = screen.getByRole("group", { name: "Message format" });
       expect(within(format).getByRole("radio", { name: "Plain text" })).toBeChecked();
       expect(within(format).getByRole("radio", { name: "Markdown" })).toBeInTheDocument();

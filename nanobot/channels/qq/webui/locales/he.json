@@ -26,6 +26,9 @@
           "markdown": "Markdown"
         }
       },
+      "streaming": {
+        "label": "הצגת תשובות טקסט בצ׳אט פרטי בהזרמה בפורמט Markdown"
+      },
       "ackMessage": {
         "label": "הודעת אישור קבלה"
       },
