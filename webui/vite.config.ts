@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SETTINGS_SECTION_KEYS } from "./src/components/settings/contracts";
 import { readStartupLayout, StartupSkeleton } from "./src/components/StartupSkeleton";
 import { componentGallery } from "./src/dev/gallery/inventory-plugin";
+import { findCssFocusModalityViolations } from "./scripts/check-focus-modality.mjs";
 
 function startupSkeleton(): Plugin {
   return {
@@ -172,6 +173,32 @@ function specializePierreDiffWorker(): Plugin {
       if (!chunks.some((chunk) => chunk.isEntry && chunk.facadeModuleId?.includes(PIERRE_WORKER_MODULES))) return;
       if (chunks.some((chunk) => chunk.moduleIds.some((id) => /\/node_modules\/@shikijs\/(?:langs|themes)\//.test(id)))) {
         this.error("Pierre diff Worker bundles Shiki grammars or themes that should come from the main thread");
+      }
+    },
+  };
+}
+
+export function guardFocusModalityCss(): Plugin {
+  return {
+    name: "nanobot-guard-focus-modality-css",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const violations: string[] = [];
+      for (const output of Object.values(bundle)) {
+        if (output.type !== "asset" || !output.fileName.endsWith(".css")) continue;
+        const css = typeof output.source === "string"
+          ? output.source
+          : Buffer.from(output.source).toString("utf8");
+        for (const violation of findCssFocusModalityViolations(css, output.fileName)) {
+          violations.push(
+            `${violation.file}:${violation.line}: ${violation.reason} (${violation.selector})`,
+          );
+        }
+      }
+      if (violations.length > 0) {
+        this.error(
+          `Ungated pointer focus ring(s) detected in compiled CSS:\n${violations.join("\n")}`,
+        );
       }
     },
   };
@@ -394,6 +421,7 @@ export default defineConfig(({ mode }) => {
       commandPaletteLocaleBundles(path.resolve(__dirname, "..")),
       componentGallery(path.resolve(__dirname, "..")),
       guardWebuiChunkBoundaries(),
+      guardFocusModalityCss(),
       gzipWebuiAssets(),
     ],
     resolve: {

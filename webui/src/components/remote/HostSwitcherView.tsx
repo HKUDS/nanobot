@@ -130,11 +130,11 @@ function HostMenuItems({ picker, variant = "menu", onSelectDone }: {
       event.preventDefault(); event.stopPropagation(); search.current?.focus();
     }
   }}>
-    {searchable ? <div className="mx-1 mb-1 flex shrink-0 items-center gap-2 rounded-lg px-2 py-1 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
+    {searchable ? <div className="mx-1 mb-1 flex shrink-0 items-center gap-2 rounded-lg px-2 py-1">
       <Search aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
       <input ref={search} aria-label={t("remote.searchHosts")} placeholder={t("remote.searchHosts")} {...filter.inputProps}
         value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" spellCheck={false}
-        className="touch-text-input h-7 min-w-0 flex-1 bg-transparent text-[13px] placeholder:text-muted-foreground focus:[outline:0] forced-colors:focus-visible:[outline:auto]" />
+        className="touch-text-input h-7 min-w-0 flex-1 bg-transparent text-[13px] placeholder:text-muted-foreground focus:[outline:0] forced-colors:focus:[outline:auto]" />
       {query ? <button ref={clearButton} type="button" aria-label={t("common.clearSearch")} onClick={clear}
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10">
         <X aria-hidden className="h-3.5 w-3.5" />

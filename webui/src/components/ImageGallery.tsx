@@ -212,7 +212,7 @@ export function ImageThumbnail({ image, size = "large", frame, single, onOpen, l
   const classes = cn(
     "relative block max-w-full shrink-0 overflow-hidden rounded-control bg-muted/25",
     edgeState === "solid" && "ring-1 ring-inset ring-border/60",
-    image.referenceId && "focus:outline focus:outline-2 focus:outline-ring",
+    image.referenceId && "focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
     !frame && (size === "large" ? "w-[min(100%,28rem)]" : "w-48"),
   );
   const style: CSSProperties | undefined = frame ? { ...frame, position: "absolute" } : undefined;

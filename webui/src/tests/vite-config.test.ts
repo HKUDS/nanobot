@@ -8,6 +8,7 @@ import { rollup } from "rollup";
 import webuiConfig, {
   entryForbiddenModules,
   entryLazyFeatureImports,
+  guardFocusModalityCss,
   gzipWebuiAssets,
   threadShellForbiddenModules,
   webuiManualChunk,
@@ -141,5 +142,38 @@ describe("vite config", () => {
     expect(webuiManualChunk("/repo/node_modules/streamdown/dist/mermaid-ABC.js")).toBe("markdown-diagrams");
     expect(webuiManualChunk("/repo/node_modules/streamdown/dist/highlighted-body-ABC.js")).toBe("markdown-code");
     expect(webuiManualChunk("/repo/node_modules/@shikijs/langs/dist/ini.mjs")).toBeUndefined();
+  });
+
+  it("blocks production builds whose emitted CSS contains ungated pointer focus rings", async () => {
+    const runBuild = async (css: string) => {
+      const build = await rollup({
+        input: "virtual-entry",
+        plugins: [
+          {
+            name: "fixture-css-bundle",
+            resolveId: (id) => id === "virtual-entry" ? id : null,
+            load: (id) => id === "virtual-entry" ? "export const ok = true;" : null,
+            generateBundle() {
+              this.emitFile({ type: "asset", fileName: "assets/index.css", source: css });
+            },
+          },
+          guardFocusModalityCss(),
+        ],
+      });
+      try {
+        await build.generate({ format: "es" });
+      } finally {
+        await build.close();
+      }
+    };
+
+    await expect(runBuild(
+      ":where(:root:not([data-focus-modality=pointer])) .row:focus-visible { box-shadow: inset 0 0 0 2px black; }\n"
+      + "@media (forced-colors: active) { .row:focus-within { outline: 2px solid Highlight; } }",
+    )).resolves.toBeUndefined();
+
+    await expect(runBuild(
+      ".session-search-input:focus-within { box-shadow: inset 0 0 0 2px black; }",
+    )).rejects.toThrow("Ungated pointer focus ring(s) detected in compiled CSS");
   });
 });

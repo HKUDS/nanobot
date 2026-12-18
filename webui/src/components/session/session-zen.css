@@ -189,7 +189,7 @@
   font-weight: 500;
 }
 .session-crumb-detail[data-edit-title] > div:last-child { grid-area: 1 / 2; }
-.session-crumb-detail[data-edit-title]:has(input:focus-visible) { outline: 1px solid hsl(var(--foreground) / .34); }
+:where(:root:not([data-focus-modality="pointer"])) .session-crumb-detail[data-edit-title]:has(input:focus-visible) { outline: 1px solid hsl(var(--foreground) / .34); }
 .session-crumb-detail[data-edit-title] input {
   font: inherit;
   font-weight: 500;
@@ -199,7 +199,7 @@
   outline: none;
   box-shadow: none;
 }
-@media (forced-colors: active) {
+@media (prefers-contrast: more), (forced-colors: active) {
   .session-crumb-detail[data-edit-title]:focus-within { outline: 2px solid Highlight; }
 }
 
