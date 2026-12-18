@@ -20,6 +20,7 @@ from nanobot.agent.tools.runtime_control import (
 )
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.queue import MessageBus
+from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import ToolsConfig
 from nanobot.providers.base import GenerationSettings, LLMProvider, LLMResponse, ToolCallRequest
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
@@ -33,19 +34,26 @@ from nanobot.utils.llm_runtime import LLMRuntime
 
 
 def _make_loop(
-    tmp_path: Path, *, restricted: bool = False, sandbox: str = "",
+    tmp_path: Path,
+    *,
+    restricted: bool = False,
+    sandbox: str = "",
+    tools_config: ToolsConfig | None = None,
+    network_config: NetworkConfig | None = None,
 ) -> AgentLoop:
     tmp_path.mkdir(parents=True, exist_ok=True)
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
-    tools_config = ToolsConfig(restrict_to_workspace=restricted)
-    tools_config.exec.sandbox = sandbox
+    resolved_tools = tools_config if tools_config is not None else ToolsConfig(restrict_to_workspace=restricted)
+    if tools_config is None:
+        resolved_tools.exec.sandbox = sandbox
     return make_agent_loop(
         bus=MessageBus(),
         provider=provider,
         workspace=tmp_path,
         model="test-model",
-        tools_config=tools_config,
+        tools_config=resolved_tools,
+        network_config=network_config,
     )
 
 
@@ -75,18 +83,22 @@ def runtime() -> LLMRuntime:
 
 
 def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Path) -> None:
-    loop = _make_loop(tmp_path)
+    tools_config = ToolsConfig()
+    network_config = NetworkConfig()
+    loop = _make_loop(tmp_path, tools_config=tools_config, network_config=network_config)
     tool = _inspector(loop)
 
     # Assembly
     assert isinstance(tool._runtime_control, RuntimeControl)
     assert isinstance(tool._runtime_control, AgentRuntimeControl)
     assert tool._runtime_control is not loop
+    for leaked in ("web_config", "exec_config", "tools_config", "network_config"):
+        assert not hasattr(loop, leaked)
 
     # Exact allowlist & secret redaction
-    loop.web_config.search.api_key = "search-secret"
-    loop.network_config.proxy = "http://proxy-user:proxy-secret@proxy.example"
-    loop.web_config.use_proxy = True
+    tools_config.web.search.api_key = "search-secret"
+    network_config.proxy = "http://proxy-user:proxy-secret@proxy.example"
+    tools_config.web.use_proxy = True
     loop.unlisted_secret = "loop-secret"
 
     control = tool._runtime_control
@@ -129,8 +141,8 @@ def test_runtime_control_assembly_snapshot_redaction_and_detachment(tmp_path: Pa
     refreshed = control.snapshot()
     refreshed_search = refreshed.web_config["search"]
     assert isinstance(refreshed_search, dict)
-    assert refreshed_search["provider"] == loop.web_config.search.provider
-    assert refreshed.exec_config["allow_patterns"] == loop.exec_config.allow_patterns
+    assert refreshed_search["provider"] == tools_config.web.search.provider
+    assert refreshed.exec_config["allow_patterns"] == tools_config.exec.allow_patterns
     assert "mutated" not in refreshed.tool_names
 
 

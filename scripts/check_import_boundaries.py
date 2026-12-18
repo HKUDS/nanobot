@@ -75,9 +75,19 @@ IMPORT_RULES = (
     ),
     ImportRule(
         "core-execution",
-        ("nanobot.agent.loop", "nanobot.agent.runner", "nanobot.agent.turn_delivery"),
+        (
+            "nanobot.agent.loop",
+            "nanobot.agent.runner",
+            "nanobot.agent.turn_delivery",
+            "nanobot.agent.tool_assembly",
+        ),
         _ADAPTERS,
         allowed_targets=("nanobot.channels.notification_routes",),
+    ),
+    ImportRule(
+        "core-execution-tool-config",
+        ("nanobot.agent.loop", "nanobot.agent.runner", "nanobot.agent.turn_delivery"),
+        (*_TOOL_CONFIG_MODULES, "nanobot.agent.tools.loader", "nanobot.agent.tools.runtime_control"),
     ),
     ImportRule(
         "process-execution",
@@ -105,8 +115,10 @@ IMPORT_RULES = (
         (
             "nanobot.session.manager",
             "nanobot.session.history",
+            "nanobot.session.history_visibility",
             "nanobot.session.summary",
             "nanobot.session.recovery",
+            "nanobot.session.turn_persistence",
             "nanobot.session.sqlite_store",
             "nanobot.session.sqlite_catalog",
             "nanobot.session.sqlite_archive",

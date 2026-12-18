@@ -85,6 +85,7 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         ("nanobot.utils.restart", "core-utilities"),
         ("nanobot.security.workspace_policy", "security-primitives"),
         ("nanobot.agent.turn_delivery", "core-execution"),
+        ("nanobot.agent.tool_assembly", "core-execution"),
         ("nanobot.channels.notification_routes", "channel-routing-contracts"),
         ("nanobot.config.schema", "configuration-contracts"),
         ("nanobot.agent.tools.cli_apps_config", "tool-configuration-contracts"),
@@ -93,6 +94,16 @@ def test_import_boundary_rules_reject_forbidden_dependencies() -> None:
         assert find_violations("from nanobot.cli import gateway", module) == [
             Violation(rule, "nanobot.cli.gateway", 1),
         ], module
+
+    for source, target in (
+        ("from nanobot.agent.tools.web_config import WebToolsConfig", "nanobot.agent.tools.web_config.WebToolsConfig"),
+        ("from nanobot.agent.tools.shell_config import ExecToolConfig", "nanobot.agent.tools.shell_config.ExecToolConfig"),
+        ("from nanobot.agent.tools.loader import ToolLoader", "nanobot.agent.tools.loader.ToolLoader"),
+        ("from nanobot.agent.tools.runtime_control import AgentRuntimeControl", "nanobot.agent.tools.runtime_control.AgentRuntimeControl"),
+    ):
+        assert find_violations(source, "nanobot.agent.loop") == [
+            Violation("core-execution-tool-config", target, 1),
+        ], source
 
     for module, rule in (
         ("nanobot.cron.bound_runner", "cron-services"),
