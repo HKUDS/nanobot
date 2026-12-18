@@ -22,6 +22,7 @@ import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { DiagramScope } from "@/components/markdown-diagrams/context";
 import { DiffViewportContext } from "./activity/DiffViewportContext";
 import { ThreadHistoryStatus } from "@/components/thread/ThreadHistoryStatus";
+import { HeroThemeScene } from "@/components/thread/HeroThemeScene";
 import { isActivityWindowMember } from "@/lib/activity-timeline";
 import { ThreadCameraController } from "@/components/thread/thread-camera";
 import { HISTORY_HOLD_PX, ThreadHistorySpring, type HistoryRevealPhase } from "@/components/thread/thread-history-spring";
@@ -1537,6 +1538,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   return (
     <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden">
+      {hasComposer && !hasThreadLayout ? <HeroThemeScene /> : null}
       {toastViewport}
       <div
         ref={viewportFrameRef}

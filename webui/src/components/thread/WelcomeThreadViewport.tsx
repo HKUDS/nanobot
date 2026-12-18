@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
+import { HeroThemeScene } from "@/components/thread/HeroThemeScene";
 
 interface WelcomeThreadViewportProps {
   toastViewport?: ReactNode;
@@ -30,6 +31,7 @@ export function WelcomeThreadViewport({
 
   const hasComposer = composer !== null && composer !== undefined;
   const hasThreadLayout = initialLoading;
+  const isHeroLayout = hasComposer && !hasThreadLayout;
 
   useLayoutEffect(() => {
     const frame = viewportFrameRef.current;
@@ -50,6 +52,7 @@ export function WelcomeThreadViewport({
 
   return (
     <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden">
+      {isHeroLayout ? <HeroThemeScene /> : null}
       {toastViewport}
       <div
         ref={viewportFrameRef}
