@@ -251,18 +251,26 @@ describe("MessageBubble", () => {
       ],
     };
     const { container, rerender } = render(<ThreadMessages messages={[message]} isStreaming />);
-    expect(screen.getByText("grok")).toBeVisible();
+    const streamingBadge = screen.getByRole("button", { name: /fallback model.*grok/i });
+    expect(streamingBadge).toBeVisible();
+    expect(streamingBadge).not.toHaveTextContent("grok");
     expect(screen.queryByText("codex")).not.toBeInTheDocument();
     expect(screen.queryByText("grok-4.5")).not.toBeInTheDocument();
     expect(container.querySelector("img")).toHaveAttribute("alt", "");
     fireEvent.error(container.querySelector("img")!);
-    expect(screen.getByText("grok")).toBeVisible();
+    expect(streamingBadge).toBeVisible();
     rerender(<ThreadMessages messages={[{ ...message, isStreaming: false }]} />);
     const actions = screen.getByRole("button", { name: "Copy" }).parentElement!;
-    expect(within(actions).getByRole("button", { name: /fallback model.*grok/i })).toHaveTextContent("grok");
-    expect(screen.getAllByText("grok")).toHaveLength(1);
+    const sideBadge = within(actions).getByRole("button", { name: /fallback model.*grok/i });
+    expect(sideBadge).toBeVisible();
+    expect(sideBadge).not.toHaveTextContent("grok");
+    expect(screen.getAllByRole("button", { name: /fallback model.*grok/i })).toHaveLength(1);
     rerender(<ThreadMessages messages={[{ ...message, isStreaming: false, responseSources: undefined }]} />);
-    expect(screen.queryByText("grok")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /fallback model/i })).not.toBeInTheDocument();
+
+    render(<MessageBlockMenuActions sheet message={{ ...message, isStreaming: false }} />);
+    expect(screen.getByRole("button", { name: /fallback model.*grok/i })).toHaveTextContent("grok");
+    cleanup();
   });
 
   it("keeps untimed source details accessible and explains fallback badges on focus and click", async () => {

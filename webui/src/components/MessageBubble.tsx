@@ -149,8 +149,14 @@ export function MessageBlockMenuActions({
   const fallbackSources = (
     <FallbackResponseSources
       sources={message.role === "assistant" ? message.responseSources : undefined}
-      className={cn("min-h-[var(--message-block-control-size)] gap-1", !sheet && "min-w-8 max-w-24 flex-nowrap overflow-x-auto")}
-      badgeClassName={cn("h-[var(--message-block-control-size)] min-h-[var(--message-block-control-size)]", !sheet && "min-w-8 gap-0.5 px-0")}
+      showLabel={sheet}
+      className={cn(sheet ? "min-h-[var(--message-block-control-size)] gap-1" : "shrink-0 flex-nowrap gap-0")}
+      badgeClassName={cn(
+        "h-[var(--message-block-control-size)] min-h-[var(--message-block-control-size)]",
+        sheet
+          ? "w-full"
+          : "w-[var(--message-block-action-width)]",
+      )}
     />
   );
   const time = timestampLabel && (
