@@ -51,6 +51,7 @@ async def spawn_process_tree(
     *,
     stdin: int = asyncio.subprocess.DEVNULL,
     capture_output: bool = True,
+    limit: int | None = None,
 ) -> ProcessTree:
     if isinstance(command, list):
         executable = shutil.which(command[0], path=env.get("PATH", ""))
@@ -89,11 +90,18 @@ async def spawn_process_tree(
                 launch, stdin=stdin, stdout=output, stderr=output, cwd=cwd, env=env,
                 creationflags=creationflags,
             )
+        elif limit is None:
+            process = await asyncio.create_subprocess_exec(
+                *launch, stdin=stdin, stdout=output, stderr=output, cwd=cwd, env=env,
+                creationflags=creationflags,
+                start_new_session=not _IS_WINDOWS,
+            )
         else:
             process = await asyncio.create_subprocess_exec(
                 *launch, stdin=stdin, stdout=output, stderr=output, cwd=cwd, env=env,
                 creationflags=creationflags,
                 start_new_session=not _IS_WINDOWS,
+                limit=limit,
             )
         if job is not None:
             job.assign_and_resume(process.pid)

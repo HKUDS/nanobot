@@ -2800,3 +2800,304 @@ async def test_compaction_notice_delivery_and_tracking() -> None:
         chat_id=999, message_id=101, text="Context compacted.",
     )
     assert channel._compaction_notices == {("999", "c2"): 202}
+
+
+def _make_ptb_update(
+    *,
+    update_id: int,
+    message_id: int,
+    chat_id: int,
+    chat_type: str = "private",
+    user_id: int = 92990001,
+    is_bot: bool = False,
+    username: str | None = "alice_v1",
+    first_name: str = "Alice",
+    text: str = "hello",
+    message_thread_id: int | None = None,
+    media_group_id: str | None = None,
+    sender_chat: telegram.Chat | None = None,
+    business_connection_id: str | None = None,
+    via_bot: telegram.User | None = None,
+) -> telegram.Update:
+    from datetime import datetime, timezone
+
+    user = telegram.User(
+        id=user_id,
+        first_name=first_name,
+        is_bot=is_bot,
+        username=username,
+    )
+    chat = telegram.Chat(id=chat_id, type=chat_type)
+    message = telegram.Message(
+        message_id=message_id,
+        date=datetime.now(timezone.utc),
+        chat=chat,
+        from_user=user,
+        text=text,
+        message_thread_id=message_thread_id,
+        media_group_id=media_group_id,
+        sender_chat=sender_chat,
+        business_connection_id=business_connection_id,
+        via_bot=via_bot,
+    )
+    return telegram.Update(update_id=update_id, message=message)
+
+
+@pytest.mark.asyncio
+async def test_verified_direct_actor_provenance_across_dm_topics_and_negative_paths() -> None:
+    import nanobot.bus.events as bus_events
+
+    bus = MessageBus()
+    channel = _make_channel(
+        bus=bus,
+        allow_from=["92990001", "92990002"],
+        group_policy="open",
+        react_emoji="",
+    )
+    channel._start_typing = lambda _chat_id: None
+
+    # 1. Fail closed when cached _bot_user_id is unavailable; never trigger extra get_me() network calls.
+    assert channel._bot_user_id is None
+    await channel._on_message(
+        _make_ptb_update(
+            update_id=1,
+            message_id=10,
+            chat_id=92990001,
+            user_id=92990001,
+            text="before bot identity cached",
+            message_thread_id=101,
+        ),
+        None,
+    )
+    unverified_msg = await asyncio.wait_for(bus.consume_inbound(), timeout=1.0)
+    assert getattr(unverified_msg, "direct_actor", None) is None
+    assert channel._app.bot.get_me_calls == 0
+
+    # 2. Once startup caches verified numeric bot identity, private 1:1 DMs across distinct DM topics
+    #    (and across @username renames) carry identical typed DirectActorProvenance with 0 get_me() calls.
+    provenance_cls = getattr(bus_events, "DirectActorProvenance", None)
+    assert provenance_cls is not None
+    channel._bot_user_id = 999001
+
+    await channel._on_message(
+        _make_ptb_update(
+            update_id=2,
+            message_id=11,
+            chat_id=92990001,
+            user_id=92990001,
+            username="alice_topic_one",
+            text="dm topic 101 message",
+            message_thread_id=101,
+        ),
+        None,
+    )
+    dm_topic_1 = await asyncio.wait_for(bus.consume_inbound(), timeout=1.0)
+
+    await channel._on_message(
+        _make_ptb_update(
+            update_id=3,
+            message_id=12,
+            chat_id=92990001,
+            user_id=92990001,
+            username="alice_renamed_handle",
+            text="dm topic 202 message",
+            message_thread_id=202,
+        ),
+        None,
+    )
+    dm_topic_2 = await asyncio.wait_for(bus.consume_inbound(), timeout=1.0)
+
+    await channel._forward_command(
+        _make_ptb_update(
+            update_id=4,
+            message_id=13,
+            chat_id=92990001,
+            user_id=92990001,
+            username="alice_renamed_handle",
+            text="/status",
+            message_thread_id=202,
+        ),
+        None,
+    )
+    dm_cmd = await asyncio.wait_for(bus.consume_inbound(), timeout=1.0)
+
+    expected = provenance_cls(transport="telegram", account_id="999001", actor_id="92990001")
+    assert dm_topic_1.session_key == "telegram:92990001:topic:101"
+    assert dm_topic_2.session_key == "telegram:92990001:topic:202"
+    assert dm_topic_1.direct_actor == expected
+    assert dm_topic_2.direct_actor == expected
+    assert dm_cmd.direct_actor == expected
+    assert "92990001" not in repr(expected)
+    assert "999001" not in repr(expected)
+    assert channel._app.bot.get_me_calls == 0
+
+    # Different verified private user on the same bot produces distinct actor provenance.
+    await channel._on_message(
+        _make_ptb_update(
+            update_id=5,
+            message_id=14,
+            chat_id=92990002,
+            user_id=92990002,
+            username="bob_user",
+            text="other user dm",
+        ),
+        None,
+    )
+    other_user_dm = await asyncio.wait_for(bus.consume_inbound(), timeout=1.0)
+    assert other_user_dm.direct_actor == provenance_cls(
+        transport="telegram", account_id="999001", actor_id="92990002"
+    )
+    assert other_user_dm.direct_actor != dm_topic_1.direct_actor
+
+    # 3. Negative paths: groups, supergroups, bots, mismatched chat_id, sender_chat,
+    #    business connections, inline via_bot, and unallowed pairing notices all emit None.
+    negative_updates = [
+        _make_ptb_update(
+            update_id=10,
+            message_id=20,
+            chat_id=-1005001,
+            chat_type="group",
+            user_id=92990001,
+            text="same user in group",
+        ),
+        _make_ptb_update(
+            update_id=11,
+            message_id=21,
+            chat_id=-1005002,
+            chat_type="supergroup",
+            user_id=92990001,
+            message_thread_id=101,
+            text="same user in supergroup topic",
+        ),
+        _make_ptb_update(
+            update_id=12,
+            message_id=22,
+            chat_id=92990001,
+            chat_type="private",
+            user_id=92990001,
+            is_bot=True,
+            text="bot sender in private chat",
+        ),
+        _make_ptb_update(
+            update_id=13,
+            message_id=23,
+            chat_id=92990002,
+            chat_type="private",
+            user_id=92990001,
+            text="mismatched private chat_id vs user.id",
+        ),
+        _make_ptb_update(
+            update_id=14,
+            message_id=24,
+            chat_id=92990001,
+            chat_type="private",
+            user_id=92990001,
+            sender_chat=telegram.Chat(id=-1007777, type="channel"),
+            text="delegated sender_chat",
+        ),
+        _make_ptb_update(
+            update_id=15,
+            message_id=25,
+            chat_id=92990001,
+            chat_type="private",
+            user_id=92990001,
+            business_connection_id="biz_conn_42",
+            text="business delegated message",
+        ),
+        _make_ptb_update(
+            update_id=16,
+            message_id=26,
+            chat_id=92990001,
+            chat_type="private",
+            user_id=92990001,
+            via_bot=telegram.User(id=888001, first_name="InlineBot", is_bot=True),
+            text="inline bot generated message",
+        ),
+    ]
+    for neg_upd in negative_updates:
+        await channel._on_message(neg_upd, None)
+        neg_msg = await asyncio.wait_for(bus.consume_inbound(), timeout=1.0)
+        assert getattr(neg_msg, "direct_actor", None) is None, f"Leaked direct_actor on {neg_upd}"
+
+    # Unallowed private sender triggers pairing reply only and never enters the inbound bus.
+    await channel._on_message(
+        _make_ptb_update(
+            update_id=17,
+            message_id=27,
+            chat_id=92999999,
+            chat_type="private",
+            user_id=92999999,
+            text="unpaired stranger",
+        ),
+        None,
+    )
+    assert bus.inbound.empty()
+
+    assert channel._app.bot.get_me_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_media_group_direct_actor_preserved_only_when_homogeneous() -> None:
+    import nanobot.bus.events as bus_events
+
+    bus = MessageBus()
+    channel = _make_channel(bus=bus, allow_from=["92990001"], react_emoji="")
+    channel._start_typing = lambda _chat_id: None
+    channel._bot_user_id = 999001
+    provenance_cls = getattr(bus_events, "DirectActorProvenance", None)
+    assert provenance_cls is not None
+
+    # Homogeneous private DM album keeps verified provenance.
+    await channel._on_message(
+        _make_ptb_update(
+            update_id=30,
+            message_id=40,
+            chat_id=92990001,
+            user_id=92990001,
+            media_group_id="album_clean",
+            text="part one",
+        ),
+        None,
+    )
+    await channel._on_message(
+        _make_ptb_update(
+            update_id=31,
+            message_id=41,
+            chat_id=92990001,
+            user_id=92990001,
+            media_group_id="album_clean",
+            text="part two",
+        ),
+        None,
+    )
+    clean_album = await asyncio.wait_for(bus.consume_inbound(), timeout=2.0)
+    assert clean_album.direct_actor == provenance_cls(
+        transport="telegram", account_id="999001", actor_id="92990001"
+    )
+
+    # Mixed-origin album (second item fails direct verification) taints to None.
+    await channel._on_message(
+        _make_ptb_update(
+            update_id=32,
+            message_id=42,
+            chat_id=92990001,
+            user_id=92990001,
+            media_group_id="album_mixed",
+            text="verified first",
+        ),
+        None,
+    )
+    await channel._on_message(
+        _make_ptb_update(
+            update_id=33,
+            message_id=43,
+            chat_id=92990001,
+            user_id=92990001,
+            is_bot=True,
+            media_group_id="album_mixed",
+            text="synthetic second",
+        ),
+        None,
+    )
+    mixed_album = await asyncio.wait_for(bus.consume_inbound(), timeout=2.0)
+    assert mixed_album.direct_actor is None

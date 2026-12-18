@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, TypeAlias, cast
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypedDict, cast
 
 if TYPE_CHECKING:
     from nanobot.agent.tools.context import RequestContext
+    from nanobot.bus.events import DirectActorProvenance
 
 RUNTIME_CONTEXT_HISTORY_META = "_runtime_context"
 RUNTIME_CONTEXT_MESSAGE_META = "runtime_context"
@@ -47,6 +49,39 @@ RuntimeContextResult: TypeAlias = (
 RuntimeContextProvider: TypeAlias = Callable[
     ["RequestContext"], Awaitable[RuntimeContextResult]
 ]
+
+
+class PublicTurnMessage(TypedDict):
+    """One public user or assistant message committed by a persisted turn."""
+
+    message_index: int
+    role: Literal["user", "assistant"]
+    content: str
+    timestamp: str | None
+    input_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PersistedTurnRecord:
+    """Turn envelope and lazy public-delta reader exposed after storage commit."""
+
+    channel: str
+    inbound_channel: str
+    is_user_input: bool
+    has_user_text: bool
+    session_key: str
+    session_generation: str
+    correlation_turn_id: str
+    sender_id: str | None
+    metadata: Mapping[str, Any]
+    persist_session: bool
+    is_public_session: bool
+    workspace: Path | None
+    load_public_messages: Callable[[], tuple[PublicTurnMessage, ...]]
+    direct_actor: DirectActorProvenance | None = field(default=None, repr=False)
+
+
+PersistedTurnObserver: TypeAlias = Callable[[PersistedTurnRecord], None]
 
 
 def wrap_runtime_context_lines(lines: Iterable[str]) -> str:

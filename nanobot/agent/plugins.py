@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import json
+import os
 import re
-from dataclasses import dataclass, replace
+import secrets
+from collections.abc import Mapping
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from pathlib import Path
 from typing import cast
@@ -13,13 +18,66 @@ from pydantic import ValidationError
 
 from nanobot.agent.skill_metadata import parse_skill_metadata, valid_skill_metadata
 from nanobot.config.loader import get_config_path
-from nanobot.config.schema import MCPServerConfig
+from nanobot.config.schema import MCPServerConfig, PluginRuntimeAuthorizationConfig
 
 AGENT_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 AGENT_PLUGIN_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+RUNTIME_EXTENSION_PROTOCOL_VERSION = 1
+RUNTIME_EXTENSION_ACTION_CAPABILITIES: frozenset[str] = frozenset({
+    "context.provide",
+    "event.notify",
+    "tool.call",
+})
+RUNTIME_EXTENSION_DATA_CAPABILITIES: frozenset[str] = frozenset({
+    "workspace.path",
+    "sender.id",
+    "actor.direct",
+})
+RUNTIME_EXTENSION_CAPABILITIES: frozenset[str] = (
+    RUNTIME_EXTENSION_ACTION_CAPABILITIES | RUNTIME_EXTENSION_DATA_CAPABILITIES
+)
 
 _PLUGIN_NAME = re.compile(r"^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 _MCP_SERVER_FIELDS = {"type", "command", "args", "env", "cwd"}
+_RUNTIME_MANIFEST_FIELDS = {
+    "protocolVersion",
+    "protocol_version",
+    "command",
+    "args",
+    "env",
+    "cwd",
+    "capabilities",
+}
+_RESERVED_RUNTIME_ENV_KEYS = {
+    "HOME",
+    "PATH",
+    "PLUGIN_DATA",
+    "PLUGIN_ROOT",
+    "PYTHONDONTWRITEBYTECODE",
+    "PYTHONNOUSERSITE",
+    "PYTHONUNBUFFERED",
+    "USERPROFILE",
+}
+_SAFE_HOST_ENV_KEYS = (
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SYSTEMROOT",
+    "SystemRoot",
+    "SYSTEMDRIVE",
+    "SystemDrive",
+    "COMSPEC",
+    "ComSpec",
+    "PATHEXT",
+    "WINDIR",
+    "windir",
+)
 _MAX_LOGO_BYTES = 256 * 1024
 
 
@@ -53,6 +111,48 @@ class AgentPluginSkillSummary:
     description: str
 
 
+@dataclass(frozen=True, slots=True)
+class AgentPluginRuntimeManifest:
+    """Runtime extension declaration inside ``extensions["dev.nanobot"].runtime``."""
+
+    protocol_version: int
+    command: str
+    args: tuple[str, ...] = ()
+    env: tuple[tuple[str, str], ...] = ()
+    cwd: str | None = None
+    capabilities: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedAgentPluginRuntime:
+    """Host-authorized, fingerprint-verified runtime extension launch spec.
+
+    Running in a separate child process isolates process crashes and memory;
+    it is NOT an OS-level security sandbox.
+    """
+
+    name: str
+    version: str
+    root: Path
+    data_dir: Path
+    fingerprint: str
+    protocol_version: int
+    command: str
+    args: tuple[str, ...]
+    env: dict[str, str]
+    cwd: Path
+    capabilities: frozenset[str]
+    startup_timeout_ms: int
+    context_timeout_ms: int
+    notify_timeout_ms: int
+    shutdown_timeout_ms: int
+    max_context_chars: int
+    queue_size: int
+    tool_timeout_ms: int = 3_000
+    max_tool_result_chars: int = 8_000
+    correlation_key: bytes = field(default=b"", repr=False)
+
+
 @dataclass(frozen=True)
 class AgentPlugin:
     name: str
@@ -67,6 +167,7 @@ class AgentPlugin:
     version: str = ""
     skills: tuple[AgentPluginSkillSummary, ...] = ()
     mcp_servers: tuple[str, ...] = ()
+    runtime: AgentPluginRuntimeManifest | None = None
     enabled: bool = False
 
 
@@ -209,10 +310,32 @@ def _package_fingerprint(
     return digest.hexdigest()
 
 
+def agent_plugin_package_fingerprint(plugin_root: Path) -> str | None:
+    """Compute the canonical content SHA-256 fingerprint for an installed plugin."""
+    try:
+        resolved = plugin_root.expanduser().resolve(strict=True)
+    except OSError:
+        return None
+    return _package_fingerprint(resolved) if resolved.is_dir() else None
+
+
 def _load_manifest(plugin_root: Path) -> AgentPlugin | None:
     payload = _read_object(plugin_root / "plugin.json", plugin_root)
-    if payload is None:
+    return _parse_manifest_payload(payload, plugin_root) if payload is not None else None
+
+
+def _load_manifest_bytes(raw: bytes, plugin_root: Path) -> AgentPlugin | None:
+    try:
+        decoded = cast(object, json.loads(raw.decode("utf-8")))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        logger.warning("Ignoring invalid Agent Plugin manifest in '{}': {}", plugin_root, exc)
         return None
+    if not isinstance(decoded, dict):
+        return None
+    return _parse_manifest_payload(cast(dict[str, object], decoded), plugin_root)
+
+
+def _parse_manifest_payload(payload: dict[str, object], plugin_root: Path) -> AgentPlugin | None:
     if payload.get("$schema") != AGENT_PLUGIN_SCHEMA:
         return None
     name = payload.get("name")
@@ -238,7 +361,292 @@ def _load_manifest(plugin_root: Path) -> AgentPlugin | None:
         logo=_plugin_logo(nanobot.get("logo"), plugin_root),
         permissions=_string_tuple(nanobot.get("permissions")),
         version=_string(payload.get("version")),
+        runtime=_parse_runtime_manifest(nanobot.get("runtime"), plugin_root),
     )
+
+
+def _valid_manifest_cwd(value: object, root: Path) -> bool:
+    if value is None:
+        return True
+    if not isinstance(value, str) or not value:
+        return False
+    if value.startswith("./"):
+        return _contained(root / value[2:], root, directory=True) is not None
+    if value == "${PLUGIN_ROOT}" or value.startswith("${PLUGIN_ROOT}/"):
+        relative = value[len("${PLUGIN_ROOT}"):].lstrip("/")
+        candidate = (root / relative).resolve()
+        return candidate.is_relative_to(root) and candidate.is_dir()
+    if value == "${PLUGIN_DATA}" or value.startswith("${PLUGIN_DATA}/"):
+        relative = value[len("${PLUGIN_DATA}"):].lstrip("/")
+        if "\\" in relative or ":" in relative:
+            return False
+        return ".." not in Path(relative).parts
+    return False
+
+
+def _parse_runtime_manifest(raw: object, plugin_root: Path) -> AgentPluginRuntimeManifest | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        logger.warning("Ignoring invalid runtime component in '{}': expected object", plugin_root)
+        return None
+    payload = cast(dict[str, object], raw)
+    if payload.keys() - _RUNTIME_MANIFEST_FIELDS:
+        logger.warning("Ignoring invalid runtime component in '{}': unknown fields", plugin_root)
+        return None
+    if (
+        "protocolVersion" in payload
+        and "protocol_version" in payload
+        and payload["protocolVersion"] != payload["protocol_version"]
+    ):
+        logger.warning("Ignoring invalid runtime component in '{}': conflicting protocolVersion", plugin_root)
+        return None
+    raw_version = payload.get(
+        "protocolVersion",
+        payload.get("protocol_version", RUNTIME_EXTENSION_PROTOCOL_VERSION),
+    )
+    if type(raw_version) is not int or raw_version != RUNTIME_EXTENSION_PROTOCOL_VERSION:
+        logger.warning(
+            "Ignoring runtime component in '{}': unsupported protocolVersion {!r}",
+            plugin_root,
+            raw_version,
+        )
+        return None
+    raw_command = payload.get("command")
+    if not isinstance(raw_command, str) or _stdio_command(raw_command, plugin_root) is None:
+        logger.warning("Ignoring invalid runtime command in '{}'", plugin_root)
+        return None
+    raw_args = payload.get("args", [])
+    if not isinstance(raw_args, list) or not all(isinstance(item, str) for item in cast(list[object], raw_args)):
+        logger.warning("Ignoring invalid runtime args in '{}'", plugin_root)
+        return None
+    raw_env = payload.get("env", {})
+    if not isinstance(raw_env, dict):
+        logger.warning("Ignoring invalid runtime env in '{}'", plugin_root)
+        return None
+    env_items: list[tuple[str, str]] = []
+    for key, val in cast(dict[object, object], raw_env).items():
+        if (
+            not isinstance(key, str)
+            or not key
+            or "=" in key
+            or "\x00" in key
+            or key in _RESERVED_RUNTIME_ENV_KEYS
+            or not isinstance(val, str)
+            or "\x00" in val
+        ):
+            logger.warning("Ignoring invalid runtime env key in '{}'", plugin_root)
+            return None
+        env_items.append((key, val))
+    raw_cwd = payload.get("cwd")
+    if not _valid_manifest_cwd(raw_cwd, plugin_root):
+        logger.warning("Ignoring invalid runtime cwd in '{}'", plugin_root)
+        return None
+    raw_caps = payload.get("capabilities")
+    if not isinstance(raw_caps, list) or not raw_caps:
+        logger.warning("Ignoring runtime component in '{}': missing capabilities", plugin_root)
+        return None
+    caps: set[str] = set()
+    for item in cast(list[object], raw_caps):
+        if not isinstance(item, str) or item not in RUNTIME_EXTENSION_CAPABILITIES:
+            logger.warning("Ignoring runtime component in '{}': unknown capability {!r}", plugin_root, item)
+            return None
+        caps.add(item)
+    if not (caps & RUNTIME_EXTENSION_ACTION_CAPABILITIES):
+        logger.warning("Ignoring runtime component in '{}': no action capability declared", plugin_root)
+        return None
+    return AgentPluginRuntimeManifest(
+        protocol_version=raw_version,
+        command=raw_command,
+        args=tuple(cast(list[str], raw_args)),
+        env=tuple(sorted(env_items)),
+        cwd=cast(str | None, raw_cwd),
+        capabilities=frozenset(caps),
+    )
+
+
+def _build_runtime_env(
+    manifest_env: tuple[tuple[str, str], ...],
+    *,
+    root: Path,
+    data: Path,
+    host_env: Mapping[str, str],
+) -> dict[str, str]:
+    env: dict[str, str] = {
+        key: value
+        for key in _SAFE_HOST_ENV_KEYS
+        if isinstance(value := host_env.get(key), str) and "\x00" not in value
+    }
+    for key, value in manifest_env:
+        env[key] = _expand(value, root, data)
+    env.update({
+        "HOME": str(data),
+        "USERPROFILE": str(data),
+        "PLUGIN_DATA": str(data),
+        "PLUGIN_ROOT": str(root),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONUNBUFFERED": "1",
+    })
+    return env
+
+
+def _runtime_correlation_master_key(workspace: Path) -> bytes:
+    workspace_id = sha256(str(workspace.expanduser().resolve()).encode()).hexdigest()[:12]
+    current = get_config_path().expanduser().resolve().parent
+    for segment in ("runtime-extensions", workspace_id):
+        path = current / segment
+        path.mkdir(parents=True, exist_ok=True)
+        try:
+            resolved = path.resolve(strict=True)
+        except OSError as exc:
+            raise RuntimeError("Runtime extension secret directory is unavailable") from exc
+        if not resolved.is_relative_to(current):
+            raise RuntimeError("Runtime extension secret directory escapes its parent")
+        with suppress(OSError):
+            resolved.chmod(0o700)
+        current = resolved
+    key_file = current / "correlation.key"
+    if key_file.is_symlink():
+        raise RuntimeError("Runtime extension correlation key must not be a symlink")
+    try:
+        existing = key_file.read_bytes()
+        if len(existing) == 32:
+            return existing
+    except FileNotFoundError:
+        pass
+    fresh = secrets.token_bytes(32)
+    try:
+        fd = os.open(str(key_file), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        existing = key_file.read_bytes()
+        if len(existing) == 32:
+            return existing
+        fd = os.open(str(key_file), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(fresh)
+    with suppress(OSError):
+        key_file.chmod(0o600)
+    return fresh
+
+
+def _derive_plugin_correlation_key(master_key: bytes, plugin_name: str) -> bytes:
+    return hmac.new(
+        master_key,
+        f"nanobot-runtime-ext-v1\0{plugin_name}".encode("utf-8"),
+        sha256,
+    ).digest()
+
+
+def authorized_agent_plugin_runtimes(
+    workspace: Path,
+    authorizations: Mapping[str, PluginRuntimeAuthorizationConfig] | None,
+    *,
+    host_env: Mapping[str, str] | None = None,
+) -> list[ResolvedAgentPluginRuntime]:
+    """Resolve explicitly host-authorized, fingerprint-verified runtime extensions.
+
+    Runtime extensions default to disabled and never inherit legacy Skills/MCP
+    ``plugin-data/.../enabled`` activation markers.
+    """
+    if not authorizations or not any(item.enabled for item in authorizations.values()):
+        return []
+
+    installed = _installed_plugins(workspace)
+    installed_names = {plugin.name for plugin in installed}
+    for configured_name, auth in sorted(authorizations.items()):
+        if auth.enabled and configured_name not in installed_names:
+            logger.warning(
+                "Authorized runtime extension '{}' is not installed in workspace plugins",
+                configured_name,
+            )
+
+    source_env = host_env if host_env is not None else os.environ
+    master_key: bytes | None = None
+    resolved: list[ResolvedAgentPluginRuntime] = []
+    for plugin in installed:
+        auth = authorizations.get(plugin.name)
+        if auth is None or not auth.enabled:
+            continue
+        expected_fp = auth.fingerprint.strip().lower()
+        if _SHA256_HEX.fullmatch(expected_fp) is None:
+            logger.warning(
+                "Refusing to start runtime extension '{}': invalid or missing approved fingerprint",
+                plugin.name,
+            )
+            continue
+        manifest_file = plugin.root / "plugin.json"
+        documents: dict[Path, bytes | None] = {manifest_file: None}
+        actual_fp = _package_fingerprint(plugin.root, documents=documents)
+        manifest_bytes = documents[manifest_file]
+        if actual_fp is None or manifest_bytes is None or actual_fp != expected_fp:
+            logger.warning(
+                "Refusing to start runtime extension '{}': package fingerprint mismatch",
+                plugin.name,
+            )
+            continue
+        verified = _load_manifest_bytes(manifest_bytes, plugin.root)
+        if verified is None or verified.name != plugin.name or verified.runtime is None:
+            logger.warning(
+                "Refusing to start runtime extension '{}': package declares no valid runtime component",
+                plugin.name,
+            )
+            continue
+        granted_caps = frozenset(auth.capabilities)
+        effective_caps = granted_caps & verified.runtime.capabilities
+        if not granted_caps or not (effective_caps & RUNTIME_EXTENSION_ACTION_CAPABILITIES):
+            logger.warning(
+                "Refusing to start runtime extension '{}': no authorized action capabilities",
+                plugin.name,
+            )
+            continue
+        if extra_caps := granted_caps - verified.runtime.capabilities:
+            logger.warning(
+                "Runtime extension '{}' ignores undeclared capabilities: {}",
+                plugin.name,
+                ", ".join(sorted(extra_caps)),
+            )
+        data_dir = _plugin_data_dir(workspace, plugin.name, create=True)
+        command = _stdio_command(verified.runtime.command, plugin.root)
+        cwd = _stdio_cwd(verified.runtime.cwd, plugin.root, data_dir)
+        if command is None or cwd is None:
+            logger.warning(
+                "Refusing to start runtime extension '{}': invalid command or working directory",
+                plugin.name,
+            )
+            continue
+        if master_key is None:
+            master_key = _runtime_correlation_master_key(workspace)
+        resolved.append(
+            ResolvedAgentPluginRuntime(
+                name=plugin.name,
+                version=verified.version,
+                root=plugin.root,
+                data_dir=data_dir,
+                fingerprint=actual_fp,
+                protocol_version=verified.runtime.protocol_version,
+                command=command,
+                args=tuple(_expand(arg, plugin.root, data_dir) for arg in verified.runtime.args),
+                env=_build_runtime_env(
+                    verified.runtime.env,
+                    root=plugin.root,
+                    data=data_dir,
+                    host_env=source_env,
+                ),
+                cwd=cwd,
+                capabilities=effective_caps,
+                startup_timeout_ms=auth.startup_timeout_ms,
+                context_timeout_ms=auth.context_timeout_ms,
+                notify_timeout_ms=auth.notify_timeout_ms,
+                shutdown_timeout_ms=auth.shutdown_timeout_ms,
+                max_context_chars=auth.max_context_chars,
+                queue_size=auth.queue_size,
+                tool_timeout_ms=auth.tool_timeout_ms,
+                max_tool_result_chars=auth.max_tool_result_chars,
+                correlation_key=_derive_plugin_correlation_key(master_key, plugin.name),
+            )
+        )
+    return resolved
 
 
 def plugin_mcp_server_name(plugin_name: str, server_name: str, server_count: int) -> str:
