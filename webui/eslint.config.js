@@ -8,6 +8,14 @@ const focusIntentRule = {
   message: "Native :focus-visible is not navigation intent. Use the shared focus-visible variant for styles or hasKeyboardFocusIntent for custom painting.",
 };
 
+const ungatedFocusRingPattern =
+  "/(?:^|\\s)(?!(?:[a-z0-9-]+:)*(?:forced-colors|contrast-more):)(?:[a-z0-9-]+:)*(?:(?:group|peer)-)?(?:focus(?:-within)?|\\[[^\\]\\s]*:focus(?:-visible|-within)?[^\\]\\s]*\\]|has-\\[[^\\]\\s]*:focus(?:-visible|-within)?[^\\]\\s]*\\]):(?:ring(?:-(?!0\\b|none\\b)[\\w/[\\].-]+)?|outline(?!-none\\b|-0\\b|-offset\\b)(?:-[\\w/[\\].-]+)?|\\[(?:outline:(?!0\\b|none\\b)|box-shadow:(?!none\\b))[^\\]\\s]*\\])(?=\\s|$)/";
+
+const pointerFocusRingRule = {
+  selector: `:matches(Literal:not([regex])[value=${ungatedFocusRingPattern}], TemplateElement[value.raw=${ungatedFocusRingPattern}])`,
+  message: "Do not paint focus rings with ungated focus/focus-within utilities. Use the modality-gated focus-visible, group-focus-visible, peer-focus-visible, or has-focus-visible variants (or explicit forced-colors:/contrast-more: accessibility variants).",
+};
+
 const emDashRule = {
   selector:
     ":matches(JSXText[value=/\\u2014/], Literal:not([regex])[value=/\\u2014/], TemplateElement[value.raw=/\\u2014/])",
@@ -52,13 +60,13 @@ export default tseslint.config(
     files: ["webui/src/**/*.{ts,tsx}", "nanobot/channels/*/webui/**/*.{ts,tsx}"],
     ignores: ["webui/src/tests/**", "webui/src/dev/gallery/**"],
     rules: {
-      "no-restricted-syntax": ["error", focusIntentRule, emDashRule, middleDotSeparatorRule],
+      "no-restricted-syntax": ["error", focusIntentRule, pointerFocusRingRule, emDashRule, middleDotSeparatorRule],
     },
   },
   {
     files: ["webui/src/dev/gallery/**/*.{ts,tsx}"],
     rules: {
-      "no-restricted-syntax": ["error", focusIntentRule],
+      "no-restricted-syntax": ["error", focusIntentRule, pointerFocusRingRule],
     },
   },
   {
@@ -71,7 +79,7 @@ export default tseslint.config(
       "webui/src/components/ui/toast.tsx",
     ],
     rules: {
-      "no-restricted-syntax": ["error", focusIntentRule, emDashRule, middleDotSeparatorRule, ...feedbackSurfaceRules],
+      "no-restricted-syntax": ["error", focusIntentRule, pointerFocusRingRule, emDashRule, middleDotSeparatorRule, ...feedbackSurfaceRules],
     },
   },
   ...tseslint.configs.recommended,

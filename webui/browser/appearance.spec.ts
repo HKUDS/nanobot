@@ -178,6 +178,7 @@ test("custom reading size previews, persists, validates, and reflows composer ac
       const before = (await input.boundingBox())!;
       await preset.press("Tab");
       await expect(input).toBeFocused();
+      await expect(page.locator(".appearance-custom-option")).toHaveCSS("outline-style", "solid");
       await input.pressSequentially("22");
       await expect(input).toHaveValue("22");
       await input.press("Enter");
@@ -212,6 +213,7 @@ test("custom reading size previews, persists, validates, and reflows composer ac
       await expect(hint).toContainText("Enter a whole number from 14 to 28 px.");
       await expect(page.getByRole("radio", { name: "Standard reading text" })).toBeChecked();
       await input.click();
+      await expect(page.locator(".appearance-custom-option")).toHaveCSS("outline-style", "none");
       await expect(hint).toContainText("the composer stays at least 16px");
       await input.fill("40");
       await input.press("Enter");

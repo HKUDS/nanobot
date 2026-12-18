@@ -258,7 +258,7 @@ export function ReadingSettings({ preferences, onChange }: {
                     <span className="appearance-custom-label">{t("settings.appearance.custom")}</span>
                     <span className="appearance-custom-value">
                       <input ref={inputRef} id={`${id}-custom`} type="number" inputMode="numeric" min={MIN_READING_SIZE} max={MAX_READING_SIZE} step={1}
-                        className="appearance-size-input touch-text-input h-[calc(var(--appearance-preset-size)-16px)] w-[3ch] border-0 bg-transparent p-0 text-right text-ui-label tabular-nums focus-visible:outline-none"
+                        className="appearance-size-input touch-text-input h-[calc(var(--appearance-preset-size)-16px)] w-[3ch] border-0 bg-transparent p-0 text-right text-ui-label tabular-nums focus:outline-none"
                         aria-label={t("settings.appearance.customSize")}
                         aria-describedby={showError ? `${errorId} ${rangeId}` : rangeId}
                         aria-invalid={showError || undefined}

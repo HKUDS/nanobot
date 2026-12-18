@@ -158,7 +158,8 @@ describe("UI shape system", () => {
     const searchInput = screen.getByRole("textbox", { name: "Search topics" });
     expect(searchInput).toHaveClass("placeholder:text-foreground/70", "dark:placeholder:text-foreground/85");
     expect(searchInput).not.toHaveClass("placeholder:text-foreground");
-    expect(searchInput.parentElement).toHaveClass("focus-within:ring-2");
+    expect(searchInput.parentElement).toHaveClass("session-search-input", "rounded-t-[inherit]");
+    expect(searchInput.parentElement).not.toHaveClass("focus-within:ring-2");
     expect(screen.getByRole("tooltip").parentElement).toHaveClass("z-[100]");
   });
 });
