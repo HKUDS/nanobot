@@ -1510,8 +1510,12 @@ describe("ThreadMessages", () => {
     }
   });
 
-  it("shows automated provenance labels alongside message timestamps", () => {
-    for (const kind of ["cron", "local_trigger", "trigger"] as const) {
+  it("shows custom automation provenance icons alongside message timestamps", () => {
+    for (const [kind, icon] of [
+      ["cron", "scheduled-automation"],
+      ["local_trigger", "trigger"],
+      ["trigger", "trigger"],
+    ] as const) {
       render(<ThreadMessages messages={[
         {
           id: "answer",
@@ -1525,7 +1529,11 @@ describe("ThreadMessages", () => {
       const side = within(sideActions(answer));
       const time = side.getByRole("time");
       expect(time, `kind=${kind}`).toHaveAttribute("datetime", new Date(2).toISOString());
-      expect(time.nextElementSibling, `kind=${kind}`).toHaveTextContent(/^trigger$/);
+      const indicator = time.nextElementSibling!;
+      expect(indicator, `kind=${kind}`).toHaveAttribute("data-automation-trigger");
+      expect(indicator, `kind=${kind}`).toHaveAccessibleName("Review schedule");
+      expect(indicator, `kind=${kind}`).toHaveTextContent("");
+      expect(indicator.querySelector(`svg[data-icon="${icon}"]`), `kind=${kind}`).toBeInTheDocument();
       resetScenario();
     }
   });

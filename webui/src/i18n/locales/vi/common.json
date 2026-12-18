@@ -2582,7 +2582,6 @@
     "cliActivityRanOne": "{{name}}",
     "cliActivityFailedOne": "{{name}} thất bại",
     "automationSourceFallback": "Tự động hóa",
-    "automationTriggered": "Tự động kích hoạt",
     "activityLive": {
       "thinking": "Đang suy nghĩ",
       "reading": "Đang đọc",

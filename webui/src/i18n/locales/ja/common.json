@@ -2582,7 +2582,6 @@
     "cliActivityRanOne": "{{name}}",
     "cliActivityFailedOne": "{{name}} 失敗",
     "automationSourceFallback": "自動化",
-    "automationTriggered": "自動実行",
     "activityLive": {
       "thinking": "思考中",
       "reading": "読み込み中",

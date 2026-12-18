@@ -2571,7 +2571,6 @@
     "fileEditPreparing": "准备编辑文件",
     "openLink": "打开链接：{{label}}",
     "automationSourceFallback": "自动化",
-    "automationTriggered": "自动触发",
     "addQuote": "加入引用，继续阅读",
     "quoteCount": "已引用 {{count}} 处",
     "quoteUnavailable": "暂时找不到原文",

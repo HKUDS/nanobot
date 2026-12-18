@@ -2582,7 +2582,6 @@
     "cliActivityRanOne": "{{name}}",
     "cliActivityFailedOne": "{{name}} falló",
     "automationSourceFallback": "Automatización",
-    "automationTriggered": "Activada automáticamente",
     "activityLive": {
       "thinking": "Pensando",
       "reading": "Leyendo",

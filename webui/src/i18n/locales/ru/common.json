@@ -2589,7 +2589,6 @@
     "fileEditPreparing": "Подготовка файла к редактированию",
     "openLink": "Открыть ссылку: {{label}}",
     "automationSourceFallback": "Автоматизация",
-    "automationTriggered": "Запущено автоматически",
     "addQuote": "Добавить цитату и продолжить чтение",
     "quoteCount": "Цитаты ({{count}})",
     "quoteUnavailable": "Исходный фрагмент недоступен",
