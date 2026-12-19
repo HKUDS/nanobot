@@ -2,4 +2,6 @@ Keep execution and policy in the Python gateway. For a fix, reproduce the user-v
 
 In the WebUI, present transient, blocking, disconnection, or recoverable errors and action notices through the shared Toast primitives (`useToast`, `useToastAttempt`, `PersistentToast`) in `webui/src/components/ui/toast.tsx` rather than custom inline banners or floating bars; keep single-field form validation inline next to the input.
 
+If the owning code or tests are unclear, use the [navigation index](.agent/navigation.md).
+
 Avoid unrelated formatting churn. Do not run `ruff format`.

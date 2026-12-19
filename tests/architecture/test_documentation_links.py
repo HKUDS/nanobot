@@ -113,8 +113,10 @@ def find_broken_links(repo_root: Path, docs: list[Path]) -> list[str]:
     return errors
 
 
-def test_user_documentation_links_and_anchors_resolve() -> None:
+def test_documentation_and_navigation_links_resolve() -> None:
     docs = [
+        REPO_ROOT / "AGENTS.md",
+        REPO_ROOT / ".agent/navigation.md",
         REPO_ROOT / "README.md",
         REPO_ROOT / "tui/README.md",
         *sorted((REPO_ROOT / "docs").rglob("*.md")),
