@@ -1049,14 +1049,14 @@ function TrajectoryFileReadRow({
   const presentation = describeGenericToolRun(items, t);
   const files = useMemo(() => {
     const seen = new Set<string>();
-    const out: Array<{ fullPath: string; displayPath: string; directory: string; name: string }> = [];
+    const out: Array<{ fullPath: string; directory: string; name: string }> = [];
     for (const item of items) {
       const raw = item.trace.fields.find((f) => f.key === "path" || f.key === "file_path")?.value;
       if (!raw || seen.has(raw)) continue;
       seen.add(raw);
       const compact = compactActivityPath(raw);
       const { directory, name } = splitFilePath(compact);
-      out.push({ fullPath: raw, displayPath: compact, directory, name: name || compact });
+      out.push({ fullPath: raw, directory, name: name || compact });
     }
     return out;
   }, [items]);

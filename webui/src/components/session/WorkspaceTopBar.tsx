@@ -672,7 +672,7 @@ export function WorkspaceTopBar({
         {mobile && inChat && (activeSession || activeTemporaryTitle) ? (
           <div className="flex min-w-0 flex-1 items-center gap-1 text-[13px] md:hidden">
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/45" />
-            {mobile && editor ? editor : <button
+            {editor ? editor : <button
               type="button"
               onPointerEnter={onOverviewIntent}
               onFocus={onOverviewIntent}

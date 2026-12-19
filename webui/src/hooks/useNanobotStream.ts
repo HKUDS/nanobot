@@ -361,7 +361,6 @@ export function useNanobotStream(
               source: event.source,
               response_sources: event.responseSources,
               response_input_ids: event.responseInputIds,
-              stream_id: event.streamId,
             }
           : {
               event: "reasoning_delta",

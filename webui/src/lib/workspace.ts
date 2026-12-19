@@ -38,14 +38,6 @@ export function isAbsoluteWorkspacePath(path: string): boolean {
   );
 }
 
-export function selectedProjectScope(
-  scope: WorkspaceScopePayload | null,
-  defaultScope: WorkspaceScopePayload | null,
-): WorkspaceScopePayload | null {
-  if (!scope || !defaultScope) return null;
-  return sameWorkspacePath(scope.project_path, defaultScope.project_path) ? null : scope;
-}
-
 export function normalizeWorkspacePath(path: string | null | undefined): string {
   const normalized = (path ?? "")
     .replace(/\\/g, "/")
