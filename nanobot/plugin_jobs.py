@@ -161,14 +161,13 @@ def _sanitize_error_text(raw: str | None, fallback: str) -> str:
 def _plugin_jobs_db_path(config_path: Path, workspace: Path) -> Path:
     workspace_id = sha256(str(workspace.expanduser().resolve()).encode("utf-8")).hexdigest()[:12]
     jobs_dir = config_path.expanduser().resolve().parent / "plugin-jobs"
-    jobs_dir.mkdir(parents=True, exist_ok=True)
-    with suppress(OSError):
-        jobs_dir.chmod(0o700)
-    db_path = jobs_dir / f"{workspace_id}.sqlite3"
-    return db_path
+    return jobs_dir / f"{workspace_id}.sqlite3"
 
 
 def _connect_db(db_path: Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with suppress(OSError):
+        db_path.parent.chmod(0o700)
     conn = sqlite3.connect(str(db_path), timeout=5.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -248,8 +247,6 @@ class PluginJobService:
         self._registered_tool_names = registered_tool_names
         self._default_restrict_to_workspace = default_restrict_to_workspace
         self._db_path = _plugin_jobs_db_path(self._config_path, self._workspace)
-        with _connect_db(self._db_path):
-            pass
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._closed = False
         self._started = False
@@ -535,6 +532,8 @@ class PluginJobService:
         if self._started or self._closed:
             return
         self._started = True
+        if not self._db_path.is_file():
+            return
         scheduled_rows = await asyncio.to_thread(self._recover_sync)
         for job_id, run_at in scheduled_rows:
             self._schedule_dispatch_task(job_id, run_at)
@@ -758,6 +757,8 @@ class PluginJobService:
     ) -> dict[str, Any]:
         if _JOB_ID_RE.fullmatch(job_id) is None:
             raise PluginJobError("invalid_params", "Invalid jobId.", status=400)
+        if not self._db_path.is_file():
+            raise PluginJobError("not_found", "Job not found.", status=404)
 
         def _query() -> dict[str, Any]:
             policy = self._verify_plugin_policy_sync(plugin_name, plugin_fingerprint)
@@ -793,6 +794,8 @@ class PluginJobService:
     ) -> dict[str, Any]:
         if type(limit) is not int or not (1 <= limit <= 50):
             raise PluginJobError("invalid_params", "limit must be an integer between 1 and 50.", status=400)
+        if not self._db_path.is_file():
+            return {"jobs": []}
 
         def _query() -> dict[str, Any]:
             policy = self._verify_plugin_policy_sync(plugin_name, plugin_fingerprint)
@@ -818,6 +821,12 @@ class PluginJobService:
         return await asyncio.to_thread(_query)
 
     async def list_for_host(self, *, limit: int = 60) -> dict[str, Any]:
+        if not self._db_path.is_file():
+            return {
+                "jobs": [],
+                "sessions": await self._list_ordinary_sessions(),
+            }
+
         def _query() -> list[dict[str, Any]]:
             now = time.time()
 
@@ -980,6 +989,8 @@ class PluginJobService:
         """Single-use host-only denial guaranteeing zero execution."""
         if _JOB_ID_RE.fullmatch(job_id) is None:
             raise PluginJobError("invalid_params", "Invalid jobId.", status=400)
+        if not self._db_path.is_file():
+            raise PluginJobError("not_found", "Job not found.", status=404)
 
         def _commit() -> dict[str, Any]:
             now = time.time()
@@ -1047,6 +1058,8 @@ class PluginJobService:
                         policy.reason or "Plugin is not authorized.",
                         status=403,
                     )
+            if not self._db_path.is_file():
+                raise PluginJobError("not_found", "Job not found.", status=404)
 
             def _tx(conn: sqlite3.Connection) -> tuple[sqlite3.Row, str | None, str | None, bool]:
                 conn.execute("BEGIN IMMEDIATE")
@@ -1115,6 +1128,8 @@ class PluginJobService:
         return self._project_for_host(row, policy)
 
     def _fetch_job_sync(self, job_id: str) -> sqlite3.Row | None:
+        if not self._db_path.is_file():
+            return None
         return cast(
             sqlite3.Row | None,
             self._run_db(lambda conn: conn.execute("SELECT * FROM plugin_jobs WHERE job_id = ?", (job_id,)).fetchone()),

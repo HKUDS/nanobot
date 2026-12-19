@@ -1119,3 +1119,116 @@ async def test_plugin_jobs_strict_readonly_allowlist_workspace_boundary_and_reas
         await jobs.aclose()
         await agent.aclose()
         await sessions.state.aclose()
+
+
+async def test_plugin_jobs_stays_lazy_without_storage_or_startup_io_when_unused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = tmp_path / "host-config" / "config.json"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(parents=True, exist_ok=True)
+    _, fp_a = _write_job_plugin(workspace, "lazy-plugin", ["webui.request", "job.propose"])
+
+    # No job.propose runtime grant enabled in config.
+    cfg = Config.model_validate({
+        "agents": {"defaults": {"workspace": str(workspace)}},
+        "plugins": {"runtime": {}, "webui": {}},
+    })
+    save_config(cfg, config_path)
+
+    sessions = SessionManager(workspace)
+    jobs = PluginJobService(
+        workspace=workspace,
+        sessions=sessions,
+        subagents=None,
+        config_path=config_path,
+    )
+    try:
+        # Constructing PluginJobService must NOT create plugin-jobs dir or SQLite file.
+        assert not jobs.db_path.exists()
+        assert not jobs.db_path.parent.exists()
+
+        # start() with no existing DB must return immediately without touching to_thread or disk.
+        to_thread_calls = 0
+        real_to_thread = asyncio.to_thread
+
+        async def _counting_to_thread(func: Any, *args: Any, **kwargs: Any) -> Any:
+            nonlocal to_thread_calls
+            to_thread_calls += 1
+            return await real_to_thread(func, *args, **kwargs)
+
+        monkeypatch.setattr(asyncio, "to_thread", _counting_to_thread)
+        await jobs.start()
+        assert to_thread_calls == 0
+        assert not jobs.db_path.exists()
+        assert not jobs.db_path.parent.exists()
+        monkeypatch.setattr(asyncio, "to_thread", real_to_thread)
+
+        # Read/decision calls and unauthorized proposals must not materialize the DB either.
+        host_payload = await jobs.list_for_host()
+        assert host_payload["jobs"] == []
+        assert await jobs.list_for_plugin(
+            plugin_name="lazy-plugin",
+            plugin_fingerprint=fp_a,
+        ) == {"jobs": []}
+        fake_id = "job_0123456789abcdef01234567"
+        with pytest.raises(PluginJobError) as get_exc:
+            await jobs.get_for_plugin(
+                plugin_name="lazy-plugin",
+                plugin_fingerprint=fp_a,
+                job_id=fake_id,
+            )
+        assert get_exc.value.code == "not_found"
+        with pytest.raises(PluginJobError) as approve_exc:
+            await jobs.approve(job_id=fake_id)
+        assert approve_exc.value.code == "not_found"
+        with pytest.raises(PluginJobError) as deny_exc:
+            await jobs.deny(job_id=fake_id)
+        assert deny_exc.value.code == "not_found"
+        with pytest.raises(PluginJobError) as cancel_exc:
+            await jobs.cancel(job_id=fake_id)
+        assert cancel_exc.value.code == "not_found"
+        with pytest.raises(PluginJobError) as unauth_exc:
+            await jobs.propose(
+                plugin_name="lazy-plugin",
+                plugin_fingerprint=fp_a,
+                params={
+                    "idempotencyKey": "unauth-lazy-1",
+                    "title": "Blocked",
+                    "instructions": "Must fail without creating storage.",
+                },
+            )
+        assert unauth_exc.value.code == "runtime_revoked"
+        assert not jobs.db_path.exists()
+        assert not jobs.db_path.parent.exists()
+
+        # Once job.propose IS authorized and a proposal arrives, storage initializes lazily.
+        cfg_auth = Config.model_validate({
+            "agents": {"defaults": {"workspace": str(workspace)}},
+            "plugins": {
+                "runtime": {
+                    "lazy-plugin": {
+                        "enabled": True,
+                        "fingerprint": fp_a,
+                        "capabilities": ["job.propose"],
+                    }
+                },
+                "webui": {},
+            },
+        })
+        save_config(cfg_auth, config_path)
+        created = await jobs.propose(
+            plugin_name="lazy-plugin",
+            plugin_fingerprint=fp_a,
+            params={
+                "idempotencyKey": "auth-lazy-1",
+                "title": "Authorized proposal",
+                "instructions": "Creates DB lazily on first valid proposal.",
+            },
+        )
+        assert created["status"] == "pending_approval"
+        assert jobs.db_path.is_file()
+    finally:
+        await jobs.aclose()
+        await sessions.state.aclose()
