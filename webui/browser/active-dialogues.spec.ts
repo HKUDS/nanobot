@@ -624,7 +624,8 @@ async function minPatchLuma(page: Page, clip: { x: number; y: number; width: num
 test("keeps pinned liquid glass above underlying pane text throughout session and view transitions", async ({ page }) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "no-preference" }] });
-  const denseBlock = Array.from({ length: 14 }, () => "**████████████████████████████████████████████████**").join("\n\n");
+  // Use hard breaks so the moving text cannot leave a paragraph gap under the glass sample.
+  const denseBlock = Array.from({ length: 14 }, () => "**████████████████████████████████████████████████**").join("  \n");
   await openActiveTopics(page, 1440, [
     { title: "Review release notes", handle: "notes", reply: "Short starter note." },
     { title: "Check browser layout", handle: "layout", reply: denseBlock },
@@ -733,7 +734,8 @@ test("keeps pinned liquid glass above underlying pane text throughout session an
     (response) => /\/MissionControlView(?:\.tsx|-[^/]+\.js)(?:\?|$)/.test(response.url()),
   );
   await page.getByTestId("topbar-overview-button").hover();
-  await overviewChunk;
+  // Response headers arrive before the lazy module and its dependencies have evaluated.
+  await page.evaluate(async (url) => { await import(url); }, (await overviewChunk).url());
 
   await page.evaluate(() => {
     const start = document.startViewTransition.bind(document);
