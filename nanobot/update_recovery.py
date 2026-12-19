@@ -1,3 +1,5 @@
+"""nanobot standalone recovery launcher, protocol 1."""
+
 from __future__ import annotations
 
 import argparse
