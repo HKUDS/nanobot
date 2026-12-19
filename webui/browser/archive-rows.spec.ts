@@ -27,6 +27,23 @@ test.describe("touch topic actions", () => {
     await expect(bar).toBeHidden();
   });
 
+  test("keeps a long archived project name clear of the restore action", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    const { archiveRequests } = await installArchiveCatalog(page, 0, true);
+    await page.goto("/#/overview");
+    await page.getByTestId("mission-control-more-menu").tap();
+    await page.getByTestId("mission-control-archived-toggle").tap();
+    const row = page.locator('[data-archive-row="websocket:sample-4"]');
+    const project = row.getByText("A very long project name for archive layout", { exact: true });
+    const restore = row.getByRole("button", { name: "Restore: Choose a cover" });
+    const [nameBox, actionBox] = await Promise.all([project.boundingBox(), restore.boundingBox()]);
+    expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(actionBox!.x);
+    expect(await project.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+    await restore.tap();
+    await expect(row).toHaveCount(0);
+    await expect.poll(() => archiveRequests).toContainEqual({ keys: ["websocket:sample-4"], archived: false });
+  });
+
   test("keeps the mobile toolbar usable between archive and Undo", async ({ page }) => {
     await page.clock.install();
     await installArchiveCatalog(page);
@@ -135,6 +152,56 @@ test("the overview menu stays aligned with the button's resting edge during a pr
   await expect(menu).toHaveCSS("opacity", "1");
   expect(await menu.evaluate(el => el.getBoundingClientRect().right)).toBe(right);
   await page.mouse.up();
+});
+
+test("archived row actions do not cover the project name on hover or focus", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-01-01T10:06:00Z"));
+  const { archiveRequests } = await installArchiveCatalog(page, 0, true);
+  await page.goto("/#/overview");
+  await page.getByTestId("mission-control-more-menu").click();
+  await page.getByTestId("mission-control-archived-toggle").click();
+
+  for (const [id, title, project] of [
+    [0, "Review the outline", "Field guide"],
+    [1, "Check the illustrations", "Topics"],
+  ] as const) {
+    const row = page.locator(`[data-archive-row="websocket:sample-${id}"]`);
+    const label = row.getByText(project, { exact: true });
+    const restore = row.getByRole("button", { name: `Restore: ${title}` });
+    const checkLayout = async () => {
+      await expect.poll(() => restore.evaluate(el => getComputedStyle(el.parentElement!).opacity)).toBe("1");
+      const [nameBox, actionBox] = await Promise.all([label.boundingBox(), restore.boundingBox()]);
+      expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(actionBox!.x);
+    };
+
+    await row.hover();
+    await checkLayout();
+    await page.mouse.move(0, 0);
+    await row.locator(":scope > button").focus();
+    await checkLayout();
+    await page.keyboard.press("Tab");
+    await expect(restore).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(row).toHaveCount(0);
+    await expect.poll(() => archiveRequests).toContainEqual({ keys: [`websocket:sample-${id}`], archived: false });
+  }
+});
+
+test("long archived project names fit beside the actions on a narrow screen", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await installArchiveCatalog(page, 0, true);
+  await page.goto("/#/overview");
+  await page.getByTestId("mission-control-more-menu").click();
+  await page.getByTestId("mission-control-archived-toggle").click();
+  const row = page.locator('[data-archive-row="websocket:sample-4"]');
+  const project = row.getByText("A very long project name for archive layout", { exact: true });
+  const restore = row.getByRole("button", { name: "Restore: Choose a cover" });
+  await row.hover();
+  const [nameBox, actionBox] = await Promise.all([project.boundingBox(), restore.boundingBox()]);
+  expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(actionBox!.x);
+  expect(await project.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await restore.click();
+  await expect(row).toHaveCount(0);
 });
 
 test("a topic's hover actions take clicks where its timestamp was", async ({ page }) => {
