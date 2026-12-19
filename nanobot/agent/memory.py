@@ -809,7 +809,31 @@ class MemoryArchiver:
         if not source_messages:
             return None
 
-        prompt_message = _archive_instruction(len(source_messages))
+        generate = partial(
+            self._generate_checkpoint, runtime=runtime, session_key=session_key, history=history,
+            request_tools=request_tools, retry_budget=retry_budget, input_token_budget=input_token_budget,
+            measured_prefix=measured_prefix, provider_state=provider_state, current_session=current_session,
+            token_scale=token_scale,
+        )
+        summary = await generate(_archive_instruction(len(source_messages)))
+        if summary is None and (retry_budget is None or retry_budget.take()):
+            # Rewrite from the same evidence, never from a clipped draft.
+            prompt = render_template("agent/consolidator_rewrite.md", strip=True)
+            summary = await generate({"role": "user", "content": prompt})
+        if summary is None:
+            raise ArchiveError("Checkpoint exceeds the journal character limit")
+        if persist and not is_empty_summary(summary):
+            self.store.append_history(summary, session_key=session_key)
+        return summary
+
+    @staticmethod
+    async def _generate_checkpoint(
+        prompt_message: dict[str, str], *, runtime: LLMRuntime, session_key: str, history: list[dict[str, Any]],
+        request_tools: list[dict[str, Any]], retry_budget: RetryBudget | None, input_token_budget: int | None,
+        measured_prefix: MeasuredArchivePrefix | None, provider_state: ProviderConversationState | None,
+        current_session: Session | None, token_scale: float,
+    ) -> str | None:
+        """Return None if the draft is too long to save without clipping."""
         prompt = prompt_message["content"]
         state_controller: ProviderConversationStateController | None = None
         state_messages: list[dict[str, Any]] = []
@@ -962,6 +986,8 @@ class MemoryArchiver:
                 raw_segment = response.content or ""
                 visible_segment = strip_think(raw_segment) if response.has_tool_calls is not True else ""
                 if visible_segment:
+                    if len(visible_segment) > _HISTORY_ENTRY_HARD_CAP:
+                        return None
                     length_parts.append(raw_segment)
                     if (
                         length_continuations < _MAX_ARCHIVE_LENGTH_CONTINUATIONS
@@ -1109,13 +1135,7 @@ class MemoryArchiver:
                 )
                 if current_session is None and (provider_context is None or provider_context.conversation_state is None):
                     raise ArchiveError("Cannot resume provider state for archive tool-call recovery")
-        # The generic journal clips oversized entries. A replacement checkpoint
-        # must cover the whole archived prefix or leave that prefix intact.
-        if len(summary) > _HISTORY_ENTRY_HARD_CAP:
-            raise ArchiveError("Checkpoint exceeds the journal character limit")
-        if persist and not is_empty_summary(summary):
-            self.store.append_history(summary, session_key=session_key)
-        return summary
+        return summary if len(summary) <= _HISTORY_ENTRY_HARD_CAP else None
 
 
 class Consolidator:
