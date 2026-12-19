@@ -435,14 +435,20 @@ async def test_runner_provider_errors_blocked_finish_reasons_and_length_recovery
 @pytest.mark.parametrize(("route", "model", "expected"), [
     ("custom", "glm-5.3", [32_768, 18_976]),
     ("zhipu", "glm-5.3", [57_820, 18_976]),
-    ("zhipu", "glm-4.5v", [16_384, 16_384]),
+    ("test", "limited-output", [16_384, 16_384]),
 ])
 async def test_default_budget_leaves_room_for_tool_arguments_after_reasoning(monkeypatch, route, model, expected):
     from agent.runner_helpers import failed_test_consolidator
     from nanobot.agent.runner import AgentRunner, AgentRunSpec
     from nanobot.config.schema import Config
+    from nanobot.providers import registry
     from nanobot.utils.llm_runtime import LLMRuntime
 
+    limited = registry.ProviderSpec(
+        name="test", keywords=(), env_key="", request_apis=("chat_completions",),
+        builtin_models=(registry.ProviderModelSpec(id="limited-output", max_output_tokens=16_384),),
+    )
+    monkeypatch.setattr(registry, "PROVIDERS", (*registry.PROVIDERS, limited))
     preset = Config.model_validate({"agents": {"defaults": {"provider": route, "model": model}}}).resolve_preset()
     provider = MagicMock(spec=LLMProvider)
     provider.generation = preset.to_generation_settings()
