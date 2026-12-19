@@ -3,6 +3,7 @@ import type {
   SessionAutomationsPayload,
 } from "../types";
 import { request, readEndpoint, type WebUIMutationTransport, mutation } from "./transport";
+import { rememberAutomations } from "../settings-revisits";
 
 export async function fetchSessionAutomations(
   token: string,
@@ -34,7 +35,7 @@ export async function fetchAutomationChats(token: string, id: string, signal?: A
 export async function changeAutomationChat(transport: WebUIMutationTransport, id: string, values: AutomationChatUpdate): Promise<AutomationsPayload> {
   const result = await mutation<AutomationsPayload>(transport, "automation.change_chat", { id, values });
   notifyAutomationBindingsChanged();
-  return result;
+  return rememberAutomations(transport, result);
 }
 
 export async function fetchAutomationRunResult(
@@ -55,7 +56,7 @@ export async function runAutomationAction(
 ): Promise<AutomationsPayload> {
   const result = await mutation<AutomationsPayload>(transport, `automation.${action}`, { id });
   if (action === "delete") notifyAutomationBindingsChanged();
-  return result;
+  return rememberAutomations(transport, result);
 }
 
 export async function updateAutomation(
@@ -63,5 +64,6 @@ export async function updateAutomation(
   id: string,
   values: AutomationUpdatePayload,
 ): Promise<AutomationsPayload> {
-  return mutation<AutomationsPayload>(transport, "automation.update", { id, values });
+  const result = await mutation<AutomationsPayload>(transport, "automation.update", { id, values });
+  return rememberAutomations(transport, result);
 }

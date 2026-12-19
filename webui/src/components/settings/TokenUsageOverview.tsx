@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TokenUsageCard } from "@/components/settings/TokenUsageCard";
+import { todayInTimeZone } from "@/components/settings/usage-activity";
+import { settingsRevisits } from "@/lib/settings-revisits";
 import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { fetchSettingsUsage } from "@/lib/api";
@@ -8,6 +10,7 @@ import type { SettingsPayload } from "@/lib/types";
 import { useClient } from "@/providers/ClientProvider";
 
 type Usage = NonNullable<SettingsPayload["usage"]>;
+const POLL_MS = 5_000;
 
 export function useUsagePolling({
   initialUsage,
@@ -20,16 +23,16 @@ export function useUsagePolling({
 }) {
   const { client, getToken } = useClient();
   const pageVisible = usePageVisibility();
-  const [usage, setUsage] = useState(initialUsage);
-  const [loading, setLoading] = useState(() => (details ? !initialUsage?.model_days_30d : !initialUsage));
+  const visits = settingsRevisits(client);
+  const day = todayInTimeZone(timeZone);
+  const cache = useMemo(() => {
+    const last = visits.usage;
+    const overview = last && last.day === day && last.timeZone === timeZone ? last.data : initialUsage;
+    return { overview, models: overview?.model_days_30d ? overview : undefined };
+  }, [visits, initialUsage, timeZone, day]);
+  const [usage, setUsage] = useState(cache.overview);
+  const [loading, setLoading] = useState(() => !(details ? cache.models : cache.overview));
   const [error, setError] = useState(false);
-  const cache = useMemo<{ overview?: Usage; models?: Usage }>(
-    () => ({
-      overview: initialUsage,
-      models: initialUsage?.model_days_30d ? initialUsage : undefined,
-    }),
-    [client, initialUsage, timeZone],
-  );
   const previousDetails = useRef(details);
   const retryRef = useRef<(() => void) | null>(null);
 
@@ -62,7 +65,10 @@ export function useUsagePolling({
       try {
         const next = await fetchSettingsUsage(getToken(), { details, cached: cache[key], signal: controller.signal });
         if (!controller.signal.aborted) {
-          cache[key] = next;
+          // Both responses contain totals. Never prefer an older summary over a newer detail read.
+          visits.usage = { day, timeZone, data: next, expires: Date.now() + POLL_MS };
+          cache.overview = next;
+          cache.models = next.model_days_30d ? next : undefined;
           setUsage(next);
           setError(false);
         }
@@ -79,8 +85,10 @@ export function useUsagePolling({
     };
     retryRef.current = () => { void refresh(true); };
     const onFocus = () => { void refresh(false); };
-    if (!closingDetails) void refresh(true);
-    const interval = window.setInterval(() => void refresh(false), 5000);
+    const last = visits.usage;
+    const fresh = last && last.data === (details ? cache.models : cache.overview) && last.expires > Date.now();
+    if (!closingDetails && !fresh) void refresh(true);
+    const interval = window.setInterval(() => void refresh(false), POLL_MS);
     window.addEventListener("focus", onFocus);
     return () => {
       retryRef.current = null;
@@ -88,7 +96,7 @@ export function useUsagePolling({
       window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
     };
-  }, [cache, details, getToken, pageVisible]);
+  }, [cache, day, details, getToken, pageVisible, timeZone, visits]);
 
   const retry = useCallback(() => {
     retryRef.current?.();

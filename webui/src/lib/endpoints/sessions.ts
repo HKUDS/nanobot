@@ -7,6 +7,7 @@ import { collectHistoryMatches, type HistorySearchHit, type HistorySearchPage } 
 import { isChannelChatAlias, isSessionKey } from "../session-identity";
 import { request, type WebUIMutationTransport, mutation, readEndpoint } from "./transport";
 import { notifyAutomationBindingsChanged } from "./automations";
+import { settingsRevisits } from "../settings-revisits";
 
 export function searchSessionHistory(
   token: string, query: string, scope: string[] | { chatId: string; messageCursor?: string }, signal: AbortSignal,
@@ -102,7 +103,10 @@ export async function deleteSession(
       ...(options?.confirmedAutomationIds?.length ? { confirmed_automation_ids: options.confirmedAutomationIds } : {}),
     },
   );
-  if (options?.confirmedAutomationIds?.length && result.deleted) notifyAutomationBindingsChanged();
+  if (options?.confirmedAutomationIds?.length && result.deleted) {
+    delete settingsRevisits(transport).automations;
+    notifyAutomationBindingsChanged();
+  }
   return result;
 }
 

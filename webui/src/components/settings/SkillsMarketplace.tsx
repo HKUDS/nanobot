@@ -29,6 +29,7 @@ import {
   searchMarketplaceSkills,
 } from "@/lib/api";
 import { notifySkillsChanged } from "@/lib/skill-events";
+import { settingsRevisits } from "@/lib/settings-revisits";
 import type {
   MarketplaceProvider,
   MarketplaceSkillSummary,
@@ -60,12 +61,14 @@ export function SkillsMarketplace({
   const { t } = useTranslation();
   const showToast = useToast();
   const searchErrorToastRef = useRef<ToastController | null>(null);
-  const hasLoadedTrendingRef = useRef(false);
+  const visits = settingsRevisits(client);
+  const inventory = installedSkills.map((skill) => `${skill.source}:${skill.name}`).sort().join("\n");
+  const ranking = visits.marketplace?.inventory === inventory ? visits.marketplace : undefined;
   const [results, setResults] = useState<MarketplaceSkillSummary[]>([]);
-  const [trending, setTrending] = useState<MarketplaceSkillSummary[]>([]);
-  const [trends, setTrends] = useState<Record<string, number[]>>({});
+  const [trending, setTrending] = useState<MarketplaceSkillSummary[]>(() => ranking?.skills ?? []);
+  const [trends, setTrends] = useState<Record<string, number[]>>(() => ranking?.trends ?? {});
   const [loading, setLoading] = useState(false);
-  const [trendingLoading, setTrendingLoading] = useState(true);
+  const [trendingLoading, setTrendingLoading] = useState(!ranking);
   const [error, setError] = useState("");
   const [installError, setInstallError] = useState("");
   const [selected, setSelected] = useState<MarketplaceSkillSummary | null>(null);
@@ -75,8 +78,6 @@ export function SkillsMarketplace({
     installTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelected(skill);
   };
-  // Refresh server-owned installation facts only when the local inventory changes.
-  const inventory = installedSkills.map((skill) => `${skill.source}:${skill.name}`).sort().join("\n");
   const [installRevision, setInstallRevision] = useState(0);
   const visibleTrending = useMemo(
     () =>
@@ -94,24 +95,24 @@ export function SkillsMarketplace({
   );
 
   useEffect(() => {
+    if (ranking && ranking.expires > Date.now()) return;
     let cancelled = false;
-    if (!hasLoadedTrendingRef.current) setTrendingLoading(true);
+    if (!visits.marketplace) setTrendingLoading(true);
     fetchTrendingMarketplaceSkills(getToken())
-      .then((payload) => {
+      .then(({ skills }) => {
         if (cancelled) return;
-        hasLoadedTrendingRef.current = true;
-        setTrending(payload.skills);
+        visits.marketplace = { inventory, skills, trends: {}, expires: Date.now() + 90_000 };
+        setTrending(skills);
+        setTrends({});
       })
-      .catch(() => {
-        if (!cancelled && !hasLoadedTrendingRef.current) setTrending([]);
-      })
+      .catch(() => undefined)
       .finally(() => {
         if (!cancelled) setTrendingLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [getToken, inventory, installRevision]);
+  }, [getToken, inventory, installRevision, ranking, visits]);
 
   useEffect(() => {
     const skills = !searchableQuery ? trending : results;
@@ -124,17 +125,16 @@ export function SkillsMarketplace({
     fetchMarketplaceSkillTrends(getToken(), unresolved.map((skill) => skill.id))
       .then((payload) => {
         if (!cancelled) {
-          setTrends((current) => ({
-            ...current,
-            ...Object.fromEntries(unresolved.map((skill) => [skill.id, payload.trends[skill.id] ?? []])),
-          }));
+          const values = Object.fromEntries(unresolved.map((skill) => [skill.id, payload.trends[skill.id] ?? []]));
+          if (!searchableQuery && visits.marketplace?.skills === trending) visits.marketplace.trends = values;
+          setTrends((current) => ({ ...current, ...values }));
         }
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [getToken, searchableQuery, results, trending, trends]);
+  }, [getToken, searchableQuery, results, trending, trends, visits]);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -221,6 +221,7 @@ export function SkillsMarketplace({
         setInstallError(message);
       }
     } finally {
+      if (visits.marketplace) visits.marketplace.expires = 0;
       setInstallRevision((revision) => revision + 1);
       onInstallingChange("");
     }

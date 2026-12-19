@@ -168,7 +168,7 @@ export function AboutSettings({ settings, onRequestUpdate: requestUpdate }: { se
 function VersionCheckRow({ currentVersion, currentCommit, onRequestUpdate, hasPendingUpdate }: VersionInfoProps) {
   const { checking, result, check, releaseStatus, canChangeChannel,
     changingChannel, channelError, changeChannel, installationMethod } = useVersionCheck();
-  useEffect(() => { void check(); }, [check]);
+  useEffect(() => { void check({ force: false }); }, [check]);
 
   return <VersionCheckRowView currentVersion={currentVersion} currentCommit={currentCommit}
     checking={checking} result={result} onCheck={() => void check()}

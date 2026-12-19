@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TokenUsageOverview } from "@/components/settings/TokenUsageOverview";
 import { TokenUsagePage } from "@/components/settings/TokenUsagePage";
 
-const client = {};
+let client = {};
 const getToken = () => "tok";
 vi.mock("@/providers/ClientProvider", () => ({ useClient: () => ({ client, getToken }) }));
 
@@ -17,6 +17,7 @@ async function settle() {
 
 describe("Token usage loading", () => {
   beforeEach(() => {
+    client = {};
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-09T12:00:00Z"));
   });
@@ -25,6 +26,34 @@ describe("Token usage loading", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("keeps the newer totals when returning from Usage, without skipping a focus refresh", async () => {
+    const day = (tokens: number) => ({
+      date: "2026-09-09", total_tokens: tokens, input_tokens: tokens, output_tokens: 0, requests: 1,
+      cache_read_tokens: 0, cache_write_tokens: 0, cache_read_observed_input_tokens: 0, cache_write_observed_input_tokens: 0,
+    });
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(json({ ...overview, days: [day(100)] }))
+      .mockResolvedValueOnce(json({ ...models, days: [day(200)] }))
+      .mockResolvedValueOnce(json({ ...overview, days: [day(300)] }));
+    vi.stubGlobal("fetch", fetcher);
+    const view = render(<TokenUsageOverview />);
+    await settle();
+    const today = () => view.container.querySelector('[data-today="true"]');
+    expect(today()).toHaveAccessibleName(/100 tokens/);
+    view.rerender(<TokenUsagePage />);
+    await settle();
+    expect(screen.getByText("30-day volume")).toBeVisible();
+    view.rerender(<TokenUsageOverview />);
+    expect(today()).toHaveAccessibleName(/200 tokens/);
+    view.rerender(<TokenUsagePage />);
+    expect(screen.getByText("30-day volume")).toBeVisible();
+    view.rerender(<TokenUsageOverview />);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    fireEvent.focus(window);
+    await settle();
+    expect(today()).toHaveAccessibleName(/300 tokens/);
   });
 
   it("polls conditionally and loads models only while details are open", async () => {

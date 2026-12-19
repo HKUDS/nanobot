@@ -669,7 +669,7 @@ function renderMcpActions() {
   const client = new NanobotClient({ url: "ws://example.test" });
   client.requestMutation = requestMutationMock;
   return renderHook(() => {
-    const state = useSystemSettingsState(getToolsCatalog(client, "tok"));
+    const state = useSystemSettingsState(getToolsCatalog(client, "tok"), client);
     const actions = createSystemSettingsActions({
       state,
       featureCatalog: [],

@@ -31,7 +31,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-const client = {} as NanobotClient;
+let client = {} as NanobotClient;
 
 function MarketplaceTestView(props: Omit<ComponentProps<typeof SkillsMarketplace>, "query" | "provider">) {
   const [query, setQuery] = useState("");
@@ -276,6 +276,7 @@ describe("useSkills", () => {
 
 describe("SkillsMarketplace", () => {
   function resetMarketplaceMocks() {
+    client = {} as NanobotClient;
     vi.mocked(fetchMarketplaceSkillTrends).mockReset().mockResolvedValue({ trends: {} });
     vi.mocked(installMarketplaceSkill).mockReset();
     vi.mocked(fetchTrendingMarketplaceSkills).mockReset().mockResolvedValue({
@@ -308,6 +309,27 @@ describe("SkillsMarketplace", () => {
     source, provider: "skills_sh", installs: 42, url: `https://skills.sh/${source}/agent-browser`,
     installed: status === "installed", installation_status: status,
     install_supported: true, metric: "installs_total",
+  });
+
+  it("reuses the marketplace ranking and trends only for the same client", async () => {
+    const skill = originSkill("example/skills", "available");
+    vi.mocked(fetchTrendingMarketplaceSkills).mockResolvedValueOnce({
+      period: "mixed", provider: "all", install_supported: true, skills: [skill],
+    });
+    const first = render(marketplace("tok"));
+    await act(async () => {});
+    first.unmount();
+    const second = render(marketplace("tok"));
+    expect(screen.getByRole("button", { name: "Install agent-browser" })).toBeVisible();
+    await act(async () => {});
+    expect(fetchTrendingMarketplaceSkills).toHaveBeenCalledOnce();
+    expect(fetchMarketplaceSkillTrends).toHaveBeenCalledOnce();
+    second.unmount();
+    client = {} as NanobotClient;
+    render(marketplace("tok"));
+    expect(screen.getByRole("status", { name: "Loading skills" })).toBeVisible();
+    await act(async () => {});
+    expect(fetchTrendingMarketplaceSkills).toHaveBeenCalledTimes(2);
   });
 
   it("distinguishes source identities, refreshes after installation, and keeps conflict errors visible", async () => {
