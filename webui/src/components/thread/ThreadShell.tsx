@@ -509,6 +509,7 @@ function ThreadShellContent({
         {...modelControls}
         renderContextUsage={renderContextUsage}
         variant={session || openingHistoryKey || firstPrompt ? composerVariant : "hero"}
+        withOverview={Boolean(heroBelowComposer && showHeroComposer)}
         surfaceRef={setComposerSurface}
         slashCommands={availableSlashCommands}
         onMentionSearch={requestMentionCatalogs}
@@ -711,7 +712,6 @@ function ThreadShellContent({
       emptyState={viewportMessages.length ? <ThreadLoadingSkeleton /> : emptyState}
       composer={inlineComposerHost}
       belowComposer={showHeroComposer && !session && !openingHistoryKey ? heroBelowComposer : undefined}
-      scrollToTopSignal={heroScrollToTopSignal}
       initialLoading={!showHeroComposer}
       onComposerLayoutChange={alignSidebar}
     />

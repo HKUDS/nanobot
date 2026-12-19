@@ -111,7 +111,11 @@ test.describe("document startup skeleton", () => {
         const panel = (await page.getByTestId("mission-control-glass-panel").boundingBox())!;
         expect(Math.abs(panel.x - composer.x)).toBeLessThanOrEqual(1);
         expect(Math.abs(panel.width - composer.width)).toBeLessThanOrEqual(1);
-        expect(panel.y).toBeGreaterThanOrEqual(composer.y + composer.height);
+        if (width < 640) {
+          expect(panel.y + panel.height).toBeLessThanOrEqual(composer.y);
+        } else {
+          expect(panel.y).toBeGreaterThanOrEqual(composer.y + composer.height);
+        }
       } finally {
         await page.close();
       }
