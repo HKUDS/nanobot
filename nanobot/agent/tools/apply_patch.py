@@ -185,7 +185,5 @@ class ApplyPatchTool(_WritableFsTool):
             )
         except PermissionError as exc:
             return ToolResult.error(f"Error: {exc}")
-        except _PatchError as exc:
-            return ToolResult.error(f"Error applying patch: {exc}")
         except Exception as exc:
             return ToolResult.error(f"Error applying patch: {exc}")

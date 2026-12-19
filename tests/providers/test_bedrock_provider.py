@@ -264,6 +264,21 @@ def test_bedrock_message_tool_conversion_repair_and_history_compat() -> None:
     assert "toolChoice" not in hist_kwargs["toolConfig"]
 
 
+def test_bedrock_merges_blocks_before_handling_assistant_boundaries() -> None:
+    provider = BedrockProvider(region="us-east-1", client=FakeClient())
+    assistants = [{"role": "assistant", "content": text} for text in ("a", "b")]
+    blocks = [{"text": "a"}, {"text": "b"}]
+    _, alone = provider._convert_messages(assistants)
+    assert alone == [{"role": "user", "content": blocks}]
+
+    _, turns = provider._convert_messages([*assistants, {"role": "user", "content": "c"}, *assistants])
+    assert turns == [
+        {"role": "user", "content": [{"text": "(conversation continued)"}]},
+        {"role": "assistant", "content": blocks},
+        {"role": "user", "content": [{"text": "c"}]},
+    ]
+
+
 def test_bedrock_prompt_cache_point_placement_and_allowlist() -> None:
     # Claude gets cache points on system, tool boundary, MCP boundary, and penultimate turn.
     kwargs = _cache_kwargs("bedrock/us.anthropic.claude-sonnet-4-6", CONVERSATION)

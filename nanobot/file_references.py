@@ -76,11 +76,7 @@ def source_receipt(path: Path, content: str, *, loaded: bool = True) -> SourceRe
     parser = REFERENCE_PARSERS.get(path.suffix.lower()) if loaded else None
     tokens, references = _analyze_source(content, parser) if loaded else (0, ())
     if parser:
-        seen: set[str] = set()
         for href in references:
-            if href in seen:
-                continue
-            seen.add(href)
             try:
                 parsed = urlsplit(href)
                 if parsed.scheme or parsed.netloc or not parsed.path:

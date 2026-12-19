@@ -722,8 +722,6 @@ class EmailChannel(BaseChannel):
         return bool(normalized_sender) and normalized_sender in self._self_addresses
 
     def _remember_processed_uid(self, uid: str, dedupe: bool, cycle_uids: set[str]) -> None:
-        if not uid:
-            return
         cycle_uids.add(uid)
         if dedupe:
             self._processed_uids.add(uid)

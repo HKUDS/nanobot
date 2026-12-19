@@ -269,15 +269,15 @@ def test_group_buffer_context_size_validation_and_truncation() -> None:
     ch = _make_channel(group_buffer_size=5)
     assert ch._get_group_buffer_context("unknown") == ""
 
-    ch._add_to_group_buffer("g1", "Alice", "+1111", "first msg", 1000)
+    ch._add_to_group_buffer("g1", "Alice", "first msg")
     assert ch._get_group_buffer_context("g1") == ""
-    ch._add_to_group_buffer("g1", "Bob", "+2222", "second msg", 2000)
+    ch._add_to_group_buffer("g1", "Bob", "second msg")
     ctx = ch._get_group_buffer_context("g1")
     assert "first msg" in ctx and "second msg" not in ctx
 
     ch_small = _make_channel(group_buffer_size=3)
     for i in range(10):
-        ch_small._add_to_group_buffer("g1", "Alice", "+1111", f"msg{i}", i)
+        ch_small._add_to_group_buffer("g1", "Alice", f"msg{i}")
     assert len(ch_small._group_buffers["g1"]) == 3
 
     for bad_size in (0, -1):
@@ -285,8 +285,8 @@ def test_group_buffer_context_size_validation_and_truncation() -> None:
             _make_channel(group_buffer_size=bad_size)
 
     ch_trunc = _make_channel(group_buffer_size=5)
-    ch_trunc._add_to_group_buffer("g1", "Alice", "+1111", "x" * 500, 1000)
-    ch_trunc._add_to_group_buffer("g1", "Bob", "+2222", "short", 2000)
+    ch_trunc._add_to_group_buffer("g1", "Alice", "x" * 500)
+    ch_trunc._add_to_group_buffer("g1", "Bob", "short")
     assert len(ch_trunc._get_group_buffer_context("g1").split("Alice: ", 1)[1]) <= 200
 
 
@@ -388,12 +388,11 @@ def test_inbound_policy_dm_group_mention_and_buffer() -> None:
         message_text: str = "hi",
         mentions: list | None = None,
         sender_name: str | None = "Alice",
-        timestamp: int | None = 1000,
     ) -> tuple[bool, str]:
         return ch._check_inbound_policy(
             sender_id=sender_id, sender_number=sender_number, group_id=group_id,
             is_group_message=is_group_message, message_text=message_text,
-            mentions=mentions or [], sender_name=sender_name, timestamp=timestamp,
+            mentions=mentions or [], sender_name=sender_name,
         )
 
     assert call(_make_channel(dm_enabled=True, dm_policy="open")) == (True, "+19995550001")

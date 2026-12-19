@@ -235,11 +235,7 @@ def list_pending() -> list[dict[str, Any]]:
         except OSError:
             return []
         _gc_pending(data)
-        return [
-            {"code": code, **info}
-            for code, info in data.get("pending", {}).items()
-            if isinstance(info, dict)
-        ]
+        return [{"code": code, **info} for code, info in data["pending"].items()]
 
 
 def revoke(

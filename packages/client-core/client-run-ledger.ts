@@ -412,13 +412,13 @@ export class ClientRunLedger {
 
     const chat = this.chats.get(chatId);
     if (!chat) return { accepted: true, effects };
-    const completed = chat.fenced;
-    const observed = new Set(snapshot?.observedTurnIds.filter((turnId) => turnId.length > 0) ?? []);
+    // canApplyCanonical checked every open turn, but not every supplement.
     for (const turnId of this.openTurnIds(chat)) {
-      if (!this.canonicalTurnWillSettle(chat, turnId, completed, observed, snapshot)) continue;
       this.rememberClosed(chat, turnId);
       this.settle(chatId, turnId, effects);
     }
+    const completed = chat.fenced;
+    const observed = new Set(snapshot?.observedTurnIds.filter((turnId) => turnId.length > 0) ?? []);
     for (const [turnId, turn] of chat.turns) {
       if (turn.delivery?.role !== "supplement") continue;
       if (!this.canonicalTurnWillSettle(chat, turnId, completed, observed, snapshot)) continue;

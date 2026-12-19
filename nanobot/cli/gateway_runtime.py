@@ -44,7 +44,7 @@ from nanobot.cli.webui_support import (
 from nanobot.config.paths import get_data_dir, is_default_workspace
 from nanobot.config.schema import Config
 from nanobot.gateway.home_endpoints import HomeEndpoints, ListenerSpec, reserve_home_endpoints
-from nanobot.gateway.runtime import GatewayHealthIdentity, GatewayInstance, GatewayRuntime
+from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime
 from nanobot.installation_lock import installation_access
 from nanobot.security.network import is_loopback_host
 from nanobot.session.manager import SessionManager
@@ -374,8 +374,7 @@ def _run_gateway(
             _run_claimed_gateway(
                 config, port=port, gateway_instance=instance, gateway_runtime=gateway_runtime,
                 endpoints=endpoints,
-                health_identity=profile.health_identity, update_startup=update_startup,
-                update_profile=profile,
+                update_profile=profile, update_startup=update_startup,
                 open_browser_url=open_browser_url, open_browser_ready_url=open_browser_ready_url,
                 webui_static_dist=webui_static_dist, webui_bundle_mode=webui_bundle_mode,
                 webui_runtime_surface=webui_runtime_surface,
@@ -392,7 +391,7 @@ def _run_claimed_gateway(
     port: int,
     gateway_instance: GatewayInstance,
     gateway_runtime: GatewayRuntime,
-    health_identity: GatewayHealthIdentity,
+    update_profile: "ProfileReceipt",
     open_browser_url: str | None,
     open_browser_ready_url: str | None,
     webui_static_dist: bool,
@@ -403,7 +402,6 @@ def _run_claimed_gateway(
     unconfigured_provider_error: str | None,
     webui_dev_server: WebUIDevServer | None,
     update_startup: "GatewayStartup | None" = None,
-    update_profile: "ProfileReceipt | None" = None,
     endpoints: HomeEndpoints | None = None,
 ) -> None:
     from nanobot.agent.model_presets import load_model_preset_catalog
@@ -436,8 +434,10 @@ def _run_claimed_gateway(
     )
     from nanobot.triggers.local_runner import run_local_trigger_queue
     from nanobot.triggers.local_store import LocalTriggerStore
+    from nanobot.update_stop import watch_gateway_stop
     from nanobot.webui.recovery import RecoveryCoordinator
 
+    health_identity = update_profile.health_identity
     health_socket = endpoints.health if endpoints else None
     webui_socket = endpoints.webui if endpoints else None
     health_host = health_socket.getsockname()[0] if health_socket else config.gateway.host
@@ -772,9 +772,7 @@ def _run_claimed_gateway(
         _advance_dream_cursor_if_behind(agent.context.memory)
         cron.remove_system_job("dream")
 
-    async def _open_browser_when_ready() -> None:
-        if not open_browser_url:
-            return
+    async def _open_browser_when_ready(url: str) -> None:
         from urllib.parse import urlparse
 
         # Channels start asynchronously. When the caller supplies a backend
@@ -789,7 +787,7 @@ def _run_claimed_gateway(
                     break
                 await asyncio.sleep(0.1)
 
-        parsed = urlparse(open_browser_url)
+        parsed = urlparse(url)
         target_host = parsed.hostname or config.gateway.host or "127.0.0.1"
         target_port = parsed.port or port
         for _ in range(40):
@@ -804,9 +802,9 @@ def _run_claimed_gateway(
                 break
             except OSError:
                 await asyncio.sleep(0.1)
-        display_url = _webui_display_url(open_browser_url)
+        display_url = _webui_display_url(url)
         try:
-            if _launch_browser(open_browser_url):
+            if _launch_browser(url):
                 console.print(f"[green]✓[/green] Opened browser at {display_url}")
             else:
                 console.print(f"[yellow]Could not open browser; visit {display_url}[/yellow]")
@@ -914,13 +912,10 @@ def _run_claimed_gateway(
                                        activated=desktop_activated),
                     name="nanobot-dock",
                 ))
-            if update_profile is not None:
-                from nanobot.update_stop import watch_gateway_stop
-
-                tasks.append(asyncio.create_task(
-                    watch_gateway_stop(update_profile, agent.maintenance, shutdown_event, startup_gate),
-                    name="nanobot-update-stop",
-                ))
+            tasks.append(asyncio.create_task(
+                watch_gateway_stop(update_profile, agent.maintenance, shutdown_event, startup_gate),
+                name="nanobot-update-stop",
+            ))
             if health_server_enabled:
                 tasks.append(asyncio.create_task(
                     _health_server(health_host, port),
@@ -928,7 +923,7 @@ def _run_claimed_gateway(
                 ))
             if open_browser_url:
                 tasks.append(asyncio.create_task(
-                    _open_browser_when_ready(),
+                    _open_browser_when_ready(open_browser_url),
                     name="nanobot-open-browser",
                 ))
             if webui_dev_server is not None:

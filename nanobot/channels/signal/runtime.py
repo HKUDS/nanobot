@@ -75,9 +75,7 @@ def _as_json_object_list(value: object) -> list[dict[str, Any]]:
 
 class _BufferedMessage(TypedDict):
     sender_name: str
-    sender_number: str
     content: str
-    timestamp: int | None
 
 
 def _utf16_len(s: str) -> int:
@@ -729,7 +727,6 @@ class SignalChannel(BaseChannel):
             message_text=message_text,
             mentions=mentions,
             sender_name=sender_name,
-            timestamp=timestamp,
         )
         if not allowed:
             # Mirror Slack: reply with a pairing code for denied DMs when DMs
@@ -779,7 +776,6 @@ class SignalChannel(BaseChannel):
         message_text: str,
         mentions: list[dict[str, Any]],
         sender_name: str | None,
-        timestamp: int | None,
     ) -> tuple[bool, str]:
         if is_group_message:
             chat_id = group_id or sender_number
@@ -801,9 +797,7 @@ class SignalChannel(BaseChannel):
             self._add_to_group_buffer(
                 group_id=chat_id,
                 sender_name=sender_name or sender_number,
-                sender_number=sender_number,
                 message_text=message_text,
-                timestamp=timestamp,
             )
 
             is_command = bool(message_text and message_text.strip().startswith("/"))
@@ -889,9 +883,7 @@ class SignalChannel(BaseChannel):
         self,
         group_id: str,
         sender_name: str,
-        sender_number: str,
         message_text: str,
-        timestamp: int | None,
     ) -> None:
         if group_id not in self._group_buffers:
             self._group_buffers[group_id] = deque[_BufferedMessage](
@@ -899,12 +891,7 @@ class SignalChannel(BaseChannel):
             )
 
         self._group_buffers[group_id].append(
-            {
-                "sender_name": sender_name,
-                "sender_number": sender_number,
-                "content": message_text,
-                "timestamp": timestamp,
-            }
+            {"sender_name": sender_name, "content": message_text}
         )
 
         self.logger.debug(

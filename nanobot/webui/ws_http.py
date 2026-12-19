@@ -1299,10 +1299,9 @@ class GatewayHTTPHandler:
         decoded_key: str,
         *,
         history: HistoryReader,
-        diagnostics: _WebUIThreadDiagnostics | None = None,
+        diagnostics: _WebUIThreadDiagnostics,
     ) -> Response | _PreparedThreadResponse:
-        if diagnostics is not None:
-            diagnostics.session_hash = hashlib.sha256(decoded_key.encode("utf-8")).hexdigest()[:12]
+        diagnostics.session_hash = hashlib.sha256(decoded_key.encode("utf-8")).hexdigest()[:12]
         scope = self.workspaces.scope_for_session_key(decoded_key)
 
         query = _parse_query(request.path)
@@ -1382,7 +1381,6 @@ class GatewayHTTPHandler:
                         extra_headers=cached_headers,
                     )
         build_started = time.perf_counter()
-        replay_stats = diagnostics.transcript if diagnostics is not None else TranscriptReplayStats()
         data = build_webui_thread_response(
             decoded_key, history=history, include_model_requests=include_model_requests,
             augment_user_media=lambda paths, local: self.media.augment_transcript_user_media(paths, local, session_key=decoded_key),
@@ -1398,10 +1396,9 @@ class GatewayHTTPHandler:
             limit=limit,
             before=before,
             after=after,
-            stats=replay_stats,
+            stats=diagnostics.transcript,
         )
-        if diagnostics is not None:
-            diagnostics.build_ms = (time.perf_counter() - build_started) * 1000
+        diagnostics.build_ms = (time.perf_counter() - build_started) * 1000
         if data is None:
             return _http_error(404, "webui thread not found")
         data["workspace_scope"] = scope_payload

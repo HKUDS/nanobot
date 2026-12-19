@@ -225,7 +225,6 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
     from nanobot.channels.reply_formats import TERMINAL
     from nanobot.channels.turn_notices import turn_failure_notice_text
     from nanobot.cli import terminal as cli_terminal
-    from nanobot.cli.stream import ThinkingSpinner
     from nanobot.command.results import as_text_message
     from nanobot.cron.service import CronService
     from nanobot.prompt_assembly import build_context_builder
@@ -295,8 +294,6 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
         finally:
             await mcp_provider.aclose()
 
-    _thinking: ThinkingSpinner | None = None
-
     def _make_progress(
         renderer: Any | None = None,
     ) -> Callable[..., Awaitable[None]]:
@@ -316,7 +313,7 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                 if not ch.show_reasoning:
                     reasoning_buffer.clear()
                 else:
-                    cli_terminal._flush_cli_reasoning(reasoning_buffer, _thinking, renderer)
+                    cli_terminal._flush_cli_reasoning(reasoning_buffer, None, renderer)
                 return
 
             if reasoning:
@@ -325,7 +322,7 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                     return
                 text = reasoning_buffer.add(content)
                 if text:
-                    cli_terminal._print_cli_reasoning(text, _thinking, renderer)
+                    cli_terminal._print_cli_reasoning(text, None, renderer)
                 return
             if tool_hint and not ch.send_tool_hints:
                 return
@@ -335,7 +332,7 @@ def _run_classic(runtime_config: Config, *, message: str | None, session_id: str
                 content = format_tool_event_hints(
                     tool_events, max_length=runtime_config.agents.defaults.tool_hint_max_length,
                 )
-            cli_terminal._print_cli_progress_line(content, _thinking, renderer)
+            cli_terminal._print_cli_progress_line(content, None, renderer)
 
         return _cli_progress
 

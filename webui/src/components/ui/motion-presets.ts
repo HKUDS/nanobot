@@ -23,8 +23,3 @@ export const BLUR_MORPH_TRANSITION: Transition = {
 
 /** Horizontal spring-like shake keyframes for invalid input or blocked action feedback. */
 export const SHAKE_KEYFRAMES = [0, -6, 6, -4, 4, -2, 0] as const;
-
-export const SHAKE_TRANSITION: Transition = {
-  duration: 0.34,
-  ease: "easeInOut",
-};

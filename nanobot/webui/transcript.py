@@ -1560,7 +1560,6 @@ def _build_prompt_view(
     # the matching legacy answer occurs earlier in the display history.
     reserved = {input_id for candidate in candidates for input_id in candidate.input_ids or ()
                 if input_id in canonical_inputs}
-    used_positions: set[int] = set()
     for candidate in candidates:
         if not session_turns:
             break
@@ -1586,9 +1585,8 @@ def _build_prompt_view(
         if candidate.has_user:
             continue
         user = dict(session_turns[match].user_event)
-        if match in used_positions or user.get("input_id") in represented or user.get("input_id") in reserved:
+        if user.get("input_id") in represented or user.get("input_id") in reserved:
             continue
-        used_positions.add(match)
         if isinstance(input_id := user.get("input_id"), str) and input_id:
             represented.add(input_id)
         summary = _prompt_summary(user, candidate.ordinal, candidate.answer_preview)

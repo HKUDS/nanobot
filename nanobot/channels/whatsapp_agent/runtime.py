@@ -795,15 +795,9 @@ class WhatsAppAgentChannel(BaseChannel):
             )
             return
         media_id = await self._upload_media(path, mime_type)
-        if kind == "sticker":
-            # Stickers reject captions and extra payload objects.
-            media_object: dict[str, Any] = {"id": media_id}
-        elif kind == "document":
-            media_object = {"id": media_id, "filename": path.name}
-        elif kind == "audio":
-            media_object = {"id": media_id}
-        else:
-            media_object = {"id": media_id}
+        media_object = {"id": media_id}
+        if kind == "document":
+            media_object["filename"] = path.name
         payload = {
             "messaging_product": "whatsapp",
             "to": to,

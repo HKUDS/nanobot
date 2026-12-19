@@ -415,8 +415,9 @@ export class Transcript {
       this.wrote = true
       entry = { phase: compaction.phase, text }
       this.compactions.set(compaction.id, entry)
+    } else {
+      entry.phase = compaction.phase
     }
-    entry.phase = compaction.phase
     const marker = { started: "≋ ", succeeded: "✓ ", cancelled: "", failed: "× " }[compaction.phase]
     const label = renderCommandResult({ command: "/compact", parts: [{ key: `compact.${compaction.phase}`, values: {} }] }, terminalLocale())
     entry.text.content = `  ${marker}${label}`

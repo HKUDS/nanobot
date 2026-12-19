@@ -595,10 +595,6 @@
           "label": "Truy cập web",
           "help": "Cho phép tìm kiếm web và đọc trang.\n\nCho phép tìm kiếm và tải nội dung trang web."
         },
-        "tools_cli_apps_enable": {
-          "label": "Ứng dụng CLI",
-          "help": "Cho phép cài đặt, quản lý và chạy ứng dụng CLI.\n\nCho phép tác nhân quản lý và chạy ứng dụng dòng lệnh."
-        },
         "tools_exec_timeout": {
           "label": "Thời gian chạy lệnh",
           "help": "Giới hạn thời gian chạy mặc định cho lệnh shell.\n\nĐầu ra và việc chờ đợi không kéo dài giới hạn này. Chọn Không giới hạn thời gian để bỏ giới hạn thời gian chạy."
@@ -690,78 +686,51 @@
       },
       "groups": {
         "chat": {
-          "title": "Quyền WebUI",
-          "help": "Đặt quyền truy cập dịch vụ cục bộ và quyền trò chuyện mặc định.\n\nTruy cập dịch vụ cục bộ và quyền trò chuyện mặc định."
+          "title": "Quyền WebUI"
         },
         "identity": {
-          "title": "Múi giờ",
-          "help": "Chọn múi giờ cho tác vụ theo lịch."
+          "title": "Múi giờ"
         },
         "memory": {
-          "title": "Bộ nhớ",
-          "help": "Bật hoặc tắt tự động sắp xếp bộ nhớ."
+          "title": "Bộ nhớ"
         },
         "execution": {
-          "title": "Giới hạn chạy",
-          "help": "Đặt giới hạn công cụ và thử lại yêu cầu."
+          "title": "Giới hạn chạy"
         },
         "sessions": {
-          "title": "Cuộc trò chuyện",
-          "help": "Đặt chia sẻ trò chuyện giữa các nền tảng."
+          "title": "Cuộc trò chuyện"
         },
         "tools": {
-          "title": "Công cụ tích hợp",
-          "help": "Chọn công cụ agent được phép dùng."
+          "title": "Công cụ tích hợp"
         },
         "shell": {
-          "title": "Shell và sandbox",
-          "help": "Đặt thời hạn lệnh, môi trường và quy tắc truy cập."
+          "title": "Shell và sandbox"
         },
         "proxy": {
-          "title": "Proxy chung",
-          "help": "Đặt một địa chỉ cho các tính năng dùng proxy."
+          "title": "Proxy chung"
         },
         "network": {
-          "title": "Kết nối web",
-          "help": "Đặt tùy chọn proxy và User-Agent cho yêu cầu web."
+          "title": "Kết nối web"
         },
         "safety": {
-          "title": "Quyền chung",
-          "help": "Đặt giới hạn vùng làm việc, ngoại lệ mạng và cài đặt từ xa.\n\nGiới hạn không gian làm việc, mạng riêng và cài đặt từ xa."
+          "title": "Quyền chung"
         },
         "cli": {
-          "title": "Giới hạn CLI",
-          "help": "Đặt thời hạn cài đặt, chạy và thời gian cache danh sách.\n\nGiới hạn thời gian cài đặt, thực thi và lưu đệm danh mục."
+          "title": "Giới hạn CLI"
         },
         "gateway": {
-          "title": "Gateway",
-          "help": "Đặt cách triển khai và khởi động lại."
+          "title": "Gateway"
         },
         "storage": {
-          "title": "Lưu trữ ảnh",
-          "help": "Chọn nơi lưu ảnh được tạo."
-        },
-        "maintenance": {
-          "title": "Sắp xếp bộ nhớ",
-          "help": ""
+          "title": "Lưu trữ ảnh"
         },
         "web": {
-          "title": "Truy cập web",
-          "help": ""
-        },
-        "applications": {
-          "title": "Ứng dụng CLI",
-          "help": ""
+          "title": "Truy cập web"
         }
       },
       "save": "Lưu thay đổi",
-      "saving": "Đang lưu",
       "discard": "Hủy thay đổi",
       "saved": "Đã lưu.",
-      "restart": "Khởi động lại nanobot",
-      "search": "Tìm cài đặt nâng cao",
-      "noResults": "Không có cài đặt phù hợp",
-      "pending": "Thay đổi chưa lưu",
       "idleCompaction": {
         "label": "Tự động nén khi không hoạt động",
         "help": "Tự động nén ngữ cảnh khi hết thời gian chờ để giảm lượng token dùng cho các yêu cầu tiếp theo.",
@@ -770,12 +739,8 @@
         "numberError": "Nhập số phút là số nguyên không âm."
       },
       "numberError": "Nhập số hợp lệ trong phạm vi cho phép.",
-      "activeModel": "Dùng mô hình hiện tại",
       "none": "Không có",
       "auto": "Tự động",
-      "manual": "Thủ công",
-      "standard": "Tiêu chuẩn",
-      "persistent": "Liên tục",
       "unavailable": "Cập nhật gateway để chỉnh sửa các cài đặt này.",
       "advancedOptions": "Tùy chọn nâng cao",
       "numberMinError": "Nhập số nguyên tối thiểu là {{min}}.",

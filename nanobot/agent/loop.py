@@ -540,9 +540,7 @@ class AgentLoop:
             session_metadata=_prompt_scope_metadata(session.metadata) if session is not None else None,
         )
 
-    def _is_public_session(self, session: Session | None) -> bool:
-        if session is None:
-            return True
+    def _is_public_session(self, session: Session) -> bool:
         types = getattr(self.sessions, "types", None)
         return True if types is None else bool(types.public_history(session.metadata))
 

@@ -319,11 +319,7 @@ export function ChannelQrConnectFlowView({
           ) : succeeded ? (
             <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
           ) : null}
-          {pending
-            ? labels.connecting
-            : succeeded
-              ? labels.scanAgain
-              : idleLabel ?? labels.connect}
+          {succeeded ? labels.scanAgain : idleLabel ?? labels.connect}
         </Button>
       ) : null}
     </div>

@@ -69,11 +69,6 @@ class TranscriptionIngressError(Exception):
         self.extra = extra
 
 
-def _as_provider(value: Any) -> TranscriptionProviderName | None:
-    spec = resolve_transcription_provider(value)
-    return spec.name if spec else None
-
-
 def _provider_config(config: Config, provider: str) -> ProviderConfig | None:
     value = getattr(config.providers, provider, None)
     return value if isinstance(value, ProviderConfig) else None
@@ -123,16 +118,12 @@ def resolve_transcription_config(config: Config) -> EffectiveTranscriptionConfig
     """Resolve top-level transcription settings with legacy channel fallback."""
     top = getattr(config, "transcription", None)
     channels = getattr(config, "channels", None)
-    provider = (
-        _as_provider(getattr(top, "provider", None))
-        or _as_provider(getattr(channels, "transcription_provider", None))
-        or _DEFAULT_PROVIDER
+    spec = (
+        resolve_transcription_provider(getattr(top, "provider", None))
+        or resolve_transcription_provider(getattr(channels, "transcription_provider", None))
+        or get_transcription_provider(_DEFAULT_PROVIDER)
     )
-    spec = get_transcription_provider(provider)
-    if spec is None:
-        logger.warning("Unknown transcription provider {}; falling back to {}", provider, _DEFAULT_PROVIDER)
-        provider = _DEFAULT_PROVIDER
-        spec = get_transcription_provider(provider)
+    provider = spec.name if spec else _DEFAULT_PROVIDER
     default_model = spec.default_model if spec else ""
     provider_cfg = _provider_config(config, provider)
     return EffectiveTranscriptionConfig(

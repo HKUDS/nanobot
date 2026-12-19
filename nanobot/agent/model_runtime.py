@@ -234,9 +234,9 @@ class ModelRuntimeResolver:
         self._tracks_provider_generation = False
         return runtime
 
-    def _refresh_provider_generation(self) -> LLMRuntime | None:
+    def _refresh_provider_generation(self) -> None:
         if not self._tracks_provider_generation:
-            return None
+            return
         runtime = self._runtime
         captured = LLMRuntime.capture(
             runtime.provider,
@@ -245,10 +245,8 @@ class ModelRuntimeResolver:
             model_preset=runtime.model_preset,
             snapshot_signature=runtime.snapshot_signature,
         )
-        if captured.generation == runtime.generation:
-            return None
-        self._runtime = replace(runtime, generation=captured.generation)
-        return self._runtime
+        if captured.generation != runtime.generation:
+            self._runtime = replace(runtime, generation=captured.generation)
 
     def refresh(self) -> LLMRuntime | None:
         """Refresh configured defaults and return the replacement when changed."""
