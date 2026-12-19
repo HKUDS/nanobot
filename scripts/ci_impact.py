@@ -571,7 +571,7 @@ def analyze_impact(
                         queue.append(dependent)
             traces[path] = sorted(visited - {path})[:10]
 
-        if path.startswith("nanobot/") and not file_tests:
+        if path.startswith(("nanobot/", "desktop/")) and not file_tests:
             return _full_result(
                 f"production module {path} has no mapped tests; conservative full validation",
                 all_tests,

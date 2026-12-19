@@ -224,6 +224,7 @@ def test_coverage_map_hybrid_selection_and_fail_closed_fallbacks(tmp_path: Path)
     assert "tests/unrelated/test_u3.py" in with_map["selected_tests"]  # type: ignore[operator]
 
     # All fail-closed triggers must fall back to full mode
+    _write(repo, "desktop/linux/main.py", "")
     fail_closed_cases: list[tuple[dict, list[str]]] = [
         ({"event": "push"}, ["nanobot/core/mod_a.py"]),
         ({"event": "workflow_dispatch"}, ["nanobot/core/mod_a.py"]),
@@ -233,6 +234,7 @@ def test_coverage_map_hybrid_selection_and_fail_closed_fallbacks(tmp_path: Path)
         ({}, ["pyproject.toml"]),
         ({}, [".github/workflows/ci.yml"]),
         ({}, ["scripts/ci_impact.py"]),
+        ({}, ["desktop/linux/main.py", "nanobot/core/mod_a.py"]),
         ({}, ["nanobot/config/schema.py"]),
         ({}, ["nanobot/core/unmapped_asset.bin"]),
         ({}, ["nanobot/core/untested.py"]),

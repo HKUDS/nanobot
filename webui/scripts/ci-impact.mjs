@@ -36,6 +36,7 @@ const GLOBAL_WEBUI_FILES = new Set([
 ]);
 
 const GLOBAL_WEBUI_PREFIXES = [
+  "desktop/",
   "webui/src/i18n/",
   "webui/scripts/",
   "packages/client-events/",
