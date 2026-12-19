@@ -42,6 +42,8 @@
   }
   .thread-overview-layout:has([data-expanded-topics]) > [data-theme-surface] {
     visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
   }
   .thread-overview:has([data-expanded-topics]) {
     grid-row: 1 / -1;
@@ -55,6 +57,12 @@
     transform: translateY(var(--overview-offset));
   }
   @media (prefers-reduced-motion: no-preference) {
+    .thread-overview-layout > [data-theme-surface] {
+      transition: opacity 150ms ease-out 100ms;
+    }
+    .thread-overview-layout:has([data-expanded-topics]) > [data-theme-surface] {
+      transition: opacity 100ms ease-out, visibility 0s 100ms;
+    }
     .thread-overview:not(:has([data-expanded-topics])) {
       transition: opacity 200ms ease-out 180ms, transform 200ms ease-out 180ms, visibility 0s 180ms;
     }

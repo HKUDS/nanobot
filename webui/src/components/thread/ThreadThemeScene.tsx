@@ -1,0 +1,34 @@
+import { useEffect, useRef } from "react";
+import { useLocalPreferences } from "@/hooks/useLocalPreferences";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useThemeValue } from "@/hooks/useTheme";
+
+function Sunset({ reading }: { reading: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const theme = useThemeValue();
+  useEffect(() => {
+    const canvas = ref.current!;
+    const controller = new AbortController();
+    import("./sunset").then(({ paintSunset }) => {
+      if (!controller.signal.aborted) return paintSunset(canvas, theme === "dark", reading, controller.signal);
+    }).catch(() => { /* The static landscape underneath remains visible. */ });
+    return () => controller.abort();
+  }, [theme, reading]);
+  return <canvas ref={ref} data-sunset={theme} />;
+}
+
+export function ThreadThemeScene({ reading = false }: { reading?: boolean }) {
+  const { themeStyle } = useLocalPreferences();
+  const reduce = useMediaQuery("(prefers-reduced-motion: reduce), (forced-colors: active), (prefers-contrast: more), (prefers-reduced-transparency: reduce)");
+  if (reduce || (themeStyle !== "sunset" && themeStyle !== "paper")) return null;
+  return (
+    <div className="theme-scene" aria-hidden="true" data-scene={reading ? "reading" : "hero"}>
+      {themeStyle === "sunset" ? <Sunset reading={reading} /> : <>
+        <span className="theme-paper-beam" />
+        <span className="theme-paper-glow" />
+        <span className="theme-paper-canopy" />
+        <span className="theme-paper-leaves" />
+      </>}
+    </div>
+  );
+}
