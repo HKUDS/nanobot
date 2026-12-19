@@ -34,6 +34,7 @@ import { AutomationEditDialog, AutomationsSettings } from "./system/AutomationsS
 import { ChannelsSettings } from "./system/ChannelsSettings";
 import type { RuntimeConfigPage } from "./system/runtime-config-fields";
 import { RuntimeConfigSettings } from "./system/RuntimeConfigSettings";
+import { MobileDevicesSettings } from "./system/MobileDevicesSettings";
 import { ProfileImport } from "./system/ProfileImport";
 import { RuntimeSettings } from "./system/RuntimeSettings";
 import type { SettingsController } from "./useSettingsController";
@@ -569,6 +570,12 @@ export function SettingsPage(props: SettingsPageProps) {
               <section aria-label={t("profileImport.section")}>
                 <SettingsSectionTitle>{t("profileImport.section")}</SettingsSectionTitle>
                 <ProfileImport onModelsImported={retryLoadSettings} />
+              </section>
+            )}
+            {webuiCapabilities.includes("webui.mobile-devices.v1") && (
+              <section aria-label={t("mobileDevices.section")}>
+                <SettingsSectionTitle>{t("mobileDevices.section")}</SettingsSectionTitle>
+                <MobileDevicesSettings onRestartNeeded={retryLoadSettings} />
               </section>
             )}
             {runtimeConfiguration("runtime")}

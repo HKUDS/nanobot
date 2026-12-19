@@ -2835,5 +2835,37 @@
       "cancel": "Cancelar",
       "switchDirectory": "Cambiar directorio"
     }
+  },
+  "mobileDevices": {
+    "section": "Dispositivos móviles",
+    "pairTitle": "Vincular un dispositivo móvil",
+    "pairDescription": "{{count}} dispositivo(s) móvil(es) activo(s) vinculados en tu red local.",
+    "pairButton": "Mostrar código QR",
+    "enableLan": "Activar acceso LAN",
+    "lanEnabledRestart": "Dirección LAN guardada (0.0.0.0). Reinicia la pasarela para conectar teléfonos.",
+    "lanAlreadyEnabled": "El acceso LAN ya está activado.",
+    "lanEnableFailed": "No se pudo actualizar la configuración LAN.",
+    "loopbackWarning": "La pasarela escucha solo en {{host}}. Activa el acceso LAN y reinicia para vincular teléfonos.",
+    "refresh": "Actualizar dispositivos móviles",
+    "deviceMeta": "{{platform}}, {{status}}, Última vez {{lastSeen}}",
+    "statusActive": "Activo",
+    "statusRevoked": "Revocado",
+    "revoke": "Revocar",
+    "revoked": "Se revocó {{name}}.",
+    "revokeFailed": "No se pudo revocar el dispositivo.",
+    "delete": "Eliminar dispositivo",
+    "deleted": "Se eliminó {{name}}.",
+    "deleteFailed": "No se pudo eliminar el dispositivo.",
+    "loadFailed": "No se pudieron cargar los dispositivos móviles.",
+    "pairFailed": "No se pudo generar un código de vinculación.",
+    "dialogTitle": "Vincular nanobot móvil",
+    "dialogDescription": "Escanea este QR de un solo uso con tu teléfono en el mismo Wi-Fi o copia el código en la app.",
+    "qrAlt": "Código QR de vinculación móvil",
+    "lanUrls": "Dirección LAN",
+    "expiresAt": "Expira",
+    "copyCode": "Copiar código",
+    "copied": "Código copiado.",
+    "regenerate": "Nuevo código",
+    "done": "Listo"
   }
 }
