@@ -2870,5 +2870,37 @@
       "cancel": "취소",
       "switchDirectory": "디렉터리 전환"
     }
+  },
+  "mobileDevices": {
+    "section": "모바일 기기",
+    "pairTitle": "모바일 기기 페어링",
+    "pairDescription": "로컬 네트워크에 활성 모바일 기기 {{count}}대가 연결되어 있습니다.",
+    "pairButton": "QR 코드 보기",
+    "enableLan": "LAN 접근 활성화",
+    "lanEnabledRestart": "LAN 리스너(0.0.0.0)가 저장되었습니다. 게이트웨이를 재시작하세요.",
+    "lanAlreadyEnabled": "LAN 접근이 이미 활성화되어 있습니다.",
+    "lanEnableFailed": "LAN 리스너 설정을 업데이트할 수 없습니다.",
+    "loopbackWarning": "게이트웨이가 현재 {{host}}에만 바인딩되어 있습니다. LAN 접근을 활성화하고 재시작하세요.",
+    "refresh": "모바일 기기 새로고침",
+    "deviceMeta": "{{platform}}, {{status}}, 마지막 연결 {{lastSeen}}",
+    "statusActive": "활성",
+    "statusRevoked": "해지됨",
+    "revoke": "해지",
+    "revoked": "{{name}} 기기를 해지했습니다.",
+    "revokeFailed": "모바일 기기를 해지할 수 없습니다.",
+    "delete": "기기 삭제",
+    "deleted": "{{name}} 기기를 삭제했습니다.",
+    "deleteFailed": "모바일 기기를 삭제할 수 없습니다.",
+    "loadFailed": "모바일 기기 목록을 불러올 수 없습니다.",
+    "pairFailed": "페어링 코드를 생성할 수 없습니다.",
+    "dialogTitle": "nanobot 모바일 페어링",
+    "dialogDescription": "같은 Wi-Fi의 휴대폰으로 일회용 QR 코드를 스캔하거나 페어링 코드를 복사하세요.",
+    "qrAlt": "모바일 페어링 QR 코드",
+    "lanUrls": "LAN 주소",
+    "expiresAt": "만료 시간",
+    "copyCode": "코드 복사",
+    "copied": "페어링 코드가 복사되었습니다.",
+    "regenerate": "새 코드",
+    "done": "완료"
   }
 }

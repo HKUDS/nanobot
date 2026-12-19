@@ -58,6 +58,7 @@ import { RUNTIME_CONFIG_FIELDS, type RuntimeConfigPage } from "@/components/sett
 import { RuntimeConfigSettings } from "@/components/settings/system/RuntimeConfigSettings";
 import { isManagedDesktopWindow } from "@/lib/runtime";
 import { useClient } from "@/providers/ClientProvider";
+import { MobileDevicesSettings } from "@/components/settings/system/MobileDevicesSettings";
 import { ProfileImport } from "@/components/settings/system/ProfileImport";
 import { RuntimeSettings } from "@/components/settings/system/RuntimeSettings";
 import type { SettingsController } from "@/components/settings/useSettingsController";
@@ -661,6 +662,12 @@ export function SettingsPage({
               <section aria-label={t("profileImport.section")}>
                 <SettingsSectionTitle>{t("profileImport.section")}</SettingsSectionTitle>
                 <ProfileImport onModelsImported={retryLoadSettings} />
+              </section>
+            )}
+            {webuiCapabilities.includes("webui.mobile-devices.v1") && (
+              <section aria-label={t("mobileDevices.section")}>
+                <SettingsSectionTitle>{t("mobileDevices.section")}</SettingsSectionTitle>
+                <MobileDevicesSettings onRestartNeeded={retryLoadSettings} />
               </section>
             )}
             {runtimeConfiguration("runtime")}

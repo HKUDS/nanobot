@@ -2870,5 +2870,37 @@
       "cancel": "Hủy",
       "switchDirectory": "Đổi thư mục"
     }
+  },
+  "mobileDevices": {
+    "section": "Thiết bị di động",
+    "pairTitle": "Ghép nối thiết bị di động",
+    "pairDescription": "{{count}} thiết bị di động đang hoạt động trong mạng nội bộ.",
+    "pairButton": "Hiện mã QR",
+    "enableLan": "Bật truy cập LAN",
+    "lanEnabledRestart": "Đã lưu lắng nghe LAN (0.0.0.0). Khởi động lại gateway để điện thoại kết nối.",
+    "lanAlreadyEnabled": "Truy cập LAN đã được bật.",
+    "lanEnableFailed": "Không thể cập nhật cấu hình LAN.",
+    "loopbackWarning": "Gateway hiện chỉ lắng nghe {{host}}. Hãy bật truy cập LAN và khởi động lại.",
+    "refresh": "Làm mới thiết bị di động",
+    "deviceMeta": "{{platform}}, {{status}}, Lần cuối {{lastSeen}}",
+    "statusActive": "Đang hoạt động",
+    "statusRevoked": "Đã thu hồi",
+    "revoke": "Thu hồi",
+    "revoked": "Đã thu hồi {{name}}.",
+    "revokeFailed": "Không thể thu hồi thiết bị.",
+    "delete": "Xóa thiết bị",
+    "deleted": "Đã xóa {{name}}.",
+    "deleteFailed": "Không thể xóa thiết bị.",
+    "loadFailed": "Không thể tải danh sách thiết bị di động.",
+    "pairFailed": "Không thể tạo mã ghép nối.",
+    "dialogTitle": "Ghép nối nanobot di động",
+    "dialogDescription": "Quét mã QR dùng một lần này trên cùng Wi-Fi hoặc sao chép mã vào ứng dụng.",
+    "qrAlt": "Mã QR ghép nối di động",
+    "lanUrls": "Địa chỉ LAN",
+    "expiresAt": "Hết hạn",
+    "copyCode": "Sao chép mã",
+    "copied": "Đã sao chép mã ghép nối.",
+    "regenerate": "Mã mới",
+    "done": "Xong"
   }
 }

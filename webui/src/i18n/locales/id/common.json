@@ -2870,5 +2870,37 @@
       "cancel": "Batal",
       "switchDirectory": "Ganti direktori"
     }
+  },
+  "mobileDevices": {
+    "section": "Perangkat seluler",
+    "pairTitle": "Pasangkan perangkat seluler",
+    "pairDescription": "{{count}} perangkat seluler aktif terhubung melalui jaringan lokal.",
+    "pairButton": "Tampilkan kode QR",
+    "enableLan": "Aktifkan akses LAN",
+    "lanEnabledRestart": "Listener LAN disimpan (0.0.0.0). Mulai ulang gateway agar ponsel dapat terhubung.",
+    "lanAlreadyEnabled": "Akses LAN sudah aktif.",
+    "lanEnableFailed": "Tidak dapat memperbarui pengaturan LAN.",
+    "loopbackWarning": "Gateway saat ini hanya terikat ke {{host}}. Aktifkan akses LAN lalu mulai ulang.",
+    "refresh": "Muat ulang perangkat seluler",
+    "deviceMeta": "{{platform}}, {{status}}, Terakhir aktif {{lastSeen}}",
+    "statusActive": "Aktif",
+    "statusRevoked": "Dicabut",
+    "revoke": "Cabut",
+    "revoked": "{{name}} dicabut.",
+    "revokeFailed": "Tidak dapat mencabut perangkat.",
+    "delete": "Hapus perangkat",
+    "deleted": "{{name}} dihapus.",
+    "deleteFailed": "Tidak dapat menghapus perangkat.",
+    "loadFailed": "Tidak dapat memuat perangkat seluler.",
+    "pairFailed": "Tidak dapat membuat kode pemasangan.",
+    "dialogTitle": "Pasangkan nanobot seluler",
+    "dialogDescription": "Pindai kode QR sekali pakai ini dari Wi-Fi yang sama atau salin kodenya ke aplikasi.",
+    "qrAlt": "Kode QR pemasangan seluler",
+    "lanUrls": "Alamat LAN",
+    "expiresAt": "Kedaluwarsa",
+    "copyCode": "Salin kode",
+    "copied": "Kode pemasangan disalin.",
+    "regenerate": "Kode baru",
+    "done": "Selesai"
   }
 }

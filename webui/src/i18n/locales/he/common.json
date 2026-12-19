@@ -2880,5 +2880,37 @@
       "cancel": "ביטול",
       "switchDirectory": "החלפת תיקייה"
     }
+  },
+  "mobileDevices": {
+    "section": "מכשירים ניידים",
+    "pairTitle": "צימוד מכשיר נייד",
+    "pairDescription": "{{count}} מכשירים ניידים פעילים מחוברים ברשת המקומית.",
+    "pairButton": "הצג קוד QR",
+    "enableLan": "הפעל גישת LAN",
+    "lanEnabledRestart": "האזנת LAN נשמרה (0.0.0.0). הפעל מחדש את השער כדי לחבר טלפונים.",
+    "lanAlreadyEnabled": "גישת LAN כבר מופעלת.",
+    "lanEnableFailed": "לא ניתן לעדכן את הגדרות ה-LAN.",
+    "loopbackWarning": "השער מאזין כרגע רק ל-{{host}}. הפעל גישת LAN והפעל מחדש כדי לצמד טלפונים.",
+    "refresh": "רענן מכשירים ניידים",
+    "deviceMeta": "{{platform}}, {{status}}, נראה לאחרונה {{lastSeen}}",
+    "statusActive": "פעיל",
+    "statusRevoked": "בוטל",
+    "revoke": "בטל גישה",
+    "revoked": "הגישה של {{name}} בוטלה.",
+    "revokeFailed": "לא ניתן לבטל את המכשיר.",
+    "delete": "הסר מכשיר",
+    "deleted": "{{name}} הוסר.",
+    "deleteFailed": "לא ניתן להסיר את המכשיר.",
+    "loadFailed": "לא ניתן לטעון מכשירים ניידים.",
+    "pairFailed": "לא ניתן ליצור קוד צימוד.",
+    "dialogTitle": "צימוד nanobot לנייד",
+    "dialogDescription": "סרוק את קוד ה-QR החד-פעמי מהטלפון באותה רשת Wi-Fi או העתק את הקוד לאפליקציה.",
+    "qrAlt": "קוד QR לצימוד נייד",
+    "lanUrls": "כתובת LAN",
+    "expiresAt": "תוקף",
+    "copyCode": "העתק קוד",
+    "copied": "קוד הצימוד הועתק.",
+    "regenerate": "קוד חדש",
+    "done": "סיום"
   }
 }

@@ -2870,5 +2870,37 @@
       "cancel": "キャンセル",
       "switchDirectory": "ディレクトリ切り替え"
     }
+  },
+  "mobileDevices": {
+    "section": "モバイルデバイス",
+    "pairTitle": "モバイル端末をペアリング",
+    "pairDescription": "ローカルネットワークで {{count}} 台の有効なモバイル端末がペアリングされています。",
+    "pairButton": "QRコードを表示",
+    "enableLan": "LAN接続を有効化",
+    "lanEnabledRestart": "LAN待受設定（0.0.0.0）を保存しました。ゲートウェイを再起動すると接続できます。",
+    "lanAlreadyEnabled": "LAN接続はすでに有効です。",
+    "lanEnableFailed": "LAN待受設定を更新できませんでした。",
+    "loopbackWarning": "現在ゲートウェイは {{host}} のみで待受中です。LAN接続を有効にして再起動してください。",
+    "refresh": "デバイス一覧を更新",
+    "deviceMeta": "{{platform}}, {{status}}, 最終接続 {{lastSeen}}",
+    "statusActive": "有効",
+    "statusRevoked": "失効",
+    "revoke": "失効",
+    "revoked": "{{name}} を失効しました。",
+    "revokeFailed": "端末を失効できませんでした。",
+    "delete": "端末を削除",
+    "deleted": "{{name}} を削除しました。",
+    "deleteFailed": "端末を削除できませんでした。",
+    "loadFailed": "モバイル端末を読み込めませんでした。",
+    "pairFailed": "ペアリングコードを作成できませんでした。",
+    "dialogTitle": "nanobot モバイルをペアリング",
+    "dialogDescription": "同じ Wi-Fi 上の端末でこのワンタイム QR コードを読み取るか、コードをコピーして入力してください。",
+    "qrAlt": "モバイルペアリング QR コード",
+    "lanUrls": "LAN アドレス",
+    "expiresAt": "有効期限",
+    "copyCode": "コードをコピー",
+    "copied": "ペアリングコードをコピーしました。",
+    "regenerate": "再生成",
+    "done": "完了"
   }
 }

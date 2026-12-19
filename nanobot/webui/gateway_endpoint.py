@@ -48,6 +48,8 @@ class WebUIGatewayEndpoint:
         self._http = http
         self._tokens = tokens
         self.webui_connections: set[ServerConnection] = set()
+        self._device_connections: dict[str, set[ServerConnection]] = {}
+        self._connection_device: dict[ServerConnection, str] = {}
 
     async def process_request(
         self,
@@ -109,13 +111,38 @@ class WebUIGatewayEndpoint:
 
     def consume_issued_token(self, connection: ServerConnection, token: str) -> bool:
         """Consume one issued token and record its WebUI audience when present."""
-        audience = self._tokens.take_issued_token_audience(token)
+        grant = self._tokens.take_issued_token_grant(token)
+        if grant is None:
+            return False
+        audience, device_id = grant
         if audience == "webui":
             self.webui_connections.add(connection)
-        return audience is not None
+        if device_id:
+            self._connection_device[connection] = device_id
+            self._device_connections.setdefault(device_id, set()).add(connection)
+        return True
+
+    async def close_device_connections(self, device_id: str) -> None:
+        connections = tuple(self._device_connections.pop(device_id, ()))
+        for conn in connections:
+            self._connection_device.pop(conn, None)
+            self.webui_connections.discard(conn)
+            try:
+                await conn.close(code=4001, reason="device_revoked")
+            except Exception:
+                pass
 
     def discard_connection(self, connection: ServerConnection) -> None:
         self.webui_connections.discard(connection)
+        device_id = self._connection_device.pop(connection, None)
+        if device_id:
+            group = self._device_connections.get(device_id)
+            if group is not None:
+                group.discard(connection)
+                if not group:
+                    self._device_connections.pop(device_id, None)
 
     def clear(self) -> None:
         self.webui_connections.clear()
+        self._device_connections.clear()
+        self._connection_device.clear()

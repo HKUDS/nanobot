@@ -19,6 +19,11 @@ from nanobot.webui.gateway_tokens import GatewayTokenStore
 from nanobot.webui.ingress_policy import DEFAULT_WEBUI_INGRESS_POLICY, WebUIIngressPolicy
 from nanobot.webui.link_preview import LINK_PREVIEW_PATH, LinkPreviewHTTP
 from nanobot.webui.media_gateway import WebUIMediaGateway
+from nanobot.webui.mobile_pairing import (
+    MOBILE_PAIR_REDEEM_PATH,
+    MobileDeviceStore,
+    MobilePairingHTTP,
+)
 from nanobot.webui.session_projection import WebUISessionProjection
 from nanobot.webui.session_search import SESSION_SEARCH_PATH, SessionSearchHTTP
 from nanobot.webui.settings_services import WebUISettingsServices
@@ -55,6 +60,8 @@ class GatewayServices:
     uploads: AttachmentHTTP
     link_previews: LinkPreviewHTTP
     session_search: SessionSearchHTTP
+    mobile_devices: MobileDeviceStore
+    mobile_pairing: MobilePairingHTTP
     ingress: WebUIIngressPolicy
     transcripts: WebUITranscriptRecorder
     workspaces: WebUIWorkspaceController
@@ -72,6 +79,8 @@ class GatewayServices:
             return await self.session_search.handle(request)
         if request.raw_path == LINK_PREVIEW_PATH:
             return await self.link_previews.handle(request)
+        if request.raw_path == MOBILE_PAIR_REDEEM_PATH:
+            return await self.mobile_pairing.handle(request)
         return await self.uploads.handle(request)
 
 
@@ -153,6 +162,8 @@ def build_gateway_services(
         logger=logger,
     )
     session_projection = WebUISessionProjection(session_manager, log=logger)
+    mobile_devices = MobileDeviceStore(settings.config.path.parent / "webui")
+    mobile_pairing = MobilePairingHTTP(mobile_devices, gateway_id=tokens.instance_id)
     http = GatewayHTTPHandler(
         config=config,
         session_manager=session_manager,
@@ -188,9 +199,11 @@ def build_gateway_services(
         request_gateway_stop=request_gateway_stop,
         discard_session=discard_session,
         subagent_service=subagent_service,
+        mobile_devices=mobile_devices,
         log=logger,
     )
     endpoint = WebUIGatewayEndpoint(config=config, http=http, tokens=tokens)
+    http._close_device_connections = endpoint.close_device_connections
     return GatewayServices(
         http=http,
         endpoint=endpoint,
@@ -200,6 +213,8 @@ def build_gateway_services(
         uploads=uploads,
         link_previews=LinkPreviewHTTP(tokens, config, resolve_link_preview_proxy),
         session_search=SessionSearchHTTP(tokens, config, session_manager),
+        mobile_devices=mobile_devices,
+        mobile_pairing=mobile_pairing,
         ingress=ingress,
         transcripts=transcripts,
         workspaces=workspaces,
