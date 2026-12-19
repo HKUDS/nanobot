@@ -43,6 +43,10 @@ function isKeyboardFocusKey(event: KeyboardEvent): boolean {
   return true;
 }
 
+export function isFocusNavigationKey(event: KeyboardEvent): boolean {
+  return event.key !== "Enter" && event.key !== " " && isKeyboardFocusKey(event);
+}
+
 interface InstalledModality {
   count: number;
   lastPointerWasTouch: boolean;
