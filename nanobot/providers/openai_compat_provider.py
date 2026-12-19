@@ -1337,6 +1337,22 @@ class OpenAICompatProvider(LLMProvider):
         except (TypeError, ValueError):
             return None
 
+    def _chat_interruption(
+        self, reason: str, usage: LLMUsage | None, *, streamed_output: bool = False,
+    ) -> LLMResponse | None:
+        if not (self._spec and self._spec.name == "deepseek") or reason not in {
+            "insufficient_system_resource", "aborted",
+        }:
+            return None
+        overloaded = reason == "insufficient_system_resource"
+        return LLMResponse(
+            content=f"DeepSeek generation was interrupted ({reason}).",
+            finish_reason="error", usage=usage, error_code=reason,
+            error_kind="overloaded" if overloaded else "server_error",
+            error_should_retry=overloaded and not streamed_output,
+            preserve_provider_state_on_error=True,
+        )
+
     def _parse(self, response: Any) -> LLMResponse:
         if isinstance(response, str):
             return LLMResponse(content=response, finish_reason="stop")
@@ -1372,6 +1388,9 @@ class OpenAICompatProvider(LLMProvider):
         msg0 = self._maybe_mapping(choice0.get("message")) or {}
         content = self._extract_text_content(msg0.get("content"))
         finish_reason = str(choice0.get("finish_reason") or "stop")
+        usage = self._extract_usage(response_map)
+        if interrupted := self._chat_interruption(finish_reason, usage):
+            return interrupted
 
         raw_tool_calls: list[object] = []
         if not content and msg0.get("reasoning") and self._spec and self._spec.reasoning_as_content:
@@ -1421,7 +1440,7 @@ class OpenAICompatProvider(LLMProvider):
             content=content,
             tool_calls=parsed_tool_calls,
             finish_reason=finish_reason,
-            usage=self._extract_usage(response_map),
+            usage=usage,
             reasoning_content=reasoning_content if isinstance(reasoning_content, str) else None,
         )
 
@@ -1621,7 +1640,12 @@ class OpenAICompatProvider(LLMProvider):
                     raise ConnectionError("Model stream ended before a finish reason was received")
                 if parse_error is not None:
                     raise parse_error
-                return accumulator.finish()
+                result = accumulator.finish()
+                # The shared retry guard tracks text, but reasoning and tool deltas can also be visible.
+                return self._chat_interruption(
+                    result.finish_reason, result.usage,
+                    streamed_output=bool(result.content or result.reasoning_content or result.tool_calls),
+                ) or result
         except _ChatStreamCallbackError as e:
             response = self._handle_error(e.error, spec=self._spec, api_base=self.api_base)
             response.error_kind = "callback"
