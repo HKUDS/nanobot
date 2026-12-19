@@ -139,7 +139,7 @@ async function openAppearance(page: Page, colorScheme: "light" | "dark") {
   const threadViewport = page.locator(".thread-message-viewport");
   const artwork = () => page.locator(".thread-viewport").evaluate(node => {
     const style = getComputedStyle(node, "::before");
-    return { image: style.backgroundImage, mask: style.maskImage };
+    return { image: style.backgroundImage, mask: style.maskImage, filter: style.filter, content: style.content };
   });
   await expect(custom).toHaveAttribute("aria-pressed", "true");
   return { root, custom, dialog, threadViewport, artwork };
@@ -156,12 +156,15 @@ test("built-in styles follow the theme and preserve the wallpaper across reloads
   await expect(page.getByRole("radio", { name: "Sunset" })).toBeChecked();
   await expect(custom).toBeVisible();
   await page.goto("/#/new");
-  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("sunset-light"), mask: "none" });
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("sunset-light"), mask: "none", filter: "none" });
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("sunset-dark") });
   await page.goto("/#/chat/websocket%3Atopic-1");
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
-  await expect.poll(artwork).toMatchObject({ mask: expect.stringContaining("linear-gradient") });
+  await expect.poll(artwork).toMatchObject({
+    mask: expect.stringContaining("linear-gradient(to top"),
+    filter: expect.stringContaining("blur("),
+  });
   await page.goto("/#/settings?section=appearance");
   await expect(root).toHaveClass(/dark/);
   const reading = page.locator(".appearance-reading-card");
@@ -174,7 +177,7 @@ test("built-in styles follow the theme and preserve the wallpaper across reloads
   await expect(root).toHaveAttribute("data-custom-background", "");
 });
 
-test("theme styles paint full-width backdrops on settings, management, and hero overview while keeping margin masks on active chats", async ({ page }) => {
+test("Sunset spans settings, management, overview and active chats without a center cutout", async ({ page }) => {
   const { root, threadViewport, artwork } = await openAppearance(page, "dark");
   const shell = page.locator("[data-workspace-shell]");
   const stage = page.locator("[data-workspace-stage]");
@@ -246,11 +249,17 @@ test("theme styles paint full-width backdrops on settings, management, and hero 
   await page.goto("/#/chat/websocket%3Atopic-1");
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
   await expect.poll(shellArtwork).toMatchObject({ content: "none" });
-  await expect.poll(artwork).toMatchObject({
-    image: expect.stringContaining("sunset-dark"),
-    mask: expect.stringContaining("linear-gradient"),
-  });
   await expect(stage).toHaveCSS("background-color", /^rgb\(/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(artwork).toMatchObject({
+    content: '""',
+    image: expect.stringContaining("sunset-dark"),
+    mask: expect.stringContaining("linear-gradient(to top"),
+  });
+  await page.emulateMedia({ contrast: "more" });
+  await expect.poll(artwork).toMatchObject({ content: "none" });
+  await page.emulateMedia({ contrast: "no-preference" });
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // Returning to Settings restores the full-width shell backdrop even while the hidden chat pane remains mounted.
   await page.goto("/#/settings?section=appearance");
@@ -380,7 +389,7 @@ test("custom textures persist, switch with the theme and can be removed without 
   await expect.poll(async () => (await artwork()).image).not.toBe(darkImage);
   await page.goto("/#/chat/websocket%3Atopic-1");
   await expect(threadViewport.getByText("Checking top bar and overview.")).toBeVisible();
-  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("blob:"), mask: expect.stringContaining("linear-gradient") });
+  await expect.poll(artwork).toMatchObject({ image: expect.stringContaining("blob:"), mask: expect.stringContaining("linear-gradient(to right") });
   await page.goto("/#/settings?section=appearance");
   await page.getByRole("radio", { name: "Paper" }).check();
   await custom.click();
