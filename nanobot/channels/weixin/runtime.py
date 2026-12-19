@@ -1478,7 +1478,7 @@ class WeixinChannel(BaseChannel):
             if not filename:
                 ts = int(time.time())
                 hash_seed = encrypt_query_param or full_url
-                h = abs(hash(hash_seed)) % 100000
+                h = hashlib.sha1(hash_seed.encode()).hexdigest()[:10]
                 filename = f"{media_type}_{ts}_{h}{ext}"
             raw_name = str(filename).replace("\x00", "")
             safe_name = safe_filename(Path(raw_name).name or raw_name)
