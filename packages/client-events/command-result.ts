@@ -2,15 +2,11 @@ import core from '../../nanobot/command/locales/core.json'
 import palette from '../../nanobot/command/locales/palette.json'
 import dream from '../../nanobot/command/locales/dream.json'
 import pairing from '../../nanobot/command/locales/pairing.json'
+import { commandLocale } from './command-locale'
+
+export { commandLocale }
 
 const catalog: Record<string, Record<string, string>> = { ...core, ...palette, ...dream, ...pairing }
-
-export function commandLocale(locale: string): string {
-  const tag = locale.toLowerCase().split(/[.@]/)[0]?.replaceAll('_', '-') ?? ''
-  const base = tag.split('-')[0] || 'en'
-  if (base === 'zh') return /-(tw|hk|mo|hant)(-|$)/.test(tag) ? 'zh-TW' : 'zh-CN'
-  return base === 'pt' ? 'pt-BR' : base
-}
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

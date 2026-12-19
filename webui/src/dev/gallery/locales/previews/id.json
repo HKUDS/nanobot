@@ -307,15 +307,6 @@
     "cancelled": "Peralihan host contoh dibatalkan.",
     "selected": "Host pratinjau: {{name}}"
   },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle · Ukuran bilah samping",
-    "description": "Ubah ukuran, ciutkan, dan perluas bilah samping dengan tetikus atau papan ketik.",
-    "options": "width dan open dikontrol pemanggil. onResize memperbarui ukuran dan perluasan; onDraggingChange melaporkan penyeretan.",
-    "content": "Konten bilah samping",
-    "hint": "Seret pembatas, atau fokuskan lalu gunakan tombol panah, Home, End, dan Enter.",
-    "collapsed": "Diciutkan",
-    "dragging": "Sedang diseret"
-  },
   "language": {
     "title": "LanguageSwitcher · Bahasa antarmuka",
     "description": "Ganti bahasa galeri dan komponen produksi.",

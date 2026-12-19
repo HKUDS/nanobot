@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import email.utils
 import gzip
 import hmac
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import parse_qs, urlparse
 
+from aiohttp import web
 from websockets.datastructures import Headers
 from websockets.http11 import Response
 
@@ -27,9 +29,19 @@ class JSONResponseMetrics:
 
     json_encode_ms: float = 0.0
     gzip_ms: float = 0.0
-    uncompressed_bytes: int = 0
     response_bytes: int = 0
     gzip_enabled: bool = False
+
+
+async def read_bounded_json_body(request: web.BaseRequest, max_bytes: int) -> bytes:
+    if request.content_type != "application/json":
+        raise web.HTTPUnsupportedMediaType()
+    size = request.content_length
+    if (size is None or not 0 < size <= max_bytes or request.headers.get("Content-Encoding")
+            or request.headers.get("Transfer-Encoding") or request.headers.get("Expect")):
+        raise web.HTTPBadRequest(text="Invalid JSON request framing")
+    async with asyncio.timeout(4):
+        return await request.content.readexactly(size)
 
 
 def strip_trailing_slash(path: str) -> str:
@@ -77,15 +89,6 @@ def safe_host_header(value: str) -> str:
     return ""
 
 
-def host_for_url(host: str, port: int) -> str:
-    host = host.strip()
-    if host in ("0.0.0.0", "::"):
-        host = "127.0.0.1"
-    if ":" in host and not host.startswith("["):
-        host = f"[{host}]"
-    return f"{host}:{port}"
-
-
 def etag_matches(value: str, etag: str) -> bool:
     target = etag.strip().removeprefix("W/")
     return any(
@@ -126,7 +129,6 @@ def http_json_response(
     body = json.dumps(data, ensure_ascii=False).encode("utf-8")
     if metrics is not None:
         metrics.json_encode_ms = (time.perf_counter() - encode_started) * 1000
-        metrics.uncompressed_bytes = len(body)
     headers = [
         ("Date", email.utils.formatdate(usegmt=True)),
         ("Connection", "close"),

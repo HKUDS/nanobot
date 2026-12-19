@@ -20,6 +20,7 @@ from nanobot.webui.ingress_policy import DEFAULT_WEBUI_INGRESS_POLICY, WebUIIngr
 from nanobot.webui.link_preview import LINK_PREVIEW_PATH, LinkPreviewHTTP
 from nanobot.webui.media_gateway import WebUIMediaGateway
 from nanobot.webui.session_projection import WebUISessionProjection
+from nanobot.webui.session_search import SESSION_SEARCH_PATH, SessionSearchHTTP
 from nanobot.webui.settings_services import WebUISettingsServices
 from nanobot.webui.temporary_chats import WebUITemporaryChats
 from nanobot.webui.transcript import WebUITranscriptRecorder
@@ -29,10 +30,11 @@ from nanobot.webui.ws_http import GatewayHTTPHandler
 if TYPE_CHECKING:
     from aiohttp import web
 
-    from nanobot.agent.subagent import SubagentManager
+    from nanobot.agent.subagent import SubagentService
     from nanobot.bus.queue import MessageBus
     from nanobot.channels.websocket.runtime import WebSocketConfig
     from nanobot.cron.service import CronService
+    from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.settings_apply import SettingsApplyState
@@ -52,6 +54,7 @@ class GatewayServices:
     media: WebUIMediaGateway
     uploads: AttachmentHTTP
     link_previews: LinkPreviewHTTP
+    session_search: SessionSearchHTTP
     ingress: WebUIIngressPolicy
     transcripts: WebUITranscriptRecorder
     workspaces: WebUIWorkspaceController
@@ -60,11 +63,13 @@ class GatewayServices:
     session_manager: SessionManager | None
     cron_service: CronService | None
     local_trigger_store: LocalTriggerStore | None
-    cron_pending_job_ids: Callable[[str], set[str]] | None
-    local_trigger_pending_ids: Callable[[str], set[str]] | None
+    pending_automations_for_session: PendingAutomationLookup | None
+    subagent_service: SubagentService | None = None
     enqueue_if_idle: EnqueueIfIdle | None = None
 
     async def handle_body_request(self, request: web.BaseRequest) -> web.StreamResponse:
+        if request.raw_path == SESSION_SEARCH_PATH:
+            return await self.session_search.handle(request)
         if request.raw_path == LINK_PREVIEW_PATH:
             return await self.link_previews.handle(request)
         return await self.uploads.handle(request)
@@ -87,8 +92,7 @@ def build_gateway_services(
     disabled_skills: set[str] | None = None,
     cron_service: CronService | None = None,
     local_trigger_store: LocalTriggerStore | None = None,
-    cron_pending_job_ids: Callable[[str], set[str]] | None = None,
-    local_trigger_pending_ids: Callable[[str], set[str]] | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
     channel_feature_action: Callable[..., Any] | None = None,
     channel_runtime_status: Callable[[], dict[str, Any]] | None = None,
     mcp_runtime_snapshot: Callable[[], MCPRuntimeSnapshot] | None = None,
@@ -98,8 +102,8 @@ def build_gateway_services(
     skill_state_action: Callable[[set[str]], None] | None = None,
     recovery_action: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
     request_gateway_stop: Callable[[], None] | None = None,
-    subagent_manager: SubagentManager | None = None,
     discard_session: Callable[[str], Awaitable[None]] | None = None,
+    subagent_service: SubagentService | None = None,
     enqueue_if_idle: EnqueueIfIdle | None = None,
     logger: Any = default_logger,
 ) -> GatewayServices:
@@ -128,10 +132,6 @@ def build_gateway_services(
             config.max_message_bytes,
             minimum_frame_bytes,
         )
-    media = WebUIMediaGateway(
-        workspace_path=workspace_path,
-        logger=logger,
-    )
     uploads = AttachmentHTTP(AttachmentStore(
         get_media_dir("websocket"), limits=ingress.attachments,
     ))
@@ -141,13 +141,18 @@ def build_gateway_services(
         default_workspace=workspace_path,
         default_restrict_to_workspace=default_restrict_to_workspace,
     )
+    media = WebUIMediaGateway(
+        workspace_path=workspace_path,
+        logger=logger,
+        scope_for_session=workspaces.existing_scope_for_session_key,
+    )
     temporary_chats = WebUITemporaryChats(
         bus=bus,
         session_manager=session_manager,
         workspaces=workspaces,
         logger=logger,
     )
-    session_projection = WebUISessionProjection(session_manager, subagent_manager=subagent_manager, log=logger)
+    session_projection = WebUISessionProjection(session_manager, log=logger)
     http = GatewayHTTPHandler(
         config=config,
         session_manager=session_manager,
@@ -168,8 +173,7 @@ def build_gateway_services(
             workspaces=workspaces,
             cron_service=cron_service,
             local_trigger_store=local_trigger_store,
-            cron_pending_job_ids=cron_pending_job_ids,
-            local_trigger_pending_ids=local_trigger_pending_ids,
+            pending_automations_for_session=pending_automations_for_session,
             channel_runtime_status=channel_runtime_status,
             log=logger,
         ),
@@ -182,8 +186,8 @@ def build_gateway_services(
         skill_state_action=skill_state_action,
         recovery_action=recovery_action,
         request_gateway_stop=request_gateway_stop,
-        subagent_manager=subagent_manager,
         discard_session=discard_session,
+        subagent_service=subagent_service,
         log=logger,
     )
     endpoint = WebUIGatewayEndpoint(config=config, http=http, tokens=tokens)
@@ -195,6 +199,7 @@ def build_gateway_services(
         media=media,
         uploads=uploads,
         link_previews=LinkPreviewHTTP(tokens, config, resolve_link_preview_proxy),
+        session_search=SessionSearchHTTP(tokens, config, session_manager),
         ingress=ingress,
         transcripts=transcripts,
         workspaces=workspaces,
@@ -203,7 +208,7 @@ def build_gateway_services(
         session_manager=session_manager,
         cron_service=cron_service,
         local_trigger_store=local_trigger_store,
-        cron_pending_job_ids=cron_pending_job_ids,
-        local_trigger_pending_ids=local_trigger_pending_ids,
+        pending_automations_for_session=pending_automations_for_session,
+        subagent_service=subagent_service,
         enqueue_if_idle=enqueue_if_idle,
     )

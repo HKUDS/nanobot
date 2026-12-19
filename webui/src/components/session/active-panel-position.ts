@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 export type PanelPoint = { x: number; y: number };
-export type PanelPreferences = { pinned: boolean | null; position: PanelPoint | null };
-export const PINNED_PANEL_MIN_VIEWPORT_WIDTH = 1360;
+export type ActiveDialogueGroupBy = "none" | "status" | "project";
+export type PanelPreferences = { pinned: boolean | null; position: PanelPoint | null; groupBy: ActiveDialogueGroupBy };
+const PINNED_PANEL_MIN_VIEWPORT_WIDTH = 1360;
 const key = "nanobot-webui.active-dialogues-panel";
 const margin = 8;
 
@@ -22,9 +23,14 @@ export function readPanelPreferences(): PanelPreferences {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "null");
     const p = saved?.position;
-    return { pinned: typeof saved?.pinned === "boolean" ? saved.pinned : null, position: Number.isFinite(p?.x) && Number.isFinite(p?.y) ? { x: p.x, y: p.y } : null };
+    const groupBy = saved?.groupBy === "status" || saved?.groupBy === "project" ? saved.groupBy : "none";
+    return {
+      pinned: typeof saved?.pinned === "boolean" ? saved.pinned : null,
+      position: Number.isFinite(p?.x) && Number.isFinite(p?.y) ? { x: p.x, y: p.y } : null,
+      groupBy,
+    };
   } catch {
-    return { pinned: null, position: null };
+    return { pinned: null, position: null, groupBy: "none" };
   }
 }
 
@@ -71,7 +77,7 @@ export function usePanelPosition(preferred: PanelPoint | null, onMove: (point: P
     panel, style: { left: point.x, top: point.y },
     dragHandle: {
       onPointerDown(event: PointerEvent<HTMLElement>) {
-        if (event.button !== 0 || drag.current) return;
+        if (event.button !== 0 || drag.current || !event.currentTarget.contains(event.target as Node)) return;
         event.currentTarget.setPointerCapture?.(event.pointerId);
         drag.current = { id: event.pointerId, offset: { x: event.clientX - point.x, y: event.clientY - point.y } };
       },

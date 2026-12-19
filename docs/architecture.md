@@ -31,7 +31,7 @@ Main files:
 | Provider/tool conversation loop | `nanobot/agent/runner.py` |
 | Context construction | `nanobot/agent/context.py` |
 | Session storage and compaction | `nanobot/session/manager.py` |
-| Long-term memory and Dream | `nanobot/agent/memory.py` |
+| Long-term memory and Dream | `nanobot/agent/memory.py`, `nanobot/agent/dream.py` |
 
 ## Agent Loop vs Agent Runner
 
@@ -71,11 +71,11 @@ Provider selection uses:
 
 - explicit `agents.defaults.provider` or preset provider;
 - provider registry keywords;
-- API key prefixes and API base URL hints;
+- explicit `provider/` model prefixes and local-provider `detect_by_base_keyword` hints on `apiBase`;
 - local provider fallback when `apiBase` is configured;
-- gateway fallback for providers that can route many model families.
+- fallback to the first keyed non-OAuth provider in registry order (where gateways appear first), or a configured custom/legacy provider with `apiBase`.
 
-Provider implementations live in `nanobot/providers/`. Most hosted providers use the OpenAI-compatible implementation, while Anthropic, Azure OpenAI, AWS Bedrock, OpenAI Codex, and GitHub Copilot have specialized paths.
+Provider implementations live in `nanobot/providers/`. Most hosted providers use the OpenAI-compatible implementation, while Anthropic, Azure OpenAI, AWS Bedrock, OpenAI Codex, xAI Grok, and GitHub Copilot have specialized paths.
 
 Responses API paths share `nanobot/providers/openai_responses/backend.py`. The backend constructs protocol input, dispatches SDK or HTTP/SSE requests, owns WebSocket sessions, and advances replay and compaction state. SDK, SSE, and WebSocket events use the same parser in `openai_responses/parsing.py`.
 
@@ -96,7 +96,7 @@ Main files:
 |---|---|
 | Base channel contract | `nanobot/channels/base.py` |
 | Channel packages | `nanobot/channels/<channel>/` |
-| Discovery and lifecycle | `nanobot/channels/manager.py` |
+| Discovery and lifecycle | `nanobot/channels/registry.py`, `nanobot/channels/manager.py` |
 | WebSocket/WebUI channel | `nanobot/channels/websocket/` |
 
 Channels are discovered by scanning self-contained packages under `nanobot/channels/`. Add a channel by contributing one package that follows [`channel-package-guide.md`](./channel-package-guide.md).
@@ -108,7 +108,7 @@ Channels are discovered by scanning self-contained packages under `nanobot/chann
 - enabled chat channels;
 - the WebSocket channel when configured;
 - workspace-scoped cron service;
-- system jobs such as Dream and heartbeat;
+- the Dream system job when enabled;
 - the health endpoint on `gateway.port`.
 
 The packaged WebUI is served by the WebSocket channel, not the health endpoint:
@@ -143,7 +143,7 @@ Important files:
 | MCP tools | `nanobot/agent/tools/mcp.py` |
 | Cron | `nanobot/agent/tools/cron.py`, `nanobot/cron/` |
 | Image generation | `nanobot/agent/tools/image_generation.py` |
-| Runtime self-inspection | `nanobot/agent/tools/self.py` |
+| Runtime self-inspection | `nanobot/agent/tools/learn_about_runtime.py` |
 
 Tool behavior is part of the model contract. Keep user-visible tool names, schemas, and error messages stable unless a change is intentional.
 
@@ -191,9 +191,7 @@ Session history is the near-term conversation replay. Memory is the longer-term 
 
 Every append carries the generation admitted before execution, including the display destination when an internal turn reports to a different chat. A missing or replaced session rejects the append instead of creating a new row. Delete/reset cascades through both logical histories; fork copies its canonical and display prefixes in one SQLite transaction. Future in-place history replacement should use that same owner transaction rather than file journals or replay-cache writes.
 
-`nanobot/webui/history.py` resolves legacy `<stem>.jsonl` files and numbered JSONL files inside `<stem>.segments/` directories, then imports them through `SessionState` before recovery or transport admission. Recorded chat identities determine the target session; histories without a recorded identity require an unambiguous existing canonical session. Display-only histories with a recorded identity are imported into the starting workspace namespace. Histories owned by exactly one other namespace are deferred to that namespace; duplicate owners and malformed records fail startup.
-
-`SqliteSessionStore.migrate_history()` commits the imported facts and completion markers in one transaction. Per-session ownership receipts in `storage_meta` survive session deletion, so another namespace cannot restore deleted chats by reimporting the unchanged legacy backups.
+SQLite schema upgrades preserve the stored model and display histories.
 
 | Store | File area |
 |---|---|
@@ -202,7 +200,7 @@ Every append carries the generation admitted before execution, including the dis
 | Consolidation source history | `<workspace>/memory/history.jsonl` |
 | Bootstrap identity files | `<workspace>/SOUL.md`, `<workspace>/USER.md`, templates under `nanobot/templates/` |
 
-Dream is implemented in `nanobot/agent/memory.py` and scheduled by the runtime when enabled.
+Dream execution lives in `nanobot/agent/dream.py` (using `MemoryStore` helpers in `nanobot/agent/memory.py`) and is scheduled by the runtime when enabled.
 
 ## Security Boundaries
 
@@ -213,8 +211,8 @@ Security-sensitive code paths include:
 | Workspace scope | `nanobot/security/workspace_access.py`, `nanobot/security/workspace_policy.py` |
 | Shell sandboxing | `nanobot/agent/tools/shell.py` |
 | SSRF/network checks | `nanobot/security/network.py`, `nanobot/agent/tools/web.py` |
-| PTH guard and CLI startup security | `nanobot/security/` and CLI entrypoints |
-| Channel access control | channel config in `nanobot/channels/*.py` |
+| Installation leases and isolated updater startup | `nanobot/installation_lock.py`, `nanobot/update_process.py`, `nanobot/cli/entry.py` |
+| Channel access control | `nanobot/channels/base.py`, `nanobot/pairing/`, and channel packages under `nanobot/channels/<channel>/` |
 
 When changing tools, channels, file access, WebUI workspace behavior, or network fetching, treat security as part of the functional behavior and update docs if the user-facing boundary changes.
 
@@ -237,7 +235,7 @@ Prefer existing registry/discovery patterns over ad hoc wiring.
 Common checks:
 
 ```bash
-pytest tests/test_openai_api.py::test_function -v
+pytest tests/providers/test_openai_responses.py::test_function -v
 ruff check nanobot/
 cd webui && bun run test
 cd webui && bun run build

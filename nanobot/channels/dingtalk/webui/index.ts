@@ -1,9 +1,12 @@
+import { BellRing } from "@/icons";
+
 import type { ChannelUiContribution } from "@/channel-plugins/types";
 import { chatAppGuideUrl } from "@/channel-plugins/catalog";
 
 export default {
   presentation: {
     displayName: "DingTalk",
+    icon: BellRing,
     initials: "DT",
     color: "#1677FF",
     setup: {

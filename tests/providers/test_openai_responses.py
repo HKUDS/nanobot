@@ -17,14 +17,14 @@ from nanobot.providers.openai_responses.converters import (
 )
 from nanobot.providers.openai_responses.parsing import (
     ResponsesStreamCapture,
-    consume_sdk_stream,
-    consume_sse,
-    consume_sse_with_reasoning,
-    is_replayable_finish_reason,
+    consume_responses_events,
+    iter_sdk_events,
+    iter_sse,
     map_finish_reason,
     parse_response_output,
 )
 from nanobot.providers.openai_responses.state import (
+    REPLAYABLE_FINISH_REASONS,
     build_responses_state,
     is_compaction_compatibility_error,
     prepare_responses_input,
@@ -32,6 +32,14 @@ from nanobot.providers.openai_responses.state import (
     responses_state_context_tokens,
     responses_state_items,
 )
+
+
+async def consume_sse_with_reasoning(response, **kwargs):
+    return await consume_responses_events(iter_sse(response), **kwargs)
+
+
+async def consume_sdk_stream(stream, **kwargs):
+    return await consume_responses_events(iter_sdk_events(stream), **kwargs)
 
 
 class TestSplitToolCallId:
@@ -64,11 +72,14 @@ class TestConvertUserMessage:
         ]
         mixed = convert_user_message([
             {"type": "text", "text": "what's this?"},
-            {"type": "image_url", "image_url": {"url": "https://img.example/b.png"}},
+            {"type": "image_url", "image_url": {"url": "https://img.example/b.png", "detail": "original"}},
+            {"type": "input_audio", "audio_url": "data:audio/wav;base64,AAAA", "_meta": {"path": "local.wav"}},
         ])
-        assert len(mixed["content"]) == 2
-        assert mixed["content"][0]["type"] == "input_text"
-        assert mixed["content"][1]["type"] == "input_image"
+        assert mixed["content"] == [
+            {"type": "input_text", "text": "what's this?"},
+            {"type": "input_image", "image_url": "https://img.example/b.png", "detail": "original"},
+            {"type": "input_audio", "audio_url": "data:audio/wav;base64,AAAA"},
+        ]
 
         with_meta = convert_user_message([
             {"type": "text", "text": "hi", "_meta": {"path": "/tmp/x"}},
@@ -372,10 +383,10 @@ class TestMapFinishReason:
             assert map_finish_reason(raw) == expected, f"raw={raw!r}"
 
         for finish_reason in ("stop", "tool_calls", "function_call"):
-            assert is_replayable_finish_reason(finish_reason) is True, finish_reason
+            assert finish_reason in REPLAYABLE_FINISH_REASONS, finish_reason
 
         for finish_reason in ("length", "refusal", "content_filter", "error"):
-            assert is_replayable_finish_reason(finish_reason) is False, finish_reason
+            assert finish_reason not in REPLAYABLE_FINISH_REASONS, finish_reason
 
 
 class TestParseResponseOutput:
@@ -974,15 +985,6 @@ class TestConsumeSse:
                     _SseResponse([{"type": event_type, "delta": "partial"}]),
                 )
 
-        legacy_response = _SseResponse([
-            {"type": "response.output_text.delta", "delta": "hi"},
-            {"type": "response.completed", "response": {"status": "completed"}},
-        ])
-        content, tool_calls, finish_reason = await consume_sse(legacy_response)
-        assert content == "hi"
-        assert tool_calls == []
-        assert finish_reason == "stop"
-
     @pytest.mark.asyncio
     async def test_refusal_reconciliation_and_non_replayable_finish(self):
         refusal = "First and second sentence. Done-only. Terminal suffix."
@@ -1024,7 +1026,7 @@ class TestConsumeSse:
         ]
         assert finish_reason == "refusal"
         assert capture.completed is True
-        assert is_replayable_finish_reason(finish_reason) is False
+        assert finish_reason not in REPLAYABLE_FINISH_REASONS
 
         simple_refusal = "I can’t help with that request."
         simple_terminal = {
@@ -1060,7 +1062,7 @@ class TestConsumeSse:
             assert src_deltas == [simple_refusal]
             assert src_finish == "refusal"
             assert src_capture.completed is True
-            assert is_replayable_finish_reason(src_finish) is False
+            assert src_finish not in REPLAYABLE_FINISH_REASONS
 
     @pytest.mark.asyncio
     async def test_reasoning_summary_and_text_streams(self):
@@ -1481,7 +1483,7 @@ class TestConsumeSdkStream:
         ]
         assert finish_reason == "refusal"
         assert capture.completed is True
-        assert is_replayable_finish_reason(finish_reason) is False
+        assert finish_reason not in REPLAYABLE_FINISH_REASONS
 
         simple_refusal = "I can’t help with that request."
         simple_resp = MagicMock(status="completed", usage=None, output=[])
@@ -1518,7 +1520,7 @@ class TestConsumeSdkStream:
             assert src_deltas == [simple_refusal]
             assert src_finish == "refusal"
             assert src_capture.completed is True
-            assert is_replayable_finish_reason(src_finish) is False
+            assert src_finish not in REPLAYABLE_FINISH_REASONS
 
     @pytest.mark.asyncio
     async def test_hosted_web_search_tool_calls_callbacks_and_malformed_args(self):

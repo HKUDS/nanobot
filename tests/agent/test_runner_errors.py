@@ -303,7 +303,6 @@ async def test_runner_provider_errors_blocked_finish_reasons_and_length_recovery
         _PERSISTED_MODEL_ERROR_PLACEHOLDER,
         AgentRunner,
     )
-    from nanobot.utils.runtime import LENGTH_RECOVERY_PROMPT
 
     # 1) finish_reason='error' must not pollute persisted assistant messages.
     provider = MagicMock(spec=LLMProvider)
@@ -397,7 +396,7 @@ async def test_runner_provider_errors_blocked_finish_reasons_and_length_recovery
             assert result.final_content == "Request blocked by provider policy.", finish_reason
         assert not any(msg.get("role") == "tool" for msg in result.messages), finish_reason
 
-    # 4) finish_reason='length' with blank content routes to length recovery (#5133).
+    # 4) finish_reason='length' with truncated tool call routes to tool-call truncation recovery (#5133).
     provider = MagicMock(spec=LLMProvider)
     provider.chat_stream_with_retry = AsyncMock(side_effect=[
         LLMResponse(
@@ -420,8 +419,213 @@ async def test_runner_provider_errors_blocked_finish_reasons_and_length_recovery
     ))
 
     user_msgs = [m.get("content") or "" for m in result.messages if m.get("role") == "user"]
-    assert any(LENGTH_RECOVERY_PROMPT in c for c in user_msgs), (
-        "expected a length-recovery message to be appended for a "
-        "finish_reason='length' response with blank content"
+    assert any("was NOT executed" in c and "exec" in c for c in user_msgs), (
+        "expected a truncated-tool-call recovery message naming the dropped tool"
+    )
+    assert not any("<already_delivered_tail>" in c for c in user_msgs)
+    assert all(
+        (m.get("content") or "").strip()
+        for m in result.messages
+        if m.get("role") == "assistant"
     )
     assert result.final_content == "done"
+
+
+@pytest.mark.asyncio
+async def test_runner_length_recovery_reasoning_tool_truncation_and_salvage():
+    from nanobot.agent.runner import AgentRunner
+    from nanobot.providers.base import GenerationSettings
+
+    tools = MagicMock()
+    tools.get_definitions.return_value = []
+    tools.execute = AsyncMock(return_value="tool ok")
+
+    # 1) Pure reasoning exhaustion steps down reasoning_effort to "low" without empty assistant turns,
+    #    stays at "low" across consecutive empty-length turns, and restores original effort after a tool turn.
+    provider = MagicMock(spec=LLMProvider)
+    provider.generation = GenerationSettings(max_tokens=16_000, reasoning_effort="max")
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content="", reasoning_content="thought-1", finish_reason="length"),
+        LLMResponse(content="", reasoning_content="thought-2", finish_reason="length"),
+        LLMResponse(
+            content=None,
+            tool_calls=[ToolCallRequest(id="tc-1", name="inspect", arguments={})],
+            finish_reason="tool_calls",
+        ),
+        LLMResponse(content="recovered answer", finish_reason="stop"),
+    ])
+    result = await AgentRunner().run(make_run_spec(
+        provider,
+        initial_messages=[{"role": "user", "content": "analyze sample"}],
+        tools=tools,
+        model="test-model",
+        max_iterations=6,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+    ))
+    assert result.stop_reason == "completed"
+    assert result.final_content == "recovered answer"
+    efforts = [call.kwargs["reasoning_effort"] for call in provider.chat_stream_with_retry.await_args_list]
+    assert efforts == ["max", "low", "low", "max"]
+    user_msgs = [m.get("content") or "" for m in result.messages if m.get("role") == "user"]
+    assert not any("<already_delivered_tail>" in c for c in user_msgs)
+    assert any("Keep reasoning brief" in c for c in user_msgs)
+    # No empty assistant turn without tool_calls was persisted
+    assert not any(
+        m.get("role") == "assistant" and not m.get("tool_calls") and not (m.get("content") or "").strip()
+        for m in result.messages
+    )
+
+    # 2) Truncated tool call with visible preamble preserves preamble in history, names dropped tool,
+    #    and does not glue the aborted preamble into the retry's final_content
+    provider = MagicMock(spec=LLMProvider)
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(
+            content="Writing report now.",
+            finish_reason="length",
+            tool_calls=[ToolCallRequest(id="tc-big", name="write_file", arguments={"path": "r.md"})],
+        ),
+        LLMResponse(content="Done in smaller chunks.", finish_reason="stop"),
+    ])
+    result = await AgentRunner().run(make_run_spec(
+        provider,
+        initial_messages=[{"role": "user", "content": "write big report"}],
+        tools=tools,
+        model="test-model",
+        max_iterations=5,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+    ))
+    assert result.stop_reason == "completed"
+    assert result.final_content == "Done in smaller chunks."
+    user_msgs = [m.get("content") or "" for m in result.messages if m.get("role") == "user"]
+    assert any("write_file" in c and "was NOT executed" in c for c in user_msgs)
+
+    # 3) Exhausting length continuations preserves already-collected parts even if terminal turn is blank
+    for terminal_finish in ("stop", "length"):
+        provider = MagicMock(spec=LLMProvider)
+        provider.chat_stream_with_retry = AsyncMock(side_effect=[
+            LLMResponse(content="part1 ", finish_reason="length"),
+            LLMResponse(content="part2 ", finish_reason="length"),
+            LLMResponse(content="part3", finish_reason="length"),
+            LLMResponse(content="", finish_reason=terminal_finish),
+        ])
+        result = await AgentRunner().run(make_run_spec(
+            provider,
+            initial_messages=[{"role": "user", "content": "long output"}],
+            tools=tools,
+            model="test-model",
+            max_iterations=6,
+            max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        ))
+        assert result.stop_reason == "completed", terminal_finish
+        assert result.error is None, terminal_finish
+        assert result.final_content == "part1 part2 part3", terminal_finish
+        assert provider.chat_stream_with_retry.await_count == 4, terminal_finish
+
+    # 4) Budget-exhausted finalization retries once with reasoning_effort="low" when reasoning exhausts output
+    provider = MagicMock(spec=LLMProvider)
+    provider.generation = GenerationSettings(max_tokens=16_000, reasoning_effort="max")
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(
+            content=None,
+            tool_calls=[ToolCallRequest(id="tc-work", name="inspect", arguments={})],
+            finish_reason="tool_calls",
+        ),
+        LLMResponse(content="", reasoning_content="burned finalization budget", finish_reason="length"),
+        LLMResponse(content="Final concise summary.", finish_reason="stop"),
+    ])
+    result = await AgentRunner().run(make_run_spec(
+        provider,
+        initial_messages=[{"role": "user", "content": "inspect and summarize"}],
+        tools=tools,
+        model="test-model",
+        max_iterations=1,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        finalize_on_max_iterations=True,
+    ))
+    assert result.stop_reason == "max_iterations"
+    assert result.final_content == "Final concise summary."
+    fin_efforts = [call.kwargs["reasoning_effort"] for call in provider.chat_stream_with_retry.await_args_list]
+    assert fin_efforts == ["max", "max", "low"]
+
+    # 5) Mid-continuation empty reasoning exhaustion preserves stream continuity and tail anchor
+    stream_continues: list[bool] = []
+
+    class _ContinueHook(AgentHook):
+        def wants_streaming(self) -> bool:
+            return True
+
+        async def on_stream_end(self, context, *, resuming: bool) -> None:
+            if resuming:
+                stream_continues.append(context.stream_continues_current_message)
+
+    provider = MagicMock(spec=LLMProvider)
+    provider.generation = GenerationSettings(max_tokens=16_000, reasoning_effort="max")
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content="part1 ", finish_reason="length"),
+        LLMResponse(content="", reasoning_content="burned continuation budget", finish_reason="length"),
+        LLMResponse(content="part2", finish_reason="stop"),
+    ])
+    result = await AgentRunner().run(make_run_spec(
+        provider,
+        initial_messages=[{"role": "user", "content": "write long answer"}],
+        tools=tools,
+        model="test-model",
+        max_iterations=5,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        hook=_ContinueHook(),
+    ))
+    assert result.stop_reason == "completed"
+    assert result.final_content == "part1 part2"
+    assert stream_continues == [True, True]
+    mid_efforts = [call.kwargs["reasoning_effort"] for call in provider.chat_stream_with_retry.await_args_list]
+    assert mid_efforts == ["max", "max", "low"]
+    third_req_msgs = provider.chat_stream_with_retry.await_args_list[2].kwargs["messages"]
+    assert "<already_delivered_tail>\npart1 \n</already_delivered_tail>" in third_req_msgs[-1]["content"]
+    assert "Keep reasoning brief" in third_req_msgs[-1]["content"]
+
+    # 6) Blank stop terminal turn after length_recovery_parts still runs goal continuation_callback
+    provider = MagicMock(spec=LLMProvider)
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content="part1 ", finish_reason="length"),
+        LLMResponse(content="part2 ", finish_reason="length"),
+        LLMResponse(content="part3", finish_reason="length"),
+        LLMResponse(content="", finish_reason="stop"),
+        LLMResponse(content="goal continued", finish_reason="stop"),
+    ])
+    continuation_cb = AsyncMock(side_effect=["Continue goal.", None])
+    result = await AgentRunner().run(make_run_spec(
+        provider,
+        initial_messages=[{"role": "user", "content": "run goal"}],
+        tools=tools,
+        model="test-model",
+        max_iterations=6,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+        continuation_callback=continuation_cb,
+    ))
+    assert continuation_cb.await_count == 2
+    assert result.final_content == "goal continued"
+
+    # 7) Truncated tool call clears prior length_recovery_parts and steps down on repeated reasoning pressure
+    provider = MagicMock(spec=LLMProvider)
+    provider.generation = GenerationSettings(max_tokens=16_000, reasoning_effort="max")
+    provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        LLMResponse(content="stale prefix ", finish_reason="length"),
+        LLMResponse(
+            content="",
+            reasoning_content="heavy thinking before tool",
+            finish_reason="length",
+            tool_calls=[ToolCallRequest(id="tc-big", name="write_file", arguments={})],
+        ),
+        LLMResponse(content="clean retry result", finish_reason="stop"),
+    ])
+    result = await AgentRunner().run(make_run_spec(
+        provider,
+        initial_messages=[{"role": "user", "content": "write file"}],
+        tools=tools,
+        model="test-model",
+        max_iterations=5,
+        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
+    ))
+    assert result.final_content == "clean retry result"
+    tc_efforts = [call.kwargs["reasoning_effort"] for call in provider.chat_stream_with_retry.await_args_list]
+    assert tc_efforts == ["max", "max", "low"]

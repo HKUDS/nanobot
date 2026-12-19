@@ -73,9 +73,15 @@ export function OverviewSettings({
     ? tx("settings.values.enabled", "Enabled")
     : tx("settings.values.disabled", "Disabled");
   return (
-    <div className="settings-stack">
-      <section className="rounded-panel bg-settings-surface p-6">
-        {usageCard ?? <TokenUsageCard usage={settings.usage} timeZone={settings.agent.timezone} />}
+    <div className="settings-stack select-none">
+      <section className="rounded-panel">
+        {usageCard ?? (
+          <TokenUsageCard
+            usage={settings.usage}
+            timeZone={settings.agent.timezone}
+            onOpenUsagePage={() => onSelectSection("usage")}
+          />
+        )}
       </section>
 
       <section>
@@ -162,7 +168,7 @@ export function AboutSettings({ settings, onRequestUpdate: requestUpdate }: { se
 function VersionCheckRow({ currentVersion, currentCommit, onRequestUpdate, hasPendingUpdate }: VersionInfoProps) {
   const { checking, result, check, releaseStatus, canChangeChannel,
     changingChannel, channelError, changeChannel, installationMethod } = useVersionCheck();
-  useEffect(() => { void check(); }, [check]);
+  useEffect(() => { void check({ force: false }); }, [check]);
 
   return <VersionCheckRowView currentVersion={currentVersion} currentCommit={currentCommit}
     checking={checking} result={result} onCheck={() => void check()}
@@ -215,7 +221,7 @@ function OverviewListRow({
     <button
       type="button"
       onClick={onClick}
-      className="group flex min-h-[68px] w-full select-none items-center gap-3 px-4 py-3.5 text-left transition-colors settings-hover sm:px-5"
+      className="group flex min-h-[68px] w-full select-none items-center gap-3 px-4 py-3.5 text-left transition-[background-color,transform] duration-150 settings-hover first:rounded-t-panel last:rounded-b-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-safe:active:scale-[0.995] sm:px-5"
     >
       <OverviewRowIcon icon={Icon} />
       <span className="min-w-0 flex-1">
@@ -228,7 +234,7 @@ function OverviewListRow({
           {value}
         </span>
         <ChevronRight
-          className="h-4 w-4 shrink-0 text-muted-foreground/60"
+          className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
           aria-hidden
         />
       </span>

@@ -139,7 +139,7 @@ describe("session-intelligence", () => {
       },
       activeKey: null,
       defaultWorkspacePath: "/workspace",
-      generalLabel: "General",
+      generalLabel: "General", channelLabel: platform => platform,
       fallbackTitle: "New chat",
       nowMs: NOW,
     });

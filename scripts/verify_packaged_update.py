@@ -3,7 +3,8 @@
 The healthy target is the exact supplied wheel, not a patched application. The
 default baseline is explicitly a version-only fixture with a local feed transport
 and bounded fault injection. It does not stand for an older published release.
-Use --baseline-wheel to exercise an actual earlier updater-enabled package too.
+Use --baseline-wheel to exercise an actual earlier updater-enabled package with
+SQLite session history, shared proxy configuration and a durable delivery outbox too.
 No public feed, user installation, model, credentials or OS service is used.
 """
 
@@ -13,13 +14,13 @@ import argparse
 import asyncio
 import base64
 import csv
+import errno
 import hashlib
 import importlib.util
 import io
 import json
 import os
 import platform
-import re
 import secrets
 import signal
 import socket
@@ -28,7 +29,7 @@ import struct
 import subprocess
 import sys
 import time
-from contextlib import ExitStack, closing, contextmanager, suppress
+from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -481,23 +482,6 @@ def history(root: Path, key: str):
     return {name: response[name] for name in ("events", "completed_turn_ids")}
 
 
-def assert_history_preserved(before: dict, after: dict) -> None:
-    """Allow only known additive defaults in the older transcript projection."""
-    assert after["completed_turn_ids"] == before["completed_turn_ids"]
-    assert len(after["events"]) == len(before["events"])
-    for previous, current in zip(before["events"], after["events"], strict=True):
-        current = dict(current)
-        # SQLite represents an unknown legacy timestamp as zero. New projection
-        # also exposes the already-persisted inactive goal on a completed turn.
-        # Do not ignore these fields when the old API supplied an actual value.
-        if "created_at_ms" not in previous and current.get("created_at_ms") == 0:
-            del current["created_at_ms"]
-        if (previous["event"] == "turn_end" and "goal_state" not in previous
-                and current.get("goal_state") == {"active": False}):
-            del current["goal_state"]
-        assert current == previous, (current, previous)
-
-
 def canonical_records(path: Path, tables: tuple[str, ...] = ("sessions", "messages", "checkpoints", "pending_inputs")) -> dict:
     """Compare logical records, not SQLite's transient WAL/checkpoint layout."""
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -506,24 +490,36 @@ def canonical_records(path: Path, tables: tuple[str, ...] = ("sessions", "messag
                 for table in tables}
 
 
-def assert_canonical_preserved(before: dict, after: dict) -> None:
-    """Schema v2 may add a display-only owner, never model context or lost rows."""
-    key = "websocket:display-only"
-    existing = {row[0] for row in before["sessions"]}
-    added = [row for row in after["sessions"] if row[0] == key and key not in existing]
-    for row in added:
-        # A newly imported display transcript owns an empty Session. Only its
-        # identity/timestamps and the public handle allocated by /api/sessions
-        # are new; it must not manufacture agent context or other metadata.
-        metadata = json.loads(row[3])
-        if metadata:
-            assert set(metadata) == {"session_handle"}, row
-            handle = metadata["session_handle"]
-            assert isinstance(handle, str) and re.fullmatch("[a-z]{4,16}", handle), row
-        revision = 2 if metadata else 1
-        assert row[4:7] == [None, 0, revision] and row[8:] == ["", "", None], row
-    comparable = {**after, "sessions": [row for row in after["sessions"] if row not in added]}
-    assert comparable == before, (comparable, before)
+def assert_preserved_canonical(before: dict, current: dict, workspace: Path, *, restored: bool = False) -> None:
+    """Allow only the paused import's new topic, never changes to previous history."""
+    source = workspace / "HEARTBEAT.md"
+    if restored or not source.exists():
+        assert current == before, "canonical records changed without a successful import"
+        return
+    from nanobot.cron.service import CronService
+    from nanobot.cron.session_turns import is_bound_cron_job
+
+    cron = CronService(workspace / "cron/jobs.json")
+    assert cron.has_completed_import("heartbeat-to-scheduled-task-v1"), "missing Heartbeat import receipt"
+    imports = [job for job in cron.list_jobs(include_disabled=True)
+               if job.name == "Imported Heartbeat" and job.id.startswith("import-")]
+    assert len(imports) == 1, "upgrade must create exactly one ordinary imported task"
+    job = imports[0]
+    assert is_bound_cron_job(job), "import must be a session-bound scheduled task"
+    assert job.payload.origin_channel == "websocket"
+    assert job.payload.session_key == f"websocket:{job.payload.origin_chat_id}"
+    assert not job.enabled and job.state.next_run_at_ms is None
+    assert job.schedule.kind == "every" and job.schedule.every_ms == 1_800_000
+    assert job.payload.message == source.read_text(encoding="utf-8")
+    assert job.payload.origin_metadata["workspace_scope"]["project_path"] == str(workspace.resolve())
+    old_keys = {row[0] for row in before["sessions"]}
+    if job.payload.session_key in old_keys:
+        assert current == before, "repeat upgrade changed canonical records"
+        return
+    added_keys = {row[0] for row in current["sessions"]} - old_keys
+    assert added_keys == {job.payload.session_key}, "only the imported task may add a topic"
+    preserved = {**current, "sessions": [row for row in current["sessions"] if row[0] in old_keys]}
+    assert preserved == before
 
 
 def canonical_context(root: Path) -> dict:
@@ -573,10 +569,29 @@ def ready(root: Path, version: str):
     raise RuntimeError("The actual installed gateway did not become ready")
 
 
+def seed_history(root: Path) -> None:
+    from nanobot.session.display_history import HistoryFact, HistoryKind
+    from nanobot.session.manager import Session, SessionManager
+
+    sessions = SessionManager(root / "workspace")
+    for key in ("websocket:mixed-history", "websocket:canonical-only"):
+        sessions.save(Session(key=key, metadata={"title": "升级前的聊天"},
+                              messages=[{"role": "user", "content": "配置和聊天不能丢失"}]))
+    sessions.save(Session(key="websocket:display-only"))
+    for chat_id in ("mixed-history", "display-only"):
+        sessions._store.append_history("websocket:" + chat_id, [
+            HistoryFact(HistoryKind.INPUT, {"text": "配置和聊天不能丢失"}, turn_id="fixture-" + chat_id),
+            HistoryFact(HistoryKind.ANSWER, {"text": "独立验收数据"}, turn_id="fixture-" + chat_id),
+            HistoryFact(HistoryKind.COMPLETION, turn_id="fixture-" + chat_id),
+        ], expected_generation=None)
+
+
 def seed(root: Path) -> None:
     import nanobot
+    from nanobot.bus.delivery import DeliveryRequest
+    from nanobot.bus.events import OutboundMessage
+    from nanobot.channels.outbox import DeliveryOutbox
     from nanobot.config.loader import load_config, save_config, set_config_path
-    from nanobot.config.paths import get_webui_dir
 
     assert Path(nanobot.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
     config_path = root / "account/.nanobot/config.json"
@@ -590,37 +605,18 @@ def seed(root: Path) -> None:
     config.agents.defaults.session_ttl_minutes = 0
     config.providers.custom.api_key = "fixture-not-a-secret"
     config.providers.custom.api_base = "http://127.0.0.1:1/v1"
+    config.network.proxy = "http://127.0.0.1:9"
+    config.providers.custom.use_proxy = True
     config.gateway.host, config.gateway.port = "127.0.0.1", free_port()
-    config.gateway.heartbeat.enabled = False
     config.channels.websocket = {"enabled": True, "host": "127.0.0.1", "port": free_port(),
                                  "tokenIssueSecret": secrets.token_urlsafe(32), "websocketRequiresToken": True}
     save_config(config, config_path)
-    # Real historical canonical files are imported by the installed SQLite owner,
-    # not generated by a new-store round trip. Existing source bytes stay readable.
-    if importlib.util.find_spec("nanobot.session.location") is not None:
-        from nanobot.session.location import SessionLocation
-        location = SessionLocation(root / "workspace")
-    else:
-        # The retained pre-SQLite package owns the same namespace here. This is
-        # acceptance-fixture compatibility, not a fallback in the application.
-        from nanobot.session.manager import JsonlSessionStore
-        location = JsonlSessionStore(root / "workspace")
-    sessions = location.sessions_dir
-    key = "websocket:legacy-acceptance"
-    legacy = sessions / (location.storage_key(key) + ".jsonl")
-    legacy.write_text(json.dumps({"_type": "metadata", "key": key, "metadata": {"title": "升级前的聊天"},
-                                 "created_at": "2026-01-01T00:00:00", "updated_at": "2026-01-01T00:00:00"}) + "\n" +
-                      json.dumps({"role": "user", "content": "配置和聊天不能丢失"}, ensure_ascii=False) + "\n", encoding="utf-8")
-    canonical_only = sessions / (location.storage_key("websocket:canonical-only") + ".jsonl")
-    canonical_only.write_bytes(legacy.read_bytes().replace(key.encode(), b"websocket:canonical-only"))
-    webui_dir = get_webui_dir()
-    webui_dir.mkdir(parents=True, exist_ok=True)
-    for chat_id in ("legacy-acceptance", "display-only"):
-        events = [{"event": "user", "chat_id": chat_id, "text": "配置和聊天不能丢失"},
-                  {"event": "message", "chat_id": chat_id, "text": "独立验收数据"},
-                  {"event": "turn_end", "chat_id": chat_id}]
-        (webui_dir / f"websocket_{chat_id}.jsonl").write_text(
-            "".join(json.dumps(event, ensure_ascii=False) + "\n" for event in events), encoding="utf-8")
+    seed_history(root)
+    with patch("nanobot.channels.outbox.time.time", return_value=time.time() + 3600):
+        DeliveryOutbox(config_path.parent / "delivery/outbox.sqlite3").record(OutboundMessage(
+            "whatsapp", "acceptance-offline", "Retain this scheduled result",
+            delivery=DeliveryRequest("acceptance-run", "websocket:mixed-history", None),
+        ))
     if _dock_supported(root):
         _desktop_webui(root)
         _wait_dock(_dock_socket(root), present=True)
@@ -629,56 +625,38 @@ def seed(root: Path) -> None:
 
 
 def snapshot(root: Path) -> None:
-    from nanobot.config.loader import set_config_path
-    from nanobot.config.paths import get_webui_dir
+    from nanobot.config.loader import load_config, set_config_path
+    from nanobot.session.location import SessionLocation
 
     case = read(root / "case.json")
     config_path = root / "account/.nanobot/config.json"
     set_config_path(config_path)
+    config = load_config(config_path)
+    assert config.network.proxy == "http://127.0.0.1:9" and config.providers.custom.use_proxy
     delivery = config_path.parent / "delivery/outbox.sqlite3"
-    if not delivery.exists() and importlib.util.find_spec("nanobot.channels.outbox") is not None:
-        from nanobot.bus.delivery import DeliveryRequest
-        from nanobot.bus.events import OutboundMessage
-        from nanobot.channels.outbox import DeliveryOutbox
-
-        # Keep a real durable result pending through the private journey without
-        # attempting an external send. Older retained code has no outbox owner.
-        with patch("nanobot.channels.outbox.time.time", return_value=time.time() + 3600):
-            DeliveryOutbox(delivery).record(OutboundMessage(
-                "whatsapp", "acceptance-offline", "Retain this scheduled result",
-                delivery=DeliveryRequest("acceptance-run", "websocket:legacy-acceptance", None),
-            ))
-    if importlib.util.find_spec("nanobot.session.location") is not None:
-        from nanobot.session.location import SessionLocation
-        location = SessionLocation(root / "workspace")
-    else:
-        from nanobot.session.manager import JsonlSessionStore
-        location = JsonlSessionStore(root / "workspace")
-    sessions, webui_dir = location.sessions_dir, get_webui_dir()
-    key = "websocket:legacy-acceptance"
-    legacy = sessions / (location.storage_key(key) + ".jsonl")
-    canonical_only = sessions / (location.storage_key("websocket:canonical-only") + ".jsonl")
+    sessions = SessionLocation(root / "workspace").sessions_dir
+    key = "websocket:mixed-history"
     receipt = ready(root, case["baseline_version"])
     chat_id = (read(root / "before.json")["chat_id"] if (root / "before.json").exists()
                else asyncio.run(chat(root)))
     before = history(root, "websocket:" + chat_id)
-    legacy_before = history(root, key)
+    mixed_before = history(root, key)
     display_before = history(root, "websocket:display-only")
     context_before = canonical_context(root)
     assert context_before["total_messages"] == 1
-    assert "配置和聊天不能丢失" in json.dumps(legacy_before, ensure_ascii=False)
-    # Immutable files plus public logical records: SQLite/WAL checkpoint bytes
-    # may legitimately change across a clean shutdown without changing a record.
-    preserved = {str(path): digest(path) for path in (legacy, canonical_only,
-                 webui_dir / "websocket_legacy-acceptance.jsonl", webui_dir / "websocket_display-only.jsonl")}
-    preserved[str(config_path)] = digest(config_path)
-    write(root / "before.json", {"chat_id": chat_id, "history": before, "legacy": legacy_before,
+    assert "配置和聊天不能丢失" in json.dumps(mixed_before, ensure_ascii=False)
+    assert "独立验收数据" in json.dumps(mixed_before, ensure_ascii=False)
+    assert "独立验收数据" in json.dumps(display_before, ensure_ascii=False)
+    delivery_before = canonical_records(delivery, ("deliveries",))
+    assert any(row[1] == "acceptance-run" and row[5] == "pending" for row in delivery_before["deliveries"])
+    files = [config_path, config.workspace_path / "HEARTBEAT.md"]
+    # SQLite/WAL bytes may change on shutdown; compare their logical records.
+    write(root / "before.json", {"chat_id": chat_id, "history": before, "mixed": mixed_before,
                                 "display_only": display_before, "canonical_only": context_before,
-                                "files": preserved, "run_id": receipt.run_id,
-                                "database": str(sessions / "sessions.sqlite3"),
-                                "delivery": (canonical_records(delivery, ("deliveries",)) if delivery.exists() else None),
-                                "canonical": (canonical_records(sessions / "sessions.sqlite3")
-                                              if (sessions / "sessions.sqlite3").exists() else None)})
+                                "files": {str(path): digest(path) for path in files if path.exists()},
+                                "run_id": receipt.run_id,
+                                "database": str(sessions / "sessions.sqlite3"), "delivery": delivery_before,
+                                "canonical": canonical_records(sessions / "sessions.sqlite3")})
 
 
 def prepare(root: Path) -> None:
@@ -733,7 +711,7 @@ def verify(root: Path) -> dict:
     if not restored:
         assert COMMIT == case["commit"]
         assert digest(Path(case["target_wheel"])) == case["target_sha256"]
-    sqlite_expected = verify_data(root, expected)
+    verify_data(root, expected, restored=restored)
     if case["scenario"] in {"worker-exit", "metadata-loss"}:
         assert (directory / "fault-fired").exists()
     if case["scenario"] in {"worker-exit", "metadata-loss", "backup-failure"}:
@@ -741,19 +719,22 @@ def verify(root: Path) -> dict:
     if case["scenario"] == "restore-interruption":
         assert (directory / "restore-fault-fired").exists()
     return {**case, "phase": status.phase.value, "running_version": receipt.version,
-            "restarted": True, "config_and_legacy_bytes_preserved": True,
-            "authenticated_history_preserved": True, "sqlite_records_preserved": True if sqlite_expected else None,
-            "scheduled_delivery_preserved": True if before.get("delivery") is not None else None,
+            "history_fixture": "native-sqlite", "config_bytes_preserved": True,
+            "restarted": True, "authenticated_history_preserved": True, "sqlite_records_preserved": True,
+            "scheduled_delivery_preserved": True,
             "continued_write_and_second_start": True,
             "dock_socket": str(_dock_socket(root)) if _dock_supported(root) else None,
             "dock_restart_verified": True if _dock_supported(root) else None}
 
 
-def verify_data(root: Path, expected: str) -> bool:
+def verify_data(root: Path, expected: str, *, restored: bool = False) -> None:
     """Public reads and subsequent writes, shared by inline and owner-driven updates."""
-    from nanobot.config.loader import set_config_path
+    from nanobot.config.loader import load_config, set_config_path
 
-    set_config_path(root / "account/.nanobot/config.json")
+    config_path = root / "account/.nanobot/config.json"
+    set_config_path(config_path)
+    config = load_config(config_path)
+    assert config.network.proxy == "http://127.0.0.1:9" and config.providers.custom.use_proxy
     before = read(root / "before.json")
     receipt = ready(root, expected)
     assert receipt.run_id != before["run_id"], "Update did not restart the gateway"
@@ -766,29 +747,23 @@ def verify_data(root: Path, expected: str) -> bool:
         _wait_dock(_dock_socket(root), present=True)
     assert {name: digest(Path(name)) for name in before["files"]} == before["files"]
     key = "websocket:" + before["chat_id"]
-    assert_history_preserved(before["history"], history(root, key))
-    assert_history_preserved(before["legacy"], history(root, "websocket:legacy-acceptance"))
-    assert_history_preserved(before["display_only"], history(root, "websocket:display-only"))
-    assert canonical_context(root) == before["canonical_only"], (canonical_context(root), before["canonical_only"])
+    assert history(root, key) == before["history"]
+    assert history(root, "websocket:mixed-history") == before["mixed"]
+    assert history(root, "websocket:display-only") == before["display_only"]
+    assert canonical_context(root) == before["canonical_only"]
     database = Path(before["database"])
-    sqlite_expected = importlib.util.find_spec("nanobot.session.location") is not None
-    canonical = canonical_records(database) if sqlite_expected else None
-    if before["canonical"] is not None:
-        assert_canonical_preserved(before["canonical"], canonical)
+    canonical = canonical_records(database)
+    assert_preserved_canonical(before["canonical"], canonical, config.workspace_path, restored=restored)
     delivery = root / "account/.nanobot/delivery/outbox.sqlite3"
-    if before.get("delivery") is not None:
-        assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
-    if canonical is not None:
-        # Display transcripts are not canonical agent context. Check the actual
-        # imported message bodies too when the baseline predates SQLite.
-        assert not any(row[0] == "websocket:display-only" for row in canonical["messages"])
-        for session_key in ("websocket:legacy-acceptance", "websocket:canonical-only"):
-            messages = [json.loads(row[2]) for row in canonical["messages"] if row[0] == session_key]
-            assert [(message["role"], message["content"]) for message in messages] == [
-                ("user", "配置和聊天不能丢失")]
+    assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
+    assert not any(row[0] == "websocket:display-only" for row in canonical["messages"])
+    for session_key in ("websocket:mixed-history", "websocket:canonical-only"):
+        messages = [json.loads(row[2]) for row in canonical["messages"] if row[0] == session_key]
+        assert [(message["role"], message["content"]) for message in messages] == [
+            ("user", "配置和聊天不能丢失")]
     asyncio.run(chat(root, before["chat_id"]))
     continued = history(root, key)
-    canonical = canonical_records(database) if sqlite_expected else None
+    canonical = canonical_records(database)
     assert len(continued["events"]) > len(before["history"]["events"])
     gateway(root, "stop")
     if _dock_supported(root):
@@ -798,15 +773,12 @@ def verify_data(root: Path, expected: str) -> bool:
     if _dock_supported(root):
         _wait_dock(_dock_socket(root), present=True)
     assert history(root, key) == continued
-    assert_history_preserved(before["legacy"], history(root, "websocket:legacy-acceptance"))
-    assert_history_preserved(before["display_only"], history(root, "websocket:display-only"))
+    assert history(root, "websocket:mixed-history") == before["mixed"]
+    assert history(root, "websocket:display-only") == before["display_only"]
     assert canonical_context(root) == before["canonical_only"]
-    if sqlite_expected:
-        assert canonical_records(database) == canonical
-    if before.get("delivery") is not None:
-        assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
+    assert canonical_records(database) == canonical
+    assert canonical_records(delivery, ("deliveries",)) == before["delivery"]
     assert {name: digest(Path(name)) for name in before["files"]} == before["files"]
-    return sqlite_expected
 
 
 def isolated_environment(root: Path) -> dict[str, str]:
@@ -966,6 +938,35 @@ def run_parallel(args, root: Path, target: Path, version: str, original_hash: st
         return [results[scenario] for scenario in scenarios]
 
 
+@contextmanager
+def _pip_cache_lock(cache_dir: Path, *, timeout: float = 600.0):
+    """Serialize concurrent pip installs sharing one HTTP/wheel cache."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = cache_dir / ".verify-packaged-update.lock"
+    with lock_path.open("a+b") as handle:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"Timed out waiting for pip cache lock: {lock_path}") from None
+                time.sleep(min(0.05, remaining))
+        yield  # Closing the handle releases the lock on both platforms.
+
+
 def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
                scenarios: list[str], timings: Timings) -> list[dict]:
     from packaging.utils import parse_wheel_filename
@@ -996,11 +997,15 @@ def run_serial(args, root: Path, target: Path, version: str, original_hash: str,
         subprocess.run([sys.executable, "-I", "-B", "-m", "venv", str(environment)], check=True, env=system, timeout=90)
     if not args.baseline_wheel:
         install_env = dict(system)
-        if pip_cache_dir := getattr(args, "pip_cache_dir", None):
-            install_env["PIP_CACHE_DIR"] = str(pip_cache_dir.resolve())
+        pip_cache_dir = getattr(args, "pip_cache_dir", None)
+        resolved_cache = pip_cache_dir.resolve() if pip_cache_dir else None
+        if resolved_cache is not None:
+            install_env["PIP_CACHE_DIR"] = str(resolved_cache)
         with timings.measure("initial_dependency_install"):
-            subprocess.run([str(python), "-I", "-m", "pip", "install", "--only-binary=:all:", str(target)],
-                           check=True, env=install_env, timeout=600, stdout=subprocess.DEVNULL)
+            lock = _pip_cache_lock(resolved_cache) if resolved_cache is not None else nullcontext()
+            with lock:
+                subprocess.run([str(python), "-I", "-m", "pip", "install", "--only-binary=:all:", str(target)],
+                               check=True, env=install_env, timeout=600, stdout=subprocess.DEVNULL)
     write(environment / "nanobot-install.json", {"schema_version": 1, "owner": "nanobot-installer",
                                                "environment": str(environment), "extras": []})
     for scenario in scenarios:

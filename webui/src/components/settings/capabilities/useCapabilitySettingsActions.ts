@@ -2,6 +2,7 @@ import { useCallback, useRef } from "react";
 import type { TFunction } from "i18next";
 
 import {
+  webSearchNumbersValid,
   webSearchProviderAcceptsApiKey,
   webSearchDraftState,
   webSearchFormFromPayload,
@@ -16,8 +17,8 @@ import {
 } from "@/lib/api";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { ImageGenerationSettingsUpdate, SettingsPayload, WebSearchSettingsUpdate } from "@/lib/types";
-import { imageGenerationFormFromPayload } from "@/components/settings/capabilities/ImageGenerationSettings";
-import { transcriptionFormFromPayload } from "@/components/settings/capabilities/TranscriptionSettings";
+import { imageGenerationFormFromPayload, imageGenerationNumbersValid } from "@/components/settings/capabilities/ImageGenerationSettings";
+import { transcriptionFormFromPayload, transcriptionNumbersValid } from "@/components/settings/capabilities/TranscriptionSettings";
 import { networkSafetyFormFromPayload } from "@/components/settings/capabilities/SecuritySettings";
 
 interface CapabilitySettingsActionsOptions {
@@ -73,7 +74,7 @@ export function useCapabilitySettingsActions({
     persistImageSettings({ ...imageGenerationForm, ...values });
 
   const saveImageGenerationSettings = async () => {
-    if (!settings || !Number.isFinite(imageGenerationForm.maxImagesPerTurn)) return false;
+    if (!settings || !imageGenerationNumbersValid(imageGenerationForm)) return false;
     if (imageGenerationForm.enabled && !settings.image_generation.providers.find(
       (provider) => provider.name === imageGenerationForm.provider,
     )?.configured) return false;
@@ -89,7 +90,7 @@ export function useCapabilitySettingsActions({
   };
 
   const saveTranscriptionSettings = async () => {
-    if (!settings || !Number.isFinite(transcriptionForm.maxDurationSec) || !Number.isFinite(transcriptionForm.maxUploadMb)) return false;
+    if (!settings || !transcriptionNumbersValid(transcriptionForm)) return false;
     setError("voice");
     setTranscriptionSaving(true);
     try {
@@ -125,13 +126,12 @@ export function useCapabilitySettingsActions({
   };
 
   const saveWebSearch = async () => {
-    if (!settings || !Number.isFinite(webSearchForm.maxResults ?? settings.web_search.max_results) ||
-      !Number.isFinite(webSearchForm.timeout ?? settings.web_search.timeout)) return false;
+    if (!settings || !webSearchNumbersValid(settings, webSearchForm)) return false;
     const provider = settings.web_search.providers.find((item) => item.name === webSearchForm.provider);
     if (!provider) return false;
     const apiKey = webSearchForm.apiKey?.trim() ?? "";
     const baseUrl = webSearchForm.baseUrl?.trim() ?? "";
-    if (webSearchDraftState(settings, webSearchForm).missingCredential) return false;
+    if (webSearchDraftState(settings, webSearchForm, webSearchKeyEditing).missingCredential) return false;
 
     setError("web");
     setWebSearchSaving(true);

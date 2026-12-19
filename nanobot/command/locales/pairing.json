@@ -10,7 +10,8 @@
     "pt-BR": "Nenhuma solicitação de pareamento pendente.",
     "vi": "Không có yêu cầu ghép nối nào đang chờ.",
     "id": "Tidak ada permintaan pemasangan yang tertunda.",
-    "he": "אין בקשות שיוך שממתינות לאישור."
+    "he": "אין בקשות שיוך שממתינות לאישור.",
+    "ru": "Нет ожидающих запросов на сопряжение."
   },
   "pairing.pending": {
     "en": "Pending pairing requests:",
@@ -23,7 +24,8 @@
     "pt-BR": "Solicitações de pareamento pendentes:",
     "vi": "Yêu cầu ghép nối đang chờ:",
     "id": "Permintaan pemasangan yang tertunda:",
-    "he": "בקשות שיוך שממתינות לאישור:"
+    "he": "בקשות שיוך שממתינות לאישור:",
+    "ru": "Ожидающие запросы на сопряжение:"
   },
   "pairing.entry": {
     "en": "- `{code}` | {channel} | {sender} | {seconds}s",
@@ -36,7 +38,8 @@
     "pt-BR": "- `{code}` | {channel} | {sender} | {seconds} s",
     "vi": "- `{code}` | {channel} | {sender} | {seconds} giây",
     "id": "- `{code}` | {channel} | {sender} | {seconds} detik",
-    "he": "- `{code}` | {channel} | {sender} | {seconds} שנ׳"
+    "he": "- `{code}` | {channel} | {sender} | {seconds} שנ׳",
+    "ru": "- `{code}` | {channel} | {sender} | {seconds}s"
   },
   "pairing.expired_entry": {
     "en": "- `{code}` | {channel} | {sender} | expired",
@@ -49,7 +52,8 @@
     "pt-BR": "- `{code}` | {channel} | {sender} | expirada",
     "vi": "- `{code}` | {channel} | {sender} | đã hết hạn",
     "id": "- `{code}` | {channel} | {sender} | kedaluwarsa",
-    "he": "- `{code}` | {channel} | {sender} | פג התוקף"
+    "he": "- `{code}` | {channel} | {sender} | פג התוקף",
+    "ru": "- `{code}` | {channel} | {sender} | срок действия истёк"
   },
   "pairing.usage": {
     "en": "Usage: `{syntax}`",
@@ -62,7 +66,8 @@
     "pt-BR": "Uso: `{syntax}`",
     "vi": "Cú pháp: `{syntax}`",
     "id": "Penggunaan: `{syntax}`",
-    "he": "שימוש: `{syntax}`"
+    "he": "שימוש: `{syntax}`",
+    "ru": "Использование: `{syntax}`"
   },
   "pairing.invalid": {
     "en": "Invalid or expired pairing code: `{code}`",
@@ -75,7 +80,8 @@
     "pt-BR": "Código de pareamento inválido ou expirado: `{code}`",
     "vi": "Mã ghép nối không hợp lệ hoặc đã hết hạn: `{code}`",
     "id": "Kode pemasangan tidak valid atau kedaluwarsa: `{code}`",
-    "he": "קוד השיוך אינו תקין או שפג תוקפו: `{code}`"
+    "he": "קוד השיוך אינו תקין או שפג תוקפו: `{code}`",
+    "ru": "Недействительный или истёкший код сопряжения: `{code}`"
   },
   "pairing.approved": {
     "en": "Approved pairing code `{code}` — {sender} can now access {channel}",
@@ -88,7 +94,8 @@
     "pt-BR": "Código de pareamento `{code}` aprovado. Agora {sender} tem acesso a {channel}.",
     "vi": "Đã duyệt mã ghép nối `{code}`. Giờ đây {sender} có thể truy cập {channel}.",
     "id": "Kode pemasangan `{code}` disetujui. Kini {sender} dapat mengakses {channel}.",
-    "he": "קוד השיוך `{code}` אושר. כעת יש ל־{sender} גישה לערוץ {channel}."
+    "he": "קוד השיוך `{code}` אושר. כעת יש ל־{sender} גישה לערוץ {channel}.",
+    "ru": "Код сопряжения `{code}` одобрен — теперь {sender} имеет доступ к {channel}"
   },
   "pairing.denied": {
     "en": "Denied pairing code `{code}`",
@@ -101,7 +108,8 @@
     "pt-BR": "Código de pareamento `{code}` recusado.",
     "vi": "Đã từ chối mã ghép nối `{code}`.",
     "id": "Kode pemasangan `{code}` ditolak.",
-    "he": "בקשת השיוך עם הקוד `{code}` נדחתה."
+    "he": "בקשת השיוך עם הקוד `{code}` נדחתה.",
+    "ru": "Код сопряжения `{code}` отклонён"
   },
   "pairing.not_found": {
     "en": "Pairing code `{code}` not found or already expired",
@@ -114,7 +122,8 @@
     "pt-BR": "O código de pareamento `{code}` não foi encontrado ou já expirou.",
     "vi": "Không tìm thấy mã ghép nối `{code}` hoặc mã đã hết hạn.",
     "id": "Kode pemasangan `{code}` tidak ditemukan atau sudah kedaluwarsa.",
-    "he": "קוד השיוך `{code}` לא נמצא או שפג תוקפו."
+    "he": "קוד השיוך `{code}` לא נמצא או שפג תוקפו.",
+    "ru": "Код сопряжения `{code}` не найден или уже истёк"
   },
   "pairing.revoked": {
     "en": "Revoked {sender} from {channel}",
@@ -127,7 +136,8 @@
     "pt-BR": "O acesso de {sender} a {channel} foi revogado.",
     "vi": "Đã thu hồi quyền truy cập {channel} của {sender}.",
     "id": "Akses {sender} ke {channel} telah dicabut.",
-    "he": "הרשאת הגישה של {sender} לערוץ {channel} בוטלה."
+    "he": "הרשאת הגישה של {sender} לערוץ {channel} בוטלה.",
+    "ru": "Для {sender} отозван доступ к {channel}"
   },
   "pairing.not_approved": {
     "en": "{sender} was not in the approved list for {channel}",
@@ -140,7 +150,8 @@
     "pt-BR": "{sender} não estava na lista de usuários autorizados de {channel}.",
     "vi": "{sender} không có trong danh sách được duyệt của {channel}.",
     "id": "{sender} tidak ada dalam daftar pengguna yang disetujui untuk {channel}.",
-    "he": "{sender} לא נמצא ברשימת המורשים של הערוץ {channel}."
+    "he": "{sender} לא נמצא ברשימת המורשים של הערוץ {channel}.",
+    "ru": "{sender} отсутствует в списке одобренных для {channel}"
   },
   "pairing.revoke_usage": {
     "en": "Usage: `/pairing revoke <user_id>` or `/pairing revoke <channel> <user_id>`",
@@ -153,7 +164,8 @@
     "pt-BR": "Uso: `/pairing revoke <user_id>` ou `/pairing revoke <channel> <user_id>`",
     "vi": "Cú pháp: `/pairing revoke <user_id>` hoặc `/pairing revoke <channel> <user_id>`",
     "id": "Penggunaan: `/pairing revoke <user_id>` atau `/pairing revoke <channel> <user_id>`",
-    "he": "שימוש: `/pairing revoke <user_id>` או `/pairing revoke <channel> <user_id>`"
+    "he": "שימוש: `/pairing revoke <user_id>` או `/pairing revoke <channel> <user_id>`",
+    "ru": "Использование: `/pairing revoke <user_id>` или `/pairing revoke <channel> <user_id>`"
   },
   "pairing.unknown": {
     "en": "Unknown pairing command.\nUsage: `{syntax}`",
@@ -166,7 +178,8 @@
     "pt-BR": "Comando de pareamento desconhecido.\nUso: `{syntax}`",
     "vi": "Lệnh ghép nối không xác định.\nCú pháp: `{syntax}`",
     "id": "Perintah pemasangan tidak dikenal.\nPenggunaan: `{syntax}`",
-    "he": "פקודת שיוך לא מוכרת.\nשימוש: `{syntax}`"
+    "he": "פקודת שיוך לא מוכרת.\nשימוש: `{syntax}`",
+    "ru": "Неизвестная команда сопряжения.\nИспользование: `{syntax}`"
   },
   "pairing.unavailable": {
     "en": "The pairing store is temporarily unavailable. Please try again.",
@@ -179,6 +192,7 @@
     "pt-BR": "Os dados de pareamento estão temporariamente indisponíveis. Tente novamente.",
     "vi": "Tạm thời không thể truy cập kho dữ liệu ghép nối. Vui lòng thử lại.",
     "id": "Data pemasangan untuk sementara tidak tersedia. Silakan coba lagi.",
-    "he": "נתוני השיוך אינם זמינים כרגע. אפשר לנסות שוב."
+    "he": "נתוני השיוך אינם זמינים כרגע. אפשר לנסות שוב.",
+    "ru": "Хранилище сопряжений временно недоступно. Попробуйте ещё раз."
   }
 }

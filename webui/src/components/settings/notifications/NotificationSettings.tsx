@@ -19,7 +19,7 @@ export function NotificationSettings({ localPrefs, onChangeLocalPrefs }: {
           <div className="settings-list-inset" aria-hidden="true">
             <div className="border-t border-border/40" />
           </div>
-          <SettingsRow title={t("settings.rows.notificationSound")} description={t("settings.help.notificationSound")}>
+          <SettingsRow targetId="notifications:sound" title={t("settings.rows.notificationSound")} description={t("settings.help.notificationSound")}>
             <ToggleButton checked={localPrefs.notificationSound}
               onChange={(notificationSound) => onChangeLocalPrefs((previous) => ({ ...previous, notificationSound }))}
               ariaLabel={t("settings.rows.notificationSound")}

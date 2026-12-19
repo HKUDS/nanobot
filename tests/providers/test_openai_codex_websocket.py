@@ -259,6 +259,7 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
                 "Describe this image.", session_key="websocket:attachments",
                 channel="websocket", chat_id="attachments", media=[str(image)],
             )
+            image.unlink()  # A deleted source must not break previous_response_id continuation.
             second = await agent.process_direct(
                 "Summarize this PDF.", session_key="websocket:attachments",
                 channel="websocket", chat_id="attachments", media=[str(pdf)],
@@ -271,7 +272,7 @@ async def test_gateway_image_and_pdf_attachments_and_batch_budget(monkeypatch, t
             assert [b["image_url"] for b in content if b["type"] == "input_image"] == [f"data:image/png;base64,{png}"]
             texts = [b["text"] for b in content if b["type"] == "input_text"]
             assert "Describe this image." in texts
-            assert all(str(image) not in text for text in texts)
+            assert texts.count(f"[image: {image}]") == 1
             assert continued["previous_response_id"] == "resp_1"
             assert "input_image" not in json.dumps(continued["input"])
             assert f"[Attachment: {pdf}]" in continued["input"][0]["content"][0]["text"]
@@ -599,15 +600,18 @@ async def test_codex_cancellation_eviction_and_runtime_shutdown(monkeypatch):
     # ModelRuntimeResolver shutdown idempotently closes both original and replaced providers.
     async with _open_codex_peer(monkeypatch) as (provider, server, _, _):
         replacement = OpenAICodexProvider(default_model="gpt-6-astra")
-        resolver = ModelRuntimeResolver(LLMRuntime.capture(
-            provider, provider.get_default_model(), context_window_tokens=None,
-        ))
-        try:
-            await provider.chat(_messages(), provider_context=_context())
-            resolver.adopt_snapshot(ProviderSnapshot(
+        resolver = ModelRuntimeResolver(
+            LLMRuntime.capture(
+                provider, provider.get_default_model(), context_window_tokens=None,
+            ),
+            provider_snapshot_loader=lambda: ProviderSnapshot(
                 provider=replacement, model=replacement.get_default_model(),
                 context_window_tokens=100_000, signature=("replacement",),
-            ))
+            ),
+        )
+        try:
+            await provider.chat(_messages(), provider_context=_context())
+            resolver.refresh()
             await replacement.chat(_messages(), provider_context=_context(session="session-b"))
             await resolver.aclose()
             await resolver.aclose()
@@ -783,6 +787,41 @@ async def test_codex_websocket_errors_redaction_and_interrupted_stream(monkeypat
             assert not server.http_requests, event["type"]
 
 
+@pytest.mark.parametrize("failure", ["idle", "websocket_connection_limit_reached"])
+async def test_optional_compaction_reconnects_after_first_event(monkeypatch, failure):
+    async with _open_codex_peer(monkeypatch) as (provider, server, _, mp):
+        mp.setattr(provider, "_CHAT_RETRY_DELAYS", (0,))
+        mp.setenv("NANOBOT_STREAM_IDLE_TIMEOUT_S", "0.2")
+        first = await provider.chat(_messages(), provider_context=_context())
+
+        async def respond(peer, body):
+            if len(server.requests) == 2:
+                await peer.socket.send_json({"type": "response.created", "response": {"id": "partial"}})
+                if failure != "idle":
+                    await peer.socket.send_json({
+                        "type": "error", "status": 400, "error": {"code": failure},
+                    })
+            elif body["input"][-1].get("type") == "compaction_trigger":
+                await _complete(peer, "compact", [{"type": "compaction", "encrypted_content": "short"}])
+            else:
+                await _complete(peer, "answer")
+
+        server.respond = respond
+        result = await provider.chat_stream_with_retry(
+            _messages("next"), max_tokens=1, provider_context=_context(first, context_window_tokens=16),
+        )
+        assert result.content == "answer"
+        assert result.provider_compaction_applied
+        _, (old, trigger), (new, retry), (_, generation) = server.requests
+        assert old is not new
+        assert trigger["input"] == [{"type": "compaction_trigger"}]
+        assert "previous_response_id" not in retry
+        assert retry["input"][-1] == {"type": "compaction_trigger"}
+        assert [item["content"][0]["text"] for item in retry["input"][:-1]] == ["hello", "answer"]
+        assert any(item.get("type") == "compaction" for item in generation["input"])
+        assert generation["input"][-1]["content"][0]["text"] == "next"
+
+
 async def test_codex_compaction_flows_and_capability_handling(monkeypatch):
     compaction = {"type": "compaction", "id": "cmp_1", "encrypted_content": "compacted"}
 
@@ -850,3 +889,42 @@ async def test_codex_compaction_flows_and_capability_handling(monkeypatch):
         assert "previous_response_id" not in server.requests[1][1]
         assert server.requests[1][1]["input"][0] == {"type": "compaction", "encrypted_content": "compacted"}
         assert len(server.requests[1][1]["input"]) == 2
+
+
+async def test_persistent_new_deadline_continues_previous_response(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from nanobot.providers import codex_persistent
+    from nanobot.providers.oauth_catalog_cache import OAuthModelCatalogSnapshot
+    from nanobot.providers.openai_codex_provider import _parse_openai_codex_models
+
+    async with _open_codex_peer(monkeypatch) as (provider, server, _, mp):
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mp.setattr(codex_persistent, "utc_now", lambda: now)
+        models = _parse_openai_codex_models({"models": [{
+            "slug": "gpt-6-astra", "supported_reasoning_levels": ["high", "persistent"],
+            "model_messages": {"persistent_turn_budget": {
+                "instructions": "Check results.", "deadline_template": "Finish by {{ deadline }}.",
+                "budget_seconds": 3600,
+            }},
+        }]})
+        mp.setattr("nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog",
+                   lambda _: OAuthModelCatalogSnapshot(models, "remote", 0))
+        first = await provider.chat(
+            _messages("prior input"), reasoning_effort="persistent",
+            provider_context=_context(turn_clock=codex_persistent.TurnClock()),
+        )
+        now += timedelta(minutes=5)
+        second = await provider.chat(
+            _messages("next"), reasoning_effort="persistent",
+            provider_context=_context(first, turn_clock=codex_persistent.TurnClock()),
+        )
+        followup = server.requests[-1][1]
+        assert followup.get("previous_response_id") == "resp_1"
+        assert "prior input" not in json.dumps(followup)
+        assert "Finish by 2026-01-01 01:05:00 UTC" in json.dumps(followup["input"])
+        await provider.chat(_messages(), reasoning_effort="high", provider_context=_context(second))
+        ordinary = server.requests[-1][1]
+        assert ordinary["instructions"] == "You are nanobot."
+        assert "prior input" in json.dumps(ordinary["input"])
+        assert "Finish by" not in json.dumps(ordinary["input"])

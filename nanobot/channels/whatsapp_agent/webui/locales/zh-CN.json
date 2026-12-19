@@ -6,7 +6,8 @@
     "fields": {
       "token": {
         "label": "API 令牌",
-        "placeholder": "在 WhatsApp 中打开 设置 → 智能体，创建智能体，然后从智能体聊天 → 聊天信息 → API 密钥 复制密钥。"
+        "placeholder": "粘贴智能体 API 密钥",
+        "description": "在 WhatsApp 中打开 设置 → 智能体，创建智能体，然后从智能体聊天 → 聊天信息 → API 密钥 复制密钥。"
       },
       "allowFrom": {
         "label": "允许的发送者",

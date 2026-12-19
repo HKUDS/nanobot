@@ -14,6 +14,10 @@ const trace: UIMessage = {
 
 export function HistoryFixture() {
   const [open, setOpen] = useState(false);
+  const reasoning = new URLSearchParams(location.search).get("reasoning");
+  if (reasoning) return <main className="fixed inset-x-4 bottom-4">
+    <MessageBubble message={{ ...history[1], reasoning }} />
+  </main>;
   return <main>
     <button onClick={() => setOpen(!open)}>{open ? "Close history" : "Reopen history"}</button>
     <section aria-label="Persisted history">
@@ -27,6 +31,7 @@ export function HistoryFixture() {
 
 export function SessionMessagesFixture() {
   const [quote, setQuote] = useState("");
+  const automationKind = new URLSearchParams(location.search).get("automationKind") || "local_trigger";
   const messages: UIMessage[] = [
     { id: "own-input", role: "user", content: "Please review the update.", createdAt: 1 },
     {
@@ -41,7 +46,7 @@ export function SessionMessagesFixture() {
     { id: "reply", turnId: "review", role: "assistant", content: "Thanks, I will keep those details.", createdAt: 4 },
     { ...trace, turnId: "monitor", createdAt: 5 },
     { id: "trigger", turnId: "monitor", role: "assistant", content: "The scheduled update is ready.", createdAt: 6,
-      source: { kind: "local_trigger", label: "Release monitor" },
+      source: { kind: automationKind, label: "Release monitor" },
       responseSources: [{ provider: "xai", model: "grok", preset: "Release fallback model", fallback: true }] },
   ];
   return <main className="thread-viewport mx-auto max-w-3xl px-6 py-8" aria-label="Session messages">

@@ -12,10 +12,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from agent.session_helpers import make_agent_loop
+from agent.session_helpers import append_session_history, make_agent_loop
 from websockets.datastructures import Headers
 from websockets.http11 import Request
 
+from nanobot.agent.memory import ArchiveError
 from nanobot.bus.events import INBOUND_META_LOCAL_MEDIA, InboundMessage
 from nanobot.bus.queue import MessageBus
 from nanobot.channels.websocket.runtime import WebSocketConfig
@@ -81,7 +82,7 @@ async def _editing(base_dir: Path):
             if i != 1:  # Input 2 steered the existing turn before it completed.
                 facts.append(fact_from_record({"event": "turn_end", **turn}))
         manager.save(session)
-        manager.append_history(KEY, facts)
+        append_session_history(manager, KEY, facts)
         yield manager, host
 
 
@@ -140,7 +141,7 @@ async def _media_turn(base_dir: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def page(manager, **paging):
-    return manager.project_history(KEY, lambda h: transcript.build_webui_thread_response(
+    return manager._store.project_history(KEY, lambda h: transcript.build_webui_thread_response(
         KEY, history=h, session_version_loader=lambda: h.session_version, **paging,
     ))
 
@@ -159,6 +160,8 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
             before = await manager.state.read(KEY)
             await edit_webui_message(host, payload(f"user:old-{index}"))
             after = await manager.state.read(KEY)
+            # Search and paging locators must not resolve to reused record positions after an edit.
+            assert after.generation != before.generation
             assert len(await manager.state.list_sessions()) == 1, case_id
             assert after.key == before.key and after.created_at == before.created_at, case_id
             assert after.revision > before.revision, case_id
@@ -168,7 +171,7 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
             assert [(msg.content, msg.metadata["webui_turn_id"]) for msg in pending_followups(after)] == [
                 ("replacement", "new-edit")
             ], case_id
-            assert pending_followups(after)[0].metadata["_webui_session_tools"] is True, case_id
+            assert pending_followups(after)[0].metadata["_webui_session_tools"] == ["edit-chat", KEY], case_id
 
             live = page(manager, limit=40)
             events = live["events"]
@@ -217,7 +220,7 @@ async def test_edit_prefix_idempotency_concurrency_pre_id_and_atomicity(
             session = writer.read_session_snapshot(KEY)
             session.add_message("user", "later question", webui_turn_id="later")
             writer.save(session)
-            writer.append_history(KEY, [fact_from_record({"event": "user", "turn_id": "later", "text": "later question"})])
+            append_session_history(writer, KEY, [fact_from_record({"event": "user", "turn_id": "later", "text": "later question"})])
 
         with ThreadPoolExecutor(max_workers=1) as pool, monkeypatch.context() as patch:
             def concurrent_build(*args, **kwargs):
@@ -310,7 +313,7 @@ async def test_edit_codex_prefix_compaction_and_summary_invalidation(tmp_path: P
                 **endpoint, input_items=[*native_prefix, old_question], output_items=output,
             )
             manager.save(session)
-            manager.append_history(KEY, [
+            append_session_history(manager, KEY, [
                 fact_from_record({"event": "user", "turn_id": "read", "text": "read my notes"}),
                 fact_from_record({"event": "user", "turn_id": "old", "text": "discard this question"}),
             ])
@@ -346,6 +349,24 @@ async def test_edit_codex_prefix_compaction_and_summary_invalidation(tmp_path: P
         assert "_last_summary" not in value.metadata
         assert value.provider_state is None
         assert "discarded summary" not in str(value.get_history())
+
+
+async def test_edit_after_archive_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with _editing(tmp_path) as (manager, host):
+        loop = make_agent_loop(
+            bus=MessageBus(), workspace=tmp_path, session_manager=manager, model="test-model",
+            provider=MagicMock(generation=GenerationSettings(), aclose=AsyncMock()),
+        )
+        failed_run = AsyncMock(side_effect=ArchiveError("archive input exceeds its budget"))
+        monkeypatch.setattr(loop, "_run_agent_loop", failed_run)
+        try:
+            await loop._dispatch_one(InboundMessage(
+                channel="websocket", chat_id="edit-chat", sender_id="user", content="continue",
+            ), asyncio.Queue())
+            failed_run.assert_awaited_once()
+            assert (await edit_webui_message(host, payload("user:old-31")))["accepted"]
+        finally:
+            await loop.aclose()
 
 
 async def test_edit_rejects_unsupported_metadata_control_syntax_and_mismatches(tmp_path: Path) -> None:
@@ -422,7 +443,7 @@ async def test_edit_media_attachments_retention_and_unavailable_rollback(
                 (caption + "\n\n" if caption else "")
                 + f"[Attachment: {document}]\n[Attachment: {borrowed}]{association}"
             ), turn_id
-            event = loop.sessions.project_history(KEY, lambda h: transcript.build_webui_thread_response(
+            event = loop.sessions._store.project_history(KEY, lambda h: transcript.build_webui_thread_response(
                 KEY, history=h, augment_user_media=lambda media, local: host.gateway.media.augment_transcript_user_media(
                     media, local, session_key=KEY,
                 ),

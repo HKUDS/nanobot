@@ -265,22 +265,6 @@ def revoke(
     return True
 
 
-def revoke_channel(channel: str) -> int:
-    """Remove all approved sender IDs for *channel*.
-
-    Returns the number of approved senders that were removed.
-    """
-    with _LOCK:
-        data = _load()
-        approved: dict[str, set[str]] = data.get("approved", {})
-        users = approved.pop(channel, set())
-        if not users:
-            return 0
-        _save(data)
-        logger.info("Revoked {} approved sender(s) from {}", len(users), channel)
-        return len(users)
-
-
 def clear_channel(channel: str) -> dict[str, int]:
     """Remove approved senders and pending requests for *channel*."""
     with _LOCK:
@@ -311,16 +295,6 @@ def clear_channel(channel: str) -> dict[str, int]:
         return {"approved": len(approved_users), "pending": len(pending_codes)}
 
 
-def get_approved(channel: str) -> list[str]:
-    """Return all approved sender IDs for *channel*."""
-    with _LOCK:
-        try:
-            data = _load()
-        except OSError:
-            return []
-        return sorted(data.get("approved", {}).get(channel, set()))
-
-
 def format_pairing_reply(code: str) -> str:
     """Return the pairing-code message sent to unrecognised DM senders."""
     return (
@@ -330,19 +304,3 @@ def format_pairing_reply(code: str) -> str:
         f"Without the WebUI, approve it from an already paired chat with "
         f"`/pairing approve {code}`."
     )
-
-
-def format_expiry(expires_at: float) -> str:
-    """Return a human-readable expiry string (e.g. ``"120s"`` or ``"expired"``)."""
-    remaining = int(expires_at - time.time())
-    return f"{remaining}s" if remaining > 0 else "expired"
-
-
-def handle_pairing_command(
-    channel: str, subcommand_text: str, *, on_change: Callable[[], object] | None = None,
-) -> str:
-    """Run the command and render its English text for text-only callers."""
-    from nanobot.command.results import render
-    from nanobot.pairing.command import pairing_command_lines
-
-    return render(tuple(pairing_command_lines(channel, subcommand_text, on_change=on_change)), "en")

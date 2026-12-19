@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import { compactActivityPath, redactActivityText } from "./activity-text";
 
 export type GenericToolStatus = "running" | "done" | "error";
-export type ToolFamily = "content-search" | "file-search" | "list" | "read" | "memory" | "generic";
+type ToolFamily = "content-search" | "file-search" | "list" | "read" | "memory" | "generic";
 
 interface ToolField {
   key:
@@ -17,15 +17,18 @@ interface ToolField {
     | "action"
     | "key"
     | "label"
+    | "task"
     | "name"
     | "channel"
     | "chat_id"
     | "session_id"
+    | "session_key"
+    | "to"
     | "ui_summary";
   value: string;
 }
 
-export interface GenericToolTrace {
+interface GenericToolTrace {
   name: string;
   family: ToolFamily;
   groupKey: string;
@@ -39,7 +42,7 @@ export interface GenericToolRunItem {
   error?: string;
 }
 
-export interface GenericToolPresentation {
+interface GenericToolPresentation {
   status: GenericToolStatus;
   label: string;
   detail: string;
@@ -69,6 +72,7 @@ const EXCLUDED_TOOL_PREFIXES = ["mcp_"];
 const EXCLUDED_TOOLS = new Set([
   "apply_patch",
   "cli_anything_run",
+  "clock",
   "edit_file",
   "exec",
   "exec_session",
@@ -104,7 +108,9 @@ export function parseGenericToolTrace(line: string): GenericToolTrace | null {
   let groupKey = family === "generic"
     ? `${family}:${call.name}`
     : `${family}:${collectedSource ? "collected" : "workspace"}`;
-  if (call.name === "subagent") groupKey += `:${fields.find((field) => field.key === "action")?.value.toLowerCase() ?? ""}`;
+  if (call.name === "subagent" || call.name === "local_trigger") {
+    groupKey += `:${fields.find((field) => field.key === "action")?.value.toLowerCase() ?? ""}`;
+  }
   return {
     name: call.name,
     family,
@@ -112,10 +118,6 @@ export function parseGenericToolTrace(line: string): GenericToolTrace | null {
     fields,
     collectedSource,
   };
-}
-
-export function canGroupGenericToolRuns(previous: GenericToolRunItem, next: GenericToolRunItem): boolean {
-  return previous.trace.groupKey === next.trace.groupKey;
 }
 
 function compactGenericToolPath(value: string): string {
@@ -186,15 +188,20 @@ function safeFields(args: unknown): ToolField[] {
     "action",
     "key",
     "label",
+    "task",
     "name",
     "channel",
     "chat_id",
     "session_id",
+    "session_key",
+    "to",
     "ui_summary",
   ] as const) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) {
-      fields.push({ key, value: value.trim() });
+      const trimmed = value.trim();
+      if (key === "session_key" && !trimmed.startsWith("@")) continue;
+      fields.push({ key, value: trimmed });
     }
   }
   return fields;
@@ -269,10 +276,8 @@ function activityLabel(
       return activityStatus(t, status, "managingSubtasks", "managedSubtasks", "manageSubtasksFailed");
     case "message":
       return activityStatus(t, status, "sendingMessage", "sentMessage", "sendMessageFailed");
-    case "my":
-      return action === "set" || action === "modify"
-        ? activityStatus(t, status, "updatingAgentSettings", "updatedAgentSettings", "updateAgentSettingsFailed")
-        : activityStatus(t, status, "checkingAgentSettings", "checkedAgentSettings", "checkAgentSettingsFailed");
+    case "learn_about_runtime":
+      return activityStatus(t, status, "inspectingRuntime", "inspectedRuntime", "inspectRuntimeFailed");
     case "cron":
       if (action === "add") return activityStatus(t, status, "schedulingAutomation", "scheduledAutomation", "scheduleAutomationFailed");
       if (action === "remove") return activityStatus(t, status, "removingAutomation", "removedAutomation", "removeAutomationFailed");
@@ -283,6 +288,33 @@ function activityLabel(
       return activityStatus(t, status, "updatingLongTask", "updatedLongTask", "updateLongTaskFailed");
     case "list_exec_sessions":
       return activityStatus(t, status, "checkingRunningCommands", "checkedRunningCommands", "checkRunningCommandsFailed");
+    case "search_sessions":
+      return activityStatus(t, status, "searchingSessions", "searchedSessions", "searchSessionsFailed");
+    case "read_session":
+      return activityStatus(t, status, "readingSession", "readSession", "readSessionFailed");
+    case "send_session_message":
+      return activityStatus(t, status, "sendingSessionMessage", "sentSessionMessage", "sendSessionMessageFailed");
+    case "local_trigger":
+      if (action === "create") return activityStatus(t, status, "creatingTrigger", "createdTrigger", "createTriggerFailed");
+      if (action === "remove") return activityStatus(t, status, "removingTrigger", "removedTrigger", "removeTriggerFailed");
+      if (action === "enable") return activityStatus(t, status, "enablingTrigger", "enabledTrigger", "enableTriggerFailed");
+      if (action === "disable") return activityStatus(t, status, "disablingTrigger", "disabledTrigger", "disableTriggerFailed");
+      return activityStatus(t, status, "checkingTriggers", "checkedTriggers", "checkTriggersFailed");
+    case "tool_search":
+      return activityStatus(t, status, "searchingTools", "searchedTools", "searchToolsFailed");
+    case "call_tool": {
+      const targetTool = fieldValue(items[0]?.trace, "name");
+      if (!targetTool) {
+        return activityStatus(t, status, "callingTool", "calledTool", "callToolFailed");
+      }
+      const humanTarget = humanizeToolName(targetTool);
+      return statusCopy(
+        status,
+        t("message.agentActivity.runningTool", { name: humanTarget }),
+        t("message.agentActivity.completedTool", { name: humanTarget }),
+        t("message.agentActivity.completeToolFailed", { name: humanTarget }),
+      );
+    }
     case "screenshot":
     case "capture_screenshot":
       return activityStatus(t, status, "capturingScreenshot", "capturedScreenshot", "captureScreenshotFailed");
@@ -321,10 +353,10 @@ function activityDetail(items: GenericToolRunItem[], family: ToolFamily, name: s
   switch (name) {
     case "spawn":
     case "subagent":
-      return safeText(fieldValue(trace, "label"));
+      return safeText(fieldValue(trace, "label") || compactDetail(fieldValue(trace, "task")));
     case "message":
       return safeText(fieldValue(trace, "channel"));
-    case "my":
+    case "learn_about_runtime":
       return safeText(fieldValue(trace, "key"));
     case "cron":
       return safeText(fieldValue(trace, "name"));
@@ -332,6 +364,20 @@ function activityDetail(items: GenericToolRunItem[], family: ToolFamily, name: s
       return safeText(fieldValue(trace, "ui_summary"));
     case "update_goal":
       return safeText(fieldValue(trace, "action"));
+    case "search_sessions":
+    case "tool_search":
+      return quote(fieldValue(trace, "query"));
+    case "read_session": {
+      const handle = fieldValue(trace, "session_key");
+      if (handle.startsWith("@")) return safeText(handle);
+      return quote(fieldValue(trace, "query"));
+    }
+    case "send_session_message":
+      return safeText(fieldValue(trace, "to"));
+    case "local_trigger":
+      return safeText(fieldValue(trace, "name"));
+    case "call_tool":
+      return "";
     case "screenshot":
     case "capture_screenshot":
       return "";
@@ -344,7 +390,14 @@ function activityAside(items: GenericToolRunItem[], family: ToolFamily, t: TFunc
   const pathCount = uniqueValues(items, ["path", "file_path"]).length;
   if (pathCount > 1) return t("message.agentActivity.files", { count: pathCount });
   if (items.length <= 1) return "";
-  if (family === "content-search" || family === "file-search" || family === "memory") {
+  const firstName = items[0]?.trace.name;
+  if (
+    family === "content-search"
+    || family === "file-search"
+    || family === "memory"
+    || firstName === "search_sessions"
+    || firstName === "tool_search"
+  ) {
     return t("message.agentActivity.searches", { count: items.length });
   }
   return t("message.agentActivity.actions", { count: items.length });

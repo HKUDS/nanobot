@@ -14,7 +14,7 @@ from nanobot.session.manager import SessionManager
 from nanobot.session.recovery import REQUEST_ORIGIN_METADATA_KEY
 from nanobot.webui.mcp import create_nanobot_op_server, register_nanobot_op_tools
 from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY
-from nanobot.webui.sidebar_state import write_webui_sidebar_state
+from nanobot.webui.sidebar_state import write_webui_sidebar_preferences
 
 _RENAME = "mcp_nanobot_op_rename_session"
 
@@ -38,7 +38,7 @@ async def saved_chat(sessions, chat_id):
     await sessions.state.prepare_input(draft)
     return RequestContext(
         "websocket", chat_id, session_key=draft.key, session_generation=draft.generation,
-        turn_id=turn, metadata={"webui": True, WEBUI_SESSION_TOOLS_METADATA_KEY: True},
+        turn_id=turn, metadata={"webui": True, WEBUI_SESSION_TOOLS_METADATA_KEY: [chat_id, draft.key]},
     )
 
 
@@ -87,7 +87,7 @@ async def test_sidebar_override_and_disabled_discovery_suppress_title_hint(gatew
     with request_context(ctx):
         assert await resolve_runtime_context(disabled_view.get_runtime_context_providers(), ctx) == []
 
-    write_webui_sidebar_state({"title_overrides": {ctx.session_key: "Pinned name"}})
+    write_webui_sidebar_preferences({"title_overrides": {ctx.session_key: "Pinned name"}})
     view = tool_view(registry)
     with request_context(ctx):
         assert await resolve_runtime_context(view.get_runtime_context_providers(), ctx) == []
@@ -107,8 +107,9 @@ async def test_ineligible_context_cannot_discover_or_invoke_a_previously_found_o
         multiline = await view.execute("call_tool", {"name": _RENAME, "arguments": {"title": "Line1\nLine2"}})
         assert is_tool_error_result(multiline)
     # A routed turn can have the same display destination without owning the chat.
-    with request_context(replace(ctx, metadata={"webui": True})):
-        assert not mcp_server_directory(view)
-        assert not view.has("call_tool")
-        assert is_tool_error_result(await registry.execute(_RENAME, {"title": "Wrong chat"}))
+    for other in (replace(ctx, metadata={"webui": True}), replace(ctx, session_key="telegram:other")):
+        with request_context(other):
+            assert not mcp_server_directory(view)
+            assert not view.has("call_tool")
+            assert is_tool_error_result(await registry.execute(_RENAME, {"title": "Wrong chat"}))
     assert "title" not in (await sessions.state.read_header(ctx.session_key)).metadata

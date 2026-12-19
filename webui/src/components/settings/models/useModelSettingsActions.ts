@@ -12,6 +12,8 @@ import {
   type CustomProviderDraft,
 } from "@/components/settings/models/providerForm";
 import type { ModelSettingsState } from "@/components/settings/models/useModelSettingsState";
+import { localizedPresetNameError, validatePresetName } from "@/components/settings/models/presetValidation";
+import { emitProviderToast } from "@/components/settings/models/providerToast";
 import { normalizeContextWindowTokens } from "@/components/settings/shared/ModelControls";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -62,7 +64,6 @@ interface ModelSettingsActionsOptions {
   onModelNameChange: (modelName: string | null) => void;
   onBackToChat?: () => void;
   remoteBrowserAccess: boolean;
-  optimizedPresetSave: boolean;
   closeProviderOAuthFlow: (cancelPending?: boolean) => void;
   installCapabilities: (names: string[]) => Promise<boolean>;
   configuredModelProviderOptions: Array<{ name: string; label: string }>;
@@ -78,7 +79,6 @@ export function useModelSettingsActions({
   onModelNameChange,
   onBackToChat,
   remoteBrowserAccess,
-  optimizedPresetSave,
   closeProviderOAuthFlow,
   installCapabilities,
   configuredModelProviderOptions,
@@ -149,20 +149,26 @@ export function useModelSettingsActions({
   };
 
   const showPresetNameConflict = () => {
-    setModelPresetNameError(
-      t("settings.models.presetNameDuplicate", {
-        defaultValue: "A preset with this name already exists.",
-      }),
-    );
+    setModelPresetNameError(t("settings.models.presetNameDuplicate"));
     setError(null);
   };
 
   const handlePresetSaveError = (reason: unknown) => {
     if (reason instanceof ApiError && reason.status === 409) {
-      showPresetNameConflict();
+      if (reason.message === "configuration already exists") return showPresetNameConflict();
+      if (showToast && reason.message === "convert the existing model configuration to presets first") {
+        showToast({ tone: "error", message: t("settings.models.convertHelp") });
+        return;
+      }
+    }
+    const message = reason instanceof Error ? reason.message : String(reason);
+    const nameError = localizedPresetNameError(message, t);
+    if (nameError) {
+      setModelPresetNameError(nameError);
+      setError(null);
       return;
     }
-    setError((reason as Error).message);
+    setError(message);
   };
 
   // A display-only snapshot of the submitted fields, not a settings payload:
@@ -192,16 +198,13 @@ export function useModelSettingsActions({
       const name = form.modelPreset.trim();
       const provider = form.provider.trim();
       const model = form.model.trim();
-      if (
-        !name ||
-        !provider ||
-        !model ||
-        form.maxTokens <= 0 ||
-        form.temperature < 0 ||
-        form.temperature > 2
-      ) {
+      const nameError = validatePresetName(form.modelPreset, t);
+      if (nameError) {
+        setModelPresetNameError(nameError);
+        setError(null);
         return false;
       }
+      if (!provider || !model) return false;
       if (presetNameConflict(name)) {
         showPresetNameConflict();
         return false;
@@ -222,20 +225,12 @@ export function useModelSettingsActions({
           codexFastMode: form.codexFastMode ?? undefined,
           supportsImages: form.supportsImages,
           api: form.api ?? undefined,
-          ...(settings.model_request_overrides_supported ? {
-            extraHeaders: form.extraHeaders,
-            extraQuery: form.extraQuery,
-            extraBody: form.extraBody,
-          } : {}),
-        }, optimizedPresetSave);
-        let payload: SettingsPayload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
+          extraHeaders: form.extraHeaders,
+          extraQuery: form.extraQuery,
+          extraBody: form.extraBody,
+        });
+        const payload: SettingsPayload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
         const createdPreset = payload.created_model_preset;
-        if (!optimizedPresetSave && createdPreset) {
-          applyPayload(payload, { preserveCapabilityForms: true });
-          setForm(agentDraftFromPayload(payload, createdPreset));
-          setModelPresetEditingName(createdPreset);
-          payload = await updateModelCallOrder(client, [...modelCallOrder, createdPreset]);
-        }
         applyPayload(payload, { preserveCapabilityForms: true });
         if (createdPreset) {
           setForm(agentDraftFromPayload(payload, createdPreset));
@@ -275,7 +270,13 @@ export function useModelSettingsActions({
     );
     if (!selectedPreset) return false;
     const nextName = form.modelPreset.trim();
-    const nameChanged = form.modelPreset !== selectedPreset.name;
+    const nameError = validatePresetName(form.modelPreset, t);
+    if (nameError) {
+      setModelPresetNameError(nameError);
+      setError(null);
+      return false;
+    }
+    const nameChanged = nextName !== selectedPreset.name;
     if (nameChanged && presetNameConflict(nextName, selectedPreset.name)) {
       showPresetNameConflict();
       return false;
@@ -307,12 +308,10 @@ export function useModelSettingsActions({
           ? form.supportsImages : undefined,
         api: modelAPISelection(form.api) !== modelAPISelection(selectedPreset.api)
           ? form.api : undefined,
-        ...(settings.model_request_overrides_supported ? {
-          extraHeaders: form.extraHeaders !== providerJsonValue(selectedPreset.extra_headers) ? form.extraHeaders : undefined,
-          extraQuery: form.extraQuery !== providerJsonValue(selectedPreset.extra_query) ? form.extraQuery : undefined,
-          extraBody: form.extraBody !== providerJsonValue(selectedPreset.extra_body) ? form.extraBody : undefined,
-        } : {}),
-      }, optimizedPresetSave);
+        extraHeaders: form.extraHeaders !== providerJsonValue(selectedPreset.extra_headers) ? form.extraHeaders : undefined,
+        extraQuery: form.extraQuery !== providerJsonValue(selectedPreset.extra_query) ? form.extraQuery : undefined,
+        extraBody: form.extraBody !== providerJsonValue(selectedPreset.extra_body) ? form.extraBody : undefined,
+      });
       const payload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
       latestSettings.current = payload;
       editTarget.name = nextName;
@@ -341,7 +340,7 @@ export function useModelSettingsActions({
       const result = await updateModelConfiguration(client, {
         name: modelPresetEditingName,
         ...values,
-      }, optimizedPresetSave);
+      });
       const payload = { ...result, usage: result.usage ?? latestSettings.current?.usage ?? settings.usage };
       applyPayload(payload, { preserveAgentForm: true, preserveCapabilityForms: true });
       setForm((current) => current === form ? agentDraftFromPayload(payload, modelPresetEditingName) : current);
@@ -475,6 +474,12 @@ export function useModelSettingsActions({
     }
   };
 
+  const reportProviderError = (message: string, dedupeKey: string) => {
+    if (!emitProviderToast({ tone: "error", message, dedupeKey }, showToast)) {
+      setError(message);
+    }
+  };
+
   const saveProvider = async (providerName: string): Promise<boolean> => {
     if (providerSaving) return false;
     const provider = settings?.providers.find((item) => item.name === providerName);
@@ -483,7 +488,7 @@ export function useModelSettingsActions({
     const providerForm = providerForms[providerName] ?? providerFormFromRow(provider);
     const apiKey = providerForm.apiKey.trim();
     if (!isOauthProvider && !provider.configured && (provider.api_key_required ?? true) && !apiKey) {
-      setError(t("settings.byok.apiKeyRequired"));
+      reportProviderError(t("settings.byok.apiKeyRequired"), `settings:provider:save:${providerName}`);
       return false;
     }
     setProviderOperation({ provider: providerName, action: "save" });
@@ -496,7 +501,13 @@ export function useModelSettingsActions({
       if (supportName && !(await installCapabilities([supportName]))) return false;
       const update: ProviderSettingsUpdate = { provider: providerName };
       if (!isOauthProvider) {
-        update.apiKey = apiKey || undefined;
+        const nextBase = (providerForm.apiBase.trim() || provider.default_api_base || "").replace(/\/+$/, "");
+        const savedBase = (provider.api_base || provider.default_api_base || "").replace(/\/+$/, "");
+        const clearOptionalKey = !!provider.api_key_hint
+          && !(provider.api_key_required ?? true)
+          && nextBase !== savedBase
+          && !apiKey;
+        update.apiKey = apiKey || (clearOptionalKey ? "" : undefined);
         update.apiBase = providerForm.apiBase.trim();
         if (provider.is_custom) update.displayName = providerForm.displayName.trim();
         if (provider.provider_api_configurable) update.api = providerForm.api;
@@ -526,7 +537,7 @@ export function useModelSettingsActions({
       setError(null);
       return true;
     } catch (err) {
-      setError((err as Error).message);
+      reportProviderError((err as Error).message, `settings:provider:save:${providerName}`);
       return false;
     } finally {
       setProviderOperation(null);
@@ -541,7 +552,7 @@ export function useModelSettingsActions({
         name: draft.name.trim(),
         apiKey: draft.apiKey.trim() || undefined,
         apiBase: draft.apiBase.trim(),
-        ...(settings?.provider_api_configuration_supported ? { api: draft.api } : {}),
+        api: draft.api,
         use_proxy: draft.useProxy,
         extraHeaders: draft.extraHeaders.trim(),
         extraBody: draft.extraBody.trim(),
@@ -552,7 +563,7 @@ export function useModelSettingsActions({
       setError(null);
       return payload;
     } catch (err) {
-      setError((err as Error).message);
+      reportProviderError((err as Error).message, "settings:provider:create");
       return null;
     } finally {
       setProviderOperation(null);
@@ -607,7 +618,7 @@ export function useModelSettingsActions({
       setError(null);
     } catch (err) {
       popup?.close();
-      setError((err as Error).message);
+      reportProviderError((err as Error).message, `settings:provider:oauth:${providerName}`);
     } finally {
       setProviderOperation(null);
     }

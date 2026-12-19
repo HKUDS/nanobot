@@ -302,13 +302,12 @@ async def test_qq_login_and_forced_login_flows(
             assert (channel.config.app_id, channel.config.secret) == expected, outcome
 
 
-def test_qq_credentials_serialization_and_onboard_save(
+def test_qq_credentials_serialization_and_login_save(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ):
     from filelock import FileLock
 
     from nanobot.channels.qq import runtime
-    from nanobot.cli import onboard
     from nanobot.config import loader
     from nanobot.webui import settings_api
     from nanobot.webui.settings_services import WebUISettingsServices
@@ -388,9 +387,13 @@ def test_qq_credentials_serialization_and_onboard_save(
         assert (saved.channels.qq["appId"], saved.channels.qq["secret"]) == ("2048", "new")
         assert saved.channels.qq["allowFrom"] == ["42"]
 
-    # 2. Onboard wizard preserves scanned credentials on final config save
+    # 2. QQ channel login persists scanned credentials and preserves unrelated config
     with monkeypatch.context() as mp:
-        config_path = _init_config(tmp_path / "onboard", mp)
+        import asyncio
+
+        from nanobot.bus.queue import MessageBus
+
+        config_path = _init_config(tmp_path / "login_save", mp)
         key = base64.b64encode(b"k" * 32).decode()
 
         async def fake_create() -> tuple[str, str]:
@@ -402,15 +405,12 @@ def test_qq_credentials_serialization_and_onboard_save(
         mp.setattr(connect, "create_bind_task", fake_create)
         mp.setattr(connect, "poll_bind_task", fake_poll)
         mp.setattr(connect, "_print_qr", lambda _url: None)
-        mp.setattr(onboard, "_get_channel_class", lambda _name: runtime.QQChannel)
         mp.setattr(runtime, "get_media_dir", lambda _name: config_path.parent / "media")
         config = loader.load_config(config_path)
-        model = runtime.QQConfig.model_validate(config.channels.qq)
+        channel = runtime.QQChannel(runtime.QQConfig.model_validate(config.channels.qq), bus=MessageBus())
 
-        assert onboard._run_channel_login(config, "qq", model, "QQ") is True
-        save_config(config, config_path)
+        assert asyncio.run(channel.login(force=True)) is True
 
         saved_qq = loader.load_config(config_path).channels.qq
         assert (saved_qq["appId"], saved_qq["secret"]) == ("2048", "new")
-        assert saved_qq["enabled"] is True
         assert saved_qq["allowFrom"] == ["42"]

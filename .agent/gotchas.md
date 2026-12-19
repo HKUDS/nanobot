@@ -21,3 +21,7 @@ Memory and session history become prompt inputs on replay. Bound and sanitize lo
 ## Persistence and durability
 
 When rewriting `memory/history.jsonl`, preserve atomic replacement rather than truncating the live journal in place. For live conversation history, mutate through `SessionState` to preserve transaction boundaries and stale-generation checks; `SessionManager.save()` is for offline snapshots. See the [session durability tests](../tests/session/test_session_fsync.py).
+
+## Fast local test selection
+
+To list affected tests before running a full suite, query [`scripts/ci_impact.py`](../scripts/ci_impact.py) (`python scripts/ci_impact.py --event pull_request --changed <paths...>`) for Python or [`webui/scripts/ci-impact.mjs`](../webui/scripts/ci-impact.mjs) (`bun webui/scripts/ci-impact.mjs --changed-file <path>`) for WebUI.

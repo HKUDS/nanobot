@@ -72,7 +72,7 @@ Use these pages when you need exact config keys, defaults, or API details:
 | Chat channel prerequisites and manual JSON | [Chat Apps](./chat-apps.md) |
 | WebSocket authentication and wire protocol | [WebSocket](./websocket.md) |
 | Python SDK classes, events, sessions, and hooks | [Python SDK](./python-sdk.md) |
-| Runtime self-inspection and tuning | [My Tool](./my-tool.md) |
+| Runtime inspection | [Runtime inspection](./runtime-inspection.md) |
 
 > [!TIP]
 > JSON examples in these docs are usually snippets to merge into `~/.nanobot/config.json`, not complete files. Never share real API keys, bot tokens, or passwords in issues or logs.

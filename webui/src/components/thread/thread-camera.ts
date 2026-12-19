@@ -49,6 +49,7 @@ export class ThreadCameraController {
   private deadline = 0;
   private lastScrollTop: number | null = null;
   private lastViewport: ThreadCameraViewport | null = null;
+  private pendingNavigationScroll = false;
 
   constructor(
     getViewport: () => ThreadCameraViewport | null,
@@ -72,14 +73,24 @@ export class ThreadCameraController {
     const viewport = this.getViewport();
     if (!viewport) return 0;
     const delta = this.scrollDelta(viewport);
+    if (Math.abs(delta) > SETTLE_DISTANCE_PX) {
+      this.pendingNavigationScroll = false;
+    }
     this.lastScrollTop = viewport.scrollTop;
     this.lastViewport = viewport;
     return delta;
   }
 
+  consumeNavigationScroll(): boolean {
+    if (!this.pendingNavigationScroll) return false;
+    this.pendingNavigationScroll = false;
+    return true;
+  }
+
   reset(): void {
     this.cancel();
     this.lastScrollTop = null;
+    this.pendingNavigationScroll = false;
   }
 
   isFollowing(): boolean {
@@ -90,6 +101,7 @@ export class ThreadCameraController {
     const viewport = this.getViewport();
     if (!viewport) return;
     this.cancel();
+    this.pendingNavigationScroll = false;
     this.target = Math.max(0, top);
     this.write(viewport, this.target);
   }
@@ -108,7 +120,7 @@ export class ThreadCameraController {
       return "retargeted";
     }
     if (Math.abs(this.target - current) <= SETTLE_DISTANCE_PX) {
-      this.write(viewport, this.target);
+      this.write(viewport, this.target, true);
       return "settled";
     }
 
@@ -153,7 +165,7 @@ export class ThreadCameraController {
     const previousTimestamp = this.lastTimestamp ?? timestamp;
     const remainingMs = Math.max(0, this.deadline - timestamp);
     if (remainingMs === 0) {
-      this.write(viewport, this.target);
+      this.write(viewport, this.target, true);
       this.cancel();
       this.onSettled?.();
       return;
@@ -162,12 +174,13 @@ export class ThreadCameraController {
     const previousRemainingMs = Math.max(remainingMs, this.deadline - previousTimestamp);
     const remainingFraction = (remainingMs / previousRemainingMs) ** 3;
     const current = viewport.scrollTop;
-    this.write(viewport, this.target + (current - this.target) * remainingFraction);
+    this.write(viewport, this.target + (current - this.target) * remainingFraction, true);
     this.lastTimestamp = timestamp;
     this.frameId = this.scheduler.request(this.advance);
   };
 
-  private write(viewport: ThreadCameraViewport, top: number): void {
+  private write(viewport: ThreadCameraViewport, top: number, navigation = false): void {
+    const previous = viewport.scrollTop;
     try {
       viewport.scrollTop = top;
     } catch {
@@ -176,6 +189,9 @@ export class ThreadCameraController {
       } catch {
         // Test DOMs can expose read-only scrollTop; browsers keep this writable.
       }
+    }
+    if (navigation && viewport.scrollTop !== previous) {
+      this.pendingNavigationScroll = true;
     }
     this.lastScrollTop = viewport.scrollTop;
     this.lastViewport = viewport;

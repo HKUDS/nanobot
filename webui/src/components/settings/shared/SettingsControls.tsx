@@ -1,9 +1,10 @@
 import { createContext, useContext, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
-import { CircleAlert, RotateCcw } from "@/icons";
+import { CircleAlert, RestartIcon, RotateCcw } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { PersistentToast, ToastViewport } from "@/components/ui/toast";
 import {
   Dialog,
   DialogContent,
@@ -15,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveButton";
 import { SettingsHint } from "@/components/settings/shared/SettingsHint";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { isNativeRuntime } from "@/lib/runtime";
 import type { NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -33,11 +35,13 @@ export function CapabilityInstallNotice({
 }) {
   return (
     <div className="flex items-start gap-3 rounded-control border border-border/55 bg-muted/22 px-3.5 py-3">
-      {installing ? (
-        <LoadingRing className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-      ) : (
-        <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-      )}
+      <BlurMorph contentKey={installing ? "installing" : "idle"} variant="icon" className="mt-0.5 shrink-0">
+        {installing ? (
+          <LoadingRing className="h-4 w-4 text-muted-foreground" />
+        ) : (
+          <CircleAlert className="h-4 w-4 text-muted-foreground" aria-hidden />
+        )}
+      </BlurMorph>
       <div className="min-w-0">
         <p className="text-[12.5px] font-medium text-foreground">{title}</p>
         <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">{description}</p>
@@ -137,26 +141,20 @@ export function RestartRequiredNotice({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
-      <span role="status">{message}</span>
-      {onRestart ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={onRestart}
-          disabled={isRestarting}
-          className="h-8 rounded-full px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground"
-        >
-          {isRestarting ? (
-            <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
-          ) : (
-            <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-          )}
-          {isRestarting ? t("app.system.restarting") : t("app.system.restart")}
-        </Button>
-      ) : null}
-    </div>
+    <ToastViewport surface="settings-restart">
+      <PersistentToast
+        statusId="settings-restart-status"
+        tone="success"
+        icon={isRestarting ? <LoadingRing className="h-3.5 w-3.5" /> : RestartIcon}
+        iconClassName={isRestarting ? undefined : "text-orange-600 dark:text-orange-400"}
+        message={message}
+        action={onRestart ? {
+          label: isRestarting ? t("app.system.restarting") : t("app.system.restart"),
+          disabled: isRestarting,
+          run: onRestart,
+        } : undefined}
+      />
+    </ToastViewport>
   );
 }
 
@@ -179,11 +177,20 @@ export function SettingsGroup({ children }: { children: ReactNode }) {
 const RowFieldContext = createContext<{ titleId?: string; description?: string }>({});
 
 /** Single-field rows use their visible title, even when it also opens a help tip. */
-export function SettingsInput(props: ComponentProps<typeof Input>) {
+export function SettingsInput({ className, "aria-describedby": describedBy, ...props }: ComponentProps<typeof Input>) {
   const { titleId, description } = useContext(RowFieldContext);
   const helpId = useId();
+  const ariaDescribedBy = [describedBy, description ? helpId : undefined].filter(Boolean).join(" ") || undefined;
   return <>
-    <Input aria-labelledby={titleId} aria-describedby={description ? helpId : undefined} {...props} />
+    <Input
+      aria-labelledby={titleId}
+      {...props}
+      aria-describedby={ariaDescribedBy}
+      className={cn(
+        "aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:ring-destructive/35",
+        className,
+      )}
+    />
     {description && <span id={helpId} hidden>{description}</span>}
   </>;
 }
@@ -191,15 +198,17 @@ export function SettingsInput(props: ComponentProps<typeof Input>) {
 export function SettingsRow({
   title,
   description,
+  targetId,
   children,
 }: {
   title: ReactNode;
   description?: string;
+  targetId?: string;
   children?: ReactNode;
 }) {
   const titleId = useId();
   return (
-    <div className="settings-row">
+    <div className="settings-row" data-settings-target={targetId}>
       <div className="min-w-0">
         <div id={titleId} className="select-none text-control-label text-foreground">
           {description ? <SettingsHint description={description}>{title}</SettingsHint> : title}
@@ -216,13 +225,15 @@ export function ReadOnlyRow({
   title,
   value,
   description,
+  targetId,
 }: {
   title: string;
   value: string;
   description?: string;
+  targetId?: string;
 }) {
   return (
-    <SettingsRow title={title} description={description}>
+    <SettingsRow title={title} description={description} targetId={targetId}>
       <span className="block max-w-full truncate text-left text-ui text-muted-foreground sm:max-w-[320px] sm:text-right">
         {value}
       </span>
@@ -270,12 +281,10 @@ export function RestartSettingsFooter({
     (saving ? t("settings.actions.saving") : undefined) ?? message ??
     (pendingRestart && !dirty
       ? tx("settings.status.savedRestartApply", "Changes take effect after restart")
-      : dirty
-        ? autoSave
-          ? error ? undefined : t("settings.actions.saving")
-          : t("settings.status.unsaved")
+      : dirty && !autoSave
+        ? t("settings.status.unsaved")
         : undefined);
-  const statusTone = error || disabled ? "danger" : dirty || pendingRestart ? "accent" : undefined;
+  const statusTone = error || disabled ? "danger" : saving || (!autoSave && dirty) || pendingRestart ? "accent" : undefined;
 
   if (autoSave && !statusMessage && !pendingRestart) return null;
 
@@ -338,27 +347,30 @@ export function SettingsStatusMessage({
   tone?: "accent" | "danger";
 }) {
   if (!children) return null;
+  const contentKey = `${tone ?? "neutral"}:${typeof children === "string" || typeof children === "number" ? children : "node"}`;
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-2",
-        tone === "accent" && "font-medium text-blue-600 dark:text-blue-300",
-        tone === "danger" && "font-medium text-destructive",
-      )}
-    >
-      {tone ? (
-        <span
-          className={cn(
-            "h-1.5 w-1.5 shrink-0 rounded-full",
-            tone === "accent" &&
-              "bg-blue-500 dark:bg-blue-400",
-            tone === "danger" && "bg-destructive/70",
-          )}
-          aria-hidden
-        />
-      ) : null}
-      <span>{children}</span>
-    </span>
+    <BlurMorph contentKey={contentKey} inline>
+      <span
+        className={cn(
+          "inline-flex items-center gap-2",
+          tone === "accent" && "font-medium text-blue-600 dark:text-blue-300",
+          tone === "danger" && "font-medium text-destructive",
+        )}
+      >
+        {tone ? (
+          <span
+            className={cn(
+              "h-1.5 w-1.5 shrink-0 rounded-full",
+              tone === "accent" &&
+                "bg-blue-500 dark:bg-blue-400",
+              tone === "danger" && "bg-destructive/70",
+            )}
+            aria-hidden
+          />
+        ) : null}
+        <span>{children}</span>
+      </span>
+    </BlurMorph>
   );
 }
 
@@ -369,16 +381,19 @@ export function StatusPill({
   children: ReactNode;
   tone?: "neutral" | "success" | "warning";
 }) {
+  const contentKey = `${tone}:${typeof children === "string" || typeof children === "number" ? children : "node"}`;
   return (
     <span
       className={cn(
-        "inline-flex max-w-[260px] select-none items-center rounded-full px-3 py-1 text-[12px] font-medium",
+        "inline-flex max-w-[260px] select-none items-center rounded-full px-3 py-1 text-[12px] font-medium transition-colors duration-200",
         tone === "success" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         tone === "warning" && "bg-amber-500/10 text-amber-700 dark:text-amber-300",
         tone === "neutral" && "bg-muted text-muted-foreground",
       )}
     >
-      <span className="truncate">{children}</span>
+      <BlurMorph contentKey={contentKey} inline className="min-w-0 max-w-full">
+        <span className="truncate">{children}</span>
+      </BlurMorph>
     </span>
   );
 }
@@ -396,24 +411,39 @@ export function NumberInput({
   onChange: (value: number) => void;
   suffix?: string;
 }) {
+  const { t } = useTranslation();
+  const errorId = useId();
   const [draft, setDraft] = useState<{ text: string; value: number } | null>(null);
+  const invalid = !Number.isFinite(value) || value < min || value > max;
   return (
-    <div className="relative w-full">
-      <SettingsInput
-        type="number"
-        min={min}
-        max={max}
-        aria-invalid={!Number.isFinite(value) || value < min || value > max}
-        value={draft && Object.is(draft.value, value) ? draft.text : Number.isFinite(value) ? value : ""}
-        onChange={(event) => {
-          const text = event.target.value;
-          const parsed = text.trim() ? Number(text) : Number.NaN;
-          setDraft({ text, value: parsed });
-          onChange(parsed);
-        }}
-        className={cn("h-9 w-full rounded-full text-[13px]", suffix && "pr-12")}
-      />
-      {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 flex select-none items-center text-[12px] text-muted-foreground">{suffix}</span> : null}
+    <div className="w-full">
+      <div className="relative w-full">
+        <SettingsInput
+          type="number"
+          min={min}
+          max={max}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? errorId : undefined}
+          value={draft && Object.is(draft.value, value) ? draft.text : Number.isFinite(value) ? value : ""}
+          onChange={(event) => {
+            const text = event.target.value;
+            const parsed = text.trim() ? Number(text) : Number.NaN;
+            setDraft({ text, value: parsed });
+            onChange(parsed);
+          }}
+          className={cn("h-9 w-full rounded-full text-[13px]", suffix && "pr-12")}
+        />
+        {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 flex select-none items-center text-[12px] text-muted-foreground">{suffix}</span> : null}
+      </div>
+      {invalid ? (
+        <p id={errorId} role="alert" className="mt-1 text-[12px] leading-4 text-destructive">
+          {t("settings.validation.numberRange", {
+            min,
+            max,
+            defaultValue: "Enter a number between {{min}} and {{max}}.",
+          })}
+        </p>
+      ) : null}
     </div>
   );
 }

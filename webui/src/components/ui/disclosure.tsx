@@ -47,7 +47,7 @@ export function DisclosureContent({
 }
 
 export function Disclosure({
-  summary, children, className, summaryClassName, contentClassName, initialOpen = false,
+  summary, children, className, summaryClassName, contentClassName, initialOpen = false, openSignal,
 }: {
   summary: ReactNode;
   children: ReactNode;
@@ -55,9 +55,17 @@ export function Disclosure({
   summaryClassName?: string;
   contentClassName?: string;
   initialOpen?: boolean;
+  openSignal?: number;
 }) {
   const [open, setOpen] = useState(initialOpen);
+  const handledSignal = useRef<number | undefined>(undefined);
   const id = useId();
+  useEffect(() => {
+    if (openSignal && openSignal !== handledSignal.current) {
+      handledSignal.current = openSignal;
+      setOpen(true);
+    }
+  }, [openSignal]);
   return (
     <div className={className}>
       <button

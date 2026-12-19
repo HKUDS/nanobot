@@ -4,7 +4,31 @@ import { installArchiveCatalog } from "./archive-rows-fixture";
 test.describe("touch topic actions", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-  test("archives a topic from its menu and restores it without hover", async ({ page }) => {
+  test("keeps batch actions in one row of named icons on narrow screens", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await installArchiveCatalog(page);
+    await page.goto("/#/overview");
+    await page.getByRole("button", { name: "Select: Check the illustrations" }).tap();
+    await page.getByRole("button", { name: "Select: Review the outline" }).tap();
+
+    const bar = page.getByTestId("mission-control-batch-bar");
+    expect(await bar.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    const actions = bar.getByRole("button");
+    expect(await actions.evaluateAll(buttons => new Set(buttons.map(b => b.getBoundingClientRect().top)).size)).toBe(1);
+    for (const name of ["Select all", "Archive", "Delete", "Clear selection"]) {
+      await expect(bar.getByRole("button", { name, exact: true }).locator("svg")).toBeInViewport({ ratio: 1 });
+    }
+    await bar.getByRole("button", { name: "Select all" }).tap();
+    const clear = bar.getByRole("button", { name: "Clear", exact: true });
+    await expect(clear).toBeVisible();
+    await expect.poll(() => clear.evaluate(button => button.getAnimations().length)).toBe(0);
+    await expect(clear).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await bar.getByRole("button", { name: "Clear selection" }).tap();
+    await expect(bar).toBeHidden();
+  });
+
+  test("keeps the mobile toolbar usable between archive and Undo", async ({ page }) => {
+    await page.clock.install();
     await installArchiveCatalog(page);
     await page.goto("/#/overview");
     const title = "Check the illustrations";
@@ -12,10 +36,40 @@ test.describe("touch topic actions", () => {
     await page.getByRole("button", { name: `Topic actions for ${title}` }).tap();
     await page.getByRole("menuitem", { name: "Archive", exact: true }).tap();
     await expect(topic).toHaveCount(0);
-    await page.getByRole("button", { name: "Undo", exact: true }).tap();
+    const topbar = (await page.getByTestId("workspace-top-bar").boundingBox())!;
+    const toast = page.locator(".toast-card").filter({ hasText: title });
+    expect((await toast.boundingBox())!.y).toBeGreaterThanOrEqual(topbar.y + topbar.height);
+    await page.getByTestId("topbar-global-menu").tap();
+    await page.getByRole("menuitem").first().tap({ trial: true });
+    await page.clock.fastForward(9_000);
+    await page.keyboard.press("Escape");
+    await toast.getByRole("button", { name: "Undo", exact: true }).tap();
     await expect(topic).toBeVisible();
   });
 });
+
+for (const touch of [false, true]) {
+  test.describe(`topic hit area (touch=${touch})`, () => {
+    test.use({ hasTouch: touch, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+
+    test("the title opens or selects the topic across the full row height", async ({ page }) => {
+      await installArchiveCatalog(page);
+      await page.goto("/#/overview");
+      const row = page.locator('[data-archive-row="websocket:sample-1"]');
+      const select = page.getByRole("button", { name: "Select: Check the illustrations" });
+      const hit = (y: number) => {
+        const position = { x: 64, y };
+        return touch ? row.tap({ position }) : row.click({ position });
+      };
+      await select.click();
+      await expect(select).toHaveAttribute("aria-pressed", "true");
+      await hit((await row.boundingBox())!.height - 4);
+      await expect(select).toHaveAttribute("aria-pressed", "false");
+      await hit(4);
+      await expect(page).toHaveURL(/#\/chat\/websocket%3Asample-1$/);
+    });
+  });
+}
 
 test("a topic's hover actions take clicks where its timestamp was", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-01-01T10:14:00Z"));
@@ -27,6 +81,24 @@ test("a topic's hover actions take clicks where its timestamp was", async ({ pag
   await expect.poll(() => actions.evaluate(el => getComputedStyle(el.parentElement!).opacity)).toBe("1");
   await actions.click();
   await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+});
+
+test("Home reaches the first topic and its actions without tabbing through the composer", async ({ page }) => {
+  await installArchiveCatalog(page);
+  await page.goto("/#/overview");
+  const first = page.locator("[data-mission-session-row]").first();
+  await expect(first).toBeVisible();
+  await page.getByTestId("topbar-overview-button").press("ArrowDown");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Tab");
+  const actions = page.getByRole("button", { name: "Topic actions for Review the outline" });
+  await expect(actions).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(first).toBeFocused();
 });
 
 for (const reduced of [false, true]) {

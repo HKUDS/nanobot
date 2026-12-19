@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
+from agent.session_helpers import append_transcript_object, run_cron_job
 from pydantic_core import ValidationError
 
 from nanobot.agent.skills import SkillsLoader
@@ -24,13 +25,13 @@ from nanobot.cron.service import CronService
 from nanobot.cron.types import CronJob, CronPayload, CronRunResult, CronSchedule
 from nanobot.optional_features import InstallResult
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
+from nanobot.session.automation_spec import PendingAutomationLookup
 from nanobot.session.manager import Session, SessionManager
 from nanobot.session.session_handles import SessionHandleResolver
 from nanobot.triggers.local_store import LocalTriggerStore
 from nanobot.webui.gateway_services import GatewayServices, build_gateway_services
 from nanobot.webui.mutation import MutationResult
 from nanobot.webui.settings_contracts import MutationParams
-from nanobot.webui.transcript import append_transcript_object
 
 from .ws_test_client import InProcessHttpChannel
 from .ws_test_client import http_get as _http_get
@@ -110,8 +111,7 @@ def _make_handler(
     runtime_model_name: Any | None = None,
     cron_service: CronService | None = None,
     local_trigger_store: LocalTriggerStore | None = None,
-    cron_pending_job_ids: Any | None = None,
-    local_trigger_pending_ids: Any | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
     channel_feature_action: Any | None = None,
     channel_runtime_status: Any | None = None,
     mcp_reload: Any | None = None,
@@ -131,8 +131,7 @@ def _make_handler(
         runtime_capabilities_overrides=None,
         cron_service=cron_service,
         local_trigger_store=local_trigger_store,
-        cron_pending_job_ids=cron_pending_job_ids,
-        local_trigger_pending_ids=local_trigger_pending_ids,
+        pending_automations_for_session=pending_automations_for_session,
         channel_feature_action=channel_feature_action,
         channel_runtime_status=channel_runtime_status,
         mcp_reload=mcp_reload,
@@ -150,8 +149,7 @@ def _ch(
     runtime_model_name: Any | None = None,
     cron_service: CronService | None = None,
     local_trigger_store: LocalTriggerStore | None = None,
-    cron_pending_job_ids: Any | None = None,
-    local_trigger_pending_ids: Any | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
     channel_feature_action: Any | None = None,
     channel_runtime_status: Any | None = None,
     mcp_reload: Any | None = None,
@@ -175,8 +173,7 @@ def _ch(
         runtime_model_name=runtime_model_name,
         cron_service=cron_service,
         local_trigger_store=local_trigger_store,
-        cron_pending_job_ids=cron_pending_job_ids,
-        local_trigger_pending_ids=local_trigger_pending_ids,
+        pending_automations_for_session=pending_automations_for_session,
         channel_feature_action=channel_feature_action,
         channel_runtime_status=channel_runtime_status,
         mcp_reload=mcp_reload,
@@ -374,7 +371,9 @@ async def test_bootstrap_auth_enforcement_urls_and_wildcard_hosts(bus: MagicMock
     assert _ch(bus, host="0.0.0.0", **_trusted_proxy_config()).config.host == "0.0.0.0"
 
     ch_v6 = _ch(bus, host="::", tokenIssueSecret="s3cret")
-    assert (await ch_v6.gateway.http._handle_bootstrap(_REMOTE, _FakeReq({"X-Nanobot-Auth": "s3cret"}))).status_code == 200
+    r_v6 = await ch_v6.gateway.http._handle_bootstrap(_REMOTE, _FakeReq({"X-Nanobot-Auth": "s3cret"}))
+    assert r_v6.status_code == 200
+    assert json.loads(r_v6.body)["ws_url"] == f"ws://[::1]:{ch_v6.config.port}/"
 
     # WS URL derivation: forwarded https host, configured publicWsUrl, and path mismatch validation
     ch_fwd = _ch(bus, host="127.0.0.1", port=29931, tokenIssueSecret="s3cret")
@@ -454,7 +453,7 @@ async def test_trusted_proxy_auth_validation_and_request_authorization(bus: Magi
         _LOCAL, _FakeReq({"Host": "nanobot.example", "Cf-Access-Jwt-Assertion": "present"}, path="/api/sessions"),
     )
     assert rest.status_code == 503
-    assert ch._authorize_websocket_handshake(_LOCAL, {}, {"Cf-Access-Jwt-Assertion": "present"}) is None
+    assert ch.gateway.endpoint.authorize_websocket_handshake(_LOCAL, {}, {"Cf-Access-Jwt-Assertion": "present"}) is None
     assert _LOCAL in ch._webui_connections
 
     # Bypasses bootstrap secret when trusted proxy auth is configured
@@ -509,7 +508,7 @@ async def test_sessions_list_auth_filtering_gzip_and_sidebar_state(
         await ch1.stop()
         await t1
 
-    # 2. Filters to websocket sessions, exposes workbench-keys, handles, and workspace_scope
+    # 2. Lists native and known public channels, exposes workbench-keys, handles, and workspace_scope
     d2 = tmp_path / "filter_list"
     d2.mkdir()
     sm2 = _seed_many(d2, ["cli:direct", "slack:C123", "lark:oc_abc", "websocket:alpha", "websocket:beta"])
@@ -530,8 +529,10 @@ async def test_sessions_list_auth_filtering_gzip_and_sidebar_state(
         listing2 = await _http_get(f"http://127.0.0.1:{port2}/api/sessions", headers=auth2)
         assert listing2.status_code == 200
         sessions = listing2.json()["sessions"]
-        assert {s["key"] for s in sessions} == {"websocket:alpha", "websocket:beta"}
+        assert {s["key"] for s in sessions} == {"websocket:alpha", "websocket:beta", "slack:C123"}
         rows = {row["key"]: row for row in sessions}
+        assert rows["slack:C123"]["title"] == "hi from slack:C123"
+        assert rows["slack:C123"]["chat_id"].startswith("channel.")
         handles = {h.session_key: h for h in await SessionHandleResolver(sm2).alist_all()}
         assert rows["websocket:alpha"]["handle"] == handles["websocket:alpha"].public_payload()
         assert rows["websocket:beta"]["handle"] == handles["websocket:beta"].public_payload()
@@ -1032,7 +1033,7 @@ async def test_session_delete_waiting_on_sqlite_does_not_block_event_loop(
 
 @pytest.mark.asyncio
 async def test_session_automations_filtering_unified_and_local_triggers(
-    bus: MagicMock, tmp_path: Path,
+    bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 1. Filters cron jobs by WebUI session and pending state
     d1 = tmp_path / "filter"
@@ -1045,9 +1046,10 @@ async def test_session_automations_filtering_unified_and_local_triggers(
         if name == "Morning check":
             pending_job_id = job.id
     cron.add_job(name="Legacy same target", schedule=hourly, message="Legacy job should be migrated", deliver=True, channel="websocket", to="abc", session_key="websocket:abc")
-    cron.register_system_job(CronJob(id="heartbeat", name="heartbeat", schedule=CronSchedule(kind="every", every_ms=60_000), payload=CronPayload(kind="system_event")))
+    cron.register_system_job(CronJob(id="dream", name="dream", schedule=CronSchedule(kind="every", every_ms=60_000), payload=CronPayload(kind="system_event")))
     port1 = _free_port()
-    ch1 = _ch(bus, session_manager=_seed_session(d1, key="websocket:abc"), cron_service=cron, cron_pending_job_ids=lambda key: {pending_job_id} if key == "websocket:abc" else set(), port=port1)
+    monkeypatch.setattr(cron, "is_running", lambda job_id: job_id == pending_job_id)
+    ch1 = _ch(bus, session_manager=_seed_session(d1, key="websocket:abc"), cron_service=cron, port=port1)
     t1 = asyncio.create_task(ch1.start())
     try:
         assert (await _http_get(f"http://127.0.0.1:{port1}/api/sessions/websocket:abc/automations")).status_code == 401
@@ -1088,8 +1090,10 @@ async def test_session_automations_filtering_unified_and_local_triggers(
     port3 = _free_port()
     trigger_store = LocalTriggerStore(d3)
     trigger = trigger_store.create(name="PR review", channel="websocket", chat_id="abc", session_key="websocket:abc")
-    ch3 = _ch(bus, session_manager=_seed_session(d3, key="websocket:abc"), local_trigger_store=trigger_store,
-              local_trigger_pending_ids=lambda key: {trigger.id} if key == "websocket:abc" else set(), port=port3)
+    ch3 = _ch(
+        bus, session_manager=_seed_session(d3, key="websocket:abc"), local_trigger_store=trigger_store, port=port3,
+        pending_automations_for_session=lambda key: {("local_trigger", trigger.id)} if key == "websocket:abc" else set(),
+    )
     t3 = asyncio.create_task(ch3.start())
     try:
         auth3 = {"Authorization": f"Bearer {ch3.gateway.tokens.issue_api_token(300)}"}
@@ -1108,6 +1112,43 @@ async def test_session_automations_filtering_unified_and_local_triggers(
     finally:
         await ch3.stop()
         await t3
+
+
+@pytest.mark.asyncio
+async def test_global_automations_query_pending_once_per_session(
+    bus: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cron = CronService(tmp_path / "cron" / "jobs.json")
+    triggers = LocalTriggerStore(tmp_path)
+    hourly = CronSchedule(kind="every", every_ms=3_600_000)
+    shared = cron.add_job("Check", hourly, "check", session_key="websocket:shared",
+                          origin_channel="websocket", origin_chat_id="shared")
+    other = cron.add_job("Notify", hourly, "notify", session_key="websocket:other",
+                         origin_channel="websocket", origin_chat_id="other")
+    other_trigger = triggers.create(name="Ping", channel="websocket", chat_id="other", session_key="websocket:other")
+    # Force a cross-kind ID collision in the same session.
+    monkeypatch.setattr("nanobot.triggers.local_store._new_trigger_id", lambda _: shared.id)
+    triggers.create(name="Review", channel="websocket", chat_id="shared", session_key="websocket:shared")
+
+    queried: list[str] = []
+
+    def pending(key: str) -> set[tuple[str, str]]:
+        queried.append(key)
+        return {("local_trigger", shared.id)} if key == "websocket:shared" else set()
+
+    port = _free_port()
+    channel = _ch(bus, cron_service=cron, local_trigger_store=triggers, pending_automations_for_session=pending, port=port)
+    try:
+        auth = {"Authorization": f"Bearer {channel.gateway.tokens.issue_api_token(300)}"}
+        response = await _http_get(f"http://127.0.0.1:{port}/api/webui/automations", headers=auth)
+        assert response.status_code == 200
+        assert sorted(queried) == ["websocket:other", "websocket:shared"]
+        assert {(row.get("kind", "cron"), row["id"]): row["state"]["pending"] for row in response.json()["jobs"]} == {
+            ("cron", shared.id): False, ("local_trigger", shared.id): True,
+            ("cron", other.id): False, ("local_trigger", other_trigger.id): False,
+        }
+    finally:
+        await channel.stop()
 
 
 @pytest.mark.asyncio
@@ -1173,7 +1214,7 @@ async def test_webui_automations_list_actions_edit_and_result(
     cron_r = CronService(d_res / "cron" / "jobs.json", on_job=execute)
     job_r = cron_r.add_job(name="Reminder", schedule=CronSchedule(kind="every", every_ms=86400000),
                            message="hi", session_key="websocket:abc", origin_channel="websocket", origin_chat_id="abc")
-    assert await cron_r.run_job(job_r.id, force=True)
+    assert await run_cron_job(cron_r, job_r.id, force=True)
     completed = cron_r.get_job(job_r.id)
     assert completed is not None
     run_at = completed.state.run_history[-1].run_at_ms
@@ -1214,13 +1255,13 @@ async def test_webui_automations_list_actions_edit_and_result(
     past_one_shot_job = cron_a.add_job(name="Past one-shot", schedule=CronSchedule(kind="at", at_ms=1),
                                        message="Old one-shot message", session_key="websocket:abc",
                                        origin_channel="websocket", origin_chat_id="abc", delete_after_run=True)
-    cron_a.register_system_job(CronJob(id="heartbeat", name="heartbeat", schedule=CronSchedule(kind="every", every_ms=60_000), payload=CronPayload(kind="system_event")))
+    cron_a.register_system_job(CronJob(id="dream", name="dream", schedule=CronSchedule(kind="every", every_ms=60_000), payload=CronPayload(kind="system_event")))
     sm_a = _seed_session(d_all, key="websocket:abc")
     ext_s = Session(key="weixin:wx-chat")
     ext_s.add_message("user", "Scheduled cron job triggered")
     sm_a.save(ext_s)
-    ch_a = _ch(bus, session_manager=sm_a, cron_service=cron_a,
-               cron_pending_job_ids=lambda key: {user_job.id} if key == "websocket:abc" else set(), port=port_a)
+    monkeypatch.setattr(cron_a, "is_running", lambda job_id: job_id == user_job.id)
+    ch_a = _ch(bus, session_manager=sm_a, cron_service=cron_a, port=port_a)
     t_a = asyncio.create_task(ch_a.start())
     try:
         assert (await _http_get(f"{base_a}/api/webui/automations")).status_code == 401
@@ -1240,7 +1281,7 @@ async def test_webui_automations_list_actions_edit_and_result(
         assert by_id[incomplete_job.id]["origin"] is None
         assert by_id[external_job.id]["origin"]["channel"] == "weixin" and by_id[external_job.id]["origin"]["preview"] == ""
         assert "session_key" not in by_id[external_job.id]["origin"] and "chat_id" not in by_id[external_job.id]["origin"]
-        assert by_id["heartbeat"]["protected"] is True
+        assert by_id["dream"]["protected"] is True
 
         upd = await _webui_mutate(ch_a, "automation.update", {
             "id": user_job.id,
@@ -1259,7 +1300,7 @@ async def test_webui_automations_list_actions_edit_and_result(
         assert cron_a.get_job(user_job.id).schedule.expr == "0 9 * * *"
         assert (await _webui_mutate(ch_a, "automation.update", {"id": past_one_shot_job.id, "values": {"message": "Updated one-shot message", "schedule": {"kind": "at", "at_ms": 1}}})).status_code == 200
         assert cron_a.get_job(past_one_shot_job.id).payload.message == "Updated one-shot message" and cron_a.get_job(past_one_shot_job.id).schedule.at_ms == 1
-        assert (await _webui_mutate(ch_a, "automation.update", {"id": "heartbeat", "values": {"name": "bad"}})).status_code == 403
+        assert (await _webui_mutate(ch_a, "automation.update", {"id": "dream", "values": {"name": "bad"}})).status_code == 403
 
         dis = await _webui_mutate(ch_a, "automation.disable", {"id": user_job.id})
         assert dis.status_code == 200 and {j["id"]: j for j in dis.result["jobs"]}[user_job.id]["enabled"] is False
@@ -1268,14 +1309,14 @@ async def test_webui_automations_list_actions_edit_and_result(
             r_unb = await _webui_mutate(ch_a, act, {"id": incomplete_job.id})
             assert r_unb.status_code == 409 and "no linked chat" in r_unb.message
         for act in ("automation.delete", "automation.disable", "automation.run"):
-            assert (await _webui_mutate(ch_a, act, {"id": "heartbeat"})).status_code == 403
+            assert (await _webui_mutate(ch_a, act, {"id": "dream"})).status_code == 403
 
         en = await _webui_mutate(ch_a, "automation.enable", {"id": user_job.id})
         assert en.status_code == 200 and {j["id"]: j for j in en.result["jobs"]}[user_job.id]["enabled"] is True
         deleted = await _webui_mutate(ch_a, "automation.delete", {"id": user_job.id})
         assert deleted.status_code == 200
         rem_ids = {j["id"] for j in deleted.result["jobs"]}
-        assert user_job.id not in rem_ids and "heartbeat" in rem_ids
+        assert user_job.id not in rem_ids and "dream" in rem_ids
     finally:
         await ch_a.stop()
         await t_a
@@ -1291,8 +1332,10 @@ async def test_webui_automations_route_manages_local_triggers(
     trigger = trigger_store.create(name="PR review", channel="websocket", chat_id="abc", session_key="websocket:abc")
     delivery = trigger_store.enqueue(trigger.id, "Review queued PR")
     assert delivery.path is not None
-    channel = _ch(bus, session_manager=_seed_session(tmp_path, key="websocket:abc"), local_trigger_store=trigger_store,
-                  local_trigger_pending_ids=lambda key: {trigger.id} if key == "websocket:abc" else set(), port=port)
+    channel = _ch(
+        bus, session_manager=_seed_session(tmp_path, key="websocket:abc"), local_trigger_store=trigger_store, port=port,
+        pending_automations_for_session=lambda key: {("local_trigger", trigger.id)} if key == "websocket:abc" else set(),
+    )
     server_task = asyncio.create_task(channel.start())
     try:
         auth = {"Authorization": f"Bearer {channel.gateway.tokens.issue_api_token(300)}"}
@@ -2355,12 +2398,13 @@ async def test_workspace_controls_directories_project_selection_and_remote_new_c
         ch = _ch(bus, port=_free_port())
         token = ch.gateway.tokens.issue_api_token(300)
         req = _FakeReq({"Authorization": f"Bearer {token}", **headers}, path="/api/workspaces")
-        resp = ch.gateway.http._handle_workspaces(conn, req)
+        resp = await ch.gateway.http.dispatch(conn, req)
         assert resp.status_code == 200
         payload = json.loads(resp.body.decode())
         assert "locations" not in payload
         picker = _FakeReq(req.headers, path="/api/workspaces?locations=1")
-        assert json.loads(ch.gateway.http._handle_workspaces(conn, picker).body)["locations"]["home"] == str(Path.home())
+        locations = await ch.gateway.http.dispatch(conn, picker)
+        assert json.loads(locations.body)["locations"]["home"] == str(Path.home())
         controls = payload["controls"]
         assert all(controls[k] is True for k in ("can_change_project", "can_browse_directories", "can_resolve_project", "can_manage_favorites"))
 
@@ -2399,15 +2443,14 @@ async def test_workspace_controls_directories_project_selection_and_remote_new_c
             # Directories read requires auth, filters files, supports partial=1, keeps default scope
             ch = _ch(bus, workspace_path=cdir, port=_free_port())
             dpath = f"/api/workspaces/directories?path={root}"
-            unauth = await ch.gateway.http._dispatch_misc_routes(conn, _FakeReq({}, path=dpath), "/api/workspaces/directories")
+            unauth = await ch.gateway.http.dispatch(conn, _FakeReq({}, path=dpath))
             assert unauth is not None and unauth.status_code == 401
             token = ch.gateway.tokens.issue_api_token(300)
-            ok = await ch.gateway.http._dispatch_misc_routes(conn, _FakeReq({"Authorization": f"Bearer {token}"}, path=dpath), "/api/workspaces/directories")
+            ok = await ch.gateway.http.dispatch(conn, _FakeReq({"Authorization": f"Bearer {token}"}, path=dpath))
             assert ok is not None and ok.status_code == 200
             assert json.loads(ok.body)["entries"] == [{"name": "project", "path": str(root / "project")}]
-            partial = await ch.gateway.http._dispatch_misc_routes(
+            partial = await ch.gateway.http.dispatch(
                 conn, _FakeReq({"Authorization": f"Bearer {token}"}, path=f"/api/workspaces/directories?path={root / 'proj'}&partial=1"),
-                "/api/workspaces/directories",
             )
             assert partial is not None and partial.status_code == 200
             assert json.loads(partial.body)["partial"] is True

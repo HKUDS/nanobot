@@ -4,38 +4,49 @@ import {
   AppActionsIcon,
   Check,
   ExternalLink,
+  Eye,
+  EyeOff,
   RotateCcw,
   Search,
   Server,
   Trash2,
-  X,
 } from "@/icons";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
 
+import {
+  APPS_DIALOG_CARD_CLASS,
+  AppsDialogHeader,
+  AppsDialogTabBadge,
+} from "@/components/settings/system/apps-dialog-primitives";
+import { hasActionKey } from "@/components/settings/system/systemSettingsHelpers";
 import { SkeletonStatus } from "@/components/settings/shared/SkeletonStatus";
 import { ProxySettingsControl } from "@/components/settings/shared/ProxySettingsControl";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HoverHint } from "@/components/ui/hover-hint";
 import { Input } from "@/components/ui/input";
+import { AnimatedPresencePanel, RollingNumber, SlideSwap } from "@/components/ui/motion-primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LocalToastViewport } from "@/components/ui/toast";
-import type { McpPresetInfo } from "@/lib/types";
+import type { McpPresetAction, McpPresetInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 export type McpManagementTab = "overview" | "tools" | "connection";
 
-type McpAction = "enable" | "disable" | "remove" | "test" | "reconnect" | "proxy";
-
-const CARD_SURFACE_CLASS =
-  "rounded-floating border border-foreground/[0.08] bg-background/85 shadow-[0_1px_3px_hsl(var(--foreground)/0.04)] dark:border-white/[0.09] dark:bg-card/55";
+const MCP_TAB_ORDER: McpManagementTab[] = ["overview", "tools", "connection"];
 
 interface McpManagementDialogProps {
   preset: McpPresetInfo;
@@ -48,9 +59,9 @@ interface McpManagementDialogProps {
   onTabChange: (tab: McpManagementTab) => void;
   onOpenChange: (open: boolean) => void;
   onFieldChange: (presetName: string, fieldName: string, value: string) => void;
-  onAction: (action: McpAction, name: string, values?: Record<string, string>) => void;
+  onAction: (action: McpPresetAction, name: string, values?: Record<string, string>) => void;
   onOAuthConnect: (name: string, reset?: boolean, values?: Record<string, string>) => void;
-  onToolsChange: (name: string, enabledTools: string[]) => void;
+  onToolsChange: (name: string, enabledTools: string[]) => void | Promise<boolean | void>;
   onConfigureProxy?: () => void;
 }
 
@@ -84,14 +95,28 @@ export function McpManagementDialog({
   const [draftEnabledTools, setDraftEnabledTools] = useState<string[]>(
     preset.enabled_tools ?? ["*"],
   );
-  const testBusy = actionKey === `test:${preset.name}`;
-  const reconnectBusy = actionKey === `reconnect:${preset.name}`;
-  const removeBusy = actionKey === `remove:${preset.name}`;
-  const enableBusy = actionKey === `enable:${preset.name}`;
-  const toolsBusy = actionKey === `tools:${preset.name}`;
-  const oauthBusy = actionKey === `oauth:${preset.name}`;
-  const proxyBusy = actionKey === `proxy:${preset.name}`;
-  const busy = testBusy || reconnectBusy || removeBusy || enableBusy || toolsBusy || oauthBusy || proxyBusy;
+  const [pendingDiscardAction, setPendingDiscardAction] = useState<"close" | "connect" | null>(null);
+  const [savingBeforeAction, setSavingBeforeAction] = useState(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  const [tabNav, setTabNav] = useState<{ tab: McpManagementTab; direction: number }>({
+    tab,
+    direction: 1,
+  });
+  if (tabNav.tab !== tab) {
+    setTabNav({
+      tab,
+      direction: MCP_TAB_ORDER.indexOf(tab) >= MCP_TAB_ORDER.indexOf(tabNav.tab) ? 1 : -1,
+    });
+  }
+  const testBusy = hasActionKey(actionKey, `test:${preset.name}`);
+  const reconnectBusy = hasActionKey(actionKey, `reconnect:${preset.name}`);
+  const removeBusy = hasActionKey(actionKey, `remove:${preset.name}`);
+  const enableBusy = hasActionKey(actionKey, `enable:${preset.name}`);
+  const toolsBusy = hasActionKey(actionKey, `tools:${preset.name}`);
+  const oauthBusy = hasActionKey(actionKey, `oauth:${preset.name}`);
+  const proxyBusy = hasActionKey(actionKey, `proxy:${preset.name}`);
+  const busy = testBusy || reconnectBusy || removeBusy || enableBusy || toolsBusy || oauthBusy || proxyBusy
+    || hasActionKey(actionKey, `sign_out:${preset.name}`);
   const configuredInstalled = preset.installed && preset.configured;
   const isOAuth = preset.auth === "oauth";
   const inspectionRequestedRef = useRef(false);
@@ -102,6 +127,7 @@ export function McpManagementDialog({
   const missingFields = preset.required_fields
     .filter((field) => field.required && !field.configured && !values[field.name]?.trim());
   const initialTools = normalizeTools(preset.enabled_tools ?? ["*"]);
+  const persistedToolCount = initialTools.includes("*") ? knownToolCount : initialTools.length;
   const draftTools = normalizeTools(draftEnabledTools);
   const description = tx(
     `settings.mcp.presetDescriptions.${preset.name}`,
@@ -116,17 +142,7 @@ export function McpManagementDialog({
         <span className="inline-flex items-center justify-center gap-1.5">
           <span>{tx("settings.mcp.toolScope", "Tools")}</span>
           {knownToolCount > 0 ? (
-            <span
-              aria-hidden
-              className={cn(
-                "rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums transition-colors",
-                tab === "tools"
-                  ? "bg-foreground/[0.08] text-foreground/80 dark:bg-white/[0.12] dark:text-foreground"
-                  : "bg-foreground/[0.06] text-muted-foreground dark:bg-white/[0.08]",
-              )}
-            >
-              {knownToolCount}
-            </span>
+            <AppsDialogTabBadge count={knownToolCount} active={tab === "tools"} />
           ) : null}
         </span>
       ),
@@ -146,8 +162,7 @@ export function McpManagementDialog({
     setDraftEnabledTools(next.size === toolNames.length ? ["*"] : Array.from(next));
   };
 
-  const connect = () => {
-    if (busy || !preset.install_supported || (!configuredInstalled && missingFields.length > 0)) return;
+  const performConnect = () => {
     const { use_proxy: draftProxy, ...fields } = values;
     const savedProxy = String(preset.use_proxy ?? false);
     const connectionValues = preset.transport === "stdio" ? fields : {
@@ -161,6 +176,28 @@ export function McpManagementDialog({
     } else {
       onAction("enable", preset.name, connectionValues);
     }
+  };
+
+  const connect = () => {
+    if (busy || !preset.install_supported || (!configuredInstalled && missingFields.length > 0)) return;
+    if (toolsDirty && !toolsBusy) {
+      setPendingDiscardAction("connect");
+      return;
+    }
+    performConnect();
+  };
+
+  const requestClose = () => {
+    if (toolsDirty && !toolsBusy) {
+      setPendingDiscardAction("close");
+      return;
+    }
+    onOpenChange(false);
+  };
+
+  const completePendingAction = (action: "close" | "connect") => {
+    if (action === "connect") performConnect();
+    else onOpenChange(false);
   };
 
   const inspectTools = () => {
@@ -186,7 +223,11 @@ export function McpManagementDialog({
   const toolsPinnedLayout = tab === "tools" && (toolNames.length > 0 || testBusy);
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
+    <>
+    <Dialog open onOpenChange={(open) => {
+      if (!open) requestClose();
+      else onOpenChange(true);
+    }}>
       <DialogContent
         showCloseButton={false}
         className={cn(
@@ -194,45 +235,25 @@ export function McpManagementDialog({
         )}
       >
         <LocalToastViewport surface="catalog" />
-        <div className="shrink-0 border-b border-foreground/[0.07] px-5 pt-4 pb-3.5 dark:border-white/[0.08] sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="shrink-0">{icon}</div>
-            <div className="min-w-0 flex-1">
-              <DialogTitle className="truncate text-[16.5px] font-semibold leading-6 tracking-[-0.015em]">
-                {preset.display_name}
-              </DialogTitle>
-              <DialogDescription className="sr-only">
-                {description}
-              </DialogDescription>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <StatusPill tone={statusTone}>{statusLabel}</StatusPill>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                aria-label={tx("common.close", "Close")}
-                onClick={() => onOpenChange(false)}
-                className="-mr-1 h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-white/[0.08]"
-              >
-                <X className="h-4 w-4" aria-hidden />
-              </Button>
-            </div>
-          </div>
-
-          <div className="mt-3.5">
-            <SegmentedControl
-              value={tab}
-              options={tabs}
-              onChange={onTabChange}
-              mode="tabs"
-              ariaLabel={tx("settings.mcp.manageTabs", "MCP management sections")}
-              className="w-full bg-foreground/[0.055] p-1 dark:bg-white/[0.06]"
-              itemClassName="flex-1 py-1.5 text-[13px] font-medium"
-              indicatorClassName="dark:bg-white/[0.14] dark:ring-white/[0.1] dark:shadow-[0_1px_2px_rgb(0_0_0/0.25)]"
-            />
-          </div>
-        </div>
+        <AppsDialogHeader
+          icon={icon}
+          title={preset.display_name}
+          description={description}
+          statusLabel={statusLabel}
+          statusTone={statusTone}
+          closeLabel={tx("common.close", "Close")}
+          onClose={requestClose}
+        >
+          <SegmentedControl
+            value={tab}
+            options={tabs}
+            onChange={onTabChange}
+            mode="tabs"
+            ariaLabel={tx("settings.mcp.manageTabs", "MCP management sections")}
+            className="w-full"
+            itemClassName="flex-1 py-1.5 text-[13px] font-medium"
+          />
+        </AppsDialogHeader>
 
         <div
           role="tabpanel"
@@ -240,58 +261,63 @@ export function McpManagementDialog({
           className={cn(
             "min-h-0 flex-1 px-5 sm:px-6",
             toolsPinnedLayout
-              ? "flex flex-col overflow-hidden py-4"
-              : "overflow-y-auto overscroll-contain py-5 inset-scrollbar",
+              ? "flex flex-col overflow-hidden py-4 [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col"
+              : "overflow-y-auto overscroll-contain py-5",
           )}
         >
-          {tab === "overview" ? (
-            <OverviewPanel
-              preset={preset}
-              description={description}
-              statusLabel={statusLabel}
-              knownToolCount={knownToolCount}
-              selectedToolCount={selectedToolCount}
-            />
-          ) : tab === "tools" ? (
-            <ToolsPanel
-              preset={preset}
-              toolNames={toolNames}
-              toolDescriptions={toolDescriptions}
-              query={toolQuery}
-              selectedTools={selectedTools}
-              selectedToolCount={selectedToolCount}
-              toolsBusy={toolsBusy}
-              testBusy={testBusy}
-              configuredInstalled={configuredInstalled}
-              onQueryChange={setToolQuery}
-              onToggleTool={toggleTool}
-              onSelectAll={() => setDraftEnabledTools(["*"])}
-              onClear={() => setDraftEnabledTools([])}
-              onTest={inspectTools}
-              onOpenConnection={() => onTabChange("connection")}
-            />
-          ) : (
-            <ConnectionPanel
-              onConfigureProxy={onConfigureProxy}
-              preset={preset}
-              values={values}
-              busy={busy}
-              proxyBusy={proxyBusy}
-              onApplyProxy={(checked) => onAction("proxy", preset.name, { use_proxy: String(checked) })}
-              connectBusy={reconnectBusy || enableBusy || oauthBusy}
-              removeBusy={removeBusy}
-              missingFields={missingFields.map(field => field.label)}
-              onFieldChange={onFieldChange}
-              onConnect={connect}
-              onRemove={() => {
-                onOpenChange(false);
-                onAction("remove", preset.name);
-              }}
-            />
-          )}
+          {!toolsPinnedLayout && <Scrollbar />}
+          <SlideSwap
+            contentKey={tab}
+            direction={tabNav.direction}
+            className={cn(toolsPinnedLayout && "flex min-h-0 flex-1 flex-col")}
+          >
+            {tab === "overview" ? (
+              <OverviewPanel
+                preset={preset}
+                description={description}
+                statusLabel={statusLabel}
+                knownToolCount={knownToolCount}
+                selectedToolCount={persistedToolCount}
+              />
+            ) : tab === "tools" ? (
+              <ToolsPanel
+                preset={preset}
+                toolNames={toolNames}
+                toolDescriptions={toolDescriptions}
+                query={toolQuery}
+                selectedTools={selectedTools}
+                selectedToolCount={selectedToolCount}
+                toolsBusy={toolsBusy}
+                testBusy={testBusy}
+                configuredInstalled={configuredInstalled}
+                onQueryChange={setToolQuery}
+                onToggleTool={toggleTool}
+                onSelectAll={() => setDraftEnabledTools(["*"])}
+                onClear={() => setDraftEnabledTools([])}
+                onTest={inspectTools}
+                onOpenConnection={() => onTabChange("connection")}
+              />
+            ) : (
+              <ConnectionPanel
+                onConfigureProxy={onConfigureProxy}
+                preset={preset}
+                values={values}
+                busy={busy}
+                proxyBusy={proxyBusy}
+                onApplyProxy={(checked) => onAction("proxy", preset.name, { use_proxy: String(checked) })}
+                connectBusy={reconnectBusy || enableBusy || oauthBusy}
+                removeBusy={removeBusy}
+                missingFields={missingFields.map(field => field.label)}
+                onFieldChange={onFieldChange}
+                onConnect={connect}
+                onSignOut={() => onAction("sign_out", preset.name)}
+                onRemove={() => setConfirmRemoveOpen(true)}
+              />
+            )}
+          </SlideSwap>
         </div>
 
-        {tab === "tools" && toolsDirty ? (
+        <AnimatedPresencePanel open={toolsDirty} className="shrink-0">
           <div className="flex shrink-0 items-center justify-between gap-3 border-t border-foreground/[0.07] bg-foreground/[0.025] px-5 py-3 dark:border-white/[0.08] dark:bg-white/[0.025] sm:px-6">
             <span className="inline-flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500 dark:bg-blue-400" aria-hidden />
@@ -311,7 +337,7 @@ export function McpManagementDialog({
               <Button
                 type="button"
                 disabled={toolsBusy || !toolNames.length}
-                onClick={() => onToolsChange(preset.name, draftEnabledTools)}
+                onClick={() => void onToolsChange(preset.name, draftEnabledTools)}
                 className="h-8 rounded-full ps-3 pe-3.5 text-[12.5px] font-semibold"
               >
                 {toolsBusy ? (
@@ -323,9 +349,104 @@ export function McpManagementDialog({
               </Button>
             </div>
           </div>
-        ) : null}
+        </AnimatedPresencePanel>
       </DialogContent>
     </Dialog>
+    <AlertDialog
+      open={pendingDiscardAction !== null}
+      onOpenChange={(open) => {
+        if (!open && !savingBeforeAction) setPendingDiscardAction(null);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {tx("settings.mcp.unsavedToolsTitle", "Unsaved tool changes")}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {tx(
+              "settings.mcp.unsavedToolsDescription",
+              "You have unsaved changes to enabled tools. Save them before continuing or discard them?",
+            )}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={savingBeforeAction}>
+            {tx("settings.actions.cancel", "Cancel")}
+          </AlertDialogCancel>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={savingBeforeAction}
+            onClick={() => {
+              const action = pendingDiscardAction;
+              setDraftEnabledTools(preset.enabled_tools ?? ["*"]);
+              setPendingDiscardAction(null);
+              if (action) completePendingAction(action);
+            }}
+          >
+            {tx("settings.runtimeConfig.discard", "Discard")}
+          </Button>
+          <Button
+            type="button"
+            disabled={savingBeforeAction || !toolNames.length}
+            onClick={async () => {
+              const action = pendingDiscardAction;
+              setSavingBeforeAction(true);
+              try {
+                const result = await onToolsChange(preset.name, draftEnabledTools);
+                setPendingDiscardAction(null);
+                if (result !== false && action) completePendingAction(action);
+              } finally {
+                setSavingBeforeAction(false);
+              }
+            }}
+          >
+            {savingBeforeAction ? <LoadingRing className="mr-1.5 h-3.5 w-3.5" /> : null}
+            {savingBeforeAction
+              ? tx("settings.actions.saving", "Saving")
+              : tx("settings.mcp.applyChanges", "Save changes")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    <AlertDialog
+      open={confirmRemoveOpen}
+      onOpenChange={(open) => {
+        if (!open) setConfirmRemoveOpen(false);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {t("settings.mcp.removeConfirmTitle", {
+              name: preset.display_name,
+              defaultValue: "Remove {{name}}?",
+            })}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("settings.mcp.removeConfirmDescription", {
+              name: preset.display_name,
+              defaultValue: "This will disconnect {{name}} and remove its saved MCP configuration.",
+            })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{tx("settings.actions.cancel", "Cancel")}</AlertDialogCancel>
+          <AlertDialogAction
+            className={buttonVariants({ variant: "destructive" })}
+            onClick={() => {
+              setConfirmRemoveOpen(false);
+              onOpenChange(false);
+              onAction("remove", preset.name);
+            }}
+          >
+            {tx("settings.mcp.remove", "Remove")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   );
 }
 
@@ -373,7 +494,7 @@ function OverviewPanel({
         {knownToolCount ? (
           <MetricCard
             label={tx("settings.mcp.toolScope", "Tools")}
-            value={`${selectedToolCount} / ${knownToolCount}`}
+            value={<><RollingNumber value={selectedToolCount} /> / {knownToolCount}</>}
           />
         ) : null}
       </dl>
@@ -460,7 +581,7 @@ function ToolsPanel({
             <div className="h-9 w-9 shrink-0 rounded-control bg-muted-foreground/20" />
           ) : null}
         </div>
-        <div className={cn(CARD_SURFACE_CLASS, "overflow-hidden")}>
+        <div className={cn(APPS_DIALOG_CARD_CLASS, "overflow-hidden")}>
           <div className="flex items-center justify-between gap-2 border-b border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2 dark:border-white/[0.07] dark:bg-white/[0.02]">
             <div className="relative text-[12.5px] font-medium tabular-nums">
               <span className="invisible">{tx("settings.mcp.selectedCount", "{{count}} enabled").replace("{{count}}", String(selectedToolCount))}</span>
@@ -543,7 +664,7 @@ function ToolsPanel({
           onClear={() => { onQueryChange(""); input.current?.focus(); }}
           aria-label={tx("settings.mcp.searchTools", "Search tools")}
           placeholder={tx("settings.mcp.searchToolsPlaceholder", "Search tools")}
-          className="h-9 rounded-control border-foreground/[0.09] bg-background/85 text-[13px] shadow-[0_1px_2px_hsl(var(--foreground)/0.03)] transition-colors hover:border-foreground/15 focus-visible:border-foreground/25 dark:border-white/[0.1] dark:bg-background/45 dark:hover:border-white/[0.18]"
+          className="h-9 rounded-control border-foreground/[0.09] bg-background/85 text-[13px] transition-colors hover:border-foreground/15 focus-visible:border-foreground/25 dark:border-white/[0.1] dark:bg-background/45 dark:hover:border-white/[0.18]"
         />
         {configuredInstalled ? (
           <HoverHint content={tx("settings.mcp.reloadTools", "Refresh tools")}>
@@ -554,7 +675,7 @@ function ToolsPanel({
               disabled={toolsBusy || testBusy}
               aria-label={tx("settings.mcp.reloadTools", "Refresh tools")}
               onClick={onTest}
-              className="h-9 w-9 shrink-0 rounded-control border-foreground/[0.09] bg-background/85 text-muted-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.03)] hover:bg-background hover:text-foreground dark:border-white/[0.1] dark:bg-background/45 dark:hover:bg-background/70"
+              className="h-9 w-9 shrink-0 rounded-control border-foreground/[0.09] bg-background/85 text-muted-foreground hover:bg-background hover:text-foreground dark:border-white/[0.1] dark:bg-background/45 dark:hover:bg-background/70"
             >
               {testBusy ? (
                 <LoadingRing className="h-3.5 w-3.5" />
@@ -566,7 +687,7 @@ function ToolsPanel({
         ) : null}
       </div>
 
-      <div className={cn(CARD_SURFACE_CLASS, "flex min-h-0 flex-1 flex-col overflow-hidden")}>
+      <div className={cn(APPS_DIALOG_CARD_CLASS, "flex min-h-0 flex-1 flex-col overflow-hidden")}>
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-foreground/[0.06] bg-foreground/[0.02] px-3.5 py-2 dark:border-white/[0.07] dark:bg-white/[0.02]">
           <div className="flex min-w-0 items-center gap-2">
             <span
@@ -577,11 +698,20 @@ function ToolsPanel({
               )}
             />
             <span className="truncate text-[12.5px] font-medium tabular-nums text-muted-foreground">
-              {tx("settings.mcp.selectedCount", "{{count}} enabled").replace("{{count}}", String(selectedToolCount))}
+              <RollingNumber
+                value={t("settings.mcp.selectedCount", {
+                  count: selectedToolCount,
+                  defaultValue: "{{count}} enabled",
+                })}
+                numericValue={selectedToolCount}
+              />
             </span>
             {normalizedQuery ? (
               <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground dark:bg-white/[0.08]">
-                {filteredTools.length} / {toolNames.length}
+                <RollingNumber
+                  value={`${filteredTools.length} / ${toolNames.length}`}
+                  numericValue={filteredTools.length}
+                />
               </span>
             ) : null}
           </div>
@@ -612,7 +742,8 @@ function ToolsPanel({
 
         <SearchSummary query={search.query} pending={search.pending || testBusy} count={filteredTools.length} />
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain inset-scrollbar">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <Scrollbar compact />
           {filteredTools.length ? filteredTools.map((toolName) => {
             const selected = selectedTools.has(toolName);
             const displayName = displayToolName(toolName, preset.name);
@@ -670,7 +801,7 @@ function ToolsPanel({
                   <span
                     aria-hidden
                     className={cn(
-                      "pointer-events-none relative inline-flex h-[18px] w-8 items-center rounded-full p-0.5 transition-colors duration-200 ease-out motion-reduce:transition-none",
+                      "glass-tint pointer-events-none relative inline-flex h-[18px] w-8 items-center rounded-full p-0.5 peer-focus-visible:ring-2 peer-focus-visible:ring-ring transition-colors duration-200 ease-out motion-reduce:transition-none",
                       selected
                         ? "bg-foreground/85 dark:bg-foreground/90"
                         : "bg-foreground/15 group-hover:bg-foreground/25 dark:bg-white/15 dark:group-hover:bg-white/25",
@@ -678,7 +809,7 @@ function ToolsPanel({
                   >
                     <span
                       className={cn(
-                        "h-3.5 w-3.5 rounded-full bg-background shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none",
+                        "glass-tint h-3.5 w-3.5 rounded-full bg-background transition-transform duration-200 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
                         selected ? "translate-x-3.5" : "translate-x-0",
                       )}
                     />
@@ -725,6 +856,7 @@ function ConnectionPanel({
   missingFields,
   onFieldChange,
   onConnect,
+  onSignOut,
   onRemove,
 }: {
   preset: McpPresetInfo;
@@ -738,12 +870,15 @@ function ConnectionPanel({
   onConfigureProxy?: () => void;
   onFieldChange: (presetName: string, fieldName: string, value: string) => void;
   onConnect: () => void;
+  onSignOut: () => void;
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
+  const [visibleSecrets, setVisibleSecrets] = useState<Record<string, boolean>>({});
   const configuredInstalled = preset.installed && preset.configured;
   const hasFields = preset.required_fields.length > 0;
+  const hasCredentialDraft = preset.required_fields.some((field) => Boolean(values[field.name]?.trim()));
   const authentication = preset.auth === "oauth"
     ? "OAuth"
     : hasFields
@@ -783,7 +918,7 @@ function ConnectionPanel({
           )}>
             <span>{formatTransport(preset.transport)}</span>
             <span>{authentication}</span>
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
               {preset.docs_url ? (
                 <a
                   href={preset.docs_url}
@@ -794,6 +929,18 @@ function ConnectionPanel({
                   {tx("settings.mcp.openDocs", "Open docs")}
                   <ExternalLink className="h-3 w-3" aria-hidden />
                 </a>
+              ) : null}
+              {configuredInstalled && preset.auth === "oauth" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={onSignOut}
+                  className="h-8 rounded-full px-3 text-[12.5px] font-semibold"
+                >
+                  {tx("settings.oauth.signOut", "Sign out")}
+                </Button>
               ) : null}
               {configuredInstalled && preset.install_supported ? (
                 <Button
@@ -837,31 +984,78 @@ function ConnectionPanel({
 
       {hasFields ? (
         <section>
-          <h3 className="text-[13px] font-semibold text-foreground">
-            {tx("settings.mcp.credentials", "Credentials")}
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[13px] font-semibold text-foreground">
+              {tx("settings.mcp.credentials", "Credentials")}
+            </h3>
+            {configuredInstalled && preset.install_supported && hasCredentialDraft ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy}
+                onClick={onConnect}
+                className="h-8 rounded-full ps-3 pe-3.5 text-[12.5px] font-semibold"
+              >
+                {connectBusy ? (
+                  <LoadingRing className="mr-1.5 h-3.5 w-3.5" />
+                ) : (
+                  <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                )}
+                {tx("settings.mcp.saveAndReconnect", "Save & reconnect")}
+              </Button>
+            ) : null}
+          </div>
           <div className="mt-3 grid gap-3">
             {preset.required_fields.map((field) => {
               const inputId = `mcp-manage-${preset.name}-${field.name}`;
+              const secretVisible = Boolean(visibleSecrets[field.name]);
               return (
-                <label key={field.name} htmlFor={inputId} className="min-w-0">
-                  <span className="mb-1.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
-                    {field.label}
+                <div key={field.name} className="min-w-0">
+                  <div className="mb-1.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
+                    <label htmlFor={inputId}>{field.label}</label>
                     {field.configured ? (
                       <span className="font-normal text-emerald-600 dark:text-emerald-300">
                         {tx("settings.mcp.configured", "Configured")}
                       </span>
+                    ) : (
+                      <span className="font-normal text-muted-foreground/80">
+                        {tx("settings.values.notConfigured", "Not configured")}
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Input
+                      id={inputId}
+                      type={field.secret && !secretVisible ? "password" : "text"}
+                      value={values[field.name] ?? ""}
+                      onChange={(event) => onFieldChange(preset.name, field.name, event.target.value)}
+                      placeholder={field.configured ? tx("settings.mcp.keepExisting", "Leave blank to keep the current value") : field.placeholder}
+                      className={cn(
+                        "h-10 rounded-full bg-muted/35 text-[12.5px]",
+                        field.secret && "ps-4 pe-11",
+                      )}
+                    />
+                    {field.secret ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setVisibleSecrets((prev) => ({
+                          ...prev,
+                          [field.name]: !prev[field.name],
+                        }))}
+                        aria-label={t(secretVisible ? "settings.channels.hideSecret" : "settings.channels.showSecret")}
+                        className="absolute end-1.5 top-1/2 h-7 w-7 -translate-y-1/2 rounded-full text-muted-foreground hover:text-foreground"
+                      >
+                        {secretVisible ? (
+                          <EyeOff className="h-3.5 w-3.5" aria-hidden />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" aria-hidden />
+                        )}
+                      </Button>
                     ) : null}
-                  </span>
-                  <Input
-                    id={inputId}
-                    type={field.secret ? "password" : "text"}
-                    value={values[field.name] ?? ""}
-                    onChange={(event) => onFieldChange(preset.name, field.name, event.target.value)}
-                    placeholder={field.configured ? tx("settings.mcp.keepExisting", "Leave blank to keep the current value") : field.placeholder}
-                    className="h-10 rounded-full bg-muted/35 text-[12.5px]"
-                  />
-                </label>
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -912,28 +1106,12 @@ function ConnectionPanel({
   );
 }
 
-function MetricCard({ label, value }: { label: string; value: string }) {
+function MetricCard({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0 rounded-control bg-muted/45 px-3.5 py-3">
       <dt className="text-[12px] font-medium text-muted-foreground">{label}</dt>
       <dd className="mt-1 truncate text-[14px] font-semibold text-foreground">{value}</dd>
     </div>
-  );
-}
-
-function StatusPill({ children, tone }: { children: ReactNode; tone: "success" | "warning" | "neutral" }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 py-1 text-[12px] font-medium ring-1 ring-inset",
-        tone === "success" && "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-400/20",
-        tone === "warning" && "bg-destructive/10 text-destructive ring-destructive/20",
-        tone === "neutral" && "bg-foreground/[0.05] text-muted-foreground ring-foreground/[0.08] dark:bg-white/[0.07] dark:ring-white/[0.1]",
-      )}
-    >
-      <span className={cn("h-1.5 w-1.5 rounded-full bg-current", tone === "neutral" && "opacity-55")} aria-hidden />
-      {children}
-    </span>
   );
 }
 

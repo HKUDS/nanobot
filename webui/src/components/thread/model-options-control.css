@@ -1,177 +1,181 @@
-.reasoning-effort {
-  --effort-gap: 0.375rem;
+.thinking-summary,
+.thinking-ticks {
   display: flex;
   align-items: center;
-  min-inline-size: 0;
-  gap: var(--effort-gap);
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  gap: 2px;
 }
 
-.reasoning-effort-slider {
-  --effort-track-size: 20px;
-  --effort-thumb-size: 16px;
-  --effort-axis-inset: calc(var(--effort-track-size) / 2);
+.thinking-ticks {
+  gap: 5px;
+  margin-inline-end: 8px;
+  color: hsl(var(--foreground));
+}
+
+.thinking-ticks i,
+.thinking-level i {
+  display: block;
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 8px;
+  corner-shape: round;
+  background: hsl(var(--foreground) / 0.42);
+}
+
+.thinking-ticks i[data-current] {
+  width: 2px;
+  height: 10px;
+  background: currentColor;
+}
+
+.thinking-picker {
+  --track-height: 32px;
+  font-size: 12px;
+  text-align: center;
+  user-select: none;
+}
+
+.thinking-picker button {
+  outline-offset: -2px;
+  border-radius: var(--radius-control);
+}
+
+.thinking-heading,
+.thinking-heading button,
+.thinking-title,
+.thinking-help,
+.thinking-extras button {
   position: relative;
-  display: grid;
+  display: flex;
   align-items: center;
-  flex: none;
-  inline-size: calc(var(--effort-steps) * (var(--effort-thumb-size) + 4px) + 2 * var(--effort-axis-inset));
-  max-inline-size: calc(100% - var(--effort-gap));
-  block-size: 36px;
-  cursor: grab;
+  justify-content: center;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+
+.thinking-heading {
+  padding-inline: 40px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.thinking-heading button {
+  position: absolute;
+  inset-inline-start: 0;
+  width: 36px;
+}
+
+.thinking-heading button::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: hsl(var(--foreground) / 0.055);
+}
+
+.thinking-heading button:hover::before,
+.thinking-extras button[data-preview] {
+  background: hsl(var(--foreground) / 0.08);
+}
+
+.thinking-title {
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.thinking-picker [role="menu"] { padding-inline: 8px; }
+
+.thinking-rail {
+  position: relative;
+  display: flex;
   touch-action: pan-y pinch-zoom;
 }
 
-.reasoning-effort-slider[data-pending] {
-  cursor: default;
-}
-
-.reasoning-effort-track {
-  position: relative;
-  isolation: isolate;
-  block-size: var(--effort-track-size);
+.thinking-track,
+.thinking-track::before {
+  position: absolute;
+  pointer-events: none;
   border-radius: var(--radius-pill);
   corner-shape: round;
-  pointer-events: none;
 }
 
-.reasoning-effort-lane {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: inherit;
-  corner-shape: round;
-  background: hsl(var(--foreground) / 0.065);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  box-shadow:
-    inset 0 1px 2px hsl(var(--foreground) / 0.08),
-    inset 0 0 0 1px hsl(var(--foreground) / 0.06),
-    0 1px 0 hsl(0 0% 100% / 0.45);
+.thinking-track {
+  inset: 0 0 auto;
+  height: var(--track-height);
+  background: var(--control-active-fill);
 }
 
-.dark .reasoning-effort-lane {
-  background: hsl(var(--foreground) / 0.1);
-  box-shadow:
-    inset 0 1px 2px rgb(0 0 0 / 0.35),
-    inset 0 0 0 1px hsl(0 0% 100% / 0.08);
+.thinking-track::before {
+  content: "";
+  inset-block: 2px;
+  inset-inline-start: 2px;
+  width: min(calc(100% - 4px), calc(var(--fill) + var(--track-height) / 2 - 4px));
+  background: hsl(var(--foreground));
 }
 
-.reasoning-effort-axis {
-  position: absolute;
-  inset: 0 var(--effort-axis-inset);
+.thinking-track[data-empty]::before { opacity: 0; }
+
+.thinking-level {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  overflow-wrap: anywhere;
+  color: hsl(var(--muted-foreground));
 }
 
-.reasoning-effort-fill {
-  display: block;
-  /* The fill stops at the center of the thumb, which covers its edge. */
-  inline-size: calc(var(--effort-axis-inset) + (100% - 2 * var(--effort-axis-inset)) * var(--effort-progress));
-  block-size: 100%;
-  background: linear-gradient(90deg, hsl(var(--foreground) / 0.1), hsl(var(--foreground) / 0.2));
-  transition-property: opacity;
+.thinking-level > span { display: grid; place-items: center; height: var(--track-height); }
+.thinking-level i { width: 3.5px; height: 3.5px; }
+.thinking-level [data-filled] i { background: hsl(var(--background) / 0.55); }
+.thinking-level[data-preview] { color: hsl(var(--foreground)); font-weight: 600; }
+.thinking-level[data-preview] i { width: 2px; height: 13px; background: hsl(var(--background)); }
+.thinking-level[aria-checked="true"]:not([data-preview]) i { background: transparent; width: 6px; height: 6px; border: 1px solid; }
+.thinking-level[aria-checked="true"] [data-filled] { color: hsl(var(--background)); }
+
+.thinking-help {
+  min-height: 48px;
+  padding-block: 6px;
+  color: hsl(var(--muted-foreground));
+  line-height: 18px;
 }
 
-.dark .reasoning-effort-fill {
-  background: linear-gradient(90deg, hsl(0 0% 100% / 0.12), hsl(0 0% 100% / 0.24));
+.thinking-extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid hsl(var(--border) / 0.6);
 }
 
-.reasoning-effort-slider[data-at-start] .reasoning-effort-fill { opacity: 0; }
-
-.reasoning-effort-tick,
-.reasoning-effort-thumb {
-  position: absolute;
-  inset-block-start: 50%;
-  translate: 0 -50%;
-  margin-inline-start: calc(var(--marker-size) / -2);
-  inline-size: var(--marker-size);
-  block-size: var(--marker-size);
-  border-radius: 50%;
-  corner-shape: round;
+.thinking-extras button {
+  flex: 1 1 auto;
+  gap: 6px;
+  padding-inline: 6px;
+  color: hsl(var(--muted-foreground));
 }
 
-.reasoning-effort-tick {
-  --marker-size: 3px;
-  background: hsl(var(--foreground) / 0.24);
-}
-
-.reasoning-effort-thumb {
-  --marker-size: var(--effort-thumb-size);
-  inset-inline-start: calc(100% * var(--effort-progress));
-  border: none;
-  background: hsl(var(--background) / 0.92);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow:
-    0 1.5px 4px hsl(var(--foreground) / 0.14),
-    0 0.5px 1px hsl(var(--foreground) / 0.08),
-    inset 0 1px 0 hsl(0 0% 100% / 0.85),
-    inset 0 0 0 0.5px hsl(var(--foreground) / 0.08);
-  transition-property: scale, box-shadow;
-}
-
-.dark .reasoning-effort-thumb {
-  background: hsl(0 0% 100% / 0.88);
-  box-shadow:
-    0 2px 6px rgb(0 0 0 / 0.45),
-    inset 0 1px 0 hsl(0 0% 100% / 0.95),
-    inset 0 0 0 0.5px hsl(0 0% 100% / 0.35);
-}
-
-.reasoning-effort-fill,
-.reasoning-effort-thumb {
-  transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.2, 0.75, 0.25, 1);
-}
-
-.reasoning-effort-slider[data-dragging] .reasoning-effort-fill {
-  transition-property: none;
-}
-
-.reasoning-effort-slider[data-dragging] .reasoning-effort-thumb {
-  scale: 1.1;
-  box-shadow:
-    0 2.5px 7px hsl(var(--foreground) / 0.2),
-    0 0.5px 1.5px hsl(var(--foreground) / 0.1),
-    inset 0 1px 0 hsl(0 0% 100% / 0.92),
-    inset 0 0 0 0.5px hsl(var(--foreground) / 0.1);
-  transition-property: scale, box-shadow;
-}
-
-/* Keep native keyboard and assistive-technology input; pointer drag previews independently. */
-.reasoning-effort-slider > input {
-  position: absolute;
-  inset: 0;
-  appearance: none;
-  inline-size: 100%;
-  block-size: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.reasoning-effort-slider[data-dragging] {
-  cursor: grabbing;
-}
-
-:where(:root:not([data-focus-modality="pointer"])) .reasoning-effort-slider:has(input:focus-visible) .reasoning-effort-track {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 5px;
-}
+.thinking-extras button[aria-checked="true"] { color: hsl(var(--foreground)); }
 
 @media (max-width: 639px) {
-  .reasoning-effort-slider { block-size: 44px; }
+  .thinking-picker { --track-height: 36px; }
+  .thinking-heading, .thinking-heading button, .thinking-extras button { min-height: 44px; }
+  .thinking-heading button { width: 44px; }
+  .thinking-heading button::before { inset: 7px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .reasoning-effort-fill,
-  .reasoning-effort-thumb { transition-duration: 0s; }
+@media (prefers-reduced-motion: no-preference) {
+  .thinking-track::before, .thinking-level i { transition: width 160ms, height 160ms, background-color 150ms; }
 }
 
 @media (forced-colors: active) {
-  .reasoning-effort-track { forced-color-adjust: none; }
-  .reasoning-effort-lane { background: GrayText; box-shadow: none; }
-  .reasoning-effort-fill { background: Highlight; }
-  .reasoning-effort-tick { background: Canvas; }
-  .reasoning-effort-thumb { background: Canvas; border-color: Highlight; box-shadow: inset 0 0 0 1px Highlight; }
+  .thinking-track, .thinking-ticks i, .thinking-level i { forced-color-adjust: none; }
+  .thinking-track { background: GrayText; }
+  .thinking-track::before, .thinking-ticks i[data-current] { background: Highlight; }
+  .thinking-level i, .thinking-level [data-filled] i, .thinking-level[data-preview] i { background: Canvas; }
 }

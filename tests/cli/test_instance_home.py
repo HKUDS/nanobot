@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 from nanobot.cli.commands import app
 from nanobot.config import home as instance_home
 from nanobot.config import loader
-from nanobot.config.paths import get_cli_history_path, get_legacy_sessions_dir, get_media_dir
+from nanobot.config.paths import get_cli_history_path, get_media_dir
 from nanobot.config.schema import Config
 
 
@@ -132,7 +132,6 @@ def test_home_paths_data_root_and_channel_state_probes(tmp_path):
     assert Config().workspace_path == paths_dir / "workspace"
     assert get_media_dir() == paths_dir / "media"
     assert get_cli_history_path() == paths_dir / "history" / "cli_history"
-    assert get_legacy_sessions_dir() == paths_dir / "sessions"
     config = Config()
     config.agents.defaults.workspace = str(paths_dir / "custom")
     loader.save_config(config)

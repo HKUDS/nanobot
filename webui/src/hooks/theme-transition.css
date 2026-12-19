@@ -39,7 +39,7 @@
 
 /* The snapshot already blends these colors. Capture the target palette, not
    a second set of hover fades; local transforms and the theme icon keep moving. */
-:root[data-theme-snapshot] .transition-colors { transition-duration: 0s; }
+:root[data-theme-snapshot] :is(.transition-colors, .ui-button-transition) { transition-duration: 0s; }
 
 :root[data-theme-snapshot]::view-transition {
   pointer-events: none;

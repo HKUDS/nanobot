@@ -4,24 +4,14 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import typer
-from pydantic import ValidationError
 from rich.console import Console
 
 from nanobot.cli.dock import dock_icon, request_gateway_icon
-from nanobot.cli.runtime_config import (
-    _print_config_error,
-    _print_runtime_config_validation_error,
-    _provider_setup_error,
-    _validate_session_storage,
-    resolve_launch_selectors,
-)
+from nanobot.cli.runtime_config import resolve_launch_selectors
 from nanobot.cli.tty import ensure_interactive_tty_mode
 from nanobot.cli.webui_support import (
     _attach_to_background_gateway,
-    _confirm_webui_action,
-    _ensure_local_webui_channel,
     _gateway_health_ready,
-    _host_for_local_browser,
     _open_webui_browser,
     _prepare_webui_bundle_for_gateway,
     _print_foreground_port_conflict,
@@ -32,12 +22,12 @@ from nanobot.cli.webui_support import (
     _start_gateway_log_cursor,
     _tcp_endpoint_reachable,
     _wait_for_webui,
-    _warn_webui_bind_scope,
     _webui_browser_url,
     _webui_build_mode_for_interactive,
     _webui_endpoint_reachable,
+    home_setup_lock,
+    prepare_local_gateway_profile,
 )
-from nanobot.config.paths import get_workspace_path
 from nanobot.utils.helpers import sync_workspace_templates
 from nanobot.webui.dev import (
     WebUIDevError,
@@ -99,8 +89,6 @@ def webui(
     ),
 ) -> None:
     """Prepare the local WebUI, start the gateway, and open the browser workbench."""
-    from nanobot.config.errors import ConfigLoadError
-    from nanobot.config.loader import load_config_for_setup, resolve_config_env_vars, save_config
     from nanobot.gateway import (
         GatewayClientLease,
         GatewayInstance,
@@ -146,7 +134,6 @@ def webui(
         console.print("  [cyan]" + shlex.join(command) + "[/cyan]", soft_wrap=True)
         console.print("  [cyan]" + shlex.join(open_command) + "[/cyan]", soft_wrap=True)
         raise typer.Exit(1)
-    from filelock import FileLock
 
     instance = GatewayInstance.resolve(config_path=config_path, workspace=workspace)
     runtime = GatewayRuntime(paths=instance.paths)
@@ -160,7 +147,7 @@ def webui(
 
     if instance.home is not None:
         # Two first opens must share one config/secret as well as one gateway.
-        setup_lock = FileLock(str(runtime.paths.state_path) + ".webui.lock")
+        setup_lock = home_setup_lock(runtime)
         setup_lock.acquire()
         ctx.call_on_close(setup_lock.release)
         status = runtime.status()
@@ -172,71 +159,25 @@ def webui(
         config, workspace = resolve_launch_selectors(config, workspace, live=live)
         config_path = _resolve_webui_config_path(config)
         instance = GatewayInstance.resolve(config_path=config_path, workspace=workspace)
-    if not config_path.exists():
-        _confirm_webui_action("Set up nanobot and open WebUI on this device?", yes=yes)
-    try:
-        setup_config, created_config = load_config_for_setup(config_path)
-    except ConfigLoadError as exc:
-        _print_config_error(exc)
-        raise typer.Exit(1) from exc
-    persist_workspace = workspace is not None and instance.home is None
-    if workspace and persist_workspace:
-        setup_config.agents.defaults.workspace = workspace
 
-    def resolve_for_launch():
-        launch_config = setup_config.model_copy(deep=True)
-        if workspace:
-            launch_config.agents.defaults.workspace = workspace
-        return resolve_config_env_vars(launch_config, config_path=config_path)
-
-    try:
-        resolved_setup_config = resolve_for_launch()
-    except ValueError as exc:
-        _print_config_error(exc)
-        raise typer.Exit(1) from exc
-
-    _validate_session_storage(resolved_setup_config, workspace_override=workspace)
-    provider_error = _provider_setup_error(resolved_setup_config)
-
-    try:
-        changed_webui = _ensure_local_webui_channel(
-            setup_config,
-            port=port if instance.home is None else None,
-            yes=yes or created_config,
-        )
-        resolved_webui_config = resolve_for_launch()
-        _warn_webui_bind_scope(resolved_webui_config)
-        webui_url = _webui_browser_url(resolved_webui_config)
-    except ValidationError as exc:
-        import shlex
-
-        if instance.home is not None:
-            retry_parts = ["nanobot", "--home", str(instance.home), "webui"]
-            if config_path != instance.home / "config.json":
-                retry_parts.extend(["--config", str(config_path)])
-            retry_command = shlex.join(retry_parts)
-        else:
-            retry_command = f'nanobot webui --config "{config_path}"'
-        _print_runtime_config_validation_error(
-            exc,
-            config_path=config_path,
-            summary="WebUI configuration is invalid.",
-            path_prefix=("channels", "websocket"),
-            retry_command=retry_command,
-        )
-        raise typer.Exit(1) from exc
-    except ValueError as exc:
-        console.print(f"[red]Error: invalid WebUI channel config: {exc}[/red]")
-        raise typer.Exit(1) from exc
-
-    if created_config or provider_error or changed_webui or persist_workspace:
-        save_config(setup_config, config_path)
-
-    workspace_path = get_workspace_path(workspace or setup_config.workspace_path)
-    workspace_path.mkdir(parents=True, exist_ok=True)
-    sync_workspace_templates(workspace_path, silent=True)
-
-    runtime_config = resolved_webui_config
+    prepared = prepare_local_gateway_profile(
+        config_path,
+        workspace=workspace,
+        home=instance.home,
+        port=port,
+        persist_workspace=workspace is not None and instance.home is None,
+        yes=yes,
+        confirm_create_message="Set up nanobot and open WebUI on this device?",
+        retry_subcommand="webui",
+        warn_bind_scope=True,
+        save_on_provider_error=True,
+        sync_templates_silent=True,
+        sync_templates=sync_workspace_templates,
+    )
+    runtime_config = prepared.runtime_config
+    provider_error = prepared.provider_error
+    webui_url = prepared.webui_url
+    changed_webui = prepared.changed_webui
     effective_gateway_port = gateway_port if gateway_port is not None else runtime_config.gateway.port
 
     if not dev:
@@ -301,7 +242,7 @@ def webui(
         ).hexdigest()
         with ThreadPoolExecutor(max_workers=1) as pool:
             gateway_probe = pool.submit(
-                _tcp_endpoint_reachable, _host_for_local_browser(runtime_config.gateway.host), effective_gateway_port,
+                _tcp_endpoint_reachable, runtime_config.gateway.host, effective_gateway_port,
             )
             webui_ready = _webui_endpoint_reachable(webui_url)
             gateway_port_taken = gateway_probe.result()

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import {
   NanobotClient,
-  GatewayConnectionError,
+  applySidebarState,
   connectionEndpoint,
   fetchAvailableSkills,
   fetchGatewayConnection,
@@ -10,14 +10,15 @@ import {
   fetchHistory,
   fetchMentionCandidates,
   fetchRuntimeControls,
+  fetchSessionCatalog,
   fetchSessionContext,
-  fetchSessions,
   fetchSlashCommands,
-  sanitizeConnectionFailure,
   type ConnectionStatus,
   type ConnectionStatusInfo,
   type InboundEvent,
 } from "."
+import { fetchSessions } from "./api"
+import { GatewayConnectionError, sanitizeConnectionFailure } from "./connection"
 
 class FakeSocket {
   static readonly OPEN = 1
@@ -939,6 +940,53 @@ describe("gateway protocol", () => {
       })
     })
 
+    // Global session catalog and sidebar state push events
+    withSocket((socket, events, statuses) => {
+      socket.emit("message", { data: JSON.stringify({ event: "sessions_changed" }) })
+      socket.emit("message", {
+        data: JSON.stringify({
+          event: "sidebar_state_updated",
+          state: {
+            schema_version: 1,
+            pinned_keys: ["websocket:one"],
+            title_overrides: { "websocket:one": "Pinned chat" },
+            updated_at: "2026-08-13T10:00:00Z",
+          },
+        }),
+      })
+      for (const invalidState of [
+        undefined,
+        null,
+        "bad",
+        [],
+        { pinned_keys: "not-an-array" },
+        { pinned_keys: [42] },
+        { title_overrides: [] },
+        { title_overrides: { "websocket:one": 42 } },
+        { updated_at: 42 },
+      ]) {
+        socket.emit("message", {
+          data: JSON.stringify({
+            event: "sidebar_state_updated",
+            ...(invalidState === undefined ? {} : { state: invalidState }),
+          }),
+        })
+      }
+      expect(events).toEqual([
+        { event: "sessions_changed" },
+        {
+          event: "sidebar_state_updated",
+          state: {
+            schema_version: 1,
+            pinned_keys: ["websocket:one"],
+            title_overrides: { "websocket:one": "Pinned chat" },
+            updated_at: "2026-08-13T10:00:00Z",
+          },
+        },
+      ])
+      expect(statuses.filter((status) => status.includes("invalid event"))).toHaveLength(9)
+    })
+
     // Compaction phases and malformed compaction frames
     withSocket((socket, events, statuses) => {
       const base = { event: "context_compaction", chat_id: "chat", compaction_id: "compact-1" }
@@ -1106,7 +1154,7 @@ describe("gateway protocol", () => {
             { role: "user", content: "hello", turnId: "turn-1", editSourceId: "user:turn-1" },
             { role: "assistant", content: "hi", forkIndex: 1 },
           ],
-          hasMoreBefore: true, beforeCursor: "older-1", userMessageOffset: 0,
+          hasMoreBefore: true, beforeCursor: "older-1",
         })
         expect(requested).toContain("before=newer-page")
       })
@@ -1152,14 +1200,10 @@ describe("gateway protocol", () => {
       },
     })))) as unknown as typeof fetch, async () => {
       expect(await fetchSessionContext("http://nanobot.test", "secret", "chat")).toEqual({
-        totalMessages: 24,
         archivedMessages: 16,
         replayMessages: 10,
-        estimatedReplayTokens: 2048,
-        estimatedSummaryTokens: 128,
         estimatedSessionTokens: 2176,
         archivedSummary: "Older work was compacted.",
-        archivedSummaryAt: "2026-08-13T10:00:00Z",
         lastUsage: {
           prompt_tokens: 1200,
           completion_tokens: 80,
@@ -1255,7 +1299,6 @@ describe("gateway protocol", () => {
         expect(await fetchAvailableSkills("http://nanobot.test", "secret")).toEqual([{
           name: "verify",
           description: "Verify public behavior",
-          source: "builtin",
         }])
         expect(authorization).toBe("Bearer secret")
       })
@@ -1306,7 +1349,6 @@ describe("gateway protocol", () => {
         chatId: "chat-1",
         title: "Pinned release",
         preview: "Prepare the release",
-        createdAt: "2026-08-12T10:00:00Z",
         updatedAt: "2026-08-13T10:00:00Z",
         runStartedAt: 123,
         modelPreset: "Deep Research",
@@ -1431,6 +1473,59 @@ describe("gateway protocol", () => {
       ])
       expect(await fetchMentionCandidates("http://nanobot.test", "secret")).toEqual([])
     })
+
+    // Reuses live sidebar state in fetchSessionCatalog and restores base titles via applySidebarState
+    {
+      const calls: string[] = []
+      await withFetch(((input: string | URL | Request) => {
+        const url = String(input)
+        calls.push(url)
+        if (url.endsWith("/api/webui/sidebar-state")) {
+          return Promise.resolve(Response.json({
+            pinned_keys: ["websocket:one"],
+            title_overrides: { "websocket:one": "Overridden title" },
+          }))
+        }
+        return Promise.resolve(Response.json({
+          sessions: [
+            { key: "websocket:one", title: "Original title", preview: "First" },
+            { key: "websocket:two", title: "Second title", preview: "Second" },
+          ],
+        }))
+      }) as typeof fetch, async () => {
+        const initial = await fetchSessionCatalog("http://nanobot.test", "secret")
+        expect(calls).toEqual([
+          "http://nanobot.test/api/sessions",
+          "http://nanobot.test/api/webui/sidebar-state",
+        ])
+        expect(initial.sessions.map((s) => [s.key, s.title, s.pinned])).toEqual([
+          ["websocket:one", "Overridden title", true],
+          ["websocket:two", "Second title", false],
+        ])
+
+        calls.length = 0
+        const refreshed = await fetchSessionCatalog(
+          "http://nanobot.test",
+          "secret",
+          undefined,
+          initial.sidebarState ?? undefined,
+        )
+        expect(calls).toEqual(["http://nanobot.test/api/sessions"])
+        expect(refreshed.sessions.map((s) => [s.key, s.title, s.pinned])).toEqual([
+          ["websocket:one", "Overridden title", true],
+          ["websocket:two", "Second title", false],
+        ])
+
+        const cleared = applySidebarState(refreshed.sessions, refreshed.baseTitles, {
+          pinned_keys: ["websocket:two"],
+          title_overrides: {},
+        })
+        expect(cleared.map((s) => [s.key, s.title, s.pinned])).toEqual([
+          ["websocket:one", "Original title", false],
+          ["websocket:two", "Second title", true],
+        ])
+      })
+    }
   })
 })
 
@@ -1472,6 +1567,66 @@ test("uploads clipboard bytes over HTTP, sends only a reference, and awaits acce
   } finally {
     client.close()
     globalThis.fetch = originalFetch
+    Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: originalSocket })
+  }
+})
+
+test("NanobotClient.requestMutation correlates tui-* requests, formats HTTP errors, and isolates chat events", async () => {
+  const originalSocket = globalThis.WebSocket
+  let socket: FakeSocket | undefined
+  const inbound: InboundEvent[] = []
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    value: class extends FakeSocket { constructor() { super(); socket = this } },
+  })
+  const client = new NanobotClient({
+    url: "ws://127.0.0.1:1234/ws?token=one-shot",
+    chatId: "chat",
+    reconnect: false,
+    onStatus() {},
+    onEvent(event) { inbound.push(event) },
+  })
+  try {
+    client.connect()
+    if (!socket) throw new Error("no socket")
+    socket.emit("message", { data: JSON.stringify({ event: "ready", chat_id: "chat", client_id: "test" }) })
+
+    const mutations = () => socket!.sent.map((frame) => JSON.parse(frame)).filter((frame) => frame.type === "webui_request")
+
+    const okPromise = client.requestMutation<{ status: string }>("settings.model.probe", { preset_name: "sonnet" })
+    await waitUntil(() => mutations().length === 1)
+    const sentOk = mutations()[0]!
+    expect(sentOk.type).toBe("webui_request")
+    expect(sentOk.action).toBe("settings.model.probe")
+    expect(sentOk.payload).toEqual({ preset_name: "sonnet" })
+    expect(String(sentOk.request_id)).toMatch(/^tui-/)
+
+    socket.emit("message", {
+      data: JSON.stringify({
+        event: "webui_response",
+        request_id: sentOk.request_id,
+        ok: true,
+        result: { status: "ok" },
+      }),
+    })
+    expect(await okPromise).toEqual({ status: "ok" })
+
+    const errPromise = client.requestMutation("settings.provider.oauth_complete", { provider: "openai_codex" })
+    await waitUntil(() => mutations().length === 2)
+    const sentErr = mutations()[1]!
+    socket.emit("message", {
+      data: JSON.stringify({
+        event: "webui_response",
+        request_id: sentErr.request_id,
+        ok: false,
+        error: { status: 400, message: "Invalid callback URL" },
+      }),
+    })
+    await expect(errPromise).rejects.toThrow("HTTP 400: Invalid callback URL")
+    // webui_response frames must never leak to chat inbound events.
+    expect(inbound.some((e) => (e as { event?: string }).event === "webui_response")).toBe(false)
+  } finally {
+    client.close()
     Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: originalSocket })
   }
 })

@@ -1,0 +1,41 @@
+{
+  "setup": {
+    "docsLabel": "Открыть настройки NapCat",
+    "officialLabel": "Открыть документацию NapCat",
+    "fields": {
+      "wsUrl": {
+        "label": "URL веб-сокета",
+        "placeholder": "ws://127.0.0.1:3001"
+      },
+      "accessToken": {
+        "label": "Токен доступа",
+        "placeholder": "Необязательный токен"
+      },
+      "groupPolicy": {
+        "label": "Правила групп",
+        "choices": {
+          "mention": "Только упоминания",
+          "open": "Все сообщения",
+          "allowlist": "Белый список"
+        }
+      },
+      "allowFrom": {
+        "label": "Разрешённые пользователи",
+        "placeholder": "ID QQ, через запятую"
+      },
+      "groupPolicyOverrides": {
+        "label": "Исключения для групп (JSON)"
+      },
+      "welcomeNewMembers": {
+        "label": "Приветствовать новых участников",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
+      "maxImageBytes": {
+        "label": "Ограничение размера изображения (байты)"
+      }
+    }
+  }
+}

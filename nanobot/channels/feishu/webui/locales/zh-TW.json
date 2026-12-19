@@ -84,6 +84,13 @@
     "waiting": "正在等待授權…",
     "connected": "飛書已連線。",
     "stopped": "連線已停止。",
-    "connecting": "正在連線…"
+    "connecting": "正在連線…",
+    "reauthorize": "重新授權",
+    "removeAssistant": "移除",
+    "removeAssistantLabel": "移除 {{name}}",
+    "removeAssistantTitle": "移除 {{name}}？",
+    "removeAssistantDescription": "將停用並移除此助手及其已配對使用者，不影響其他飛書助手。",
+    "removeLastAssistantDescription": "將停用此助手並清除其飛書憑證與已配對使用者。之後可隨時重新掃碼授權。",
+    "removeAssistantConfirm": "移除助手"
   }
 }

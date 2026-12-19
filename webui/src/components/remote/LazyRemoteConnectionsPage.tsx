@@ -1,21 +1,27 @@
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, PlugZapLargeIcon, RefreshCw } from "@/icons";
 import { StartupShell } from "@/components/StartupShell";
 import { SurfaceErrorBoundary } from "@/components/SurfaceErrorBoundary";
 import { Button } from "@/components/ui/button";
 import { hasAnyOverlayMounted, hasOpenDialogSurface } from "@/lib/dom-overlays";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { cn } from "@/lib/utils";
 
-const RemoteConnectionsPage = lazy(async () => {
+const RemoteConnectionsPage = lazyWithPreload(async () => {
   const module = await import("./RemoteConnectionsPage");
   return { default: module.RemoteConnectionsPage };
 });
 
+export function preloadRemoteConnectionsPage(): Promise<void> {
+  return RemoteConnectionsPage.preload();
+}
+
 const hiddenSurface = "[hidden], [inert], [aria-hidden='true']";
 
-export function LazyRemoteConnectionsPage({ hostChromeInset, onBackToChat }: {
+export function LazyRemoteConnectionsPage({ hostChromeInset, showBackButton, onBackToChat }: {
   hostChromeInset?: boolean;
+  showBackButton?: boolean;
   onBackToChat: () => void;
 }) {
   const { t } = useTranslation();
@@ -69,7 +75,11 @@ export function LazyRemoteConnectionsPage({ hostChromeInset, onBackToChat }: {
       </div>
     }>
       <Suspense fallback={<StartupShell embedded surface="remote" />}>
-        <RemoteConnectionsPage hostChromeInset={hostChromeInset} />
+        <RemoteConnectionsPage
+          hostChromeInset={hostChromeInset}
+          showBackButton={showBackButton}
+          onBackToChat={onBackToChat}
+        />
       </Suspense>
     </SurfaceErrorBoundary>
   </div>;

@@ -11,7 +11,6 @@ import {
   type IconComponent,
 } from "@/icons";
 import {
-  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -36,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { HoverHint } from "@/components/ui/tooltip";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import {
   createWorkbenchLayoutGeometry,
   resizeHandleRatio,
@@ -56,7 +56,7 @@ export interface WorkbenchPane {
   handle?: SessionHandle | null;
 }
 
-export interface AttachableWorkbenchTopic {
+interface AttachableWorkbenchTopic {
   key: string;
   title: string;
   projectName?: string;
@@ -259,6 +259,8 @@ export function PaneWorkbench({
   const [composerPortalTarget, setComposerPortalTarget] = useState<HTMLElement | null>(null);
   const [navigationFrame, setNavigationFrame] = useState<HTMLElement | null>(null);
   const [targetMenuOpen, setTargetMenuOpen] = useState(false);
+  const suppressLayoutFocusRef = useRef(false);
+  const suppressAddPaneFocusRef = useRef(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const footerRef = useRef<HTMLElement>(null);
   const [gridWidth, setGridWidth] = useState(0);
@@ -502,11 +504,11 @@ export function PaneWorkbench({
 
   // Prevent narrow multi-column squishing (e.g. 3 columns at 768px -> 255px each).
   const MIN_COLUMN_WIDTH_PX = 360;
-  const effectiveLayout: WorkbenchLayout = !compact
-    && layout === "columns"
+  const columnsConstrained = !compact
     && displayedPanes.length >= 3
     && gridWidth > 0
-    && gridWidth < displayedPanes.length * MIN_COLUMN_WIDTH_PX
+    && gridWidth < displayedPanes.length * MIN_COLUMN_WIDTH_PX;
+  const effectiveLayout: WorkbenchLayout = layout === "columns" && columnsConstrained
     ? "grid"
     : layout;
   const layoutGeometry = useMemo(() => createWorkbenchLayoutGeometry(
@@ -622,7 +624,7 @@ export function PaneWorkbench({
   }, [layoutGeometry.splitRatios, onSplitRatiosChange]);
 
   const gridStyle = layoutGeometry.gridStyle;
-  const currentLayout = LAYOUT_CONTROLS.find((control) => control.layout === layout)
+  const currentLayout = LAYOUT_CONTROLS.find((control) => control.layout === effectiveLayout)
     ?? LAYOUT_CONTROLS[0];
   const headerActions = chrome && !compact ? (
     <div
@@ -641,33 +643,55 @@ export function PaneWorkbench({
               })}
               className="host-no-drag h-8 w-8 rounded-full text-muted-foreground/85 hover:text-foreground"
             >
-              <currentLayout.icon className="h-4 w-4" aria-hidden />
+              <BlurMorph contentKey={currentLayout.layout} variant="icon" className="h-4 w-4">
+                <currentLayout.icon className="h-4 w-4" aria-hidden />
+              </BlurMorph>
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            onCloseAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => {
+              if (suppressLayoutFocusRef.current) {
+                suppressLayoutFocusRef.current = false;
+                event.preventDefault();
+              }
+            }}
           >
             <DropdownMenuRadioGroup
-              value={layout}
+              value={effectiveLayout}
               onValueChange={(value) => {
                 const next = value as WorkbenchLayout;
+                suppressLayoutFocusRef.current = true;
                 if (next === layout) return;
                 captureLayout();
                 onLayoutChange(next);
               }}
             >
-              {LAYOUT_CONTROLS.map((control) => (
-                <DropdownMenuRadioItem
-                  key={control.layout}
-                  value={control.layout}
-                >
-                  <control.icon aria-hidden />
-                  {t(`workbench.layouts.${control.layout}`, {
-                    defaultValue: control.label,
-                  })}
-                </DropdownMenuRadioItem>
-              ))}
+              {LAYOUT_CONTROLS.map((control) => {
+                const constrained = control.layout === "columns" && columnsConstrained;
+                return (
+                  <DropdownMenuRadioItem
+                    key={control.layout}
+                    value={control.layout}
+                    disabled={constrained}
+                    className="gap-2"
+                  >
+                    <control.icon aria-hidden />
+                    <span className="min-w-0 flex-1">
+                      {t(`workbench.layouts.${control.layout}`, {
+                        defaultValue: control.label,
+                      })}
+                    </span>
+                    {constrained ? (
+                      <span className="shrink-0 text-[11px] text-muted-foreground/75">
+                        {t("workbench.layouts.columnsConstrained", {
+                          defaultValue: "Needs wider window",
+                        })}
+                      </span>
+                    ) : null}
+                  </DropdownMenuRadioItem>
+                );
+              })}
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -691,11 +715,17 @@ export function PaneWorkbench({
           <DropdownMenuContent
             align="end"
             className="zen-no-scrollbar max-h-[min(var(--radix-dropdown-menu-content-available-height),22rem)] w-64"
-            onCloseAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => {
+              if (suppressAddPaneFocusRef.current) {
+                suppressAddPaneFocusRef.current = false;
+                event.preventDefault();
+              }
+            }}
           >
             <DropdownMenuItem
               data-testid="workbench-add-blank-pane"
               onSelect={() => {
+                suppressAddPaneFocusRef.current = true;
                 captureLayout();
                 onAddPane();
               }}
@@ -707,11 +737,12 @@ export function PaneWorkbench({
             <DropdownMenuLabel className="px-2 py-1 text-[11px] font-medium text-muted-foreground/80">
               {t("workbench.attachExisting", { defaultValue: "Add existing topic" })}
             </DropdownMenuLabel>
-            {attachableTopics.slice(0, 12).map((topic) => (
+            {attachableTopics.map((topic) => (
               <DropdownMenuItem
                 key={topic.key}
                 data-testid={`workbench-attach-topic-${topic.key}`}
                 onSelect={() => {
+                  suppressAddPaneFocusRef.current = true;
                   captureLayout();
                   onAttachPane(topic.key);
                 }}
@@ -761,18 +792,24 @@ export function PaneWorkbench({
               targetMenuOpen ? "text-foreground" : "text-muted-foreground",
             )}
           >
-            {activePaneForTarget.handle ? (
-              <span className="shrink-0 text-[12px]">
-                <SessionHandleLabel id={activePaneForTarget.handle.id}>
-                  @{activePaneForTarget.handle.name}
-                </SessionHandleLabel>
-              </span>
-            ) : (
-              <>
-                <Columns2 className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden />
-                <span className="min-w-0 truncate">{activePaneForTarget.title}</span>
-              </>
-            )}
+            <BlurMorph
+              contentKey={activePaneForTarget.key}
+              variant="text"
+              className="inline-flex min-w-0 items-center gap-1"
+            >
+              {activePaneForTarget.handle ? (
+                <span className="shrink-0 text-[12px]">
+                  <SessionHandleLabel id={activePaneForTarget.handle.id}>
+                    @{activePaneForTarget.handle.name}
+                  </SessionHandleLabel>
+                </span>
+              ) : (
+                <>
+                  <Columns2 className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden />
+                  <span className="min-w-0 truncate">{activePaneForTarget.title}</span>
+                </>
+              )}
+            </BlurMorph>
             <ChevronRight
               className={cn(
                 "h-3 w-3 shrink-0 text-muted-foreground/70 transition-transform duration-150 ease-out motion-reduce:transition-none",
@@ -786,6 +823,12 @@ export function PaneWorkbench({
       <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-64">
         {orderedPanes.map((pane) => {
           const isCurrent = pane.key === activePaneForTarget.key;
+          const handleDetach = () => {
+            if (!onDetachPane) return;
+            setTargetMenuOpen(false);
+            captureLayout();
+            onDetachPane(pane.key);
+          };
           return (
             <div key={pane.key} className="flex items-center gap-1">
               <DropdownMenuItem
@@ -793,6 +836,16 @@ export function PaneWorkbench({
                   if (!isCurrent) {
                     captureLayout();
                     onActivatePane(pane.key);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowRight") {
+                    const secondary = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>("[data-menu-row-action]");
+                    if (secondary) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      secondary.focus();
+                    }
                   }
                 }}
                 className={cn("min-w-0 flex-1 gap-2", isCurrent && "font-medium text-foreground")}
@@ -808,16 +861,40 @@ export function PaneWorkbench({
                 {isCurrent ? <Check className="h-3.5 w-3.5 shrink-0 text-foreground/85" aria-hidden /> : null}
               </DropdownMenuItem>
               {onDetachPane ? (
-                <DropdownMenuItem
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-menu-row-action=""
                   aria-label={t("workbench.detachPaneNamed", { defaultValue: "Remove {{title}} from split", title: pane.title })}
-                  onSelect={() => {
-                    captureLayout();
-                    onDetachPane(pane.key);
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleDetach();
                   }}
-                  className="shrink-0 text-muted-foreground"
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowLeft") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      event.currentTarget.parentElement?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+                    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                      const menu = event.currentTarget.closest<HTMLElement>('[role="menu"]');
+                      const items = Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])') ?? []);
+                      const current = event.currentTarget.parentElement?.querySelector<HTMLElement>('[role="menuitem"]');
+                      const index = current ? items.indexOf(current) : -1;
+                      if (items.length && index >= 0) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+                      }
+                    } else if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      handleDetach();
+                    }
+                  }}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:bg-foreground/[0.08] focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden />
-                </DropdownMenuItem>
+                </button>
               ) : null}
             </div>
           );
@@ -851,6 +928,7 @@ export function PaneWorkbench({
             data-theme-surface
             data-testid="pane-grid"
             data-layout={layout}
+            data-effective-layout={effectiveLayout}
             className={cn(
               "grid h-full min-h-0 min-w-0 bg-background",
               !sharedComposer && "overflow-hidden",
@@ -876,15 +954,12 @@ export function PaneWorkbench({
                   onPointerDownCapture={(event) => activatePane(pane.key, event.target)}
                   onFocusCapture={(event) => activatePane(pane.key, event.target)}
                   className={cn(
-                    "workbench-pane relative flex min-h-0 min-w-0 overflow-hidden bg-background transition-colors duration-200 motion-reduce:transition-none",
-                    chrome && displayedPanes.length > 1 && "shadow-[1px_0,0_1px] shadow-border/[0.55]",
+                    "workbench-pane relative flex min-h-0 min-w-0 overflow-hidden bg-background",
+                    chrome && displayedPanes.length > 1 && "shadow-[1px_0,0_1px] shadow-border/[0.55] transition-[background-color,scale] duration-200 motion-reduce:transition-none",
                     chrome && displayedPanes.length > 1 && !active
                       && "bg-foreground/[0.024] dark:bg-black/[0.16] [&>:not([data-workbench-move-handle])]:opacity-[0.76] hover:[&>:not([data-workbench-move-handle])]:opacity-95 [&>:not([data-workbench-move-handle])]:transition-opacity [&>:not([data-workbench-move-handle])]:duration-200",
                   )}
-                  style={{
-                    ...layoutGeometry.paneStyles[index],
-                    "--session-thread-name": `session-thread-${CSS.escape(pane.key)}`,
-                  } as CSSProperties}
+                  style={layoutGeometry.paneStyles[index]}
                 >
                   {renderPane(pane, {
                     active,
@@ -918,7 +993,7 @@ export function PaneWorkbench({
                           onPointerDown={(event) => handleMovePointerDown(pane.key, event)}
                           onKeyDown={(event) => handleMoveKeyDown(pane.key, event)}
                           className={cn(
-                            "group host-no-drag absolute bottom-[var(--pane-composer-overlap,0px)] left-1/2 z-30 flex h-6 w-12 -translate-x-1/2 touch-none items-center justify-center rounded-full",
+                            "group/handle host-no-drag absolute bottom-[var(--pane-composer-overlap,0px)] left-1/2 z-30 flex h-6 w-12 -translate-x-1/2 touch-none items-center justify-center rounded-full",
                             "cursor-grab focus-visible:outline-none active:cursor-grabbing",
                             "transition-opacity duration-100 motion-reduce:transition-none",
                             active ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0",
@@ -927,11 +1002,11 @@ export function PaneWorkbench({
                           <span
                             aria-hidden
                             className={cn(
-                              "h-[3px] w-9 rounded-full bg-foreground/35 transition-colors duration-100 motion-reduce:transition-none",
-                              "group-focus-visible:h-[5px] group-focus-visible:bg-foreground/70",
+                              "h-[3px] w-9 rounded-full bg-foreground/35 transition-[width,height,opacity,background-color] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                              "group-focus-visible/handle:h-[5px] group-focus-visible/handle:w-11 group-focus-visible/handle:bg-foreground/70",
                               draggingPaneKey === pane.key
-                                ? "bg-foreground/65"
-                                : "group-hover:bg-foreground/50",
+                                ? "w-11 bg-foreground/65"
+                                : "group-hover/handle:w-11 group-hover/handle:bg-foreground/50",
                             )}
                           />
                         </button>
@@ -976,12 +1051,32 @@ export function PaneWorkbench({
                   <span
                     aria-hidden
                     className={cn(
-                      "pointer-events-none absolute bg-transparent transition-colors duration-100 motion-reduce:transition-none",
+                      "pointer-events-none absolute bg-transparent transition-[background-color,width,height] duration-150 motion-reduce:transition-none",
                       "group-hover:bg-foreground/20 group-focus-visible:bg-foreground/25",
-                      resizingRatioIndex === handle.ratioIndex && "bg-foreground/30",
+                      resizingRatioIndex === handle.ratioIndex && "bg-foreground/35",
                       vertical
-                        ? "inset-y-0 left-1/2 w-px -translate-x-1/2"
-                        : "inset-x-0 top-1/2 h-px -translate-y-1/2",
+                        ? cn(
+                            "inset-y-0 left-1/2 -translate-x-1/2",
+                            resizingRatioIndex === handle.ratioIndex
+                              ? "w-0.5"
+                              : "w-px group-hover:w-0.5 group-focus-visible:w-0.5",
+                          )
+                        : cn(
+                            "inset-x-0 top-1/2 -translate-y-1/2",
+                            resizingRatioIndex === handle.ratioIndex
+                              ? "h-0.5"
+                              : "h-px group-hover:h-0.5 group-focus-visible:h-0.5",
+                          ),
+                    )}
+                  />
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/40 transition-[opacity,transform,background-color] duration-150 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                      vertical ? "h-8 w-[3px]" : "h-[3px] w-8",
+                      resizingRatioIndex === handle.ratioIndex
+                        ? "scale-100 bg-foreground/60 opacity-100"
+                        : "opacity-0 motion-safe:scale-75 group-hover:opacity-100 motion-safe:group-hover:scale-100 group-focus-visible:opacity-100 motion-safe:group-focus-visible:scale-100",
                     )}
                   />
                 </button>

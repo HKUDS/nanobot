@@ -24,6 +24,7 @@ export interface AppOptions {
   version: string
   access: string
   theme: "auto" | ThemeMode
+  initialView?: "config"
   onDetach?: (chatId?: string) => void
   onExit?: (chatId: string) => void
 }
@@ -45,4 +46,9 @@ export interface ChatClient {
     chatId: string,
     recoveryId: string,
   ): Promise<RecoveryState>
+  requestMutation?<T = unknown>(
+    action: string,
+    payload?: Record<string, unknown>,
+    timeoutMs?: number,
+  ): Promise<T>
 }

@@ -84,6 +84,13 @@ def test_sanitize_filename_and_media_type_helpers() -> None:
 
 
 @pytest.mark.asyncio
+async def test_qq_upload_client_allows_slow_requests() -> None:
+    channel = QQChannel(QQConfig(), MessageBus())
+    client = qq._make_bot_class(channel)()
+    assert client.api._http.timeout == 120
+
+
+@pytest.mark.asyncio
 async def test_send_outbound_media_text_fallback_and_retry_propagation(tmp_path) -> None:
     # Exception propagates for manager retry.
     retry_channel = QQChannel(QQConfig(app_id="app", secret="secret", allow_from=["*"]), MessageBus())

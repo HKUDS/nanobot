@@ -181,8 +181,10 @@ def test_from_config_errors_defaults_and_workspace_setup(tmp_path, monkeypatch) 
     assert bot._loop is not None
     assert bot._loop.workspace == workspace
     assert bot._loop.sessions.sessions_dir.parent == config_path.parent / "sessions"
-    messages = bot._loop.context.build_messages(
-        history=[], current_message="hi", channel="telegram.work"
+    from nanobot.agent.context import TranscriptInput
+
+    messages = bot._loop.context.build_transcript(
+        TranscriptInput(history=[], current_message="hi"), channel="telegram.work",
     )
     assert "messaging app" in messages[0]["content"]
 
@@ -258,7 +260,7 @@ def test_from_config_composes_mcp_image_and_model_selectors(tmp_path, monkeypatc
         model="openai/gpt-4.1-mini",
     )
     assert override_bot.runtime.model == "openai/gpt-4.1-mini"
-    assert override_bot._loop.model_preset is None
+    assert override_bot._loop.runtime_resolver.model_preset is None
 
     # Default model preset
     preset_dir = _case_dir(tmp_path, "model_preset")
@@ -275,7 +277,7 @@ def test_from_config_composes_mcp_image_and_model_selectors(tmp_path, monkeypatc
     )
     preset_bot = Nanobot.from_config(preset_config, workspace=preset_dir, model_preset="fast")
     assert preset_bot.runtime.model == "openai/gpt-4.1-mini"
-    assert preset_bot._loop.model_preset == "fast"
+    assert preset_bot._loop.runtime_resolver.model_preset == "fast"
 
     # Mutually exclusive model selectors rejected
     reject_dir = _case_dir(tmp_path, "model_reject")
@@ -1040,7 +1042,7 @@ async def test_run_model_selector_overrides_and_validation(tmp_path):
         config=bot._config,
     )
     assert bot._loop.runtime_resolver.runtime is original_runtime
-    assert bot._loop.model_preset is None
+    assert bot._loop.runtime_resolver.model_preset is None
 
     # Mutually exclusive selectors rejected on run()
     d3 = _case_dir(tmp_path, "reject_selectors")
@@ -1326,6 +1328,7 @@ async def test_stream_and_run_streamed_event_sequences_and_result(tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_streamed_runtime_options_and_model_override(tmp_path):
+    from nanobot.agent.tools.registry import ToolRegistry
     from nanobot.bus.events import OutboundMessage
     from nanobot.providers.factory import ProviderSnapshot
 
@@ -1335,8 +1338,10 @@ async def test_run_streamed_runtime_options_and_model_override(tmp_path):
     bot._loop.process_direct = AsyncMock(
         return_value=OutboundMessage(channel="sdk", chat_id="chat-a", content="ok"),
     )
+    turn_tools = ToolRegistry()
     run = await bot.run_streamed(
         "hi",
+        tools=turn_tools,
         session_key="sdk:chat-a",
         channel="sdk",
         chat_id="chat-a",
@@ -1359,6 +1364,7 @@ async def test_run_streamed_runtime_options_and_model_override(tmp_path):
     assert callable(kwargs["on_stream"])
     assert callable(kwargs["on_stream_end"])
     assert kwargs["hooks"]
+    assert kwargs["tools"] is turn_tools
     assert "runtime" not in kwargs
     assert callable(kwargs["on_runtime_admitted"])
 
@@ -1671,7 +1677,7 @@ async def test_session_lifecycle_helpers_and_restore_contract(tmp_path):
     source = bot._loop.sessions.get_or_create("sdk:source")
     source.add_message("user", content, **{RUNTIME_CONTEXT_HISTORY_META: marker})
     bot._loop.sessions.save(source)
-    bot._loop.sessions.invalidate("sdk:source")
+    bot._loop.sessions.state.forget_transient("sdk:source")
 
     public = await bot.sessions.get("sdk:source")
     assert public is not None
@@ -1736,7 +1742,7 @@ async def test_memory_runtime_helpers_and_lifecycle_cleanup(tmp_path):
     snapshot = await bot.runtime.compact_session("sdk:history")
     assert snapshot.key == "sdk:history"
     compact_session.assert_awaited_once_with("sdk:history", runtime=runtime)
-    assert bot.runtime.model == bot._loop.model
+    assert bot.runtime.model == bot._loop.runtime_resolver.runtime.model
     assert bot.runtime.workspace == d2
 
     bot._loop.consolidator.compact_idle_session = AsyncMock(return_value="Summary.")

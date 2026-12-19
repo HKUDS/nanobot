@@ -20,7 +20,6 @@ EXPECTED_CHANNELS = {
     "linear",
     "matrix",
     "mattermost",
-    "mochat",
     "msteams",
     "napcat",
     "qq",
@@ -180,13 +179,6 @@ def test_channel_packages_manifests_and_default_enabled() -> None:
     assert whatsapp is not None
     assert whatsapp.connector == "nanobot.channels.whatsapp.connect:WhatsAppConnectStore"
     assert whatsapp.webui == "webui/index.tsx"
-
-    mochat = load_channel_package("mochat")
-    assert mochat is not None
-    assert mochat.webui == "webui/index.ts"
-    assert mochat.settings_visible is True
-    assert mochat.setup is not None
-    assert mochat.setup.simple_required_fields == ("clawToken",)
 
     # Only websocket is default-enabled
     enabled = {

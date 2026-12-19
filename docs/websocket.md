@@ -206,6 +206,8 @@ The event contains no pairing codes or account data. Read the current state from
 {"event": "attached", "chat_id": "uuid-v4"}
 ```
 
+When a WebUI client sets `include_streams: true` on `attach`, it can receive `delta` or `reasoning_delta` frames before `attached`. A frame with `text_from_seq` contains the full text from that sequence through `turn_seq` for the same turn, stream and kind. Replace the open text with that snapshot, then append ordinary deltas. Only the requesting connection receives snapshots. They are available while the gateway is still running.
+
 **`turn_end` with `outcome: "failed"`** — the turn ended without a successful reply. Display a notice from `failure_kind` (`model`, `tool`, or `internal`) and, when present, `failure_error_kind`. For example, `{"event":"turn_end","chat_id":"chat1","outcome":"failed","failure_kind":"model","failure_error_kind":"billing"}` means the provider rejected the request for billing or quota reasons. Do not expect a separate assistant message containing the error.
 
 **`turn_failure_notice`** — a chat-scoped failure without a turn completion, for example when a follow-up cannot be accepted while a turn is running. Display the notice without ending that turn or changing its transcript.
@@ -237,7 +239,7 @@ Recognized fields: `content`, `text`, `message` (checked in that order). Invalid
 | `new_chat` | Optional `workspace_scope`, `request_id` | Server mints a new `chat_id`, subscribes this connection, replies with `attached`. |
 | `new_temporary_chat` | Optional `request_id` | Authenticated WebUI only; creates a connection-owned temporary chat and replies with `attached` and `temporary: true`. |
 | `fork_chat` | `source_chat_id`, `before_user_index`; optional `title`, `request_id` | Creates and attaches a non-destructive fork before the selected user message. |
-| `attach` | `chat_id` | Subscribe to an existing `chat_id` (e.g. after a page reload). Replies with `attached`. |
+| `attach` | `chat_id` | Subscribe to an existing `chat_id` (e.g. after a page reload). Replies with `attached`. WebUI clients can request open streams with `include_streams: true`. |
 | `message` | `chat_id`, `content` | Send `content` on `chat_id`. First use auto-attaches; no explicit `attach` needed. |
 
 See [Multi-chat multiplexing](#multi-chat-multiplexing) for the full flow.
@@ -297,7 +299,7 @@ All fields go under `channels.websocket` in `config.json`. Unrecognized options 
 | `token` | string | `""` | Static shared secret. When set, clients must provide `?token=<value>` matching this secret (timing-safe comparison). Issued tokens are also accepted as a fallback. A trusted proxy assertion bypasses this requirement. |
 | `websocketRequiresToken` | bool | `true` | When `true` and no static `token` is configured, clients must still present a valid issued token, unless `trustedProxyAuth` authenticates the direct proxy peer. Set to `false` to allow unauthenticated connections (only safe for local/trusted networks). |
 | `tokenIssuePath` | string | `""` | HTTP path for issuing short-lived tokens. Must differ from `path`. See [Token Issuance](#token-issuance). |
-| `tokenIssueSecret` | string | `""` | Secret required to obtain tokens via the issue endpoint. If empty, any client can obtain WebSocket connection tokens from `tokenIssuePath` (logged as a warning). `/webui/bootstrap` issues tokens for local/secret-authenticated requests; trusted-proxy requests intentionally receive no bootstrap or API token. |
+| `tokenIssueSecret` | string | `""` | Secret required to obtain tokens via the issue endpoint. If empty, falls back to static `token`. If both `tokenIssueSecret` and `token` are empty, any client can obtain WebSocket connection tokens from `tokenIssuePath` (logged as a warning). `/webui/bootstrap` issues tokens for local/secret-authenticated requests; trusted-proxy requests intentionally receive no bootstrap or API token. |
 | `trustedProxyAuth` | object or `null` | `null` | Optional two-part no-token authorization for a directly connected upstream proxy. Both `trustedPeerCidrs` and a non-empty `assertionHeader` value must match; a CIDR alone never authorizes bootstrap or WebSocket/API access. |
 | `trustedProxyAuth.trustedPeerCidrs` | list of CIDR strings | — | Direct TCP peer networks that may present the assertion. IPv4, IPv6, and IPv4-mapped IPv6 peers are supported; universal CIDRs (`0.0.0.0/0`, `::/0`) are rejected. |
 | `trustedProxyAuth.assertionHeader` | string | — | Header injected by the identity-aware proxy after successful authentication. Routing/client metadata headers (`Host`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `CF-Connecting-IP`) are rejected; nanobot trusts the remaining header's non-empty value but does not cryptographically validate it. |
@@ -438,7 +440,7 @@ client                                server
 
 ### Rules
 
-- Every outbound event carries `chat_id`. Clients must dispatch by that field.
+- Every chat-scoped outbound event carries `chat_id`; clients must dispatch chat events by that field (global/protocol-level events such as `runtime_model_updated`, `pairing_changed`, and protocol-level `error` omit `chat_id`).
 - `chat_id` format: `^[A-Za-z0-9_:-]{1,64}$`. Non-matching values return `error`.
 - `message` auto-attaches on first use — no separate `attach` is required for chats the server minted (`new_chat`) on the same connection.
 - Errors (invalid envelope, unknown `type`, bad `chat_id`) are soft: the server replies with `{"event":"error","detail":"..."}` and keeps the connection open.
@@ -528,10 +530,11 @@ Clients connect with `?token=my-shared-secret&client_id=alice`.
   "channels": {
     "websocket": {
       "path": "/chat/ws",
+      "token": "my-shared-secret",
       "allowFrom": ["*"]
     }
   }
 }
 ```
 
-Clients connect to `ws://127.0.0.1:8765/chat/ws?client_id=...`. Trailing slashes are normalized, so `/chat/ws/` works the same.
+Clients connect to `ws://127.0.0.1:8765/chat/ws?client_id=...&token=my-shared-secret` (or omit `token` and set `"websocketRequiresToken": false` for loopback-only development). Trailing slashes are normalized, so `/chat/ws/` works the same.

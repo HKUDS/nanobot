@@ -6,9 +6,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from pydantic import ValidationError
 
 try:
-    import telegram  # noqa: F401
+    import telegram
 except ImportError:
     pytest.skip("Telegram dependencies not installed (python-telegram-bot)", allow_module_level=True)
 
@@ -16,7 +17,9 @@ from nanobot.bus.delivery import ChannelNotReadyError
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import ProgressEvent, outbound_message_for_event
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import RuntimeEventContext, TurnCompleted
 from nanobot.channels.manager import ChannelManager
+from nanobot.channels.telegram.manifest import SETUP_SPEC
 from nanobot.channels.telegram.runtime import (
     TELEGRAM_HTML_MAX_LEN,
     TELEGRAM_MAX_MESSAGE_LEN,
@@ -32,11 +35,13 @@ from nanobot.channels.telegram.runtime import (
     _strip_md_block,
     _telegram_command_text,
 )
+from nanobot.command.results import command_reply, line, message_text
 from nanobot.command_copy import command_text
 from nanobot.config.live_settings import SettingsStore
 from nanobot.config.network import NetworkConfig
 from nanobot.config.schema import AgentDefaults
 from nanobot.events import ContextCompactionEvent
+from nanobot.providers.base import LLMResponse
 
 
 class _FakeHTTPXRequest:
@@ -442,16 +447,34 @@ async def test_start_registers_native_menus_without_blocking_polling(monkeypatch
         await channel._teardown_app()
 
     menus = app.bot.menus
-    assert set(menus) == {None, "zh", "fr", "ja", "ko", "es", "pt", "vi", "id", "he"}
+    assert set(menus) == {None, "zh", "fr", "ja", "ko", "es", "pt", "vi", "id", "he", "ru"}
     assert menus[None]["start"] == "Start the bot"
     assert menus["zh"]["start"] == "启动机器人 / 啟動機器人"
     assert menus["he"]["start"] == "הפעלת הבוט"
+    assert menus["ru"]["start"] == "Запустить бота"
     assert menus["pt"]["dream_log"] == command_text("palette.dream-log.description", "pt-BR")
     assert {"status", "skill", "dream", "dream_log", "dream_restore", "dream_prompt",
-            "evaluator_prompt", "compact", "cancel_goal"} <= menus[None].keys()
+            "compact", "cancel_goal"} <= menus[None].keys()
     for menu in menus.values():
         assert menu.keys() == menus[None].keys()
         assert all(1 <= len(description) <= 256 for description in menu.values())
+
+
+@pytest.mark.asyncio
+async def test_configured_language_replaces_and_restores_every_menu() -> None:
+    bot = _FakeBot()
+    default = _make_channel(ready=False)
+    await default._register_command_menus(bot)
+    original = bot.menus.copy()
+
+    fixed = _make_channel(ready=False, language="zh-CN")
+    await fixed._register_command_menus(bot)
+    assert bot.menus[None]["start"] == "启动机器人"
+    for slot in original:
+        assert bot.menus[slot] == bot.menus[None]
+
+    await default._register_command_menus(bot)
+    assert bot.menus == original
 
 
 @pytest.mark.asyncio
@@ -1529,7 +1552,20 @@ def test_topic_session_key_extension_and_config_defaults() -> None:
     channel = TelegramChannel(TelegramConfig(), MessageBus())
     assert channel._get_extension("file", None, "report.pdf") == ".pdf"
     assert channel._get_extension("file", None, "archive.tar.gz") == ".tar.gz"
-    assert TelegramConfig().group_policy == "mention"
+
+    policy = SETUP_SPEC.fields["groupPolicy"]
+    assert policy.default == TelegramConfig().group_policy == "mention"
+    assert policy.choices == {"mention", "open"}
+
+
+def test_telegram_language_config_normalizes_and_validates() -> None:
+    assert TelegramConfig().language == ""
+    assert TelegramConfig(language="zh-Hant").language == "zh-TW"
+    assert TelegramConfig(language="pt").language == "pt-BR"
+    assert TelegramConfig(language="en-US").language == "en"
+    for invalid in ("de", "zh-Hnat"):
+        with pytest.raises(ValidationError):
+            TelegramConfig(language=invalid)
 
 
 def test_is_allowed_legacy_sender_formats() -> None:
@@ -1546,6 +1582,101 @@ def test_is_allowed_legacy_sender_formats() -> None:
 
 
 @pytest.mark.asyncio
+async def test_private_topic_title_and_hint_only_turn(monkeypatch) -> None:
+    assert TelegramConfig().auto_topic_title is False
+    assert TelegramConfig().auto_topic_title_max_chars == 48
+    channel = _make_channel(auto_topic_title=True, auto_topic_title_max_chars=9)
+    bot = channel._app.bot
+    bot.edit_forum_topic = AsyncMock()
+    channel._start_typing = Mock()
+    channel._add_reaction = AsyncMock()
+    chat = {"type": "private", "id": 123}
+    user = {"id": 123, "is_bot": False, "first_name": "Alice"}
+
+    def incoming(message_id, **fields):
+        return telegram.Update.de_json({
+            "update_id": message_id, "message": {
+                "chat": chat, "from": user, "message_id": message_id, "message_thread_id": 7,
+                "date": 123, **fields,
+            },
+        }, bot=None)
+
+    created = incoming(7, forum_topic_created={"name": "New", "icon_color": 1, "is_name_implicit": True})
+    provider = AsyncMock()
+    provider.chat_stream_with_retry.return_value = LLMResponse("Chat setup guide")
+    running, finish = asyncio.Event(), asyncio.Event()
+
+    async def poll():
+        running.set()
+        await finish.wait()
+
+    monkeypatch.setattr(channel, "_run_app", poll)
+    task = asyncio.create_task(channel.start())
+    await running.wait()
+    try:
+        await channel._on_topic_update(created, None)
+        await channel._process_message_update(incoming(8, text="First request"))
+        await channel._process_message_update(incoming(9, text="Second request"))
+        msg = await channel.bus.consume_inbound()
+        ctx = RuntimeEventContext(msg.channel, msg.chat_id, msg.session_key, msg.metadata)
+        event = TurnCompleted(context=ctx, runtime=SimpleNamespace(model="active", provider=provider))
+        await channel.bus.publish_event(ProgressEvent(content="run", tool_hint=True), channel=msg.channel,
+                                        chat_id=msg.chat_id, metadata=msg.metadata)
+        await channel.bus.publish(event)
+        await asyncio.gather(*channel._title_tasks.values())
+        for _ in range(2):
+            outbound = await asyncio.wait_for(channel.bus.consume_outbound(), timeout=1)
+            await ChannelManager._send_once(channel, outbound)
+        assert [m["text"] for m in bot.sent_messages] == ["<blockquote expandable>run</blockquote>"]
+        assert provider.chat_stream_with_retry.await_args.kwargs["messages"][-1]["content"] == "First request"
+        bot.edit_forum_topic.assert_awaited_once_with(chat_id=123, message_thread_id=7, name="Chat")
+        await channel.bus.publish(event)
+        await asyncio.sleep(0)
+        provider.chat_stream_with_retry.assert_awaited_once()
+    finally:
+        finish.set()
+        await task
+
+
+@pytest.mark.asyncio
+async def test_auto_topic_title_respects_manual_edits_and_group_topics() -> None:
+    channel = _make_channel(auto_topic_title=True)
+    channel._start_typing = Mock()
+    channel._add_reaction = AsyncMock()
+    bot = channel._app.bot
+    bot.edit_forum_topic = AsyncMock()
+    update = _make_telegram_update(chat_type="private", text="Name this")
+    update.message.message_thread_id = 7
+    update.message.forum_topic_created = SimpleNamespace(is_name_implicit=False)
+    await channel._on_topic_update(update, None)
+    assert not channel._pending_topics
+    update.message.forum_topic_created.is_name_implicit = True
+    update.message.chat.type = "supergroup"
+    await channel._on_topic_update(update, None)
+    assert not channel._pending_topics
+    update.message.chat.type = "private"
+    await channel._on_topic_update(update, None)
+    update.message.forum_topic_created = None
+    await channel._process_message_update(update)
+    msg = await channel.bus.consume_inbound()
+    ctx = RuntimeEventContext(msg.channel, msg.chat_id, msg.session_key, msg.metadata)
+    started = asyncio.Event()
+
+    async def generate(**kwargs):
+        started.set()
+        await asyncio.Event().wait()
+
+    provider = SimpleNamespace(chat_stream_with_retry=generate)
+    await channel._on_turn_completed(TurnCompleted(context=ctx, runtime=SimpleNamespace(model="m", provider=provider)))
+    await asyncio.wait_for(started.wait(), timeout=1)
+    update.message.forum_topic_edited = SimpleNamespace(name="My own title")
+    await channel._on_topic_update(update, None)
+    await asyncio.sleep(0)
+    bot.edit_forum_topic.assert_not_awaited()
+    assert not channel._title_tasks and not channel._pending_topics
+
+
+@pytest.mark.asyncio
 async def test_send_topic_routing_and_structured_tool_events() -> None:
     # Progress messages preserve message_thread_id.
     channel = _make_channel()
@@ -1559,6 +1690,7 @@ async def test_send_topic_routing_and_structured_tool_events() -> None:
         )
     )
     assert channel._app.bot.sent_messages[0]["message_thread_id"] == 42
+    assert channel._app.bot.sent_messages[0]["disable_notification"] is True
 
     # Structured tool start renders truncated expandable blockquote in topic with reply target.
     channel = _make_channel(reply_to_message=True)
@@ -1573,6 +1705,8 @@ async def test_send_topic_routing_and_structured_tool_events() -> None:
         metadata={"message_id": 10, "message_thread_id": 42},
     )
     await ChannelManager._send_once(channel, channel.prepare_tool_events(msg))
+    assert not channel._app.bot.sent_messages
+    await channel.send_delta("123", "", msg.metadata, stream_end=True)
 
     assert len(channel._app.bot.sent_messages) == 1
     sent = channel._app.bot.sent_messages[0]
@@ -1594,6 +1728,66 @@ async def test_send_topic_routing_and_structured_tool_events() -> None:
     )
     assert channel._app.bot.sent_messages[0]["message_thread_id"] == 42
     assert channel._app.bot.sent_messages[0]["reply_parameters"].message_id == 10
+
+
+@pytest.mark.asyncio
+async def test_tool_hints_are_quiet_and_scoped_to_topic_and_turn() -> None:
+    channel = _make_channel(reply_to_message=True)
+    sent = channel._app.bot.sent_messages
+
+    async def hint(text, topic=1, message=10):
+        await channel.send(OutboundMessage(
+            channel="telegram", chat_id="123", content=text, event=ProgressEvent(tool_hint=True),
+            metadata={"message_thread_id": topic, "message_id": message},
+        ))
+
+    await hint("one & two")
+    await hint("other", topic=2)
+    await ChannelManager._send_once(channel, OutboundMessage(
+        channel="telegram", chat_id="123", content="", event=ProgressEvent(), metadata={"message_thread_id": 1},
+    ))
+    await channel.send_reasoning_delta("123", "not a hint", {"message_thread_id": 1})
+    # Each tool-only model iteration ends its stream before the next tool starts.
+    await channel.send_delta("123", "", {"message_thread_id": 1}, stream_end=True, resuming=True)
+    await hint("<three>")
+    await channel.send_delta("123", "", {"message_thread_id": 1}, stream_end=True, resuming=True, merge_next=True)
+    assert not sent
+    await channel.send_delta("123", "answer", {"message_thread_id": 1})
+    assert [m["text"] for m in sent] == [
+        "<blockquote expandable>one &amp; two\n&lt;three&gt;</blockquote>", "answer",
+    ]
+    assert sent[0]["disable_notification"] and not sent[1].get("disable_notification")
+    await hint("next", topic=2, message=11)
+    await channel.send(OutboundMessage(channel="telegram", chat_id="123", content="done", metadata={"message_thread_id": 2}))
+    assert [m["text"] for m in sent[2:]] == [
+        "<blockquote expandable>other</blockquote>", "<blockquote expandable>next</blockquote>", "done",
+    ]
+    assert [m["reply_parameters"].message_id for m in sent[2:4]] == [10, 11]
+    assert all(m["message_thread_id"] == 2 for m in sent[2:])
+    assert not sent[-1].get("disable_notification")
+
+
+@pytest.mark.asyncio
+async def test_telegram_progress_silent_on_rich_and_plain_fallback_and_hint_overflow() -> None:
+    channel = _make_channel(rich_messages=True, coalesce_tool_hints=False)
+    bot = channel._app.bot
+    bot.do_api_request = AsyncMock()
+    msg = OutboundMessage(channel="telegram", chat_id="123", content="working", event=ProgressEvent(content="working"))
+    await channel.send(msg)
+    assert bot.do_api_request.await_args.kwargs["api_kwargs"]["disable_notification"] is True
+    bot.send_message = AsyncMock(side_effect=[telegram.error.BadRequest("parse"), None])
+    await channel.send(OutboundMessage(channel="telegram", chat_id="123", content="read", event=ProgressEvent(tool_hint=True)))
+    assert bot.send_message.await_count == 2
+    assert all(call.kwargs["disable_notification"] for call in bot.send_message.await_args_list)
+
+    channel = _make_channel()
+    await channel.send(OutboundMessage(
+        channel="telegram", chat_id="123", content="&" * 4096 + "<x>", event=ProgressEvent(tool_hint=True),
+    ))
+    await channel.send_delta("123", "", stream_end=True)
+    assert [m["text"] for m in channel._app.bot.sent_messages] == [
+        f"<blockquote expandable>{'&amp;' * 4096}</blockquote>", "<blockquote expandable>&lt;x&gt;</blockquote>",
+    ]
 
 
 @pytest.mark.asyncio
@@ -1795,22 +1989,57 @@ async def test_extract_reply_context_variants() -> None:
     assert result.endswith("...]")
     assert len(result) == len("[Reply to: ]") + TELEGRAM_REPLY_CONTEXT_MAX_LEN + len("...")
 
-    # _on_message prepends reply context and keeps original message_id metadata.
-    handled: list[dict] = []
 
-    async def capture_handle(**kwargs) -> None:
-        handled.append(kwargs)
-
-    channel._handle_message = capture_handle
+@pytest.mark.asyncio
+async def test_telegram_reply_context_in_topic() -> None:
+    channel = _make_channel(react_emoji="")
     channel._start_typing = lambda _chat_id: None
-    reply = SimpleNamespace(text="Hello", message_id=2, from_user=SimpleNamespace(id=1))
-    await channel._on_message(
-        _make_telegram_update(text="translate this", reply_to_message=reply), None
-    )
-    assert len(handled) == 1
-    assert handled[0]["metadata"]["message_id"] == "1"
-    assert handled[0]["content"].startswith("[Reply to: Hello]")
-    assert "translate this" in handled[0]["content"]
+    chat = {"id": 123, "type": "private"}
+    reply = {
+        "message_id": 2, "date": 1, "chat": chat,
+        "from": {"id": 999, "is_bot": True, "first_name": "Bot"},
+    }
+    weather = {"blocks": [
+        {"type": "paragraph", "text": ["Weather in ", {"type": "bold", "text": "Beijing"}]},
+        {"type": "list", "items": [
+            {"label": "•", "blocks": [{"type": "paragraph", "text": "Sunny, 29°C"}]},
+        ]},
+    ]}
+    weather_reply = {**reply, "rich_message": weather}
+    plain_reply = {**reply, "text": "Hello world"}
+    quote = {"text": "world", "position": 6, "is_manual": True}
+    rich = {"text": "", "position": 0, "rich_texts": [["Hello ", {"type": "bold", "text": "world"}]]}
+    external = {
+        "origin": {"type": "hidden_user", "date": 1, "sender_user_name": "Alice"},
+        "chat": {"id": -100456, "type": "supergroup", "title": "Design"}, "message_id": 7,
+    }
+    for fields, expected, source_id in [
+        ({"reply_to_message": plain_reply}, "[Reply to bot: Hello world]", 2),
+        ({"reply_to_message": plain_reply, "quote": quote}, "[Reply to bot: world]", 2),
+        ({"reply_to_message": weather_reply}, "[Reply to bot: Weather in Beijing\nSunny, 29°C]", 2),
+        ({"quote": quote}, "[Reply to: world]", None),
+        ({"quote": rich}, "[Reply to: Hello world]", None),
+        ({"quote": {"text": "", "position": 0}}, "[Quoted message]", None),
+        ({"external_reply": external}, "[Reply to external message from Design]", 7),
+        ({"external_reply": external, "quote": quote},
+         "[Reply to external message from Design: world]", 7),
+        ({"external_reply": {"origin": external["origin"]}},
+         "[Reply to external message from Alice]", None),
+    ]:
+        message = {
+            "message_id": 10, "message_thread_id": 42, "date": 2, "chat": chat,
+            "from": {"id": 123, "is_bot": False, "first_name": "Bob"},
+            "text": "translate this", **fields,
+        }
+        update = telegram.Update.de_json({"update_id": 1, "message": message}, None)
+        await channel._on_message(update, None)
+        assert channel.bus.inbound_size == 1
+        inbound = await channel.bus.consume_inbound()
+        assert inbound.content == f"{expected}\ntranslate this"
+        assert inbound.session_key == "telegram:123:topic:42"
+        assert inbound.metadata["reply_to_message_id"] == source_id
+        assert inbound.metadata["message_id"] == "10"
+        assert inbound.metadata["message_thread_id"] == 42
 
 
 @pytest.mark.asyncio
@@ -2046,10 +2275,8 @@ def test_telegram_bus_slash_command_regex_coverage() -> None:
         "/dream_log deadbeef",
         "/dream_restore deadbeef",
         "/dream_prompt init",
-        "/evaluator_prompt@nanobot_bot init",
+        "/dream_prompt@nanobot_bot init",
         "/compact",
-        "/evaluator-prompt",
-        "/evaluator-prompt init",
     ]
     for text in accepted:
         assert pat.fullmatch(text), f"Expected match for {text!r}"
@@ -2085,7 +2312,6 @@ async def test_on_start_and_on_help_localization() -> None:
         "/dream",
         "/dream_log",
         "/dream_prompt",
-        "/evaluator_prompt",
         "/compact",
         "/goal",
         "/cancel_goal",
@@ -2108,6 +2334,33 @@ async def test_on_start_and_on_help_localization() -> None:
 
 
 @pytest.mark.asyncio
+async def test_configured_language_overrides_start_help_and_command_replies() -> None:
+    bus = MessageBus()
+    channel = _make_channel(ready=False, bus=bus, language="zh-CN")
+    update = _make_telegram_update(text="/start", chat_type="private")
+    update.effective_user.language_code = "fr-CA"
+    update.message.reply_text = AsyncMock()
+    await channel._on_start(update, None)
+    update.message.reply_text.assert_awaited_once_with(
+        command_text("native.welcome", "zh-CN", name="Alice")
+    )
+
+    update = _make_telegram_update(text="/help", chat_type="private")
+    update.effective_user.language_code = "fr-CA"
+    update.message.reply_text = AsyncMock()
+    await channel._on_help(update, None)
+    help_text = update.message.reply_text.await_args.args[0]
+    assert help_text.startswith("🐈 nanobot 命令：")
+
+    update = _make_telegram_update(text="/goal", chat_type="private")
+    update.effective_user.language_code = "fr-CA"
+    await channel._forward_command(update, None)
+    inbound = await asyncio.wait_for(bus.consume_inbound(), timeout=1)
+    reply = command_reply(inbound, "/goal", line("goal.usage"))
+    assert message_text(reply) == "用法：/goal <长期任务描述>"
+
+
+@pytest.mark.asyncio
 async def test_telegram_command_handlers_and_command_text_adaptation(monkeypatch) -> None:
     # Registered handlers map both underscore and hyphenated spellings to canonical core names.
     with monkeypatch.context() as mp:
@@ -2122,7 +2375,7 @@ async def test_telegram_command_handlers_and_command_text_adaptation(monkeypatch
         )
         await channel._start_app()
         try:
-            for command in ("dream-log", "dream-restore", "dream-prompt", "evaluator-prompt"):
+            for command in ("dream-log", "dream-restore", "dream-prompt"):
                 for underscore in (False, True):
                     spelling = command.replace("-", "_") if underscore else command
                     text = f"/{spelling}@nanobot_test argument"
@@ -2164,13 +2417,13 @@ async def test_telegram_command_handlers_and_command_text_adaptation(monkeypatch
 
     # _telegram_command_text rewrites command refs while preserving paths and diff blocks.
     raw = (
-        "Use `/dream-log deadbeef` or `/evaluator-prompt init`.\n"
+        "Use `/dream-log deadbeef` or `/dream-restore deadbeef`.\n"
         "Usage: /dream-prompt [init]\n"
         "Keep /tmp/dream-log and /dream-log.md.\n"
         "```diff\n- /dream-log\n+ /dream-prompt\n```\n"
     )
     assert _telegram_command_text(raw) == (
-        "Use /dream_log deadbeef or /evaluator_prompt init.\n"
+        "Use /dream_log deadbeef or /dream_restore deadbeef.\n"
         "Usage: /dream_prompt [init]\n"
         "Keep /tmp/dream-log and /dream-log.md.\n"
         "```diff\n- /dream-log\n+ /dream-prompt\n```\n"
@@ -2452,12 +2705,12 @@ async def test_callback_query_authorization_and_inaccessible_message() -> None:
     channel._handle_message.assert_not_awaited()
 
     # InaccessibleMessage still answers callback and routes chat_id to _handle_message.
-    channel = _make_channel(ready=False, inline_keyboards=True)
+    channel = _make_channel(ready=False, inline_keyboards=True, language="ja")
     channel._handle_message = AsyncMock()
     channel._start_typing = lambda _chat_id: None
     inaccessible_query = SimpleNamespace(
         id="cb_inaccessible",
-        data="Yes",
+        data="/goal",
         answer=AsyncMock(),
         message=InaccessibleMessage(chat=Chat(id=123, type="private"), message_id=456),
     )
@@ -2469,6 +2722,7 @@ async def test_callback_query_authorization_and_inaccessible_message() -> None:
     inaccessible_query.answer.assert_awaited_once()
     channel._handle_message.assert_awaited_once()
     assert channel._handle_message.await_args.kwargs["chat_id"] == "123"
+    assert channel._handle_message.await_args.kwargs["metadata"]["locale"] == "ja"
 
 
 @pytest.mark.asyncio

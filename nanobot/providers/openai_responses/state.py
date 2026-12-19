@@ -7,6 +7,7 @@ from typing import Any, cast
 from loguru import logger
 
 from nanobot.providers.base import LLMResponse, LLMUsage, ProviderConversationState
+from nanobot.providers.codex_persistent import is_time_reminder
 from nanobot.providers.openai_responses.converters import convert_messages
 from nanobot.providers.openai_responses.errors import (
     COMPACTION_FEATURES,
@@ -199,6 +200,8 @@ def responses_state_before_input(
             cursor += 1
             if item.get("status") not in (None, "completed"):
                 break
+            if is_time_reminder(item):
+                continue
             # Only an assistant record can anchor otherwise opaque reasoning.
             if not assistant or item.get("type") != "reasoning":
                 return item

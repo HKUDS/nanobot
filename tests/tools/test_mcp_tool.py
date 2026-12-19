@@ -294,7 +294,7 @@ async def test_mcp_provider_connect_cancellation_and_oauth_403_status(
         class AuthorizationRequiredError(RuntimeError):
             pass
 
-        async def create_auth(_name: str, _url: str, _handlers=None) -> httpx.Auth:
+        async def create_auth(*_args: object, **_kwargs: object) -> httpx.Auth:
             return OAuthAuth()
 
         @asynccontextmanager
@@ -308,13 +308,13 @@ async def test_mcp_provider_connect_cancellation_and_oauth_403_status(
             )
             yield object(), object(), object()
 
-        async def reachable(_url: str, *, proxy: str | None = None) -> bool:
+        async def reachable(_url: str, *, routes: mcp_mod.ProxyRoutes) -> bool:
             return True
 
         oauth_mod = ModuleType("nanobot.agent.tools.mcp_oauth")
         oauth_mod.MCPAuthorizationRequiredError = AuthorizationRequiredError  # type: ignore[attr-defined]
         oauth_mod.create_mcp_oauth_auth = create_auth  # type: ignore[attr-defined]
-        oauth_mod.mcp_oauth_has_credentials = lambda _name, _url: True  # type: ignore[attr-defined]
+        oauth_mod.mcp_oauth_has_credentials = lambda _name, _url, _client: True  # type: ignore[attr-defined]
         mp.setitem(sys.modules, "nanobot.agent.tools.mcp_oauth", oauth_mod)
         mp.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
         mp.setattr(mcp_mod, "_probe_http_url", reachable)
@@ -823,9 +823,21 @@ async def test_tool_wrapper_execute_text_and_error_formatting() -> None:
     # Joins text and non-text blocks and forwards arguments.
     async def call_text(_name: str, arguments: dict) -> object:
         assert arguments == {"value": 1}
-        return SimpleNamespace(content=[_FakeTextContent("hello"), 42])
+        return SimpleNamespace(content=[_FakeTextContent("hello"), 42], structuredContent=arguments)
 
     assert await _make_wrapper(SimpleNamespace(call_tool=call_text)).execute(value=1) == "hello\n42"
+
+    for output, is_error, expected in (
+        ({"city": "北京", "tempC": 7}, False, '{"city": "北京", "tempC": 7}'),
+        ({}, False, "{}"),
+        ({"error": "unknown city"}, True, '{"error": "unknown city"}'),
+        (None, False, "(no output)"),
+    ):
+        reply = SimpleNamespace(content=[], structuredContent=output, isError=is_error)
+        session = SimpleNamespace(call_tool=AsyncMock(return_value=reply))
+        result = await _make_wrapper(session).execute()
+        assert result == expected
+        assert is_tool_error_result(result) is is_error
 
     # Wraps MCP isError=True result as a tool error.
     async def call_is_error(_name: str, arguments: dict) -> object:
@@ -898,7 +910,7 @@ async def test_tool_wrapper_execute_image_blocks(tmp_path: Path) -> None:
     assert artifact["provider"] == "mcp:test"
     assert Path(artifact["path"]).is_file()
     assert _PNG_B64 not in result
-    assert "message tool" in payload["next_step"]
+    assert "![description](<markdown_path>)" in payload["next_step"]
 
     # Unstorable/corrupt base64 image yields explicit notice.
     invalid_dir = tmp_path / "invalid"
@@ -1336,7 +1348,7 @@ async def test_proxy_constructor_failure_diagnostics_never_render_live_locals(
                 assert "InvalidURL" in output, (transport, log_content)
                 assert "Invalid IDNA hostname" in output, (transport, log_content)
                 assert "Traceback (most recent call last)" in output, (transport, log_content)
-                assert "in _pinned_transport_kwargs" in output, (transport, log_content)
+                assert "in transport" in output, (transport, log_content)
             else:
                 assert "InvalidURL" not in output, (transport, log_content)
                 assert "Traceback" not in output, (transport, log_content)
@@ -1476,7 +1488,7 @@ async def test_connect_mcp_servers_rejects_unsafe_http_urls_and_redirects(
     configure_ssrf_whitelist([])
     request = httpx.Request("GET", "http://127.0.0.1/private")
     with pytest.raises(httpx.RequestError, match="Blocked unsafe MCP URL"):
-        await mcp_mod._validate_mcp_request_url(request)
+        await mcp_mod._validate_mcp_request_url(request, routes=mcp_mod.ProxyRoutes())
 
     # HTTP clients reject unsafe redirect targets across transports and proxy modes.
     redirect_configs = [
@@ -1499,7 +1511,7 @@ async def test_connect_mcp_servers_rejects_unsafe_http_urls_and_redirects(
                         return False, "loopback blocked"
                     return True, ""
 
-                async def _reachable(_url: str, *, proxy: str | None = None) -> bool:
+                async def _reachable(_url: str, *, routes: mcp_mod.ProxyRoutes) -> bool:
                     return True
 
                 def _handler(req: httpx.Request) -> httpx.Response:
@@ -1574,89 +1586,11 @@ async def test_connect_mcp_servers_rejects_unsafe_http_urls_and_redirects(
 
 
 @pytest.mark.asyncio
-async def test_mcp_http_proxy_mounts_and_selected_transport_routing(
+async def test_mcp_http_proxy_and_pinned_redirect_routing(
     fake_mcp_runtime: dict[str, object | None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Env proxy adds proxy mounts while keeping pinned transport for SSE and Streamable HTTP.
-    env_proxy_configs = [
-        MCPServerConfig(type="sse", url="https://mcp.example.com/sse"),
-        MCPServerConfig(type="streamableHttp", url="https://mcp.example.com/mcp"),
-    ]
-    for config in env_proxy_configs:
-        with monkeypatch.context() as mp:
-            fake_mcp_runtime["session"] = _make_fake_session(["demo"])
-            client_kwargs: list[dict[str, object]] = []
-
-            class FakeAsyncClient:
-                def __init__(self, *args: object, **kwargs: object) -> None:
-                    client_kwargs.append(kwargs)
-
-                async def __aenter__(self) -> object:
-                    return self
-
-                async def __aexit__(self, exc_type: object, exc: object, tb: object) -> bool:
-                    return False
-
-            @asynccontextmanager
-            async def _capturing_sse_client(_url: str, httpx_client_factory=None):
-                assert httpx_client_factory is not None
-                async with httpx_client_factory():
-                    pass
-                yield object(), object()
-
-            @asynccontextmanager
-            async def _capturing_streamable_http_client(_url: str, http_client=None):
-                assert http_client is not None
-                yield object(), object(), object()
-
-            mp.setenv("HTTPS_PROXY", "http://proxy.example:8080")
-            mp.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
-            mp.setattr(mcp_mod, "validate_url_target", lambda _url, **_kwargs: (True, ""))
-            mp.setattr(mcp_mod, "_probe_http_url", AsyncMock(return_value=True))
-            mp.setattr(
-                mcp_mod,
-                "PinnedDNSAsyncTransport",
-                lambda: httpx.MockTransport(lambda req: httpx.Response(200, request=req)),
-            )
-            mp.setattr(
-                "nanobot.security.network.httpx.AsyncHTTPTransport",
-                lambda **_kwargs: httpx.MockTransport(lambda req: httpx.Response(200, request=req)),
-            )
-            mp.setattr(mcp_mod.httpx, "AsyncClient", FakeAsyncClient)
-            mp.setattr(sys.modules["mcp.client.sse"], "sse_client", _capturing_sse_client)
-            mp.setattr(
-                sys.modules["mcp.client.streamable_http"],
-                "streamable_http_client",
-                _capturing_streamable_http_client,
-            )
-
-            stacks = await connect_mcp_servers({"remote": config}, ToolRegistry())
-            for stack in stacks.values():
-                await stack.aclose()
-
-            assert client_kwargs, config.type
-            assert all("transport" in kwargs for kwargs in client_kwargs), config.type
-            assert all("mounts" in kwargs for kwargs in client_kwargs), config.type
-
-    # NO_PROXY entry keeps pinned direct route via a None mount.
-    with monkeypatch.context() as mp:
-        mp.setenv("HTTPS_PROXY", "http://proxy.example:8080")
-        mp.setenv("NO_PROXY", "mcp.example.com")
-        mp.setattr(
-            mcp_mod,
-            "PinnedDNSAsyncTransport",
-            lambda: httpx.MockTransport(lambda req: httpx.Response(200, request=req)),
-        )
-        mp.setattr(
-            "nanobot.security.network.httpx.AsyncHTTPTransport",
-            lambda **_kwargs: httpx.MockTransport(lambda req: httpx.Response(200, request=req)),
-        )
-        kwargs = mcp_mod._pinned_transport_kwargs()
-        assert "transport" in kwargs
-        assert any(transport is None for transport in kwargs["mounts"].values())
-
-    # HTTP requests strictly follow selected route (environment vs shared proxy) without fallback.
+    # Both SDK clients must route redirects through the pinned direct transport for NO_PROXY.
     shared_proxy = "http://shared.example:8080"
     for transport in ("sse", "streamableHttp"):
         for use_proxy in (False, True):
@@ -1668,22 +1602,23 @@ async def test_mcp_http_proxy_mounts_and_selected_transport_routing(
                 def recording_transport(route: str) -> httpx.MockTransport:
                     def respond(req: httpx.Request) -> httpx.Response:
                         routes.append(route)
+                        if req.url.host == "remote.example":
+                            return httpx.Response(302, headers={"Location": "https://sub.example.com/mcp"})
                         return httpx.Response(200, json={"ok": True}, request=req)
 
                     return httpx.MockTransport(respond)
 
-                def proxy_transport(*, proxy: str) -> httpx.MockTransport:
-                    constructed_proxies.append(proxy)
-                    return recording_transport("shared")
+                def proxy_transport(*, proxy: httpx.Proxy) -> httpx.MockTransport:
+                    constructed_proxies.append(proxy.url.host)
+                    return recording_transport(proxy.url.host)
 
                 event_loop_thread = threading.get_ident()
 
-                def resolve(host, *args, _use_proxy=use_proxy):
-                    # DNS (including local miss before proxy delegation) must run off the loop thread.
+                def resolve(host, *args):
                     assert threading.get_ident() != event_loop_thread
-                    if _use_proxy:
-                        raise socket.gaierror
-                    return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
+                    if host == "sub.example.com":
+                        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))]
+                    raise socket.gaierror
 
                 @asynccontextmanager
                 async def sse_client(url, *, httpx_client_factory):
@@ -1703,11 +1638,7 @@ async def test_mcp_http_proxy_mounts_and_selected_transport_routing(
                 mp.setattr(
                     mcp_mod, "PinnedDNSAsyncTransport", lambda: recording_transport("direct")
                 )
-                mp.setattr(
-                    mcp_mod,
-                    "httpx_env_proxy_mounts",
-                    lambda: {"all://": recording_transport("environment")},
-                )
+                mp.setenv("NO_PROXY", ".example.com:443")
                 mp.setattr(mcp_mod.httpx, "AsyncHTTPTransport", proxy_transport)
                 mp.setattr(sys.modules["mcp.client.sse"], "sse_client", sse_client)
                 mp.setattr(
@@ -1732,8 +1663,9 @@ async def test_mcp_http_proxy_mounts_and_selected_transport_routing(
                     ctx = (transport, use_proxy)
                     assert set(connections) == {"remote"}, ctx
                     assert registry.has("mcp_remote_demo"), ctx
-                    assert routes == (["shared"] if use_proxy else ["environment"]), ctx
-                    assert constructed_proxies == ([shared_proxy] if use_proxy else []), ctx
+                    expected = "shared.example" if use_proxy else "environment.example"
+                    assert routes == [expected, "direct"], ctx
+                    assert constructed_proxies == [expected], ctx
                 finally:
                     for connection in connections.values():
                         await connection.aclose()
@@ -1798,8 +1730,10 @@ async def test_connect_mcp_servers_oauth_attachment_and_background_skip(
             oauth_handlers = object()
             captured: dict[str, object] = {}
 
-            async def _create_auth(name: str, url: str, handlers: object) -> object:
-                captured.update(name=name, url=url, handlers=handlers)
+            async def _create_auth(
+                name: str, url: str, handlers: object, *, client_metadata_url: str | None,
+            ) -> object:
+                captured.update(name=name, url=url, handlers=handlers, client_id=client_metadata_url)
                 return oauth_auth
 
             oauth_mod = ModuleType("nanobot.agent.tools.mcp_oauth")
@@ -1842,8 +1776,12 @@ async def test_connect_mcp_servers_oauth_attachment_and_background_skip(
                 if transport == "sse"
                 else "https://mcp.example.com/mcp"
             )
+            metadata_url = "https://org.example/client.json"
+            cfg = MCPServerConfig.model_validate({
+                "type": transport, "url": url, "auth": "oauth", "oauthClientMetadataUrl": metadata_url,
+            })
             stacks = await connect_mcp_servers(
-                {"remote": MCPServerConfig(type=transport, url=url, auth="oauth")},
+                {"remote": cfg},
                 ToolRegistry(),
                 oauth_handlers={"remote": oauth_handlers},  # type: ignore[arg-type]
             )
@@ -1853,6 +1791,7 @@ async def test_connect_mcp_servers_oauth_attachment_and_background_skip(
             assert captured["name"] == "remote", transport
             assert captured["url"] == url, transport
             assert captured["handlers"] is oauth_handlers, transport
+            assert captured["client_id"] == metadata_url, transport
             if transport == "sse":
                 assert captured["transport_auth"] is oauth_auth
             else:
@@ -1865,12 +1804,12 @@ async def test_connect_mcp_servers_oauth_attachment_and_background_skip(
         class AuthorizationRequiredError(RuntimeError):
             pass
 
-        async def _require_auth(*_args: object) -> object:
+        async def _require_auth(*_args: object, **_kwargs: object) -> object:
             raise AuthorizationRequiredError
 
         probe_called = False
 
-        async def _probe(_url: str, *, proxy: str | None = None) -> bool:
+        async def _probe(_url: str, *, routes: mcp_mod.ProxyRoutes) -> bool:
             nonlocal probe_called
             probe_called = True
             return True

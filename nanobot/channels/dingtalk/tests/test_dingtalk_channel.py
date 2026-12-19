@@ -1,8 +1,10 @@
 import asyncio
 import json
+import socket
 import zipfile
 from contextlib import asynccontextmanager
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -335,6 +337,47 @@ async def test_handler_voice_file_richtext_and_background_errors(monkeypatch) ->
         assert (status, body) == ("OK", "OK")
         assert "[File]" in msg.content and "/tmp/nanobot_dingtalk/user1/report.xlsx" in msg.content
 
+    # 3b. Unauthorized sender and disabled-DM file messages must not trigger attachment downloads
+    for dm_cfg, sender in (
+        (DingTalkConfig(client_id="app", client_secret="secret", allow_from=["user1"]), "attacker"),
+        (DingTalkConfig(client_id="app", client_secret="secret", allow_from=["*"], disable_private_chat=True), "user1"),
+    ):
+        with monkeypatch.context() as mp:
+            bus = MessageBus()
+            ch = DingTalkChannel(dm_cfg, bus)
+            ch._http = _FakeHttp()
+            handler = NanobotDingTalkHandler(ch)
+            download_mock = AsyncMock(return_value="/tmp/should_not_run")
+
+            class _FakeBlockedFileMsg:
+                text = None
+                extensions = {}
+                image_content = None
+                rich_text_content = None
+                sender_staff_id = sender
+                sender_id = sender
+                sender_nick = "Sender"
+                message_type = "file"
+
+                @staticmethod
+                def from_dict(_data):
+                    return _FakeBlockedFileMsg()
+
+            mp.setattr(dingtalk_module, "ChatbotMessage", _FakeBlockedFileMsg)
+            mp.setattr(dingtalk_module, "AckMessage", SimpleNamespace(STATUS_OK="OK"))
+            mp.setattr(ch, "_download_dingtalk_file", download_mock)
+            mp.setattr(ch, "_get_access_token", AsyncMock(return_value="test-token"))
+            status, body = await handler.process(SimpleNamespace(data={
+                "conversationType": "1",
+                "content": {"downloadCode": "abc123", "fileName": "../../escape.txt"},
+                "text": {"content": ""},
+            }))
+            if ch._background_tasks:
+                await asyncio.gather(*list(ch._background_tasks))
+            assert (status, body) == ("OK", "OK")
+            download_mock.assert_not_awaited()
+            assert bus.inbound.empty()
+
     # 4. RichText formatted segments, formatted-only message, and text + download attachment (#4497)
     rt_cases = [
         (
@@ -527,6 +570,34 @@ async def test_lifecycle_start_timeout_and_stop_cancellation(monkeypatch) -> Non
         await asyncio.gather(task, return_exceptions=True)
 
 
+def _patch_media_transport(
+    mp: pytest.MonkeyPatch,
+    handler,
+) -> list[str]:
+    """Patch DingTalk's media transport while keeping real PinnedDNSAsyncTransport checks."""
+    from nanobot.security.network import PinnedDNSAsyncTransport as RealPinnedDNSAsyncTransport
+
+    original_gai = socket.getaddrinfo
+    requested_urls: list[str] = []
+
+    def fake_gai(host, port, *args, **kwargs):
+        if host in ("example.com", "example.org", "cdn.example"):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", port or 0))]
+        return original_gai(host, port, *args, **kwargs)
+
+    def wrapped_handler(req: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(req.url))
+        return handler(req)
+
+    mp.setattr("nanobot.security.network.socket.getaddrinfo", fake_gai)
+    mp.setattr(
+        dingtalk_module,
+        "PinnedDNSAsyncTransport",
+        lambda **kw: RealPinnedDNSAsyncTransport(inner=httpx.MockTransport(wrapped_handler), **kw),
+    )
+    return requested_urls
+
+
 @pytest.mark.asyncio
 async def test_download_dingtalk_file_and_html_zip_upload(tmp_path, monkeypatch) -> None:
     cfg = DingTalkConfig(client_id="app", client_secret="secret", allow_from=["*"])
@@ -536,17 +607,17 @@ async def test_download_dingtalk_file_and_html_zip_upload(tmp_path, monkeypatch)
     file_content = b"fake file content"
     ch._http = _FakeHttp(responses=[
         _FakeResponse(200, {"downloadUrl": "https://example.com/tmpfile"}),
-        _FakeResponse(200, content=file_content),
     ])
     with monkeypatch.context() as mp:
         mp.setattr(ch, "_get_access_token", AsyncMock(return_value="test-token"))
         mp.setattr("nanobot.config.paths.get_media_dir", lambda channel_name=None: tmp_path / channel_name if channel_name else tmp_path)
+        media_urls = _patch_media_transport(mp, lambda _req: httpx.Response(200, content=file_content))
         result = await ch._download_dingtalk_file("code123", "test.xlsx", "user1")
     assert result is not None and result.endswith("test.xlsx")
     assert (tmp_path / "dingtalk" / "user1" / "test.xlsx").read_bytes() == file_content
     assert ch._http.calls[0]["method"] == "POST" and "messageFiles/download" in ch._http.calls[0]["url"]
     assert ch._http.calls[0]["json"]["downloadCode"] == "code123"
-    assert ch._http.calls[1]["method"] == "GET"
+    assert media_urls == ["https://example.com/tmpfile"]
 
     # 2. _normalize_upload_payload zips HTML attachments
     data, filename, content_type = ch._normalize_upload_payload("report.html", b"<html><body>Hello</body></html>", "text/html")
@@ -582,26 +653,195 @@ async def test_download_dingtalk_file_and_html_zip_upload(tmp_path, monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_download_dingtalk_file_traversal_ssrf_and_size_cap(tmp_path, monkeypatch) -> None:
+    cfg = DingTalkConfig(client_id="app", client_secret="secret", allow_from=["*"])
+    media_root = tmp_path / "media"
+    dingtalk_root = (media_root / "dingtalk").resolve()
+
+    # 1. Path traversal in filename/sender_id and absolute filename stay confined inside dingtalk media dir
+    for raw_filename, raw_sender in (
+        ("../../escape.txt", "../bad_sender"),
+        (str(tmp_path / "abs.txt"), "user1"),
+    ):
+        ch = DingTalkChannel(cfg, MessageBus())
+        ch._http = _FakeHttp(responses=[
+            _FakeResponse(200, {"downloadUrl": "https://cdn.example/tmpfile"}),
+        ])
+        with monkeypatch.context() as mp:
+            mp.setattr(ch, "_get_access_token", AsyncMock(return_value="test-token"))
+            mp.setattr(
+                "nanobot.config.paths.get_media_dir",
+                lambda channel_name=None: (media_root / channel_name) if channel_name else media_root,
+            )
+            _patch_media_transport(mp, lambda _req: httpx.Response(200, content=b"payload"))
+            saved = await ch._download_dingtalk_file("code123", raw_filename, raw_sender)
+        assert saved is not None
+        resolved = Path(saved).resolve()
+        resolved.relative_to(dingtalk_root)
+        assert not (tmp_path / "abs.txt").exists()
+        assert not (media_root / "escape.txt").exists()
+        assert not (tmp_path / "escape.txt").exists()
+
+    # 2. Private downloadUrl, redirecting downloadUrl -> private IP, and oversized stream are rejected
+    async def serve_secret(reader, writer):
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            secret_hits.append(True)
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret")
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    secret_hits: list[bool] = []
+    server = await asyncio.start_server(serve_secret, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    async with server:
+        # 2a. Direct private downloadUrl rejected without connecting to loopback
+        ch_priv = DingTalkChannel(cfg, MessageBus())
+        ch_priv._http = _FakeHttp(responses=[
+            _FakeResponse(200, {"downloadUrl": f"http://127.0.0.1:{port}/secret"}),
+        ])
+        with monkeypatch.context() as mp:
+            mp.setattr(ch_priv, "_get_access_token", AsyncMock(return_value="test-token"))
+            mp.setattr(
+                "nanobot.config.paths.get_media_dir",
+                lambda channel_name=None: (media_root / channel_name) if channel_name else media_root,
+            )
+            assert await ch_priv._download_dingtalk_file("code1", "a.txt", "user1") is None
+        assert secret_hits == []
+
+    # 2b. Redirect to private IP rejected
+    ch_redir = DingTalkChannel(cfg, MessageBus())
+    ch_redir._http = _FakeHttp(responses=[
+        _FakeResponse(200, {"downloadUrl": "https://cdn.example/redir"}),
+    ])
+    with monkeypatch.context() as mp:
+        mp.setattr(ch_redir, "_get_access_token", AsyncMock(return_value="test-token"))
+        mp.setattr(
+            "nanobot.config.paths.get_media_dir",
+            lambda channel_name=None: (media_root / channel_name) if channel_name else media_root,
+        )
+        seen_urls = _patch_media_transport(
+            mp,
+            lambda _req: httpx.Response(302, headers={"location": "http://127.0.0.1/metadata"}),
+        )
+        assert await ch_redir._download_dingtalk_file("code2", "b.txt", "user1") is None
+        assert seen_urls == ["https://cdn.example/redir"]
+
+    # 2c. Oversized download stream aborted early
+    ch_big = DingTalkChannel(cfg, MessageBus())
+    ch_big._http = _FakeHttp(responses=[
+        _FakeResponse(200, {"downloadUrl": "https://cdn.example/huge"}),
+    ])
+    with monkeypatch.context() as mp:
+        mp.setattr(dingtalk_module, "DINGTALK_MAX_REMOTE_MEDIA_BYTES", 8, raising=False)
+        mp.setattr(ch_big, "_get_access_token", AsyncMock(return_value="test-token"))
+        mp.setattr(
+            "nanobot.config.paths.get_media_dir",
+            lambda channel_name=None: (media_root / channel_name) if channel_name else media_root,
+        )
+
+        class _OversizedStream(httpx.AsyncByteStream):
+            closed = False
+
+            async def __aiter__(self):
+                yield b"12345"
+                yield b"6789"
+                raise AssertionError("must stop reading past byte limit")
+
+            async def aclose(self):
+                self.closed = True
+
+        body = _OversizedStream()
+        _patch_media_transport(mp, lambda _req: httpx.Response(200, stream=body))
+        assert await ch_big._download_dingtalk_file("code3", "big.bin", "user1") is None
+        assert body.closed
+
+
+@pytest.mark.asyncio
+async def test_fetch_remote_media_bytes_blocks_dns_rebinding(monkeypatch) -> None:
+    public_ip = "93.184.216.34"
+    requests: list[bytes] = []
+    lookups: list[str | bytes] = []
+    connections: list[tuple[str, int]] = []
+
+    async def serve(reader, writer):
+        try:
+            req = await reader.readuntil(b"\r\n\r\n")
+            requests.append(req.split(b"\r\n", 1)[0])
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 15\r\n"
+                b"Connection: close\r\n\r\ninternal secret"
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    original_getaddrinfo = socket.getaddrinfo
+
+    def rebinding_resolver(host, port_arg, family=0, type_=0, proto=0, flags=0):
+        if host in ("rebind.example", b"rebind.example"):
+            lookups.append(host)
+            if len(lookups) == 1:
+                ip = public_ip
+            elif len(lookups) == 2:
+                ip = "127.0.0.1"
+            else:
+                raise socket.gaierror("transient lookup failure")
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (ip, port_arg or 0))]
+        return original_getaddrinfo(host, port_arg, family, type_, proto, flags)
+
+    loop = asyncio.get_running_loop()
+    original_create_connection = loop.create_connection
+
+    async def controlled_connection(protocol_factory, host, port_arg, **kwargs):
+        connections.append((host, port_arg))
+        if host == public_ip:
+            raise OSError("Test stopped connection to validated public IP")
+        return await original_create_connection(protocol_factory, host, port_arg, **kwargs)
+
+    monkeypatch.setattr("nanobot.security.network._allowed_networks", [])
+    monkeypatch.setattr(socket, "getaddrinfo", rebinding_resolver)
+    monkeypatch.setattr(loop, "create_connection", controlled_connection)
+
+    ch = DingTalkChannel(DingTalkConfig(client_id="app", client_secret="secret", allow_from=["*"]), MessageBus())
+    async with server, httpx.AsyncClient(trust_env=False, timeout=3.0) as client:
+        ch._http = client
+        result = (None, None)
+        try:
+            result = await ch._fetch_remote_media_bytes(f"http://rebind.example:{port}/secret")
+        except httpx.ConnectError:
+            pass
+
+    assert result == (None, None)
+    assert requests == []
+    assert ("127.0.0.1", port) not in connections
+
+
+@pytest.mark.asyncio
 async def test_read_media_bytes_ssrf_redirects_and_size_limits(monkeypatch) -> None:
     base_cfg = dict(client_id="app", client_secret="secret", allow_from=["*"])
 
     # 1. Rejects private HTTP target before fetch
-    ch = DingTalkChannel(DingTalkConfig(**base_cfg), MessageBus())
-    ch._http = _FakeHttp(responses=[_FakeResponse(200, content=b"internal secret", headers={"content-type": "text/plain"}, url="http://127.0.0.1/admin.txt")])
-    assert await ch._read_media_bytes("http://127.0.0.1/admin.txt") == (None, None, None)
-    assert ch._http.calls == []
+    with monkeypatch.context() as mp:
+        ch = DingTalkChannel(DingTalkConfig(**base_cfg), MessageBus())
+        urls = _patch_media_transport(
+            mp, lambda _req: httpx.Response(200, content=b"internal secret", headers={"content-type": "text/plain"})
+        )
+        assert await ch._read_media_bytes("http://127.0.0.1/admin.txt") == (None, None, None)
+        assert urls == []
 
-    # 2. Rejects private redirect result
-    ch = DingTalkChannel(DingTalkConfig(**base_cfg), MessageBus())
-    ch._http = _FakeHttp(responses=[_FakeResponse(200, content=b"metadata bytes", headers={"content-type": "text/plain"}, url="http://127.0.0.1/metadata")])
-    assert await ch._read_media_bytes("https://example.com/safe.txt") == (None, None, None)
-    assert len(ch._http.calls) == 1
-
-    # 3. Rejects oversized remote response and closes stream at limit
+    # 2. Rejects oversized remote response and closes stream at limit
     with monkeypatch.context() as mp:
         mp.setattr(dingtalk_module, "DINGTALK_MAX_REMOTE_MEDIA_BYTES", 8, raising=False)
         ch = DingTalkChannel(DingTalkConfig(**base_cfg), MessageBus())
-        ch._http = _FakeHttp(responses=[_FakeResponse(200, content=b"123456789", headers={"content-type": "text/plain"}, url="https://example.com/large.txt")])
+        _patch_media_transport(
+            mp, lambda _req: httpx.Response(200, content=b"123456789", headers={"content-type": "text/plain"})
+        )
         assert await ch._read_media_bytes("https://example.com/large.txt") == (None, None, None)
 
         class BoundedStream(httpx.AsyncByteStream):
@@ -616,52 +856,65 @@ async def test_read_media_bytes_ssrf_redirects_and_size_limits(monkeypatch) -> N
                 self.closed = True
 
         body = BoundedStream()
-        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(200, stream=body))) as client:
-            ch._http = client
-            assert await ch._fetch_remote_media_bytes("https://example.com/large") == (None, None)
+        _patch_media_transport(mp, lambda _req: httpx.Response(200, stream=body))
+        assert await ch._fetch_remote_media_bytes("https://example.com/large") == (None, None)
         assert body.closed
 
-    # 4. Does not follow remote redirects by default
-    ch = DingTalkChannel(DingTalkConfig(**base_cfg), MessageBus())
-    ch._http = _FakeHttp(responses=[_FakeResponse(302, headers={"location": "http://127.0.0.1/metadata"}, url="https://example.com/redirect.txt")])
-    assert await ch._read_media_bytes("https://example.com/redirect.txt") == (None, None, None)
-    assert ch._http.calls[0]["kwargs"]["follow_redirects"] is False
+    # 3. Does not follow remote redirects by default
+    with monkeypatch.context() as mp:
+        ch = DingTalkChannel(DingTalkConfig(**base_cfg), MessageBus())
+        urls = _patch_media_transport(
+            mp, lambda _req: httpx.Response(302, headers={"location": "http://127.0.0.1/metadata"})
+        )
+        assert await ch._read_media_bytes("https://example.com/redirect.txt") == (None, None, None)
+        assert urls == ["https://example.com/redirect.txt"]
 
-    # 5. Follows same-host redirect when explicitly enabled
-    ch = DingTalkChannel(DingTalkConfig(**base_cfg, allow_remote_media_redirects=True), MessageBus())
-    ch._http = _FakeHttp(responses=[
-        _FakeResponse(302, headers={"location": "https://example.com/final.txt"}, url="https://example.com/redirect.txt"),
-        _FakeResponse(200, content=b"redirected media", headers={"content-type": "text/plain"}, url="https://example.com/final.txt"),
-    ])
-    assert await ch._read_media_bytes("https://example.com/redirect.txt") == (b"redirected media", "redirect.txt", "text/plain")
-    assert [c["url"] for c in ch._http.calls] == ["https://example.com/redirect.txt", "https://example.com/final.txt"]
-    assert all(c["kwargs"]["follow_redirects"] is False for c in ch._http.calls)
+    # 4. Follows same-host redirect when explicitly enabled
+    with monkeypatch.context() as mp:
+        ch = DingTalkChannel(DingTalkConfig(**base_cfg, allow_remote_media_redirects=True), MessageBus())
 
-    # 6. Blocks untrusted redirects (cross-host without allowlist & private redirect)
+        def same_host_handler(req: httpx.Request) -> httpx.Response:
+            if str(req.url) == "https://example.com/redirect.txt":
+                return httpx.Response(302, headers={"location": "https://example.com/final.txt"})
+            return httpx.Response(200, content=b"redirected media", headers={"content-type": "text/plain"})
+
+        urls = _patch_media_transport(mp, same_host_handler)
+        assert await ch._read_media_bytes("https://example.com/redirect.txt") == (b"redirected media", "redirect.txt", "text/plain")
+        assert urls == ["https://example.com/redirect.txt", "https://example.com/final.txt"]
+
+    # 5. Blocks untrusted redirects (cross-host without allowlist & private redirect)
     for response_body, redirect_url in (
         (b"cross-host media", "https://example.org/final.txt"),
         (b"internal secret", "http://127.0.0.1/metadata"),
     ):
-        ch = DingTalkChannel(DingTalkConfig(**base_cfg, allow_remote_media_redirects=True), MessageBus())
-        ch._http = _FakeHttp(responses=[
-            _FakeResponse(302, headers={"location": redirect_url}, url="https://example.com/redirect.txt"),
-            _FakeResponse(200, content=response_body, headers={"content-type": "text/plain"}, url=redirect_url),
-        ])
-        assert await ch._read_media_bytes("https://example.com/redirect.txt") == (None, None, None), redirect_url
-        assert [c["url"] for c in ch._http.calls] == ["https://example.com/redirect.txt"]
+        with monkeypatch.context() as mp:
+            ch = DingTalkChannel(DingTalkConfig(**base_cfg, allow_remote_media_redirects=True), MessageBus())
 
-    # 7. Allows cross-host redirect when host is allowlisted
-    ch = DingTalkChannel(DingTalkConfig(**base_cfg, allow_remote_media_redirects=True, remote_media_redirect_allowed_hosts=["example.org"]), MessageBus())
-    ch._http = _FakeHttp(responses=[
-        _FakeResponse(302, headers={"location": "https://example.org/final.txt"}, url="https://example.com/redirect.txt"),
-        _FakeResponse(200, content=b"cross-host media", headers={"content-type": "text/plain"}, url="https://example.org/final.txt"),
-    ])
-    assert await ch._read_media_bytes("https://example.com/redirect.txt") == (b"cross-host media", "redirect.txt", "text/plain")
-    assert [c["url"] for c in ch._http.calls] == ["https://example.com/redirect.txt", "https://example.org/final.txt"]
+            def blocked_redir(req: httpx.Request, body=response_body, target=redirect_url) -> httpx.Response:
+                if str(req.url) == "https://example.com/redirect.txt":
+                    return httpx.Response(302, headers={"location": target})
+                return httpx.Response(200, content=body, headers={"content-type": "text/plain"})
+
+            urls = _patch_media_transport(mp, blocked_redir)
+            assert await ch._read_media_bytes("https://example.com/redirect.txt") == (None, None, None), redirect_url
+            assert urls == ["https://example.com/redirect.txt"]
+
+    # 6. Allows cross-host redirect when host is allowlisted
+    with monkeypatch.context() as mp:
+        ch = DingTalkChannel(DingTalkConfig(**base_cfg, allow_remote_media_redirects=True, remote_media_redirect_allowed_hosts=["example.org"]), MessageBus())
+
+        def allowed_cross_host(req: httpx.Request) -> httpx.Response:
+            if str(req.url) == "https://example.com/redirect.txt":
+                return httpx.Response(302, headers={"location": "https://example.org/final.txt"})
+            return httpx.Response(200, content=b"cross-host media", headers={"content-type": "text/plain"})
+
+        urls = _patch_media_transport(mp, allowed_cross_host)
+        assert await ch._read_media_bytes("https://example.com/redirect.txt") == (b"cross-host media", "redirect.txt", "text/plain")
+        assert urls == ["https://example.com/redirect.txt", "https://example.org/final.txt"]
 
 
 @pytest.mark.asyncio
-async def test_send_media_ref_transport_error_short_circuiting() -> None:
+async def test_send_media_ref_transport_error_short_circuiting(monkeypatch) -> None:
     cfg = DingTalkConfig(client_id="app", client_secret="secret", allow_from=["*"])
 
     # 1. Short-circuits on initial send transport error
@@ -680,15 +933,17 @@ async def test_send_media_ref_transport_error_short_circuiting() -> None:
             self.calls.append({"method": "POST", "url": url})
             return _FakeResponse(200, {"errcode": 100})
 
-        async def get(self, url, **kwargs):
-            self.calls.append({"method": "GET", "url": url})
-            raise httpx.ConnectError("Connection refused")
-
     ch2 = DingTalkChannel(cfg, MessageBus())
     ch2._http = _MixedHttp()
-    with pytest.raises(httpx.ConnectError, match="Connection refused"):
-        await ch2._send_media_ref("token", "user123", "https://example.com/photo.jpg")
-    assert [c["method"] for c in ch2._http.calls] == ["POST", "GET"]
+    with monkeypatch.context() as mp:
+        def fail_download(_req: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("Connection refused")
+
+        media_urls = _patch_media_transport(mp, fail_download)
+        with pytest.raises(httpx.ConnectError, match="Connection refused"):
+            await ch2._send_media_ref("token", "user123", "https://example.com/photo.jpg")
+    assert [c["method"] for c in ch2._http.calls] == ["POST"]
+    assert media_urls == ["https://example.com/photo.jpg"]
 
     # 3. Short-circuits on upload transport error
     image_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 100
@@ -703,12 +958,13 @@ async def test_send_media_ref_transport_error_short_circuiting() -> None:
                 raise httpx.ConnectError("Connection refused")
             return _FakeResponse(200, {"errcode": 100})
 
-        async def get(self, url, **kwargs):
-            self.calls.append({"method": "GET", "url": url})
-            return _FakeResponse(200, content=image_bytes, headers={"content-type": "image/jpeg"})
-
     ch3 = DingTalkChannel(cfg, MessageBus())
     ch3._http = _UploadFailsHttp()
-    with pytest.raises(httpx.ConnectError, match="Connection refused"):
-        await ch3._send_media_ref("token", "user123", "https://example.com/photo.jpg")
-    assert [c["method"] for c in ch3._http.calls] == ["POST", "GET", "POST"]
+    with monkeypatch.context() as mp:
+        media_urls = _patch_media_transport(
+            mp, lambda _req: httpx.Response(200, content=image_bytes, headers={"content-type": "image/jpeg"})
+        )
+        with pytest.raises(httpx.ConnectError, match="Connection refused"):
+            await ch3._send_media_ref("token", "user123", "https://example.com/photo.jpg")
+    assert [c["method"] for c in ch3._http.calls] == ["POST", "POST"]
+    assert media_urls == ["https://example.com/photo.jpg"]

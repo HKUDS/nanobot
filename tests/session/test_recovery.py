@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from agent.session_helpers import append_session_history
 
 from nanobot.bus.events import InboundMessage
 from nanobot.bus.outbound_events import RecoveryStateEvent, SessionUpdatedEvent
@@ -25,14 +26,6 @@ from nanobot.session.session_messages import SESSION_MESSAGE_METADATA_KEY
 from nanobot.webui import history as history_module
 from nanobot.webui.recovery import RecoveryActionError, RecoveryCoordinator
 from nanobot.webui.session_projection import WebUISessionProjection
-
-
-@pytest.fixture(autouse=True)
-def _isolate_webui_transcripts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Recovery scans must discover only test-owned transcripts, not active user chats."""
-    webui_dir = tmp_path / "isolated-webui"
-    webui_dir.mkdir()
-    monkeypatch.setattr(history_module, "get_webui_dir", lambda: webui_dir)
 
 
 def _case_dir(tmp_path: Path, name: str) -> Path:
@@ -86,7 +79,7 @@ async def test_startup_scan_preserves_retired_settled_and_recovered_sessions(
             if key == "discord:pending":
                 session.metadata[PENDING_USER_TURN_KEY] = True
             _persist(sessions, session)
-        sessions.append_history("websocket:idle", [
+        append_session_history(sessions, "websocket:idle", [
             HistoryFact(HistoryKind.FILE_ACTIVITY, {"edits": [{"diff": "-old\n+new\n" * 4096}]}, turn_id="settled"),
             HistoryFact(HistoryKind.ANSWER, turn_id="settled"), HistoryFact(HistoryKind.FORK_BOUNDARY),
         ])
@@ -97,7 +90,7 @@ async def test_startup_scan_preserves_retired_settled_and_recovered_sessions(
         # even when the two candidates are found via different kinds of evidence.
         active = Session(key="websocket:activity", updated_at=pending.updated_at)
         sessions.save(active)
-        sessions.append_history(active.key, [HistoryFact(HistoryKind.REASONING)])
+        append_session_history(sessions, active.key, [HistoryFact(HistoryKind.REASONING)])
 
         coordinator, _, restarted = _coordinator(selective_dir)
         loaded: list[str] = []
@@ -191,7 +184,7 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
     session = sessions.get_or_create("websocket:chat")
     _persist(sessions, session)
     incomplete = HistoryFact(HistoryKind.COMPLETION, {"transcript_incomplete": True}, turn_id="failed-persistence")
-    sessions.append_history(session.key, [incomplete])
+    append_session_history(sessions, session.key, [incomplete])
 
     coordinator, bus, restarted = _coordinator(stale_dir)
     await coordinator.scan()
@@ -219,7 +212,7 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
     _persist(sessions, session)
     # A model request after a saved tool result is not a terminal reply. On
     # restart the last decisive display fact is still the earlier tool activity.
-    sessions.append_history(session.key, [
+    append_session_history(sessions, session.key, [
         HistoryFact(HistoryKind.TOOL_ACTIVITY, {"text": "search"}, turn_id="work", sequence=3),
         HistoryFact(HistoryKind.MODEL_REQUEST, {"request_id": "next"}, turn_id="work", sequence=4),
     ])
@@ -245,59 +238,46 @@ async def test_startup_scan_interrupted_turns_and_transcript_discovery(
     assert continuation.session_key_override == "websocket:chat"
 
     # Transcript-only interruptions are discovered without materializing completed history.
-    transcript_cases = [
-        (
-            "open-activity",
-            '{"event":"message","chat_id":"unfinished","kind":"progress","text":"Working"}\n',
-        ),
-        (
-            "earlier-incomplete-marker",
-            # The legacy importer retains incomplete markers on nonterminal facts too.
-            '{"event":"stream_end","chat_id":"unfinished","text":"partial","transcript_incomplete":true}\n'
-            '{"event":"turn_end","chat_id":"unfinished"}\n',
-        ),
-    ]
-    for case_id, tail in transcript_cases:
-        with monkeypatch.context() as mp:
-            case_root = _case_dir(tmp_path, f"transcript_{case_id}")
-            webui_dir = case_root / "webui"
-            webui_dir.mkdir()
-            mp.setattr(history_module, "get_webui_dir", lambda _d=webui_dir: _d)
-            unfinished_key = "websocket:unfinished"
-            completed_key = "websocket:completed"
-            (webui_dir / f"{SessionManager.safe_key(unfinished_key)}.jsonl").write_text(
-                '{"event":"user","chat_id":"unfinished","text":"keep going"}\n' + tail,
-                encoding="utf-8",
+    for case_id, tail in (
+        ("open-activity", [{"event": "message", "kind": "progress", "text": "Working"}]),
+        ("earlier-incomplete-marker", [
+            {"event": "stream_end", "text": "partial", "transcript_incomplete": True},
+            {"event": "turn_end"},
+        ]),
+    ):
+        case_root = _case_dir(tmp_path, f"transcript_{case_id}")
+        stored = _sessions(case_root)
+        unfinished_key = "websocket:unfinished"
+        completed_key = "websocket:completed"
+        for key, records in (
+            (unfinished_key, [{"event": "user", "text": "keep going"}, *tail]),
+            (completed_key, [{"event": "user", "text": "done"}, {"event": "message", "text": "finished"},
+                             {"event": "turn_end"}]),
+        ):
+            append_session_history(stored, key, [history_module.fact_from_record(row) for row in records])
+        coordinator, bus, sessions = _coordinator(case_root)
+
+        await coordinator.scan()
+
+        restored = sessions.get_or_create(unfinished_key)
+        assert restored.metadata[RECOVERY_METADATA_KEY]["status"] == "awaiting_user", case_id
+        assert restored.metadata[RECOVERY_METADATA_KEY]["reason"] == "interrupted_without_checkpoint", case_id
+        assert restored.metadata[RECOVERY_METADATA_KEY]["can_continue"] is False, case_id
+        completed = sessions.read_session_snapshot(completed_key)
+        assert completed is not None and completed.messages == [], case_id
+        assert RECOVERY_METADATA_KEY not in completed.metadata, case_id
+        event = bus.outbound.get_nowait().event
+        assert isinstance(event, RecoveryStateEvent), case_id
+        assert event.status == "awaiting_user", case_id
+        assert event.can_continue is False, case_id
+        assert bus.outbound.get_nowait().event.scope == "thread", case_id
+        assert bus.outbound.empty(), case_id
+
+        with pytest.raises(RecoveryActionError, match="context is unavailable"):
+            await coordinator.handle_action(
+                "continue",
+                {"chat_id": "unfinished", "recovery_id": event.recovery_id},
             )
-            (webui_dir / f"{SessionManager.safe_key(completed_key)}.jsonl").write_text(
-                '{"event":"user","chat_id":"completed","text":"done"}\n'
-                '{"event":"message","chat_id":"completed","text":"finished"}\n'
-                '{"event":"turn_end","chat_id":"completed"}\n',
-                encoding="utf-8",
-            )
-            coordinator, bus, sessions = _coordinator(case_root)
-
-            await coordinator.scan()
-
-            restored = sessions.get_or_create(unfinished_key)
-            assert restored.metadata[RECOVERY_METADATA_KEY]["status"] == "awaiting_user", case_id
-            assert restored.metadata[RECOVERY_METADATA_KEY]["reason"] == "interrupted_without_checkpoint", case_id
-            assert restored.metadata[RECOVERY_METADATA_KEY]["can_continue"] is False, case_id
-            completed = sessions.get_existing(completed_key)
-            assert completed is not None and completed.messages == [], case_id
-            assert RECOVERY_METADATA_KEY not in completed.metadata, case_id
-            event = bus.outbound.get_nowait().event
-            assert isinstance(event, RecoveryStateEvent), case_id
-            assert event.status == "awaiting_user", case_id
-            assert event.can_continue is False, case_id
-            assert bus.outbound.get_nowait().event.scope == "thread", case_id
-            assert bus.outbound.empty(), case_id
-
-            with pytest.raises(RecoveryActionError, match="context is unavailable"):
-                await coordinator.handle_action(
-                    "continue",
-                    {"chat_id": "unfinished", "recovery_id": event.recovery_id},
-                )
 
 
 @pytest.mark.asyncio
@@ -324,7 +304,7 @@ async def test_followup_journal_and_restart_requeue(tmp_path: Path) -> None:
         if activity:
             facts.append(HistoryFact(HistoryKind.TOOL_ACTIVITY, {"text": "waiting"}, turn_id=interrupted_turn, phase="activity", sequence=7))
         facts.append(HistoryFact(HistoryKind.INPUT, {"text": "new request"}, turn_id="queued", phase="user"))
-        sessions.append_history(session.key, facts)
+        append_session_history(sessions, session.key, facts)
 
         coordinator, bus, restarted = _coordinator(case)
         await coordinator.scan()
@@ -895,6 +875,7 @@ async def test_model_failure_recovery_image_rejection_and_sanitization(tmp_path:
         ("connection", True),
         ("empty_final_response", False),
         ("empty_final_response_length", False),
+        ("context_window_exceeded", False),
     ):
         case = _case_dir(tmp_path, f"model_fail_{error_kind}")
         coordinator, bus, sessions = _coordinator(case)

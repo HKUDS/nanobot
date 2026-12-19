@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, ClassVar, Literal, cast
+from urllib.parse import urlsplit
 
 from pydantic import (
     AliasChoices,
@@ -19,7 +20,6 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 from nanobot.agent.tools.cli_apps_config import CliAppsToolConfig
 from nanobot.agent.tools.filesystem_config import FileToolsConfig
 from nanobot.agent.tools.image_generation_config import ImageGenerationToolConfig
-from nanobot.agent.tools.self_config import MyToolConfig
 from nanobot.agent.tools.shell_config import ExecToolConfig
 from nanobot.agent.tools.web_config import (
     WebFetchConfig as WebFetchConfig,
@@ -27,9 +27,11 @@ from nanobot.agent.tools.web_config import (
 from nanobot.agent.tools.web_config import (
     WebSearchConfig as WebSearchConfig,
 )
-from nanobot.agent.tools.web_config import WebToolsConfig
+from nanobot.agent.tools.web_config import (
+    WebToolsConfig,
+)
 from nanobot.config.home import get_default_workspace, get_selected_home_path
-from nanobot.config.network import NetworkConfig, migrate_legacy_proxy_config
+from nanobot.config.network import NetworkConfig
 from nanobot.config.timezone import detect_system_timezone
 from nanobot.config_base import Base
 from nanobot.cron.types import CronSchedule
@@ -51,7 +53,6 @@ class ChannelsConfig(Base):
     send_tool_hints: bool = True
     show_reasoning: bool = True  # surface model reasoning when channel implements it
     show_compaction_notices: bool = False  # automatic compaction chat notices, not UI lifecycle events
-    extract_document_text: bool = True  # Deprecated and ignored; documents are read on demand
     send_max_retries: int = Field(default=3, ge=0, le=10)  # Max delivery attempts (initial send included)
     transcription_provider: str = "groq"  # Deprecated: use top-level transcription.provider
     transcription_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}$")  # Deprecated: use top-level transcription.language
@@ -411,20 +412,12 @@ class ProvidersConfig(Base):
         return self
 
 
-class HeartbeatConfig(Base):
-    """Heartbeat service configuration (now backed by cron)."""
-
-    enabled: bool = True
-    interval_s: int = 30 * 60
-
-
 class GatewayConfig(Base):
     """Gateway/server configuration."""
 
     host: str = "127.0.0.1"  # Safer default: local-only bind.
     port: int = 18790
     restart_mode: Literal["auto", "exec", "spawn", "exit"] = "auto"
-    heartbeat: HeartbeatConfig = Field(default_factory=HeartbeatConfig)
 
 
 class MCPServerConfig(Base):
@@ -432,6 +425,7 @@ class MCPServerConfig(Base):
 
     type: Literal["stdio", "sse", "streamableHttp"] | None = None  # auto-detected if omitted
     auth: Literal["oauth"] | None = None  # Remote MCP OAuth; tokens are stored outside config
+    oauth_client_metadata_url: str | None = Field(default=None, exclude_if=lambda v: v is None)
     command: str = ""  # Stdio: command to run (e.g. "npx")
     args: list[str] = Field(default_factory=list)  # Stdio: command arguments
     env: dict[str, str] = Field(default_factory=dict)  # Stdio: extra env vars
@@ -442,6 +436,24 @@ class MCPServerConfig(Base):
     tool_timeout: int = 30  # seconds before a tool call is cancelled
     enabled_tools: list[str] = Field(default_factory=lambda: ["*"])  # Only register these tools; accepts raw MCP names or wrapped mcp_<server>_<tool> names; ["*"] = all capabilities (tools, resources, prompts); any restriction = only listed tools, no resources/prompts
 
+    @field_validator("oauth_client_metadata_url")
+    @classmethod
+    def validate_client_metadata_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        url = urlsplit(value)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.port == 0
+            or url.path in {"", "/"}
+            or url.username is not None
+            or "#" in value
+            or any(char.isspace() for char in value)
+        ):
+            raise ValueError("Use an HTTPS URL with a path and no credentials or fragment")
+        return value  # OAuth compares the client ID verbatim.
+
 
 class ToolsConfig(Base):
     """Root settings assembled from tool-owned configuration models."""
@@ -450,7 +462,6 @@ class ToolsConfig(Base):
     exec: ExecToolConfig = Field(default_factory=ExecToolConfig)
     file: FileToolsConfig = Field(default_factory=FileToolsConfig)
     cli_apps: CliAppsToolConfig = Field(default_factory=CliAppsToolConfig)
-    my: MyToolConfig = Field(default_factory=MyToolConfig)
     image_generation: ImageGenerationToolConfig = Field(
         default_factory=ImageGenerationToolConfig,
     )
@@ -535,11 +546,13 @@ class Config(BaseSettings):
     @model_validator(mode="before")
     @classmethod
     def _migrate_legacy_config(cls, value: Any) -> Any:
-        if isinstance(value, dict) and "api" in value:
+        if not isinstance(value, dict):
+            return value
+        settings = cast(dict[str, Any], value)
+        if "api" in settings:
             # Old installations saved this block even if they never ran serve.
-            legacy = cast(dict[object, object], value)
-            value = {key: item for key, item in legacy.items() if key != "api"}
-        return migrate_legacy_proxy_config(value)
+            return {key: item for key, item in settings.items() if key != "api"}
+        return settings
 
     @classmethod
     def settings_customise_sources(

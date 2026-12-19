@@ -9,7 +9,6 @@
     --sample-night: hsl(240 3% 19%);
     --content-link: #207781;
     --content-link-hover: #1b636e;
-    --web-activity-link-hover: #164f58;
     --usage-series-first: #ef8e30;
     --usage-series-second: #646ca4;
     --mcp-badge-bg: #e8e8f3;
@@ -45,8 +44,8 @@
     --diff-deleted: rgb(244 63 94 / 0.09);
     --diff-deleted-foreground: #be123c;
     --session-handle-lightness: 0.5;
-    --session-handle-chroma: 0.12;
-    --temporary-control-active: #ef8e30;
+    --session-handle-chroma: 0.06;
+    --temporary-control-active: #b45309;
     --radius: 0.4375rem;
     --radius-mark: 0.25rem;
     --radius-compact: 0.5rem;
@@ -96,7 +95,6 @@
     color-scheme: dark;
     --content-link: #91d6de;
     --content-link-hover: #d9ebe9;
-    --web-activity-link-hover: var(--content-link-hover);
     --mcp-badge-bg: rgb(100 108 164 / 0.2);
     --mcp-badge-fg: #c6c9e4;
     --background: 0 0% 19%;
@@ -130,7 +128,7 @@
     --diff-deleted: rgb(253 164 175 / 0.11);
     --diff-deleted-foreground: #fda4af;
     --session-handle-lightness: 0.75;
-    --session-handle-chroma: 0.11;
+    --session-handle-chroma: 0.055;
     --temporary-control-active: #ef8e30;
     --sidebar: var(--card);
     --sidebar-foreground: 0 0% 98%;

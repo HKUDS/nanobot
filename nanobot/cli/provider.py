@@ -336,7 +336,6 @@ def _login_github_copilot() -> None:
         console.print("[cyan]Starting GitHub Copilot device flow...[/cyan]\n")
         token = login_github_copilot(
             print_fn=lambda s: console.print(s),
-            prompt_fn=lambda s: typer.prompt(s),
         )
         account = token.account_id or "GitHub"
         console.print(

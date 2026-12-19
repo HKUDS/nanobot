@@ -129,7 +129,9 @@ def ssh_arguments(profile: RemoteProfile, known_hosts: Path | None = None) -> li
         # Never fall back to a user's unrelated identity or agent for this grant.
         args.extend(["-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none"])
     if known_hosts and known_hosts.is_file():
-        args.extend(["-o", f"UserKnownHostsFile={known_hosts}", "-o", "GlobalKnownHostsFile=none",
+        # OpenSSH parses this -o value as a list of paths, even in a single argv entry.
+        host_file = str(known_hosts).replace("\\", "\\\\").replace('"', '\\"')
+        args.extend(["-o", f'UserKnownHostsFile="{host_file}"', "-o", "GlobalKnownHostsFile=none",
                      "-o", "HostKeyAlias=nanobot-remote", "-o", "HostKeyAlgorithms=ssh-ed25519",
                      "-o", "UpdateHostKeys=no"])
     return args
@@ -256,8 +258,10 @@ class Tunnel:
     def resume(self, profile: RemoteProfile, remote_port: int, known_hosts: Path | None) -> None:
         self.args = transport_arguments(profile, remote_port, known_hosts)
         self._paired = isinstance(profile, PairedSSHProfile)
-        self._master_args = ((ssh_arguments(profile, known_hosts), profile.host)
-                             if os.name != "nt" and known_hosts and known_hosts.is_file() else None)
+        # Existing SSH settings can verify the host through the user's known_hosts.
+        self._master_args = None
+        if os.name != "nt" and (not self._paired or (known_hosts and known_hosts.is_file())):
+            self._master_args = (ssh_arguments(profile, known_hosts), profile.host)
         self._master = SSHMaster(*self._master_args) if self._master_args else None
         self._reuse_verified = not self._paired
         self._probe_started = False

@@ -1,15 +1,20 @@
 import { devices, expect, test } from "@playwright/test";
 
 // The same WebUI and gateway can open in either a decorated window or a full-size WebView.
-for (const overlay of [false, true]) {
-  test.describe(overlay ? "left window controls over the page" : "window controls outside the page", () => {
+for (const { layout, left, right, top = 0, narrow = [left, right] } of [
+  { layout: "", left: 16, right: 16, narrow: [12, 12] },
+  { layout: "overlay-left", left: 76, right: 16, narrow: [76, 12] },
+  { layout: "overlay", left: 96, right: 82 },
+  { layout: "overlay", left: 16, right: 16, top: 22 },
+]) {
+  test.describe(top ? "toolbar below window controls" : layout || "window controls outside the page", () => {
     test.use({
       viewport: { width: 800, height: 600 },
-      userAgent: devices["Desktop Safari"].userAgent + (overlay ? " nanobot-window/overlay-left" : ""),
+      userAgent: devices["Desktop Safari"].userAgent + (layout ? ` nanobot-window/${layout}` : ""),
     });
 
     test("keeps toolbar actions clickable and reserves the native controls' space through resize", async ({ page }) => {
-      if (overlay) {
+      if (layout) {
         await page.addInitScript(() => {
           const postMessage = () => {
             const root = document.documentElement;
@@ -34,22 +39,41 @@ for (const overlay of [false, true]) {
         return route.fulfill({ status: 404, json: {} });
       });
 
-      const left = overlay ? 76 : 16;
       await page.goto("/#/new", { waitUntil: "domcontentloaded" });
       try {
-        await expect(page.locator(".startup-topbar")).toHaveCSS("padding-left", `${left}px`);
+        if (layout === "overlay") {
+          await page.addStyleTag({ content: top
+            ? `:root { --window-controls-top: ${top}px; }`
+            : `:root { --window-controls-left: ${left}px; --window-controls-right: ${right}px; }` });
+        }
+        const startup = page.locator(".startup-topbar");
+        await expect(startup).toHaveCSS("padding-left", `${left}px`);
+        await expect(startup).toHaveCSS("padding-right", `${right}px`);
+        await expect(startup).toHaveCSS("height", `${48 + top}px`);
+        const centers = await startup.locator(".startup-mark, .startup-utilities").evaluateAll(items => items.map(item => {
+          const { y, height } = item.getBoundingClientRect();
+          return y + height / 2;
+        }));
+        expect(centers).toEqual([20 + top, 20 + top]);
       } finally {
         resume();
       }
       const leftCapsule = page.getByTestId("topbar-left-capsule");
+      const rightCapsule = page.getByTestId("topbar-right-capsule");
       const cat = page.getByTestId("topbar-overview-button");
       await expect(cat).toBeVisible();
-      for (const width of [800, 1280, 800]) {
+      const topbar = page.getByTestId("workspace-top-bar");
+      await expect(topbar).toHaveCSS("height", `${48 + top}px`);
+      for (const width of [800, 1280, 470, 800]) {
         await page.setViewportSize({ width, height: 600 });
-        await expect.poll(async () => (await leftCapsule.boundingBox())?.x).toBe(left);
+        const [x, end] = width < 640 ? narrow : [left, right];
+        await expect.poll(() => leftCapsule.boundingBox()).toMatchObject({ x, y: 6 + top });
+        await expect.poll(async () => {
+          const box = await rightCapsule.boundingBox();
+          return box && { right: Math.round(width - box.x - box.width), y: box.y };
+        }).toEqual({ right: end, y: 6 + top });
       }
-      if (overlay) {
-        const topbar = page.getByTestId("workspace-top-bar");
+      if (layout) {
         await topbar.click({ position: { x: 400, y: 2 } });
         await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
       }
@@ -57,7 +81,7 @@ for (const overlay of [false, true]) {
       await expect(page.getByTestId("mission-control-view")).toBeVisible();
       await page.getByTestId("topbar-search-button").click();
       await expect(page.getByRole("dialog").getByRole("textbox")).toBeVisible();
-      if (overlay) await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
+      if (layout) await expect(page.locator("html")).toHaveAttribute("data-drags", "1");
     });
   });
 }

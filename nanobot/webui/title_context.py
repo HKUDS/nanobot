@@ -11,7 +11,6 @@ from nanobot.runtime_context import RuntimeContextBlock, wrap_runtime_context_li
 from nanobot.session.manager import SessionManager, metadata_title
 from nanobot.utils.helpers import strip_think
 from nanobot.webui.metadata import WEBUI_SESSION_TOOLS_METADATA_KEY
-from nanobot.webui.session_identity import webui_session_key
 from nanobot.webui.sidebar_state import has_webui_title_override
 
 WEBUI_TITLE_MAX_CHARS = 60
@@ -37,10 +36,9 @@ def normalize_webui_title(raw: object) -> str | None:
 def webui_rename_allowed(request: RequestContext) -> bool:
     return (
         request.channel == "websocket"
-        and request.metadata.get(WEBUI_SESSION_TOOLS_METADATA_KEY) is True
         and request.persist_session
         and bool(request.session_generation)
-        and request.session_key == webui_session_key(request.chat_id)
+        and request.metadata.get(WEBUI_SESSION_TOOLS_METADATA_KEY) == [request.chat_id, request.session_key]
     )
 
 

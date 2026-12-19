@@ -95,7 +95,7 @@ for (const copied of [true, false]) {
     await expect(page.locator(".thread-conversation")).toBeHidden();
     await preview.getByRole("tab", { name: "notes.txt" }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Copy absolute path" }).click();
-    const feedback = preview.getByRole(copied ? "status" : "alert").filter({ hasText: copied ? "Copied" : "Could not copy" });
+    const feedback = page.locator('[data-toast-viewport="preview"]').getByRole(copied ? "status" : "alert").filter({ hasText: copied ? "Copied" : "Could not copy" });
     await expect(feedback).toBeVisible();
     await expect(feedback).toBeInViewport();
     if (copied) expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("/workspace/notes.txt");

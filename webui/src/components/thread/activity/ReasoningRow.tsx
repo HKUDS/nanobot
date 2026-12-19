@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, CircleDashed } from "@/icons";
 import { useTranslation } from "react-i18next";
 
+import { LoadingRing } from "@/components/ui/loading-ring";
 import { cn } from "@/lib/utils";
 
 import { ActivityStep } from "./ActivityStep";
@@ -31,38 +30,23 @@ export function ReasoningRow({
       marker={<ReasoningMarker streaming={streaming} />}
       active={streaming}
       animateLabel={!truncated}
-      tone={streaming ? "active" : "success"}
+      tone={streaming ? "active" : "neutral"}
       label={label}
       tooltipContent={preview}
-      labelClassName="italic text-muted-foreground/78"
+      labelClassName="font-normal italic text-foreground/[0.66]"
       contentClassName="overflow-hidden"
-      className={className}
+      className={cn("py-1.5", className)}
     />
   );
 }
 
 function ReasoningMarker({ streaming }: { streaming: boolean }) {
-  const wasStreamingRef = useRef(streaming);
-  const [justCompleted, setJustCompleted] = useState(false);
-
-  useEffect(() => {
-    if (wasStreamingRef.current && !streaming) {
-      setJustCompleted(true);
-      const timeout = window.setTimeout(() => setJustCompleted(false), 300);
-      wasStreamingRef.current = streaming;
-      return () => window.clearTimeout(timeout);
-    }
-    wasStreamingRef.current = streaming;
-    return undefined;
-  }, [streaming]);
-
   if (streaming) {
     return (
-      <CircleDashed
+      <LoadingRing
         data-testid="activity-reasoning-marker"
         data-state="thinking"
-        className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin text-muted-foreground/55"
-        aria-hidden
+        className="h-3 w-3 shrink-0 text-muted-foreground/70"
       />
     );
   }
@@ -70,20 +54,8 @@ function ReasoningMarker({ streaming }: { streaming: boolean }) {
     <span
       data-testid="activity-reasoning-marker"
       data-state="done"
-      className={cn(
-        "grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full border border-emerald-500/28 text-emerald-500/78",
-        "bg-emerald-500/[0.035] transition-[border-color,background-color,box-shadow,transform] duration-300 ease-out",
-        justCompleted
-          && "animate-in fade-in-0 zoom-in-75 shadow-[0_0_0_3px_rgba(16,185,129,0.10)] motion-reduce:animate-none",
-      )}
+      className="block h-3.5 w-[2px] shrink-0 rounded-full bg-muted-foreground/40"
       aria-hidden
-    >
-      <Check
-        className={cn(
-          "h-2.5 w-2.5",
-          justCompleted && "animate-in fade-in-0 zoom-in-50 duration-300 motion-reduce:animate-none",
-        )}
-      />
-    </span>
+    />
   );
 }

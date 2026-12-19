@@ -62,15 +62,8 @@ def _request_context(
     )
 
 
-def _tools(
-    sm: SessionManager,
-    *,
-    metadata: dict[str, object] | None = None,
-) -> tuple[CreateGoalTool, UpdateGoalTool, RequestContext]:
-    create = CreateGoalTool(sessions=sm)
-    update = UpdateGoalTool(sessions=sm)
-    rc = _request_context(metadata=metadata)
-    return create, update, rc
+def _tools(sm: SessionManager) -> tuple[CreateGoalTool, UpdateGoalTool, RequestContext]:
+    return CreateGoalTool(sessions=sm), UpdateGoalTool(sessions=sm), _request_context()
 
 
 async def _bound_context(sm: SessionManager, ctx: RequestContext) -> RequestContext:

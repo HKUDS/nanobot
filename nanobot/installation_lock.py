@@ -92,11 +92,22 @@ def _lock_windows(handle: BinaryIO, *, exclusive: bool) -> None:
         raise ctypes.WinError(code)
 
 
+def ensure_lock_directory(directory: Path) -> None:
+    directory = io_path(directory)
+    if sys.platform != "win32":
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    elif not directory.is_dir():
+        from nanobot.utils.windows_security import create_account_directory
+
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        create_account_directory(directory)
+
+
 @contextmanager
 def file_access(path: Path, *, exclusive: bool) -> Generator[FileLease]:
     """Hold a nonblocking OS lease; never replace or delete its file."""
+    ensure_lock_directory(path.parent)
     path = io_path(path)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(descriptor, "a+b") as handle:
         try:
@@ -134,6 +145,14 @@ def installation_access(*, updating: bool = False, allow_incomplete: bool = Fals
                     "Do not start a different update. No automatic rollback was performed."
                 )
             yield lease
+    except PermissionError as exc:
+        if not acquired and sys.platform == "win32":
+            exc.add_note(
+                f"Check permissions on {installation_state_dir(environment)} and runtime.lock. "
+                "If an elevated service created them, have an administrator grant this Windows "
+                "account access to the existing directory and lock file. Do not delete the lock."
+            )
+        raise
     except BlockingIOError as exc:
         if not acquired:
             message = (

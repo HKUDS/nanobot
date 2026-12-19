@@ -1,5 +1,25 @@
 import { expect, test } from "@playwright/test";
 
+test("IME confirmation Enter commits to the draft; the next Enter sends", async ({ page }) => {
+  await page.goto("/browser/fixture.html?case=composer-action&paths");
+  const draft = page.getByRole("textbox");
+  await draft.focus();
+  await draft.dispatchEvent("compositionstart");
+  await page.keyboard.insertText("asdasd");
+  await draft.dispatchEvent("compositionend", { data: "asdasd" });
+  // WebKit can deliver the IME's Enter after compositionend, with only keyCode 229 left.
+  const allowed = await draft.evaluate(el => el.dispatchEvent(new KeyboardEvent("keydown", {
+    key: "Enter", code: "Enter", keyCode: 229, isComposing: false, bubbles: true, cancelable: true,
+  })));
+  await expect(page.getByLabel("Execution status")).toHaveText("Idle");
+  expect(allowed).toBe(true);
+  await expect(draft).toHaveValue("asdasd");
+
+  await draft.press("Enter");
+  await expect(page.getByText("asdasd", { exact: true })).toBeVisible();
+  await expect(draft).toHaveValue("");
+});
+
 test("missing model setup keeps draft, animates setup feedback across motion modes, and handles missing microphone", async ({ context }) => {
   {
     const page = await context.newPage();
@@ -335,12 +355,20 @@ test("compact mobile composer and responsive placeholder follow available input 
       await expect(input).toHaveCSS("padding-inline", variant === "hero" ? "20px" : "16px");
       await expect(input).toHaveAttribute("placeholder", fullHint);
 
+      await input.blur();
+      const empty = await input.screenshot();
+      await page.keyboard.press("ControlOrMeta+a");
+      expect(await page.evaluate(() => getSelection()?.isCollapsed)).toBe(false);
+      expect((await input.screenshot()).equals(empty)).toBe(true);
+
       await container.evaluate(node => { node.style.maxWidth = "340px"; });
       await expect(input).toHaveAttribute("placeholder", "Type a message");
       await expect(input).toHaveAttribute("aria-description", fullHint);
       await expect.poll(() => input.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 
       await input.fill("Keep this draft");
+      await input.press("ControlOrMeta+a");
+      expect(await page.evaluate(() => getSelection()?.toString())).toBe("Keep this draft");
       await container.evaluate(node => { node.style.maxWidth = "600px"; });
       await expect(input).toHaveAttribute("placeholder", fullHint);
       await container.evaluate(node => { node.style.setProperty("--text-reading-size", "28px"); });

@@ -11,7 +11,12 @@ from nanobot.optional_features import (
     install_optional_feature_support,
     optional_features_payload,
 )
-from nanobot.webui.settings_contracts import QueryParams, query_first
+from nanobot.webui.settings_contracts import (
+    QueryParams,
+    WebUISettingsError,
+    boolean_param,
+    query_first,
+)
 
 
 def nanobot_features_payload(*, config_path: Path | None = None) -> dict[str, Any]:
@@ -40,13 +45,13 @@ def nanobot_features_action(
 ) -> dict[str, Any]:
     name = (query_first(query, "name") or "").strip()
     instance_id = nanobot_feature_instance_target(query)
-    raw_install_only = query_first(query, "install_only")
+    try:
+        raw_install_only = boolean_param(query, "install_only")
+    except WebUISettingsError as exc:
+        raise OptionalFeatureError(exc.message) from None
     install_only = False
     if raw_install_only is not None:
-        normalized = raw_install_only.strip().lower()
-        if normalized not in {"1", "0", "true", "false", "yes", "no"}:
-            raise OptionalFeatureError("install_only must be boolean")
-        install_only = normalized in {"1", "true", "yes"}
+        install_only = raw_install_only
         if action != "enable":
             raise OptionalFeatureError("install_only is only supported for enable actions")
     if not name:

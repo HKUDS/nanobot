@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from agent.session_helpers import append_session_history
 
 import nanobot.webui.transcript as transcript_module
 from nanobot.session.history_visibility import HIDDEN_HISTORY_META
@@ -100,6 +101,32 @@ def test_append_read_timestamps_schema_and_revision(history, tmp_path, monkeypat
     assert changed != first
 
 
+def test_markdown_image_examples_stay_literal_in_search_and_replay(tmp_path) -> None:
+    image = "![logo](docs-example.svg)"
+    examples = f"```markdown\n{image}\n```\n`{image}` and \\{image} beside **[docs](guide.md)**: "
+    text = examples + image
+    assert transcript_module.markdown_image_labels(text) == examples + "logo"
+
+    (tmp_path / "docs-example.svg").touch()
+    replay = transcript_module.rewrite_local_markdown_images(
+        text, workspace_path=tmp_path, sign_path=lambda _: {"url": "/api/media/logo?sig=secret"},
+    )
+    assert replay == examples + "![logo](/api/media/logo?sig=secret)"
+    assert transcript_module.markdown_image_labels(replay) == examples + "logo"
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ('![plot](/api/media/chart(v2).png?sig=secret "title") after', "plot after"),
+    ('![`v2` ![plot](inner.svg)](outer.svg)', 'v2 plot'),
+    (r"![step \[1\]](folder/a\).png?sig=secret (title))", "step [1]"),
+    ('![**map**][key]\n\n[key]: </api/media/a b.svg?sig=secret>\n  "title"', "map\n\n"),
+    ("[pic]: a.png\n[doc]: b.md\n\n![pic] ![pic][] [doc]", "[doc]: b.md\n\npic pic [doc]"),
+    ('> See ![map](\r\n> <a b.svg> "title") **here**', "> See map **here**"),
+])
+def test_markdown_image_search_keeps_only_the_visible_label(text: str, expected: str) -> None:
+    assert transcript_module.markdown_image_labels(text) == expected
+
+
 def test_stream_identity_augmentation_and_legacy_delta_folding(history, tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("nanobot.config.paths.get_data_dir", lambda: tmp_path)
 
@@ -189,13 +216,6 @@ def test_stream_identity_augmentation_and_legacy_delta_folding(history, tmp_path
                 "user_message", "message", end_event, end_event, "turn_end",
             ]
             assert history.read(key) == original_rows
-            assert transcript_module.compact_legacy_records(original_rows) == [
-                original_rows[0],
-                original_rows[3],
-                {**original_rows[6], "text": primary_text},
-                {**original_rows[7], "text": "other"},
-                original_rows[8],
-            ]
 
     # Event projection augments complete stream text only
     key_aug = "websocket:project-stream-media"
@@ -222,7 +242,7 @@ def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
     key = "websocket:paged"
     _write_history_turns(history, tmp_path, monkeypatch, key, "paged", 6)
 
-    latest = history.build(key, limit=4, direction="latest")
+    latest = history.build(key, limit=4)
     assert latest is not None
     assert latest["page"]["has_more_before"] is True
     assert latest["page"]["user_message_offset"] == 4
@@ -233,7 +253,7 @@ def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
     assert older["page"]["user_message_offset"] == 2
     assert _message_contents(older) == _numbered_turn_texts(3, 4)
 
-    latest_again = history.build(key, limit=4, direction="latest")
+    latest_again = history.build(key, limit=4)
     full = history.build(key)
     assert latest_again is not None and full is not None
     assert [m["id"] for m in _conversation_events(latest_again)] == [
@@ -254,12 +274,12 @@ def test_sqlite_pagination_default_bounds_cursor_stability_and_fork_marker(
         assert bounded is not None
         assert _message_contents(bounded) == _numbered_turn_texts(3, 4)
         assert bounded["page"]["has_more_before"] is True
-        assert bounded["page"]["loaded_event_count"] == 6
+        assert len(bounded["events"]) == 6
 
     # Page cursor survives appends after latest page
     key_cursor = "websocket:stable-cursor"
     _write_history_turns(history, tmp_path, monkeypatch, key_cursor, "stable-cursor", 7)
-    latest_c = history.build(key_cursor, limit=4, direction="latest")
+    latest_c = history.build(key_cursor, limit=4)
     assert latest_c is not None
     cursor = latest_c["page"]["before_cursor"]
     assert cursor
@@ -322,12 +342,12 @@ def test_compaction_reason_and_model_request_persist_across_sqlite_reload(histor
         reopened = SessionManager(tmp_path)
 
         def build(k=key, mgr=reopened, **kwargs):
-            return mgr.project_history(
+            return mgr._store.project_history(
                 k,
                 lambda snapshot: transcript_module.build_webui_thread_response(k, history=snapshot, **kwargs),
             )
 
-        latest = build(limit=2, direction="latest")
+        latest = build(limit=2)
         assert latest is not None
         older = build(limit=2, before=latest["page"]["before_cursor"])
         assert older is not None
@@ -362,7 +382,7 @@ def test_compaction_reason_and_model_request_persist_across_sqlite_reload(histor
             record = {**projection.payload, "turn_id": "turn", "turn_seq": 2}
             history.append(key, record)
             reopened = SessionManager(tmp_path)
-            response = reopened.project_history(
+            response = reopened._store.project_history(
                 key,
                 lambda snapshot, k=key: transcript_module.build_webui_thread_response(
                     k, history=snapshot, include_model_requests=True,
@@ -396,7 +416,7 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         ]
         for ev in events:
             history.append(key, ev)
-        payload = history.build(key, limit=40, direction="latest") if include_done else history.build(key)
+        payload = history.build(key, limit=40) if include_done else history.build(key)
         assert payload is not None
         if not include_done:
             assert "messages" not in payload
@@ -430,7 +450,7 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         ):
             history.append(key, rec)
         original_rows = history.read(key)
-        payload = history.build(key, limit=40, direction="latest")
+        payload = history.build(key, limit=40)
         assert payload is not None
         trace_events = [ev for ev in payload["events"] if ev.get("kind") == "progress"]
         assert len(trace_events) == 2
@@ -462,7 +482,7 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         {"event": "turn_end", "chat_id": "deferred-trace-error"},
     ):
         history.append(key_err, ev)
-    err_payload = history.build(key_err, limit=40, direction="latest")
+    err_payload = history.build(key_err, limit=40)
     assert err_payload is not None
     err_trace = next(ev for ev in err_payload["events"] if ev.get("kind") == "progress")
     assert len(json.dumps(err_trace).encode("utf-8")) < 4_096
@@ -487,11 +507,12 @@ def test_deferred_trace_details_structured_errors_and_many_short_rows(
         {"event": "message", "chat_id": "deferred-many-traces", "text": "done"},
         {"event": "turn_end", "chat_id": "deferred-many-traces"},
     ]
-    history.sessions.append_history(
+    append_session_history(
+        history.sessions,
         key_many,
         [fact_from_record({**row, "created_at_ms": 1_700_000_000_000}) for row in rows],
     )
-    many_payload = history.build(key_many, limit=40, direction="latest")
+    many_payload = history.build(key_many, limit=40)
     assert many_payload is not None
     many_trace = next(ev for ev in many_payload["events"] if ev.get("kind") == "progress")
     assert many_trace["trace_detail"]["traceCount"] == trace_count
@@ -606,7 +627,7 @@ def test_summary_receipts_and_oversized_turn_slicing(history, tmp_path, monkeypa
                 })
         history.append(key_slice, {"event": "message", "chat_id": "truncated-trace-detail", "text": "done"})
         history.append(key_slice, {"event": "turn_end", "chat_id": "truncated-trace-detail"})
-        sliced = history.build(key_slice, limit=40, direction="latest")
+        sliced = history.build(key_slice, limit=40)
         assert sliced is not None
         assert sliced["page"]["truncated_oversized_turn"] is True
         traces = [ev for ev in sliced["events"] if ev.get("kind") == "progress"]
@@ -809,7 +830,7 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
     def fail_if_loaded() -> list[dict]:
         raise AssertionError("complete transcripts must not read canonical session history")
 
-    fast_out = history.build(key_fast, limit=4, direction="latest", session_messages_loader=fail_if_loaded)
+    fast_out = history.build(key_fast, limit=4, session_messages_loader=fail_if_loaded)
     assert fast_out is not None
     assert [(m["role"], m["content"]) for m in _conversation_events(fast_out)] == [
         ("user", "question"),
@@ -942,36 +963,29 @@ def test_legacy_session_backfill_and_complete_fast_path(history, tmp_path, monke
         ("assistant", "tail answer"),
     ]
 
-    # Backfill skips internal subagent results
-    key_sub = "websocket:t-subagent"
+    # Backfill skips hidden history entries
+    key_hidden = "websocket:t-hidden"
     for ev in (
-        {"event": "message", "chat_id": "t-subagent", "text": "summary one"},
-        {"event": "turn_end", "chat_id": "t-subagent"},
-        {"event": "message", "chat_id": "t-subagent", "text": "summary two"},
-        {"event": "turn_end", "chat_id": "t-subagent"},
+        {"event": "message", "chat_id": "t-hidden", "text": "summary one"},
+        {"event": "turn_end", "chat_id": "t-hidden"},
+        {"event": "message", "chat_id": "t-hidden", "text": "summary two"},
+        {"event": "turn_end", "chat_id": "t-hidden"},
     ):
-        history.append(key_sub, ev)
-    legacy_raw = (
-        "[Subagent 'legacy' completed successfully]\n\n"
-        "Task: t\n\n"
-        "Result:\nr\n\n"
-        "Summarize this naturally for the user."
-    )
-    sub_out = history.build(
-        key_sub,
+        history.append(key_hidden, ev)
+    hidden_out = history.build(
+        key_hidden,
         session_messages=[
-            {"role": "user", "content": legacy_raw},
             {"role": "assistant", "content": "summary one"},
             {
                 "role": "user",
                 "content": "marked result",
-                HIDDEN_HISTORY_META: {"kind": "subagent_result", "subagent_task_id": "sub-1"},
+                HIDDEN_HISTORY_META: {"kind": "internal"},
             },
             {"role": "assistant", "content": "summary two"},
         ],
     )
-    assert sub_out is not None
-    assert [(m["role"], m["content"]) for m in _conversation_events(sub_out)] == [
+    assert hidden_out is not None
+    assert [(m["role"], m["content"]) for m in _conversation_events(hidden_out)] == [
         ("assistant", "summary one"),
         ("assistant", "summary two"),
     ]
@@ -993,7 +1007,7 @@ def test_shell_output_formatting_reload_and_canonical_command_identity(history, 
         pytest.fail("Recorded output formatting must not load model history")
 
     def build(**kwargs):
-        return reopened.project_history(
+        return reopened._store.project_history(
             key,
             lambda snapshot: transcript_module.build_webui_thread_response(
                 key,
@@ -1004,7 +1018,7 @@ def test_shell_output_formatting_reload_and_canonical_command_identity(history, 
             ),
         )
 
-    latest = build(limit=2, direction="latest")
+    latest = build(limit=2)
     older = build(limit=2, before=latest["page"]["before_cursor"])
     [answer] = [ev for ev in older["events"] if ev["event"] == "message"]
     assert answer["text"] == output

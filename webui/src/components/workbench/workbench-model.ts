@@ -7,7 +7,6 @@ import type {
 export type {
   WorkbenchLayout,
   WorkbenchState,
-  WorkbenchTabState,
 } from "@/lib/types";
 
 export const MAX_WORKBENCH_PANES = 4;
@@ -20,7 +19,7 @@ const WORKBENCH_LAYOUTS = [
   "main-stack",
 ] as const;
 
-export interface WorkbenchTabMatch {
+interface WorkbenchTabMatch {
   tabKey: string;
   tab: WorkbenchTabState;
 }

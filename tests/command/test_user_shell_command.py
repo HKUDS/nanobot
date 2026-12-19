@@ -65,7 +65,7 @@ async def test_user_shell_uses_exec_tool_with_workspace_scope(
     scope = SimpleNamespace(project_path=tmp_path)
     loop = MagicMock()
     loop.tools.get.return_value = tool
-    loop.sessions.state.get = AsyncMock(return_value=session)
+    loop.sessions.state.get_header = AsyncMock(return_value=session)
     loop.workspace_scopes.for_turn.return_value = scope
     ctx = _context(loop, trusted=True)
     if context_session:
@@ -86,7 +86,7 @@ async def test_user_shell_reports_missing_command_or_disabled_execution(command,
     loop.tools.get.return_value = None
     response = await cmd_user_shell(_context(loop, trusted=True, command=command))
     assert ("disabled" if disabled else "Type a command") in message_text(response)
-    loop.sessions.state.get.assert_not_called()
+    loop.sessions.state.get_header.assert_not_called()
 
 
 @pytest.mark.asyncio

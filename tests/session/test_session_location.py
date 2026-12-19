@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -10,38 +9,7 @@ from pathlib import Path
 import pytest
 
 from nanobot.config.loader import load_config
-from nanobot.session.jsonl_migration import WORKSPACE_BACKUP_DIR
-from nanobot.session.location import SessionLocation
 from nanobot.session.manager import SessionManager
-
-
-def _write_legacy_session(
-    old_dir: Path,
-    key: str,
-    content: str,
-    *,
-    updated_at: str = "2026-01-01T00:00:00",
-) -> Path:
-    """Write a valid session file in the legacy in-workspace location."""
-    old_dir.mkdir(parents=True, exist_ok=True)
-    path = old_dir / f"{SessionLocation.storage_key(key)}.jsonl"
-    path.write_text(
-        json.dumps(
-            {
-                "_type": "metadata",
-                "key": key,
-                "created_at": "2026-01-01T00:00:00",
-                "updated_at": updated_at,
-                "metadata": {},
-                "last_consolidated": 0,
-            }
-        )
-        + "\n"
-        + json.dumps({"role": "user", "content": content})
-        + "\n",
-        encoding="utf-8",
-    )
-    return path
 
 
 def test_session_storage_isolation_and_config_root(
@@ -55,8 +23,7 @@ def test_session_storage_isolation_and_config_root(
     session.add_message("user", "hello")
     manager.save(session)
 
-    workspace_sessions = workspace / "sessions"
-    assert not workspace_sessions.exists() or not any(workspace_sessions.glob("*.jsonl"))
+    assert not (workspace / "sessions").exists()
     marker = manager.sessions_dir / ".workspace"
     assert marker.read_text(encoding="utf-8").strip() == str(workspace.resolve())
     workspace_id = (workspace / ".nanobot" / "workspace-id").read_text(encoding="utf-8").strip()
@@ -197,47 +164,3 @@ def test_equivalent_workspace_paths_share_one_store(tmp_path: Path) -> None:
 
     via_link = SessionManager(workspace=link_workspace).get_or_create("telegram:1")
     assert via_link.messages[-1]["content"] == "via-real"
-
-
-def test_migration_rejects_symlinks_in_source_file_dir_and_backup(tmp_path, create_symlink):
-    # Symlinked session file inside legacy sessions directory.
-    case_file = tmp_path / "symlink_file"
-    ws_file = case_file / "workspace"
-    path = _write_legacy_session(ws_file / "sessions", "cli:test", "original")
-    target = case_file / "outside.jsonl"
-    path.rename(target)
-    create_symlink(path, target)
-    with pytest.raises(RuntimeError, match="migration failed"):
-        SessionManager(ws_file)
-    assert "original" in target.read_text()
-
-    # Symlinked legacy sessions source directory.
-    case_dir = tmp_path / "symlink_dir"
-    ws_dir = case_dir / "workspace"
-    ws_dir.mkdir(parents=True)
-    outside_dir = case_dir / "outside"
-    outside_dir.mkdir()
-    create_symlink(ws_dir / "sessions", outside_dir, target_is_directory=True)
-    with pytest.raises(ValueError, match="symlink"):
-        SessionManager(ws_dir)
-
-    # Symlinked backup directory rejects migration until removed, then succeeds.
-    case_backup = tmp_path / "symlink_backup"
-    ws_backup = case_backup / "workspace"
-    root = case_backup / "root"
-    source = _write_legacy_session(ws_backup / "sessions", "cli:test", "original")
-    original = source.read_bytes()
-    location = SessionLocation(ws_backup, sessions_root=root)
-    outside_backup = case_backup / "outside"
-    outside_backup.mkdir()
-    backup = location.sessions_dir / WORKSPACE_BACKUP_DIR
-    create_symlink(backup, outside_backup, target_is_directory=True)
-
-    with pytest.raises(RuntimeError, match="Could not move legacy sessions"):
-        SessionManager(ws_backup, sessions_root=root)
-    assert source.read_bytes() == original
-    assert list(outside_backup.iterdir()) == []
-    backup.unlink()
-    manager = SessionManager(ws_backup, sessions_root=root)
-    assert not source.exists()
-    assert (manager.sessions_dir / WORKSPACE_BACKUP_DIR / source.name).read_bytes() == original

@@ -21,15 +21,19 @@ import {
 
 import {
   NanobotClient,
+  applySidebarState,
   connectionEndpoint,
   fetchAvailableSkills,
+  fetchChannelFeatures,
   fetchGatewayHealth,
   fetchHistory,
   fetchGatewayConnection,
   fetchMentionCandidates,
+  fetchProviderModels,
+  fetchSessionCatalog,
   fetchSessionContext,
   fetchSessionUsage,
-  fetchSessions,
+  fetchSettingsSnapshot,
   fetchSlashCommands,
   type ApiReauthenticator,
   type ConnectionStatus,
@@ -42,6 +46,9 @@ import {
   type MentionCandidate,
   type MessageOptions,
   type RecoveryState,
+  type SessionCatalog,
+  type SettingsPayloadSnapshot,
+  type SidebarStatePayload,
   type SkillCandidate,
   type SlashCommand,
   type SessionSummary,
@@ -55,6 +62,7 @@ import {
 } from "../menus/command-menu"
 import { SessionMenu, sessionLabel } from "../menus/session-menu"
 import { ContextPanel, formatTokenCount } from "../views/context-panel"
+import { ConfigEditor } from "../views/config"
 import { UsagePanel } from "../views/usage-panel"
 import {
   DiffViewer,
@@ -93,6 +101,7 @@ import {
 import { copyWithSystemClipboard } from "../platform/clipboard"
 import { configureOpenTuiEnvironment, createTuiHost, type ProgramStatus, type TuiHost } from "../platform/host"
 import { applySelectionColors } from "../platform/selection"
+import { listenForSetupCallback, openExternalUrl } from "../platform/setup-callback"
 import { LOCAL_COMMANDS } from "./commands"
 import { CooperativeEventQueue } from "./event-queue"
 import { HistoryEditor } from "./history-editor"
@@ -114,23 +123,23 @@ import {
   IMAGE_PLACEHOLDER_STYLE,
   LIGHT,
   SHIMMER_INTERVAL_MS,
+  StatusShimmer,
   TERMINAL,
   commandMenuTheme,
   composerSyntaxStyle,
+  configEditorTheme,
   contextPanelTheme,
   diffViewerTheme,
   footerHintTheme,
   queuePreviewTheme,
   recoveryNoticeTheme,
   runtimeControlsTheme,
-  shimmerStatus,
   transcriptTheme,
   usagePanelTheme,
   type Palette,
 } from "./theme"
 import type { AppOptions, ChatClient } from "./types"
 
-const SESSION_REFRESH_INTERVAL_MS = 1_000
 export class NanobotTui {
   private readonly renderer: CliRenderer
   private readonly transcript: Transcript
@@ -146,6 +155,7 @@ export class NanobotTui {
   private usageRequest: AbortController | null = null
   private usageRefreshPending = false
   private readonly diffViewer: DiffViewer
+  private readonly configEditor: ConfigEditor
   private readonly queuePreview: QueuePreview
   private readonly recoveryNotice: RecoveryNotice
   private readonly client: ChatClient
@@ -181,6 +191,7 @@ export class NanobotTui {
   private readonly eventQueue: CooperativeEventQueue<InboundEvent>
   private hydrationId = 0
   private ready = false
+  private readonly shimmer = new StatusShimmer()
   private shimmerFrame = 0
   private shimmerTimer: ReturnType<typeof setInterval> | null = null
   private attachmentSendPending = false
@@ -211,10 +222,19 @@ export class NanobotTui {
     unseenOutput: false,
   }
   private quitting = false
+  private connectedOnce = false
+  private rendererStarted = false
+  private initialViewOpened = false
   private sessionLoadId = 0
   private sessionLoading = false
-  private sessionRefreshPending = false
-  private sessionRefreshTimer: ReturnType<typeof setInterval> | null = null
+  private sessionRefreshScheduled = false
+  private sessionRefreshInFlight = false
+  private sessionRefreshQueued = false
+  private activeSessionMetadataPending = false
+  private loadedSessions: SessionSummary[] = []
+  private sessionBaseTitles: ReadonlyMap<string, string> = new Map()
+  private sidebarState: SidebarStatePayload | null = null
+  private sidebarStateVersion = 0
   private readonly commandTurns = new Map<string, ResolvedSlashCommandLifecycle>()
   private readonly modelCommandTurns = new Set<string>()
   private readonly silentCommandTurns = new Set<string>()
@@ -384,6 +404,45 @@ export class NanobotTui {
         },
       },
     )
+    this.configEditor = new ConfigEditor(renderer, configEditorTheme(this.palette), {
+      apiUrl: () => this.options.apiUrl,
+      loadSettings: () => fetchSettingsSnapshot(
+        this.options.apiUrl,
+        this.options.apiToken,
+        this.apiReauthenticator,
+      ),
+      loadProviderModels: (provider, refresh) => fetchProviderModels(
+        this.options.apiUrl,
+        this.options.apiToken,
+        provider,
+        refresh,
+        this.apiReauthenticator,
+      ),
+      loadChannels: () => fetchChannelFeatures(
+        this.options.apiUrl,
+        this.options.apiToken,
+        this.apiReauthenticator,
+      ),
+      requestMutation: (action, payload, timeoutMs) => this.requestConfigMutation(action, payload, timeoutMs),
+      openUrl: openExternalUrl,
+      copyText: async (text) => {
+        if (!this.renderer.copyToClipboardOSC52(text)) await copyWithSystemClipboard(text)
+      },
+      listenForCallback: listenForSetupCallback,
+      onVisibilityChange: (visible) => {
+        if (visible) {
+          this.closeTransientMenus()
+          this.composer.blur()
+        } else {
+          this.composer.focus()
+          if (this.activeTurn) this.renderActiveStatus()
+          else this.status.content = this.readyStatus()
+          this.updateMeta()
+        }
+      },
+      onSettingsUpdated: (settings) => this.syncSettingsToRuntime(settings),
+      onStartNewChat: () => this.startNewChat(),
+    })
     const layout = createAppLayout(
       renderer,
       this.palette,
@@ -402,10 +461,13 @@ export class NanobotTui {
         queuePreview: this.queuePreview,
         recoveryNotice: this.recoveryNotice,
         diffViewer: this.diffViewer,
+        configEditor: this.configEditor,
       },
       {
         onPrimaryMouseDown: () => {
-          const restoreComposerFocus = !this.diffViewer.visible && !this.transcript.diagrams.viewer.visible
+          const restoreComposerFocus = !this.configEditor.visible
+            && !this.diffViewer.visible
+            && !this.transcript.diagrams.viewer.visible
           if (restoreComposerFocus) this.composer.focus()
           this.dismissRuntimeControls()
           if (this.sessionLoading || this.sessionMenu.visible) this.closeSessions()
@@ -447,14 +509,20 @@ export class NanobotTui {
     }
 
     this.renderer.keyInput.on("keypress", this.handleKey)
+    this.renderer.keyInput.on("paste", this.handleGlobalPaste)
     this.renderer.on(CliRenderEvents.THEME_MODE, this.handleTheme)
     this.renderer.on(CliRenderEvents.CAPABILITIES, this.handleCapabilities)
     this.renderer.on(CliRenderEvents.RESIZE, this.handleResize)
     this.renderer.on(CliRenderEvents.DESTROY, this.handleDestroy)
     this.renderer.console.onCopySelection = (text) => void this.copySelection(text)
     this.handleResize()
-    this.composer.focus()
     this.transcript.header({ workspace: options.workspace, version: options.version })
+    if (options.initialView === "config") {
+      this.composer.blur()
+      this.configEditor.showWaitingForGateway()
+    } else {
+      this.composer.focus()
+    }
     this.host.reportStatus(this.turnStatus)
   }
 
@@ -499,7 +567,10 @@ export class NanobotTui {
     void this.loadMentions()
     void this.loadSkills()
     this.runtimeControls.preload()
-    this.renderer.start()
+    // Paint once. OpenTUI schedules later frames when the UI changes.
+    this.renderer.requestRender()
+    this.rendererStarted = true
+    this.openInitialViewIfReady()
     // OpenTUI learns the real terminal background through OSC 10/11. Wait for
     // that bounded probe after first paint. Terminal-default foreground and
     // background keep the first frame readable before a palette is detected.
@@ -604,7 +675,8 @@ export class NanobotTui {
       return
     }
     if (command?.source === "tui") {
-      if (command.command.action === "sessions") void this.openSessions()
+      if (command.command.action === "config") void this.openConfig(false)
+      else if (command.command.action === "sessions") void this.openSessions()
       else if (command.command.action === "context") void this.openContext()
       else if (command.command.action === "usage") this.openUsage()
       else if (command.command.action === "diff") this.openDiff()
@@ -632,9 +704,9 @@ export class NanobotTui {
     if (prompt) this.sendPrompt(prompt, Boolean(this.activeTurn))
   }
 
-  private sendPrompt(prompt: QueuedPrompt, steering = false, acceptedTurnId?: string): boolean {
+  private sendPrompt(prompt: QueuedPrompt, steering = false, acceptedTurnId?: string): void {
     if (!acceptedTurnId && prompt.options.media?.length) {
-      if (this.attachmentSendPending) return false
+      if (this.attachmentSendPending) return
       this.attachmentSendPending = true
       const originalText = this.composer.plainText
       const chatId = this.client.activeChatId
@@ -646,14 +718,14 @@ export class NanobotTui {
         this.unsentSubmit = true
         this.status.content = error instanceof Error ? error.message : "Attachment send failed · draft retained"
       }).finally(() => { this.attachmentSendPending = false })
-      return true
+      return
     }
     let turnId: string
     try {
       turnId = acceptedTurnId ?? this.client.send(prompt.content, prompt.options)
     } catch {
       this.markSubmitUnsent(true)
-      return false
+      return
     }
     this.unsentSubmit = false
     this.clearComposer()
@@ -672,10 +744,9 @@ export class NanobotTui {
     if (steering) {
       this.renderActiveStatus()
       this.updateMeta()
-      return true
+      return
     }
     this.beginTurn(turnId)
-    return true
   }
 
   private beginTurn(turnId: string | null, startedAt?: number): void {
@@ -750,12 +821,25 @@ export class NanobotTui {
       })
       return
     }
+    if (event.event === "sessions_changed") {
+      this.scheduleSessionMenuRefresh()
+      return
+    }
+    if (event.event === "sidebar_state_updated") {
+      this.handleSidebarStateUpdated(event.state)
+      return
+    }
     if (
       "chat_id" in event
       && event.chat_id
       && this.client.activeChatId
       && event.chat_id !== this.client.activeChatId
-    ) return
+    ) {
+      if (event.event === "session_updated") {
+        this.scheduleSessionMenuRefresh()
+      }
+      return
+    }
     if (this.pendingEvents) {
       this.pendingEvents.push(event)
       return
@@ -953,17 +1037,20 @@ export class NanobotTui {
       case "runtime_model_updated":
         this.setDefaultModel(event.model_name, event.model_preset)
         return
-      case "session_updated":
+      case "session_updated": {
         if (event.workspace_scope) this.applyWorkspaceScope(event.workspace_scope)
-        if (
-          !this.sessionTitle
+        const needsActiveMetadata = !this.sessionTitle
           || this.sessionTitle === "New chat"
           || this.sessionTitle === "Untitled chat"
           || event.scope === "metadata"
-        ) {
+        if (this.sessionMenu.visible || this.sessionLoading) {
+          if (needsActiveMetadata) this.activeSessionMetadataPending = true
+          this.scheduleSessionMenuRefresh()
+        } else if (needsActiveMetadata) {
           void this.refreshSessionMetadata(event.chat_id)
         }
         return
+      }
       case "error":
         const commandLifecycle = event.turn_id ? this.commandTurns.get(event.turn_id) : undefined
         if (event.turn_id) {
@@ -1053,7 +1140,7 @@ export class NanobotTui {
     } finally {
       if (hydrationId !== this.hydrationId) return
       this.ready = true
-      if (!this.activeTurn) {
+      if (!this.activeTurn && !this.sessionLoading && !this.sessionMenu.visible) {
         this.status.content = this.readyStatus()
       }
     }
@@ -1148,9 +1235,56 @@ export class NanobotTui {
 
   private useGatewayConnection(apiUrl: string, apiToken: string): void {
     this.updateGatewayApiConnection(apiUrl, apiToken)
+    if (this.quitting) return
+    this.openInitialViewIfReady()
     void this.loadCommands()
     void this.loadMentions()
     void this.loadSkills()
+  }
+
+  private openInitialViewIfReady(): void {
+    if (
+      this.options.initialView !== "config"
+      || this.initialViewOpened
+      || this.quitting
+      || !this.rendererStarted
+      || !this.options.apiUrl
+      || !this.options.apiToken
+    ) return
+    this.initialViewOpened = true
+    void this.openConfig(true)
+  }
+
+  private async openConfig(onboarding: boolean): Promise<void> {
+    this.clearComposer()
+    this.commandMenu.hide()
+    await this.configEditor.open(onboarding)
+  }
+
+  private requestConfigMutation<T = unknown>(
+    action: string,
+    payload: Record<string, unknown> = {},
+    timeoutMs = 20_000,
+  ): Promise<T> {
+    if (!this.client.requestMutation) {
+      return Promise.reject(new Error("gateway mutations are unavailable on this client"))
+    }
+    return this.client.requestMutation<T>(action, payload, timeoutMs)
+  }
+
+  private syncSettingsToRuntime(settings: SettingsPayloadSnapshot): void {
+    const primary = settings.modelCallOrder[0] || settings.agent.modelPreset || "default"
+    const model = settings.agent.model || this.defaultModelName
+    this.defaultModelName = model
+    this.defaultModelPreset = primary
+    if (!this.sessionModelPreset) {
+      this.modelName = model
+      this.modelPreset = primary
+      this.updateTitle()
+    }
+    if (this.options.apiUrl && this.options.apiToken) {
+      this.runtimeControls.useApiConnection(this.options.apiUrl, this.options.apiToken)
+    }
   }
 
   private async refreshApiConnection(
@@ -1202,29 +1336,39 @@ export class NanobotTui {
     }
     if (status === "connected") {
       this.ready = false
+      const reconnected = this.connectedOnce
+      this.connectedOnce = true
+      if (reconnected) this.invalidateSidebarState()
       this.renderConnectionMessage()
+      this.scheduleSessionMenuRefresh()
       return
     }
     if (["starting", "connecting", "reconnecting", "unavailable"].includes(status)) {
       this.ready = false
-      if (status === "reconnecting" || status === "unavailable") this.setTurnStatus("idle")
+      if (status === "reconnecting" || status === "unavailable") {
+        this.invalidateSidebarState()
+        this.setTurnStatus("idle")
+      }
       this.renderConnectionMessage()
       return
     }
     if (status === "error") {
-      if (info) this.ready = false
+      this.ready = false
+      this.invalidateSidebarState()
       this.setTurnStatus("error")
       this.renderConnectionMessage()
       return
     }
     if (!this.quitting) {
       this.ready = false
+      this.invalidateSidebarState()
       this.setTurnStatus("idle")
       this.renderConnectionMessage()
     }
   }
 
   private renderConnectionMessage(): void {
+    this.configEditor.updateConnectionStatus(this.connectionMessage)
     this.status.content = this.unsentSubmit
       ? `Not sent. ${this.connectionMessage} Press Enter to retry when ready.`
       : this.connectionMessage
@@ -1281,7 +1425,7 @@ export class NanobotTui {
     const elapsed = formatElapsed(Date.now() - this.activeStartedAt)
     const navigation = this.transcriptNavigation.awayFromBottom ? "  Ctrl+End latest" : ""
     const queued = this.promptQueue.length ? `  ${this.promptQueue.length} queued` : ""
-    this.status.content = shimmerStatus(
+    this.status.content = this.shimmer.render(
       this.activeLabel,
       `  ${elapsed}${queued}${navigation}`,
       this.shimmerFrame,
@@ -1289,7 +1433,7 @@ export class NanobotTui {
     )
   }
 
-  private readyStatus(detail = this.readyDetail): string {
+  private readyStatus(): string {
     if (this.historyEditor.hint) return this.historyEditor.hint
     if (this.unsentSubmit) return "Not sent. Press Enter to retry."
     if (this.transcriptNavigation.awayFromBottom) {
@@ -1297,7 +1441,7 @@ export class NanobotTui {
         ? "New output  Ctrl+End latest"
         : "History  Ctrl+End latest"
     }
-    if (detail) return `Ready  ${detail}`
+    if (this.readyDetail) return `Ready  ${this.readyDetail}`
     return this.historyHasMore ? "Ready  PageUp for earlier history" : "Ready"
   }
 
@@ -1414,6 +1558,15 @@ export class NanobotTui {
         key.preventDefault()
         return
       }
+    }
+    if (this.configEditor.visible) {
+      if (key.ctrl && key.name === "c") {
+        key.preventDefault()
+        setTimeout(() => this.quit(), 0)
+        return
+      }
+      this.configEditor.handleKey(key)
+      return
     }
     if (key.name !== "escape") this.historyEditor.disarm()
     if (this.historyEditor.handleKey(key)) return
@@ -1734,6 +1887,7 @@ export class NanobotTui {
     this.contextPanel.setTheme(contextPanelTheme(this.palette))
     this.usagePanel.setTheme(usagePanelTheme(this.palette))
     this.diffViewer.setTheme(diffViewerTheme(this.palette, this.backgroundKnown))
+    this.configEditor.setTheme(configEditorTheme(this.palette))
     this.queuePreview.setTheme(queuePreviewTheme(this.palette))
     this.recoveryNotice.setTheme(recoveryNoticeTheme(this.palette))
     this.updateComposerAppearance()
@@ -1756,6 +1910,7 @@ export class NanobotTui {
     this.contextPanel.resize(this.renderer.height)
     this.usagePanel.resize(this.renderer.width, this.renderer.height)
     this.diffViewer.resize(this.renderer.width)
+    this.configEditor.resize(this.renderer.width)
     this.title.visible = this.renderer.height >= 14
     this.runtimeControls.resize(this.renderer.width)
     this.updateTitle()
@@ -1886,7 +2041,7 @@ export class NanobotTui {
 
   private syncCommandMenu(): void {
     if (this.historyEditor.phase) return
-    const limit = this.renderer.height >= 20 ? 7 : 3
+    const limit = this.renderer.height >= 20 ? 8 : 3
     this.commandMenu.update(this.composer.plainText, limit)
     this.updateMeta()
   }
@@ -2149,7 +2304,7 @@ export class NanobotTui {
         this.apiReauthenticator,
       )
     } catch {
-      // Local navigation remains available against older gateways.
+      // Local navigation remains available if command discovery fails.
     }
     const commands = new Map(discovered.map((command) => [command.command, command]))
     this.commandMenu.setCommands([...commands.values()], LOCAL_COMMANDS)
@@ -2298,18 +2453,23 @@ export class NanobotTui {
     this.contextPanel.hide()
     this.clearComposer()
     this.sessionLoading = true
+    this.sessionRefreshQueued = false
     const loadId = ++this.sessionLoadId
+    const sidebarVersion = this.sidebarStateVersion
     this.status.content = "Loading sessions…"
     try {
-      const sessions = await fetchSessions(
+      const catalog = await fetchSessionCatalog(
         this.options.apiUrl,
         this.options.apiToken,
         this.apiReauthenticator,
+        this.sidebarState ?? undefined,
       )
       if (this.quitting || loadId !== this.sessionLoadId) return
       this.sessionLoading = false
+      const sessions = this.adoptSessionCatalog(catalog, sidebarVersion)
       const current = sessions.find((session) => session.chatId === this.client.activeChatId)
       if (current) {
+        this.activeSessionMetadataPending = false
         this.sessionTitle = sessionLabel(current)
         this.applySessionModel(current)
         this.applySessionScope(current)
@@ -2323,14 +2483,18 @@ export class NanobotTui {
         limit,
         this.defaultModelPreset,
       )
-      this.startSessionRefresh()
       this.sessionMenu.update(this.composer.plainText, limit)
       this.syncComposerPlaceholder()
       this.updateMeta()
       this.status.content = sessions.length ? `${sessions.length} sessions` : "No saved sessions"
+      if (this.sessionRefreshQueued) {
+        this.sessionRefreshQueued = false
+        this.scheduleSessionMenuRefresh()
+      }
     } catch (error) {
       if (loadId !== this.sessionLoadId) return
       this.sessionLoading = false
+      this.sessionRefreshQueued = false
       this.status.content = error instanceof Error ? error.message : String(error)
     }
   }
@@ -2490,41 +2654,119 @@ export class NanobotTui {
     if (this.activeTurn) this.renderActiveStatus()
     else if (this.ready) this.status.content = this.readyStatus()
     this.updateMeta()
+    if (this.activeSessionMetadataPending && this.client.activeChatId) {
+      this.activeSessionMetadataPending = false
+      void this.refreshSessionMetadata(this.client.activeChatId)
+    }
   }
 
   private hideSessionMenu(): void {
-    this.stopSessionRefresh()
+    this.sessionRefreshScheduled = false
+    this.sessionRefreshQueued = false
     this.sessionMenu.hide()
   }
 
-  private startSessionRefresh(): void {
-    if (this.sessionRefreshTimer) return
-    this.sessionRefreshTimer = setInterval(() => {
-      if (!this.sessionMenu.visible) {
-        this.stopSessionRefresh()
-        return
-      }
-      void this.refreshSessionMenu()
-    }, SESSION_REFRESH_INTERVAL_MS)
-    ;(this.sessionRefreshTimer as unknown as { unref?: () => void }).unref?.()
+  private invalidateSidebarState(): void {
+    this.sidebarStateVersion += 1
+    this.sidebarState = null
   }
 
-  private stopSessionRefresh(): void {
-    if (this.sessionRefreshTimer) clearInterval(this.sessionRefreshTimer)
-    this.sessionRefreshTimer = null
+  private adoptSessionCatalog(
+    catalog: SessionCatalog,
+    sidebarVersion: number,
+  ): SessionSummary[] {
+    this.sessionBaseTitles = catalog.baseTitles
+    if (this.sidebarStateVersion === sidebarVersion) {
+      this.sidebarState = catalog.sidebarState
+      this.loadedSessions = catalog.sessions
+    } else if (this.sidebarState) {
+      this.loadedSessions = applySidebarState(
+        catalog.sessions,
+        catalog.baseTitles,
+        this.sidebarState,
+      )
+    } else {
+      this.loadedSessions = catalog.sessions
+    }
+    return this.loadedSessions
+  }
+
+  private handleSidebarStateUpdated(state: SidebarStatePayload): void {
+    this.sidebarStateVersion += 1
+    this.sidebarState = state
+    const activeKey = this.client.activeChatId ? `websocket:${this.client.activeChatId}` : ""
+    if (!this.loadedSessions.length) {
+      const override = activeKey ? state.title_overrides?.[activeKey]?.trim() : undefined
+      if (override) this.sessionTitle = override
+      return
+    }
+    this.loadedSessions = applySidebarState(
+      this.loadedSessions,
+      this.sessionBaseTitles,
+      state,
+    )
+    const current = this.loadedSessions.find((session) => session.chatId === this.client.activeChatId)
+    if (current) {
+      this.sessionTitle = sessionLabel(current)
+    } else if (activeKey) {
+      const override = state.title_overrides?.[activeKey]?.trim()
+      if (override) this.sessionTitle = override
+    }
+    if (this.sessionMenu.visible) {
+      this.sessionMenu.replace(
+        this.loadedSessions,
+        this.client.activeChatId,
+        this.defaultModelPreset,
+      )
+    }
+  }
+
+  private scheduleSessionMenuRefresh(): void {
+    if (this.quitting) return
+    if (this.sessionLoading) {
+      this.sessionRefreshQueued = true
+      return
+    }
+    if (!this.sessionMenu.visible) return
+    if (this.sessionRefreshInFlight) {
+      this.sessionRefreshQueued = true
+      return
+    }
+    if (this.sessionRefreshScheduled) return
+    this.sessionRefreshScheduled = true
+    queueMicrotask(() => {
+      if (!this.sessionRefreshScheduled) return
+      this.sessionRefreshScheduled = false
+      void this.refreshSessionMenu()
+    })
   }
 
   private async refreshSessionMenu(): Promise<void> {
-    if (this.sessionRefreshPending || !this.sessionMenu.visible || this.quitting) return
-    this.sessionRefreshPending = true
+    if (this.sessionRefreshInFlight || !this.sessionMenu.visible || this.quitting) return
+    this.sessionRefreshInFlight = true
     const loadId = this.sessionLoadId
+    const metadataId = this.sessionMetadataId
+    const sidebarVersion = this.sidebarStateVersion
     try {
-      const sessions = await fetchSessions(
+      const catalog = await fetchSessionCatalog(
         this.options.apiUrl,
         this.options.apiToken,
         this.apiReauthenticator,
+        this.sidebarState ?? undefined,
       )
-      if (this.quitting || loadId !== this.sessionLoadId || !this.sessionMenu.visible) return
+      if (this.quitting) return
+      const sessions = this.adoptSessionCatalog(catalog, sidebarVersion)
+      if (metadataId === this.sessionMetadataId) {
+        const current = sessions.find((session) => session.chatId === this.client.activeChatId)
+        if (current) {
+          this.activeSessionMetadataPending = false
+          this.sessionTitle = sessionLabel(current)
+          this.applySessionModel(current)
+          this.applySessionScope(current)
+          this.updateTitle()
+        }
+      }
+      if (loadId !== this.sessionLoadId || !this.sessionMenu.visible) return
       this.sessionMenu.replace(
         sessions,
         this.client.activeChatId,
@@ -2533,7 +2775,13 @@ export class NanobotTui {
       this.status.content = sessions.length ? `${sessions.length} sessions` : "No saved sessions"
     } catch {
     } finally {
-      this.sessionRefreshPending = false
+      this.sessionRefreshInFlight = false
+      if (this.sessionRefreshQueued && this.sessionMenu.visible && !this.quitting) {
+        this.sessionRefreshQueued = false
+        this.scheduleSessionMenuRefresh()
+      } else {
+        this.sessionRefreshQueued = false
+      }
     }
   }
 
@@ -2623,18 +2871,22 @@ export class NanobotTui {
   private async refreshSessionMetadata(chatId: string): Promise<void> {
     if (!this.options.apiUrl || !this.options.apiToken) return
     const requestId = ++this.sessionMetadataId
+    const sidebarVersion = this.sidebarStateVersion
     try {
-      const sessions = await fetchSessions(
+      const catalog = await fetchSessionCatalog(
         this.options.apiUrl,
         this.options.apiToken,
         this.apiReauthenticator,
+        this.sidebarState ?? undefined,
       )
       if (
         requestId !== this.sessionMetadataId
         || chatId !== this.client.activeChatId
       ) return
+      const sessions = this.adoptSessionCatalog(catalog, sidebarVersion)
       const session = sessions.find((candidate) => candidate.chatId === chatId)
       if (!session) return
+      this.activeSessionMetadataPending = false
       this.sessionTitle = sessionLabel(session)
       this.applySessionModel(session)
       this.applySessionScope(session)
@@ -2726,12 +2978,18 @@ export class NanobotTui {
     }
   }
 
+  private handleGlobalPaste = (event: PasteEvent): void => {
+    if (this.configEditor.visible) this.configEditor.handlePaste(event)
+  }
+
   private quit(reason: "exit" | "detach" | "shutdown" = "exit"): void {
     if (this.quitting) return
     this.quitting = true
     this.submitGeneration += 1
     this.submitPending = false
-    this.stopSessionRefresh()
+    this.configEditor.destroy()
+    this.sessionRefreshScheduled = false
+    this.sessionRefreshQueued = false
     if (reason !== "shutdown") this.host.reportSession(null)
     this.host.release()
     this.client.close()
@@ -2748,10 +3006,12 @@ export class NanobotTui {
     this.usageRequest?.abort()
     this.clipboardPasteGeneration += 1
     if (this.shimmerTimer) clearInterval(this.shimmerTimer)
-    this.stopSessionRefresh()
+    this.sessionRefreshScheduled = false
+    this.sessionRefreshQueued = false
     this.composerSyntax.destroy()
     this.transcript.destroy()
     this.diffViewer.destroy()
+    this.configEditor.destroy()
     void this.clipboardImageReader.dispose().catch(() => {})
     this.host.release()
     this.client.close()
@@ -2759,5 +3019,4 @@ export class NanobotTui {
 }
 
 export { sessionExitMessage } from "./status"
-export { terminalModelFailureLine } from "../platform/turn-failure"
 export type { AppOptions } from "./types"

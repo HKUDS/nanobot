@@ -4,6 +4,7 @@ import { ChevronDown } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import { ComboboxOption, useComboboxNavigation } from "@/components/ui/combobox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { describeTimezones, type TimezoneRequest } from "./timezone-options";
@@ -53,7 +54,7 @@ export function TimezonePicker({ value, onChange, ...triggerProps }: {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button {...triggerProps} type="button" variant="outline"
-          className="h-9 w-full justify-between rounded-full border-input bg-background ps-4 pe-3 text-[13px] font-normal shadow-none">
+          className="h-9 w-full justify-between rounded-full ps-4 pe-3 text-[13px] font-normal">
           <span className="truncate">{value}</span>
           <ChevronDown className="ml-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
         </Button>
@@ -108,6 +109,7 @@ function TimezoneChoices({ read, value, label, open, onSelect, onClose }: {
         containerClassName="mb-1.5" className="h-9 rounded-full" />
       <SearchSummary query={search.query} pending={search.pending} count={filtered.length} />
       <div ref={list} {...navigation.listProps} aria-label={label} className="max-h-64 overflow-y-auto">
+        <Scrollbar compact />
         {Windowed && values.length > 32 ? <Windowed list={list} values={values} activeIndex={navigation.activeIndex}>{renderRow}</Windowed>
           : filtered.map((_, index) => renderRow(index))}
       </div>

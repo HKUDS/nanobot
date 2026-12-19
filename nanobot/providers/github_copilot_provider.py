@@ -80,7 +80,6 @@ def get_github_copilot_login_status() -> OAuthToken | None:
 
 def login_github_copilot(
     print_fn: Callable[[str], None] | None = None,
-    prompt_fn: Callable[[str], str] | None = None,
     *,
     on_authorization: Callable[[str, str, int], None] | None = None,
     cancelled: threading.Event | None = None,
@@ -88,7 +87,6 @@ def login_github_copilot(
     persist: bool = True,
 ) -> OAuthToken:
     """Run GitHub device flow and persist the GitHub OAuth token used for Copilot."""
-    del prompt_fn
     printer = print_fn or print
 
     def check_cancelled() -> None:
@@ -456,7 +454,7 @@ def _parse_github_copilot_models(payload: Any) -> tuple[ProviderModelSpec, ...]:
                     catalog.positive_int(limits, "max_context_window_tokens")
                     or (fallback.context_window if fallback is not None else None)
                 ),
-                reasoning_efforts=catalog.reasoning_efforts(supports.get("reasoning_effort")),
+                reasoning_efforts=catalog.text_values(supports.get("reasoning_effort")),
                 api=api,
             )
         )

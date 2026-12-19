@@ -307,15 +307,6 @@
     "cancelled": "המעבר למארח אחר בוטל בדוגמה.",
     "selected": "מארח תצוגה מקדימה: {{name}}"
   },
-  "sidebarResize": {
-    "title": "SidebarResizeHandle: גודל סרגל צד",
-    "description": "שנה את הגודל, כווץ והרחיב את סרגל הצד עם העכבר או המקלדת.",
-    "options": "הרכיב המארח מנהל את width ואת open. הפונקציה onResize מעדכנת את הרוחב ואת מצב הפתיחה, ו־onDraggingChange מדווחת על תחילת הגרירה או על סיומה.",
-    "content": "תוכן בסרגל הצד",
-    "hint": "גרור את המחיצה, או מקד אותו והשתמש במקשי החצים, Home, End ו־Enter.",
-    "collapsed": "מכווץ",
-    "dragging": "בגרירה"
-  },
   "language": {
     "title": "LanguageSwitcher: שפת ממשק",
     "description": "החלפת השפה בגלריה וברכיבי הממשק המוצגים בה.",

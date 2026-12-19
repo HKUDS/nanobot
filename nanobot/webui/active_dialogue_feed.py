@@ -19,7 +19,12 @@ from nanobot.session.webui_turns import latest_live_websocket_turn
 from nanobot.utils.atomic_file import atomic_write_text
 from nanobot.utils.cancellation import shield_and_drain
 from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
-from nanobot.webui.session_identity import is_valid_webui_chat_id, webui_chat_id
+from nanobot.webui.session_identity import (
+    channel_session_chat_id,
+    is_valid_webui_chat_id,
+    session_catalog_key_patterns,
+    webui_chat_id,
+)
 from nanobot.webui.session_list_index import conversation_activity_ms
 from nanobot.webui.sidebar_state import ensure_webui_archives_imported
 
@@ -34,6 +39,7 @@ class PanelSlot(BaseModel):
     viewed_until_ms: int = 0
     queued: bool = False
     unread: bool = False
+    pinned: bool = False
 
 
 class PanelRow(PanelSlot):
@@ -42,10 +48,18 @@ class PanelRow(PanelSlot):
     recovery: bool = False
 
     def live(self, now: int) -> bool:
-        return self.queued or self.unread or self.running or self.recovery or max(self.viewed_until_ms, self.active_until_ms) > now
+        return (
+            self.pinned or self.queued or self.unread or self.running or self.recovery
+            or max(self.viewed_until_ms, self.active_until_ms) > now
+        )
 
 
 _SLOTS = TypeAdapter(Sequence[PanelSlot])
+
+
+def _panel_chat_id(key: str) -> str | None:
+    native = webui_chat_id(key)
+    return native if is_valid_webui_chat_id(native) else channel_session_chat_id(key)
 
 
 def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str, PanelRow], *,
@@ -55,8 +69,8 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
     accepted = False
     for session in reversed(stored):  # Oldest first when bootstrapping previously unseen activity.
         key, metadata = session["key"], session["metadata"]
-        chat_id = webui_chat_id(key)
-        if (not is_valid_webui_chat_id(chat_id) or metadata.get(WEBUI_PRESET_DRAFT_KEY)
+        chat_id = _panel_chat_id(key)
+        if (chat_id is None or metadata.get(WEBUI_PRESET_DRAFT_KEY)
                 or not types.public_history(metadata)):
             continue
         old = slots.get(key)
@@ -65,7 +79,7 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
         activity = conversation_activity_ms(session)
         row.active_until_ms = min(activity, now) + INTERACTION_MS if activity else 0
         row.running = latest_live_websocket_turn(chat_id) is not None
-        recovery = recovery_state_from_metadata(metadata)
+        recovery = recovery_state_from_metadata(metadata) if webui_chat_id(key) is not None else None
         row.recovery = recovery is not None and recovery["status"] in ("awaiting_user", "failed")
         # A restored slot has no cached runtime facts: resolve those before applying a new visit.
         keep_slot = row.live(now) if cold else old is not None and old.live(now)
@@ -75,12 +89,13 @@ def _project(stored: list[dict[str, Any]], types: SessionTypes, slots: dict[str,
                 row.viewed_until_ms = now + VIEW_MS
             row.queued = hints.get("queued", row.queued)
             row.unread = hints.get("unread", row.unread)
+            row.pinned = hints.get("pinned", row.pinned)
         if row.live(now):
             if not row.sequence or not keep_slot:
                 sequence += 1
                 row.sequence = sequence
             rows.append(row)
-    return sorted(rows, key=lambda row: row.sequence), accepted
+    return sorted(rows, key=lambda row: (not row.pinned, row.sequence)), accepted
 
 
 class ActiveDialogueFeed:
@@ -117,8 +132,8 @@ class ActiveDialogueFeed:
             return
         key = envelope.get("key")
         hints = {k: v for k, v in envelope.items() if k not in ("type", "key")}
-        if (not isinstance(key, str) or not is_valid_webui_chat_id(webui_chat_id(key)) or not hints
-                or hints.keys() - {"viewed", "queued", "unread"} or not all(type(v) is bool for v in hints.values())
+        if (not isinstance(key, str) or _panel_chat_id(key) is None or not hints
+                or hints.keys() - {"viewed", "queued", "unread", "pinned"} or not all(type(v) is bool for v in hints.values())
                 or hints.get("viewed", True) is not True):
             await self._send(connection, "error", detail="invalid_active_dialogue")
         elif not await shield_and_drain(self._refresh([key], hints=hints)):
@@ -127,6 +142,10 @@ class ActiveDialogueFeed:
     async def changed(self, keys: Sequence[str], *, confirmed_removal: bool = False) -> None:
         if self._sessions is not None and (self._rows is not None or confirmed_removal):
             await shield_and_drain(self._refresh(keys))
+
+    async def mark_viewed(self, key: str) -> None:
+        if self._sessions is not None:
+            await shield_and_drain(self._refresh([key], hints={"viewed": True}))
 
     async def _refresh(self, keys: Sequence[str] | None, *, requester: ServerConnection | None = None,
                        hints: dict[str, bool] | None = None) -> bool:
@@ -146,10 +165,10 @@ class ActiveDialogueFeed:
             rows, accepted = await sessions.state.query_metadata(
                 lambda stored: _project(stored, sessions.types, slots, sequence=self._sequence, cold=cold,
                                         target=target, hints=hints or {}),
-                archived=False, keys=lookup, webui_only=True,
+                archived=False, keys=lookup, key_patterns=await asyncio.to_thread(session_catalog_key_patterns),
             )
             if rows:
-                self._sequence = max(self._sequence, rows[-1].sequence)
+                self._sequence = max(self._sequence, max(row.sequence for row in rows))
             # Serialize only panel-owned fields. Running, recovery and interaction time are projections.
             recipients: set[ServerConnection] = set()
             if rows != previous:

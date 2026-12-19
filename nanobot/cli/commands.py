@@ -5,7 +5,7 @@ import os
 import sys
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, Literal, cast
 
 if sys.platform == "win32":
     if sys.stdout.encoding != "utf-8":
@@ -31,10 +31,8 @@ from rich.table import Table  # noqa: E402
 from rich.text import Text  # noqa: E402
 
 from nanobot import __logo__, __version__  # noqa: E402
-from nanobot import optional_features as feature_support  # noqa: E402
 from nanobot.cli.agent import agent  # noqa: E402
 from nanobot.cli.gateway import create_gateway_app  # noqa: E402
-from nanobot.cli.gateway_runtime import _run_gateway  # noqa: E402
 from nanobot.cli.log_control import _set_nanobot_logs  # noqa: E402
 from nanobot.cli.process_identity import set_cli_process_identity  # noqa: E402
 from nanobot.cli.provider import provider_app  # noqa: E402
@@ -55,22 +53,16 @@ from nanobot.cli.webui_support import (  # noqa: E402
 )
 from nanobot.config.paths import get_workspace_path  # noqa: E402
 from nanobot.config.schema import Config  # noqa: E402
-from nanobot.utils.helpers import sanitize_surrogates as _sanitize_surrogates  # noqa: E402,F401
 from nanobot.utils.helpers import (  # noqa: E402
     sync_workspace_templates,
 )
 
-if TYPE_CHECKING:
-    from nanobot.cli.terminal import SafeFileHistory as SafeFileHistory
 
+def _run_gateway(*args: Any, **kwargs: Any) -> None:
+    # Load the agent and channel runtime only for commands that start the gateway.
+    from nanobot.cli.gateway_runtime import _run_gateway as run_gateway
 
-def __getattr__(name: str) -> Any:
-    # Keep the former history import path without loading the interactive CLI at startup.
-    if name == "SafeFileHistory":
-        from nanobot.cli.terminal import SafeFileHistory
-
-        return SafeFileHistory
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    run_gateway(*args, **kwargs)
 
 
 class _DesktopAwareGroup(TyperGroup):
@@ -164,10 +156,45 @@ def _retired_serve() -> None:
 
 
 @app.command()
+def acp(
+    workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
+    config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
+    acp_version: Literal["auto", "1", "2"] = typer.Option("auto", help="Negotiate ACP or require a specific version"),
+    allow_client_mcp: bool = typer.Option(False, "--allow-client-mcp", help="Trust this client to supply MCP servers for its sessions"),
+) -> None:
+    """Let a local Agent Client Protocol client drive nanobot over stdio."""
+    from contextlib import redirect_stdout
+
+    with redirect_stdout(sys.stderr):
+        from nanobot.acp.server import serve
+        from nanobot.config.home import get_home_path
+        from nanobot.config.loader import get_config_path
+        from nanobot.config.paths import get_data_dir
+        from nanobot.data_access import data_access, profile_data_paths
+        from nanobot.nanobot import Nanobot
+
+        config, workspace = resolve_launch_selectors(config, workspace)
+        runtime_config = _load_runtime_config(config, workspace)
+        paths = profile_data_paths(home=get_home_path(), data_dir=get_data_dir(),
+                                   config=get_config_path(), workspace=runtime_config.workspace_path)
+    with data_access(paths):
+        with redirect_stdout(sys.stderr):
+            try:
+                bot = Nanobot.from_runtime_config(runtime_config)
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc)) from exc
+        asyncio.run(serve(bot, version=acp_version, allow_client_mcp=allow_client_mcp))
+
+
+def _interactive_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+@app.command()
 def onboard(
     workspace: str | None = typer.Option(None, "--workspace", "-w", help="Workspace directory"),
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
-    wizard: bool = typer.Option(False, "--wizard", help="Use interactive wizard"),
+    wizard: bool = typer.Option(False, "--wizard", help="Open guided configuration in the Agent TUI"),
     non_interactive_refresh: bool = typer.Option(False, "--refresh", help="Refresh config, preserving existing settings without prompting"),
 ):
     """Initialize nanobot configuration and workspace."""
@@ -188,38 +215,71 @@ def onboard(
     else:
         config_path = get_config_path()
 
-    overwrite = False
-    if not wizard and not non_interactive_refresh and config_path.exists():
-        console.print(f"[yellow]Config already exists at {config_path}[/yellow]")
-        console.print("  [bold]y[/bold] = overwrite with defaults (existing values will be lost)")
-        console.print("  [bold]N[/bold] = refresh config, keeping existing values and adding new fields")
-        overwrite = typer.confirm("Overwrite?")
-
-    if overwrite:
-        loaded_config = Config.for_new_profile()
-        created = False
-    else:
-        loaded_config, created = load_config_for_setup(config_path)
-    if workspace:
-        loaded_config.agents.defaults.workspace = workspace
+    if wizard and not _interactive_terminal():
+        raise typer.BadParameter(
+            "the configuration wizard requires an interactive terminal; run `nanobot onboard` "
+            "for non-interactive setup or `nanobot webui` to configure from a browser",
+            param_hint="--wizard",
+        )
 
     if wizard:
-        from nanobot.cli.onboard import run_onboard
+        from contextlib import ExitStack
 
+        from nanobot.cli.tui_launcher import TuiSessionError, TuiUnavailableError, launch_tui
+        from nanobot.cli.webui_support import home_setup_lock, prepare_local_gateway_profile
+        from nanobot.gateway import GatewayInstance, GatewayRuntime
+
+        selected_home = get_selected_home_path()
+        with ExitStack() as stack:
+            if selected_home is not None:
+                instance = GatewayInstance.resolve(config_path=config_path, workspace=workspace)
+                stack.enter_context(home_setup_lock(GatewayRuntime(paths=instance.paths)))
+            prepare_local_gateway_profile(
+                config_path,
+                workspace=workspace,
+                home=selected_home,
+                persist_workspace=workspace is not None,
+                yes=True,
+                retry_subcommand="onboard",
+                sync_templates_silent=False,
+                sync_templates=sync_workspace_templates,
+                workspace_resolver=get_workspace_path,
+            )
+            _onboard_plugins(config_path)
+            loaded_config, _ = load_config_for_setup(config_path)
         try:
-            result = run_onboard(initial_config=loaded_config)
-            if not result.should_save:
-                console.print("[yellow]Configuration discarded. No changes were saved.[/yellow]")
-                return
-
-            loaded_config = result.config
-            save_config(loaded_config, config_path)
-            console.print(f"[green]✓[/green] Config saved at {config_path}")
-        except Exception as e:
-            console.print(f"[red]✗[/red] Error during configuration: {e}")
-            console.print("[yellow]Please run 'nanobot onboard' again to complete setup.[/yellow]")
-            raise typer.Exit(1)
+            exit_code = launch_tui(
+                loaded_config,
+                config_path=config_path.resolve(strict=False),
+                workspace_override=workspace,
+                session_id=None,
+                theme="auto",
+                initial_view="config",
+            )
+        except (TuiSessionError, TuiUnavailableError) as exc:
+            console.print(f"[red]Native TUI unavailable: {exc}[/red]")
+            console.print("[dim]Use `nanobot webui` to configure nanobot from a browser.[/dim]")
+            raise typer.Exit(1) from exc
+        if exit_code:
+            raise typer.Exit(exit_code)
+        loaded_config, _ = load_config_for_setup(config_path)
+        console.print(f"[green]✓[/green] Config saved at {config_path}")
     else:
+        overwrite = False
+        if not non_interactive_refresh and config_path.exists():
+            console.print(f"[yellow]Config already exists at {config_path}[/yellow]")
+            console.print("  [bold]y[/bold] = overwrite with defaults (existing values will be lost)")
+            console.print("  [bold]N[/bold] = refresh config, keeping existing values and adding new fields")
+            overwrite = typer.confirm("Overwrite?")
+
+        if overwrite:
+            loaded_config = Config.for_new_profile()
+            created = False
+        else:
+            loaded_config, created = load_config_for_setup(config_path)
+        if workspace:
+            loaded_config.agents.defaults.workspace = workspace
+
         save_config(loaded_config, config_path)
         if overwrite:
             console.print(f"[green]✓[/green] Config reset to defaults at {config_path}")
@@ -227,7 +287,7 @@ def onboard(
             console.print(f"[green]✓[/green] Created config at {config_path}")
         else:
             console.print(f"[green]✓[/green] Config refreshed at {config_path} (existing values preserved)")
-    _onboard_plugins(config_path)
+        _onboard_plugins(config_path)
 
     workspace_path = get_workspace_path(loaded_config.workspace_path)
     if not workspace_path.exists():
@@ -285,6 +345,8 @@ def _print_enable_options(
     channel_plugins: dict[str, Any],
     config: Config,
 ) -> None:
+    from nanobot import optional_features as feature_support
+
     table = Table(title="Available Features")
     table.add_column("Name", style="cyan")
     table.add_column("Type")
@@ -387,6 +449,7 @@ def channels_status(
     config: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
     """Show channel status."""
+    from nanobot import optional_features as feature_support
     from nanobot.channels.registry import discover_all
 
     _, loaded = _load_inspection_config(config=config)
@@ -444,6 +507,7 @@ def plugins_list(
     config_path: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
     """List optional nanobot features."""
+    from nanobot import optional_features as feature_support
     from nanobot.channels.registry import discover_plugins
     from nanobot.config.loader import load_config, set_config_path
 
@@ -466,6 +530,7 @@ def plugins_enable(
     logs: bool = typer.Option(False, "--logs/--no-logs", help="Show optional package install logs"),
 ):
     """Enable a nanobot feature."""
+    from nanobot import optional_features as feature_support
     from nanobot.config.loader import get_config_path, set_config_path
 
     config_path, _ = resolve_launch_selectors(config_path, None)
@@ -495,6 +560,7 @@ def plugins_disable(
     config_path: str | None = typer.Option(None, "--config", "-c", help="Path to config file"),
 ):
     """Disable a nanobot channel feature."""
+    from nanobot import optional_features as feature_support
     from nanobot.config.loader import get_config_path, set_config_path
 
     config_path, _ = resolve_launch_selectors(config_path, None)

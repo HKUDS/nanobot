@@ -24,7 +24,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
 
-from nanobot.bus.delivery import ChannelNotReadyError
+from nanobot.bus.delivery import ChannelNotReadyError, DeliveryRejectedError
 from nanobot.bus.events import OutboundMessage
 from nanobot.bus.outbound_events import CommandResultEvent, ProgressEvent
 from nanobot.bus.queue import MessageBus
@@ -2478,6 +2478,7 @@ class FeishuChannel(BaseChannel):
                 if not message_id:
                     raise RuntimeError(f"Feishu {m_type} message was not delivered")
 
+            media_sent = False
             for file_path in msg.media:
                 if not os.path.isfile(file_path):
                     self.logger.warning("Media file not found: {}", file_path)
@@ -2492,6 +2493,7 @@ class FeishuChannel(BaseChannel):
                             "image",
                             json.dumps({"image_key": key}, ensure_ascii=False),
                         )
+                        media_sent = True
                 else:
                     key = await loop.run_in_executor(None, self._upload_file_sync, file_path)
                     if key:
@@ -2509,6 +2511,7 @@ class FeishuChannel(BaseChannel):
                             media_type,
                             json.dumps({"file_key": key}, ensure_ascii=False),
                         )
+                        media_sent = True
 
             if msg.content and msg.content.strip():
                 # Bootstrap authorization must not depend on rich-text/card permissions.
@@ -2532,6 +2535,8 @@ class FeishuChannel(BaseChannel):
                             "interactive",
                             json.dumps(card, ensure_ascii=False),
                         )
+            elif msg.media and not media_sent:
+                raise DeliveryRejectedError("Feishu attachment upload failed; nothing was sent")
 
         except Exception:
             self.logger.exception("Error sending message")

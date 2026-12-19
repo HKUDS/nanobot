@@ -46,6 +46,7 @@ def _write_agent_plugin(workspace: Path) -> None:
             {
                 "$schema": AGENT_PLUGIN_SCHEMA,
                 "name": "desktop",
+                "version": "1.2.0",
                 "description": "Control the local desktop.",
                 "extensions": {
                     "dev.nanobot": {
@@ -56,6 +57,10 @@ def _write_agent_plugin(workspace: Path) -> None:
             },
         ),
         (
+            "skills/capture/SKILL.md",
+            "---\nname: capture\ndescription: Capture a window screenshot.\n---\n\nBody.\n",
+        ),
+        (
             "mcp.json",
             {
                 "$schema": AGENT_PLUGIN_MCP_SCHEMA,
@@ -63,7 +68,9 @@ def _write_agent_plugin(workspace: Path) -> None:
             },
         ),
     ):
-        (root / filename).write_text(json.dumps(payload), encoding="utf-8")
+        target = root / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(payload if isinstance(payload, str) else json.dumps(payload), encoding="utf-8")
 
 
 def test_mcp_presets_payload_and_unknown_or_missing_secret_errors(
@@ -122,6 +129,10 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         assert (row["name"], row["display_name"], row["requires"]) == (
             "plugin-desktop", "Desktop Control", "screen-recording"
         )
+        assert row["version"] == "1.2.0"
+        assert row["permissions"] == ["screen-recording"]
+        assert row["plugin_skills"] == [{"name": "capture", "description": "Capture a window screenshot."}]
+        assert row["plugin_servers"] == ["desktop"]
         assert row["installed"] and row["configured"] and not row["enabled"]
 
         mcp_presets_action("enable", {"name": ["linear"]})
@@ -227,6 +238,34 @@ def test_agent_plugin_catalog_runtime_icons_and_cli_ownership(
         manager.uninstall("example")
         names = {item["name"] for item in mcp_presets_payload()["presets"] if item["source"] == "agent-plugin"}
         assert names == {"plugin-cli-app-unrelated"}
+
+
+@pytest.mark.asyncio
+async def test_sign_out_preserves_custom_and_preset_config(tmp_path, monkeypatch):
+    _use_config(tmp_path, monkeypatch)
+    custom_mcp_action("import", {"config": [json.dumps({
+        "docs": {"url": "https://docs.example/mcp", "auth": "oauth", "enabledTools": ["search"]},
+        "local": {"command": "example"},
+    })]})
+    _, cloudflare, _ = ensure_mcp_oauth_server({"name": ["cloudflare"]})
+    assert cloudflare.type == "streamableHttp"
+    assert cloudflare.url == "https://mcp.cloudflare.com/mcp"
+    servers = load_config().tools.mcp_servers
+    for name in ("docs", "cloudflare"):
+        await MCPOAuthStorage(name, servers[name].url).set_tokens(OAuthToken(access_token="test"))
+    saved = (tmp_path / "config.json").read_bytes()
+    for name in ("docs", "cloudflare"):
+        query = {"name": [name]}
+        await mcp_presets_settings_action("reconnect", query)
+        assert mcp_oauth_has_credentials(name, servers[name].url)
+        payload = await mcp_presets_settings_action("sign_out", query)
+        row = next(p for p in payload["presets"] if p["name"] == name)
+        assert row["installed"] and not row["configured"]
+        assert row["status"] == "authorization_required"
+        assert not mcp_oauth_has_credentials(name, servers[name].url)
+        assert (tmp_path / "config.json").read_bytes() == saved
+    with pytest.raises(McpPresetError, match="OAuth"):
+        mcp_presets_action("sign_out", {"name": ["local"]})
 
 
 @pytest.mark.asyncio
@@ -938,6 +977,35 @@ def test_proxy_settings_across_presets_oauth_custom_and_import(
                 "company-docs": {"url": "https://docs.example.com/mcp", "useProxy": use_proxy},
             }})]})
             assert load_config().tools.mcp_servers["company-docs"].use_proxy is use_proxy
+
+    # 4b. Import preserves oauthClientMetadataUrl and rejects invalid values
+    with monkeypatch.context() as mp:
+        _use_config(tmp_path / "import_oauth_metadata_url", mp)
+        metadata_url = "https://example.com/oauth/client.json"
+        custom_mcp_action("import", {"config": [json.dumps({"mcpServers": {
+            "oauth-docs": {
+                "url": "https://docs.example.com/mcp",
+                "auth": "oauth",
+                "oauthClientMetadataUrl": metadata_url,
+            },
+        }})]})
+        assert load_config().tools.mcp_servers["oauth-docs"].oauth_client_metadata_url == metadata_url
+        with pytest.raises(McpPresetError, match="oauthClientMetadataUrl must be a string"):
+            custom_mcp_action("import", {"config": [json.dumps({"mcpServers": {
+                "bad-type": {
+                    "url": "https://docs.example.com/mcp",
+                    "auth": "oauth",
+                    "oauthClientMetadataUrl": 123,
+                },
+            }})]})
+        with pytest.raises(McpPresetError, match="https"):
+            custom_mcp_action("import", {"config": [json.dumps({"mcpServers": {
+                "bad-scheme": {
+                    "url": "https://docs.example.com/mcp",
+                    "auth": "oauth",
+                    "oauthClientMetadataUrl": "http://example.com/oauth/client.json",
+                },
+            }})]})
 
     # 5. Re-enabling a preset preserves existing proxy choice unless overridden
     with monkeypatch.context() as mp:

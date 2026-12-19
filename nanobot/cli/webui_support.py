@@ -16,13 +16,15 @@ from rich.markup import escape
 from rich.text import Text
 
 from nanobot.cli.runtime_config import (
+    _print_config_error,
     _print_model_setup_steps,
     _print_runtime_config_validation_error,
     _provider_setup_error,
+    _validate_session_storage,
 )
 from nanobot.config.schema import Config
 from nanobot.config.selectors import require_home_selectors
-from nanobot.security.network import is_loopback_host
+from nanobot.utils.network_address import local_connect_host, local_url_authority
 from nanobot.webui.build import (
     BuildMode,
     WebUIBuildError,
@@ -31,9 +33,14 @@ from nanobot.webui.build import (
 )
 
 if TYPE_CHECKING:
+    from filelock import BaseFileLock
+
     from nanobot.gateway.runtime import GatewayInstance, GatewayRuntime, GatewayWebUI
 
 __all__ = [
+    "PreparedGatewayProfile",
+    "home_setup_lock",
+    "prepare_local_gateway_profile",
     "_attach_to_background_gateway",
     "_confirm_webui_action",
     "_ensure_local_webui_channel",
@@ -41,7 +48,6 @@ __all__ = [
     "_gateway_health_ready",
     "_gateway_health_url",
     "_gateway_instance_command",
-    "_host_for_local_browser",
     "_launch_browser",
     "_local_http_url",
     "_open_webui_browser",
@@ -329,16 +335,6 @@ def _prepare_webui_bundle_for_gateway(
         raise typer.Exit(1) from exc
 
 
-def _host_for_local_browser(host: str) -> str:
-    if host in {"0.0.0.0", ""}:
-        return "127.0.0.1"
-    if host == "::":
-        return "[::1]"
-    if ":" in host and not host.startswith("["):
-        return f"[{host}]"
-    return host
-
-
 def _ready_home_webui(runtime: "GatewayRuntime", instance: "GatewayInstance") -> "GatewayWebUI | None":
     """Check the verified owner's selectors again; the gateway may have changed during startup."""
     assert instance.home is not None
@@ -350,7 +346,7 @@ def _ready_home_webui(runtime: "GatewayRuntime", instance: "GatewayInstance") ->
 
 
 def _local_http_url(host: str, port: int) -> str:
-    return f"http://{_host_for_local_browser(host)}:{port}"
+    return f"http://{local_url_authority(host, port)}"
 
 
 def _gateway_health_url(host: str, port: int) -> str:
@@ -358,6 +354,9 @@ def _gateway_health_url(host: str, port: int) -> str:
 
 
 def _gateway_health_bind_note(host: str) -> str:
+    # The network guard loads httpx; keep that cost out of every CLI command.
+    from nanobot.security.network import is_loopback_host
+
     return "" if is_loopback_host(host) else f" [dim](listening on {host})[/dim]"
 
 
@@ -456,7 +455,7 @@ def _tcp_endpoint_reachable(host: str, port: int, *, timeout_s: float = 0.25) ->
     import socket
 
     try:
-        with socket.create_connection((host, port), timeout=timeout_s):
+        with socket.create_connection((local_connect_host(host), port), timeout=timeout_s):
             return True
     except OSError:
         return False
@@ -473,8 +472,7 @@ def _gateway_health_ready(
     import json
     from typing import cast
 
-    connect_host = _host_for_local_browser(host).strip("[]")
-    connection = http.client.HTTPConnection(connect_host, port, timeout=timeout_s)
+    connection = http.client.HTTPConnection(local_connect_host(host), port, timeout=timeout_s)
     try:
         connection.request("GET", "/health")
         response = connection.getresponse()
@@ -851,3 +849,121 @@ def _gateway_instance_command(
         workspace_path = str(Path(workspace).expanduser().resolve(strict=False))
         parts.extend(["--workspace", workspace_path])
     return _format_cli_command(parts)
+
+
+@dataclass(frozen=True)
+class PreparedGatewayProfile:
+    """Validated, persisted local gateway profile shared by WebUI, TUI, and onboarding."""
+
+    runtime_config: Config
+    created_config: bool
+    provider_error: str | None
+    webui_url: str
+    changed_webui: bool
+
+
+def home_setup_lock(runtime: "GatewayRuntime") -> "BaseFileLock":
+    """Return the shared lock serializing first-run setup for a named ``--home``."""
+    from filelock import FileLock
+
+    runtime.paths.state_path.parent.mkdir(parents=True, exist_ok=True)
+    return FileLock(str(runtime.paths.state_path) + ".webui.lock")
+
+
+def prepare_local_gateway_profile(
+    config_path: Path,
+    *,
+    workspace: str | None = None,
+    home: Path | None = None,
+    port: int | None = None,
+    persist_workspace: bool = False,
+    yes: bool = True,
+    confirm_create_message: str | None = None,
+    retry_subcommand: str = "webui",
+    warn_bind_scope: bool = False,
+    save_on_provider_error: bool = False,
+    sync_templates_silent: bool = True,
+    sync_templates: Callable[..., Any] | None = None,
+    workspace_resolver: Callable[[str | Path], Path] | None = None,
+) -> PreparedGatewayProfile:
+    """Ensure config.json, local WebSocket channel, and workspace templates are ready."""
+    import shlex
+
+    from nanobot.config.errors import ConfigLoadError
+    from nanobot.config.loader import load_config_for_setup, resolve_config_env_vars, save_config
+    from nanobot.config.paths import get_workspace_path
+    from nanobot.utils.helpers import sync_workspace_templates
+
+    if confirm_create_message and not config_path.exists():
+        _confirm_webui_action(confirm_create_message, yes=yes)
+
+    try:
+        setup_config, created_config = load_config_for_setup(config_path)
+    except ConfigLoadError as exc:
+        _print_config_error(exc)
+        raise typer.Exit(1) from exc
+
+    if workspace and persist_workspace:
+        setup_config.agents.defaults.workspace = workspace
+
+    def resolve_for_launch() -> Config:
+        launch_config = setup_config.model_copy(deep=True)
+        if workspace:
+            launch_config.agents.defaults.workspace = workspace
+        return resolve_config_env_vars(launch_config, config_path=config_path)
+
+    try:
+        resolved_setup_config = resolve_for_launch()
+    except ValueError as exc:
+        _print_config_error(exc)
+        raise typer.Exit(1) from exc
+
+    _validate_session_storage(resolved_setup_config, workspace_override=workspace)
+    provider_error = _provider_setup_error(resolved_setup_config)
+
+    try:
+        changed_webui = _ensure_local_webui_channel(
+            setup_config,
+            port=port if home is None else None,
+            yes=yes or created_config,
+        )
+        resolved_webui_config = resolve_for_launch()
+        if warn_bind_scope:
+            _warn_webui_bind_scope(resolved_webui_config)
+        webui_url = _webui_browser_url(resolved_webui_config)
+    except ValidationError as exc:
+        if home is not None:
+            retry_parts = ["nanobot", "--home", str(home), retry_subcommand]
+            if config_path != home / "config.json":
+                retry_parts.extend(["--config", str(config_path)])
+            retry_command = shlex.join(retry_parts)
+        else:
+            retry_command = f'nanobot {retry_subcommand} --config "{config_path}"'
+        _print_runtime_config_validation_error(
+            exc,
+            config_path=config_path,
+            summary="WebUI configuration is invalid.",
+            path_prefix=("channels", "websocket"),
+            retry_command=retry_command,
+        )
+        raise typer.Exit(1) from exc
+    except ValueError as exc:
+        console.print(f"[red]Error: invalid WebUI channel config: {exc}[/red]")
+        raise typer.Exit(1) from exc
+
+    if created_config or changed_webui or persist_workspace or (save_on_provider_error and provider_error):
+        save_config(setup_config, config_path)
+
+    resolve_ws = workspace_resolver if workspace_resolver is not None else get_workspace_path
+    workspace_path = resolve_ws(workspace or setup_config.workspace_path)
+    workspace_path.mkdir(parents=True, exist_ok=True)
+    sync_fn = sync_templates if sync_templates is not None else sync_workspace_templates
+    sync_fn(workspace_path, silent=sync_templates_silent)
+
+    return PreparedGatewayProfile(
+        runtime_config=resolved_webui_config,
+        created_config=created_config,
+        provider_error=provider_error,
+        webui_url=webui_url,
+        changed_webui=changed_webui,
+    )

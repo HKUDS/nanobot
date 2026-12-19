@@ -1,7 +1,7 @@
 import { readLocalPreferences, writeLocalPreferences } from "./local-preferences";
 import type { TaskNotice } from "./nanobot-client";
 
-export type NotificationProblem = "insecure" | "unsupported" | "denied" | "revoked" | "dismissed" | "permissionFailed" | "workerUnavailable" | "displayFailed";
+type NotificationProblem = "insecure" | "unsupported" | "denied" | "revoked" | "dismissed" | "permissionFailed" | "workerUnavailable" | "displayFailed";
 export type NotificationResult = "submitted" | "skipped" | NotificationProblem;
 const TIMEOUT_MS = 5_000;
 export const NOTIFICATION_STATUS_EVENT = "nanobot:notification-status";
@@ -82,13 +82,13 @@ export function taskNoticeKey(notice: TaskNotice): string | null {
     ? JSON.stringify([event.chat_id, event.recovery_id, event.status]) : null;
 }
 
-export function notificationChatUrl(chatId: string, temporary: boolean): string {
+export function notificationChatUrl(chatId: string, temporary: boolean, sessionKey = `websocket:${chatId}`): string {
   // The page origin identifies the gateway, including isolated remote views.
   // Never copy the page's query, fragment, userinfo, or any auth token.
-  return `${window.location.origin}/${temporary ? "#/temporary/" : "#/chat/"}${encodeURIComponent(temporary ? chatId : `websocket:${chatId}`)}`;
+  return `${window.location.origin}/${temporary ? "#/temporary/" : "#/chat/"}${encodeURIComponent(temporary ? chatId : sessionKey)}`;
 }
 
-export interface NotificationPreview {
+interface NotificationPreview {
   title?: string;
   body?: string;
 }

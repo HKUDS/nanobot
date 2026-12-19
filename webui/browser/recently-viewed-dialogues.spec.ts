@@ -32,7 +32,7 @@ test("explicit visits reach open and newly connected tabs in the same order with
       } else if (frame.type === "update_active_dialogue" && frame.viewed) {
         visits.push(frame.key);
         rows.set(frame.key, { key: frame.key, sequence: rows.get(frame.key)?.sequence ?? rows.size + 1,
-          viewed_until_ms: now + 8 * 3_600_000, active_until_ms: 0, running: false, queued: false, unread: false, recovery: false });
+          viewed_until_ms: now + 8 * 3_600_000, active_until_ms: 0, running: false, queued: false, unread: false, recovery: false, pinned: false });
         for (const peer of peers) peer.send(snapshot());
       }
     });
@@ -63,7 +63,7 @@ test("explicit visits reach open and newly connected tabs in the same order with
     await page.getByRole("menuitem", { name: new RegExp(topic.title) }).click();
     await read(topic);
   };
-  const panel = page.getByRole("region", { name: "Chats" });
+  const panel = page.getByRole("region", { name: "Active topics" });
   const viewed = (title: string) => panel.getByRole("button", { name: title, exact: true });
   await page.goto("/#/chat/websocket%3Arelease");
   await read(release);
@@ -73,7 +73,7 @@ test("explicit visits reach open and newly connected tabs in the same order with
   const freshTab = await context.newPage();
   await freshTab.setViewportSize({ width: 1440, height: 800 });
   await freshTab.goto(page.url());
-  const otherRows = freshTab.getByRole("region", { name: "Chats" }).getByRole("listitem");
+  const otherRows = freshTab.getByRole("region", { name: "Active topics" }).getByRole("listitem");
   await expect(otherRows).toHaveText([guide.title]);
   now += 3_600_000;
   await page.clock.fastForward("01:00:00");

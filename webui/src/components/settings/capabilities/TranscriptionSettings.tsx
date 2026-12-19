@@ -1,6 +1,6 @@
 import { useEditCompletion, type EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { SettingsAdvancedOptions } from "@/components/settings/shared/SettingsFeature";
-import type { Dispatch, SetStateAction } from "react";
+import { useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ProviderPicker } from "@/components/settings/shared/ModelControls";
@@ -15,6 +15,7 @@ import {
 } from "@/components/settings/shared/SettingsControls";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Button } from "@/components/ui/button";
+import { AnimatedPresencePanel } from "@/components/ui/motion-primitives";
 import type { SettingsPayload, TranscriptionSettingsUpdate } from "@/lib/types";
 
 export const DEFAULT_TRANSCRIPTION_FORM: TranscriptionSettingsUpdate = {
@@ -49,8 +50,48 @@ export function transcriptionFormFromPayload(payload: SettingsPayload): Transcri
   };
 }
 
+export function transcriptionNumbersValid(form: TranscriptionSettingsUpdate): boolean {
+  return Number.isFinite(form.maxDurationSec) && form.maxDurationSec >= 1 && form.maxDurationSec <= 600 &&
+    Number.isFinite(form.maxUploadMb) && form.maxUploadMb >= 1 && form.maxUploadMb <= 100;
+}
+
+function TranscriptionLanguageInput({ value, onChange }: { value: string; onChange: (language: string) => void }) {
+  const { t } = useTranslation();
+  const errorId = useId();
+  const beforeEdit = useRef(value);
+  const [invalidDraft, setInvalidDraft] = useState<string | null>(null);
+  const [showError, setShowError] = useState(false);
+  const invalid = invalidDraft !== null && showError;
+
+  return <div className="w-full">
+    <SettingsInput
+      value={invalidDraft ?? value}
+      placeholder={t("settings.voice.languageAuto")}
+      aria-invalid={invalid || undefined}
+      aria-errormessage={invalid ? errorId : undefined}
+      onFocus={() => { beforeEdit.current = value; }}
+      onBlur={() => setShowError(invalidDraft !== null)}
+      onChange={(event) => {
+        const text = event.target.value;
+        const code = text.trim().toLowerCase();
+        const valid = !code || /^[a-z]{2,3}$/.test(code);
+        setInvalidDraft(valid ? null : text);
+        if (valid) setShowError(false);
+        // Keep invalid text in the dialog, not in autosave. Don't save a partial prefix ("zh" in "zh-CN") either.
+        const language = valid ? text : beforeEdit.current;
+        if (language !== value) onChange(language);
+      }}
+      className="h-9 w-full rounded-full text-end text-[13px]"
+    />
+    {invalid && <p id={errorId} role="alert" className="mt-1 text-[13px] leading-5 text-destructive">
+      {t("settings.voice.invalidLanguage")}
+    </p>}
+  </div>;
+}
+
 export function TranscriptionSettings({
   embedded = false,
+  advancedOpenSignal,
   editCompletion,
   error,
   settings,
@@ -66,6 +107,7 @@ export function TranscriptionSettings({
   requiresRestartPending,
 }: {
   embedded?: boolean;
+  advancedOpenSignal?: number;
   editCompletion?: EditCompletion;
   error?: string;
   settings: SettingsPayload;
@@ -81,7 +123,8 @@ export function TranscriptionSettings({
   requiresRestartPending: boolean;
 }) {
   const { t } = useTranslation();
-  const localEdits = useEditCompletion(form, dirty, onSave, !editCompletion);
+  const numbersValid = transcriptionNumbersValid(form);
+  const localEdits = useEditCompletion(form, dirty, onSave, !editCompletion && numbersValid);
   const edits = editCompletion ?? localEdits;
   const tx = (key: string, fallback: string) => t(key, { defaultValue: fallback });
   const transcription = settings.transcription ?? DEFAULT_TRANSCRIPTION_SETTINGS;
@@ -107,8 +150,8 @@ export function TranscriptionSettings({
           />
         </SettingsRow>
         ) : null}
-        {embedded || form.enabled ? <>
-        <SettingsRow title={tx("settings.rows.transcriptionProvider", "Provider")}>
+        <AnimatedPresencePanel open={embedded || form.enabled}>
+        <SettingsRow targetId="voice:provider" title={tx("settings.rows.transcriptionProvider", "Provider")}>
           <ProviderPicker
             providers={transcription.providers}
             value={form.provider}
@@ -135,6 +178,7 @@ export function TranscriptionSettings({
           </div>
         </SettingsRow>
         <SettingsRow
+          targetId="voice:model"
           title={tx("settings.rows.transcriptionModel", "Model")}
           description={tx("settings.help.transcriptionModel", "Keep the default model unless your provider requires a specific model ID.")}
         >
@@ -145,18 +189,15 @@ export function TranscriptionSettings({
           />
         </SettingsRow>
         <SettingsRow
+          targetId="voice:language"
           title={tx("settings.rows.transcriptionLanguage", "Language")}
           description={tx("settings.help.transcriptionLanguage", "Optional language code, such as en for English, zh for Chinese, ja for Japanese, or ko for Korean.")}
         >
-          <SettingsInput
-            value={form.language}
-            onChange={(event) => onChangeForm((prev) => ({ ...prev, language: event.target.value }))}
-            placeholder={tx("settings.voice.languageAuto", "Auto")}
-            className="h-9 w-full rounded-full text-end text-[13px]"
-          />
+          <TranscriptionLanguageInput value={form.language}
+            onChange={(language) => onChangeForm((prev) => ({ ...prev, language }))} />
         </SettingsRow>
-        <SettingsAdvancedOptions>
-        <SettingsRow title={tx("settings.rows.voiceDuration", "Maximum duration (seconds)")}>
+        <SettingsAdvancedOptions openSignal={advancedOpenSignal}>
+        <SettingsRow targetId="voice:duration" title={tx("settings.rows.voiceDuration", "Maximum duration (seconds)")}>
             <NumberInput
               value={form.maxDurationSec}
               min={1}
@@ -165,7 +206,7 @@ export function TranscriptionSettings({
               onChange={(maxDurationSec) => onChangeForm((prev) => ({ ...prev, maxDurationSec }))}
             />
         </SettingsRow>
-        <SettingsRow title={tx("settings.rows.voiceUpload", "Maximum upload size (MB)")}>
+        <SettingsRow targetId="voice:upload" title={tx("settings.rows.voiceUpload", "Maximum upload size (MB)")}>
             <NumberInput
               value={form.maxUploadMb}
               min={1}
@@ -175,13 +216,14 @@ export function TranscriptionSettings({
             />
         </SettingsRow>
         </SettingsAdvancedOptions>
-        </> : null}
+        </AnimatedPresencePanel>
         <RestartSettingsFooter
           error={Boolean(error)}
           message={error}
           autoSave
           dirty={dirty}
           saving={saving}
+          disabled={!numbersValid}
           pendingRestart={!embedded && requiresRestartPending}
           onSave={onSave}
           onRestart={onRestart}

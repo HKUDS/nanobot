@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import shutil
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -36,7 +35,6 @@ def test_tool_base_defaults_and_context_defaults():
 
     ctx = ToolContext(config=None, workspace="/tmp")
     assert ctx.bus is None
-    assert ctx.subagent_manager is None
     assert ctx.cron_service is None
     assert ctx.exec_session_manager is None
     assert ctx.provider_snapshot_loader is None
@@ -57,7 +55,7 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     class_names = {cls.__name__ for cls in discovered}
     for expected in (
         "ApplyPatchTool", "ExecTool", "CliAppsTool", "MessageTool",
-        "MyTool", "SubagentTool", "ExecSessionTool",
+        "LearnAboutRuntimeTool", "ExecSessionTool",
     ):
         assert expected in class_names
     for excluded in ("_FsTool", "_SearchTool", "MCPToolWrapper", "MCPResourceWrapper", "MCPPromptWrapper"):
@@ -71,7 +69,6 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
         config=ToolsConfig(),
         workspace=str(tmp_path),
         bus=None,
-        subagent_manager=SimpleNamespace(get_running_count=lambda: 0, max_concurrent_subagents=4),
         cron_service=None,
         exec_session_manager=manager,
         timezone="UTC",
@@ -106,13 +103,10 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
     mock_config.web.use_proxy = False
     mock_config.web.user_agent = None
     mock_config.image_generation.enabled = False
-    mock_config.my.enable = True
-    mock_config.my.allow_set = False
     full_ctx = ToolContext(
         config=mock_config,
         workspace="/tmp",
         bus=MagicMock(),
-        subagent_manager=MagicMock(),
         cron_service=MagicMock(),
         timezone="UTC",
         runtime_control=MagicMock(),
@@ -122,7 +116,7 @@ def test_tool_discovery_and_loader_wiring(tmp_path):
         "read_file", "write_file", "apply_patch", "list_dir",
         "exec", "exec_session", "list_exec_sessions",
         "web_search", "web_fetch",
-        "message", "subagent", "cron", "my",
+        "message", "cron", "learn_about_runtime",
     }
     expected_tools.update({"rg"} if shutil.which("rg") else {"find_files", "grep"})
     assert expected_tools <= set(full_registered), f"Missing tools: {expected_tools - set(full_registered)}"
@@ -153,19 +147,14 @@ async def test_fs_tool_create_uses_context_workspace_and_restrictions(tmp_path):
 async def test_builtin_tool_config_enablement_and_factories():
     from nanobot.agent.tools.cron import CronTool
     from nanobot.agent.tools.image_generation import ImageGenerationTool, ImageGenerationToolConfig
+    from nanobot.agent.tools.learn_about_runtime import LearnAboutRuntimeTool
     from nanobot.agent.tools.message import MessageTool
-    from nanobot.agent.tools.self import MyTool, MyToolConfig
     from nanobot.agent.tools.shell import ExecTool, ExecToolConfig
-    from nanobot.agent.tools.subagent import SubagentTool
     from nanobot.agent.tools.web import WebFetchTool, WebSearchTool, WebToolsConfig
     from nanobot.config.schema import ProviderConfig, ProvidersConfig, ToolsConfig
 
-    # Message & Subagent
+    # Message
     assert isinstance(MessageTool.create(ToolContext(config=MagicMock(), workspace="/tmp", bus=MagicMock())), MessageTool)
-    assert isinstance(
-        SubagentTool.create(ToolContext(config=MagicMock(), workspace="/tmp", subagent_manager=MagicMock())),
-        SubagentTool,
-    )
 
     # Cron
     assert CronTool.enabled(ToolContext(config=MagicMock(), workspace="/tmp", cron_service=None)) is False
@@ -227,12 +216,8 @@ async def test_builtin_tool_config_enablement_and_factories():
     img_cfg.image_generation.enabled = False
     assert ImageGenerationTool.enabled(img_ctx) is False
 
-    # MyTool
-    assert MyTool.config_key == "my" and MyTool.config_cls() is MyToolConfig
-    my_cfg = MagicMock()
-    my_cfg.my.enable = True
-    assert MyTool.enabled(ToolContext(config=my_cfg, workspace="/tmp")) is False
-    my_ctx = ToolContext(config=my_cfg, workspace="/tmp", runtime_control=MagicMock())
-    assert MyTool.enabled(my_ctx) is True
-    my_cfg.my.enable = False
-    assert MyTool.enabled(my_ctx) is False
+    # Only the host's snapshot capability controls availability, not old profile flags.
+    config = ToolsConfig.model_validate({"my": {"enable": False}, "learnAboutRuntime": {"enable": False}})
+    assert not LearnAboutRuntimeTool.enabled(ToolContext(config=config, workspace="/tmp"))
+    ctx = ToolContext(config=config, workspace="/tmp", runtime_control=MagicMock())
+    assert LearnAboutRuntimeTool.enabled(ctx)

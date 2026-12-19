@@ -3,12 +3,7 @@
 Surrogate characters in CLI input must not crash history file writes.
 """
 
-from nanobot.cli.commands import SafeFileHistory as LegacySafeFileHistory
 from nanobot.cli.terminal import SafeFileHistory
-
-
-def test_commands_keeps_safe_file_history_import_compatible() -> None:
-    assert LegacySafeFileHistory is SafeFileHistory
 
 
 class TestSafeFileHistory:

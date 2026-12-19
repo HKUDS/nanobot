@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -29,7 +28,6 @@ from nanobot.runtime_context import (
     webui_quote_runtime_context,
 )
 from nanobot.session.goal_state import GOAL_STATE_KEY
-from nanobot.utils.llm_runtime import LLMRuntime
 from nanobot.utils.progress_events import output_events
 
 _MAX_TOOL_RESULT_CHARS = AgentDefaults().max_tool_result_chars
@@ -42,12 +40,10 @@ def _make_loop(tmp_path):
     provider.get_default_model.return_value = "test-model"
     provider.generation = GenerationSettings()
 
-    with patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr:
-        mock_sub_mgr.return_value.cancel_by_session = AsyncMock(return_value=0)
-        loop = make_agent_loop(
-            bus=bus, provider=provider, workspace=tmp_path,
-            context_builder=MagicMock(workspace=tmp_path), session_manager=mock_session_manager(),
-        )
+    loop = make_agent_loop(
+        bus=bus, provider=provider, workspace=tmp_path,
+        context_builder=MagicMock(workspace=tmp_path), session_manager=mock_session_manager(),
+    )
     return loop
 
 
@@ -267,7 +263,7 @@ async def test_goal_command_execution_permission_and_iteration_budget(tmp_path):
         ws = tmp_path / f"budget_{is_goal}"
         ws.mkdir()
         b_loop = _make_loop(ws)
-        b_loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+        b_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
             content="working",
             tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={})],
         ))
@@ -291,8 +287,8 @@ async def test_goal_command_execution_permission_and_iteration_budget(tmp_path):
         assert b_result.final_content == expected_msg
         if is_goal:
             assert b_result.stop_reason == "max_iterations"
-            assert b_loop.provider.chat_stream_with_retry.await_count == 3
-            assert b_loop.provider.chat_stream_with_retry.await_args_list[-1].kwargs["tools"] is None
+            assert b_loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_count == 3
+            assert b_loop.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list[-1].kwargs["tools"] is None
 
 
 @pytest.mark.asyncio
@@ -309,7 +305,7 @@ async def test_stream_think_filter_and_retry_recovery(tmp_path):
         await on_content_delta("</think>Hello")
         return LLMResponse(content="<think>hidden</think>Hello", tool_calls=[], usage=None)
 
-    loop.provider.chat_stream_with_retry = chat_prefix
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_prefix
 
     async def on_stream(delta: str) -> None:
         deltas.append(delta)
@@ -342,7 +338,7 @@ async def test_stream_think_filter_and_retry_recovery(tmp_path):
             await on_content_delta(_d2)
             return LLMResponse(content="Hello <think>hidden</think>World", tool_calls=[], usage=None)
 
-        s_loop.provider.chat_stream_with_retry = chat_split
+        s_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_split
 
         async def on_s_stream(delta: str, _buf=s_deltas) -> None:
             _buf.append(delta)
@@ -368,7 +364,7 @@ async def test_stream_think_filter_and_retry_recovery(tmp_path):
             return LLMResponse(content="<think>hidden</think>", tool_calls=[], usage=None)
         return LLMResponse(content="Recovered answer", tool_calls=[], usage=None)
 
-    r_loop.provider.chat_stream_with_retry = chat_retry
+    r_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = chat_retry
     r_result = await r_loop._run_agent_loop(
         TranscriptInput(history=[], current_message=None),
         runtime=r_loop.llm_runtime(),
@@ -425,7 +421,7 @@ async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
     f_provider = MagicMock()
     f_provider.get_default_model.return_value = "test-model"
     f_loop = make_agent_loop(bus=MessageBus(), provider=f_provider, workspace=ws2, model="test-model")
-    f_loop.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+    f_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="503 service unavailable", finish_reason="error", error_status_code=503,
     ))
     f_loop.tools.get_definitions = MagicMock(return_value=[])
@@ -524,48 +520,3 @@ async def test_retry_status_model_failure_and_turn_boundary_recovery(tmp_path):
     assert _PERSISTED_MODEL_ERROR_PLACEHOLDER in non_system[1]["content"]
     assert non_system[2]["role"] == "user"
     assert "second question" in non_system[2]["content"]
-
-
-@pytest.mark.asyncio
-async def test_subagent_max_iterations_announces_partial_incomplete_result(tmp_path, monkeypatch):
-    from nanobot.agent.subagent import SubagentManager
-
-    bus = MessageBus()
-    provider = MagicMock()
-    provider.get_default_model.return_value = "test-model"
-    provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
-        content="working",
-        tool_calls=[ToolCallRequest(id="call_1", name="list_dir", arguments={"path": "."})],
-    ))
-    mgr = SubagentManager(
-        workspace=tmp_path,
-        bus=bus,
-        max_tool_result_chars=_MAX_TOOL_RESULT_CHARS,
-        consolidator=MagicMock(),
-        max_iterations=2,
-    )
-
-    async def fake_execute(self, **kwargs):
-        return "tool result"
-
-    monkeypatch.setattr("nanobot.agent.tools.filesystem.ListDirTool.execute", fake_execute)
-
-    await mgr.spawn(
-        task="do task",
-        label="label",
-        origin_channel="test",
-        origin_chat_id="c1",
-        runtime=LLMRuntime.capture(provider, "test-model", context_window_tokens=128_000),
-    )
-    await asyncio.gather(*mgr._running_tasks.values(), return_exceptions=True)
-
-    status = next(iter(mgr.statuses_for_session("test:c1").values()))
-    assert status.state == "incomplete"
-    assert status.stop_reason == "max_iterations"
-    assert status.partial is True
-    assert status.result == "working"
-    notice = await asyncio.wait_for(bus.consume_inbound(), timeout=1)
-    assert notice.metadata["subagent_state"] == "incomplete"
-    assert notice.metadata["subagent_partial"] is True
-    assert "working" in notice.content
-    await mgr.close()

@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useQueuedPrompt } from "@/components/thread/useQueuedPrompt";
 import { RECENT_CONVERSATION_MS, RECENT_VIEW_MS, useActiveDialogues, useDialogueFeed, type TemporaryDialogue } from "@/hooks/use-active-dialogues";
+import * as api from "@/lib/api";
 import { NanobotClient } from "@/lib/nanobot-client";
 import type { ActiveDialogueRow, InboundEvent, Outbound } from "@/lib/types";
 
@@ -32,7 +33,7 @@ function host() {
 const key = (id: string) => `websocket:${id}`;
 const row = (id: string, sequence: number, fields: Partial<ActiveDialogueRow> = {}): ActiveDialogueRow => ({
   key: key(id), sequence, viewed_until_ms: 0, active_until_ms: 0,
-  queued: false, unread: false, running: false, recovery: false, ...fields,
+  queued: false, unread: false, running: false, recovery: false, pinned: false, ...fields,
 });
 function broadcastTo(...hosts: ReturnType<typeof host>[]) {
   return (...rows: ActiveDialogueRow[]) => act(() => {
@@ -51,7 +52,7 @@ function mount(client: NanobotClient, initialProps: Omit<Parameters<typeof useAc
   return renderHook(props => {
     const feed = useDialogueFeed(client);
     const rows = useActiveDialogues(client, { ...props, feed });
-    return { rows, recordView: feed.recordView, keys: rows.map(r => r.key) };
+    return { rows, recordView: feed.recordView, togglePin: feed.togglePin, keys: rows.map(r => r.key) };
   }, { initialProps });
 }
 const initial = { temporary: [], archived: empty, deleting: empty, updatedChatIds: empty, visible: empty, catalog: catalog() };
@@ -89,6 +90,18 @@ it("uses the same durable admissions on two clients, interleaving private activi
   expect(right.result.current.keys).toEqual([key("b"), key("a")]);
   expect(a.socket.intents).toEqual([]);
   expect(b.socket.intents).toHaveLength(1);
+});
+
+it("preserves running and unread signals independently of the row's displayed reason", () => {
+  const a = host();
+  const shell = mount(a.client, { ...initial, catalog: catalog("work") });
+  const broadcast = broadcastTo(a);
+  broadcast(row("work", 1, { running: true, recovery: true, unread: true }));
+  expect(shell.result.current.rows[0]).toMatchObject({ reason: "recovery", running: true, unread: true });
+  broadcast(row("work", 1, { queued: true, unread: true }));
+  expect(shell.result.current.rows[0]).toMatchObject({ reason: "queued", running: false, unread: true });
+  broadcast(row("work", 1, { viewed_until_ms: Date.now() + RECENT_VIEW_MS }));
+  expect(shell.result.current.rows[0]).toMatchObject({ reason: "viewed", running: false, unread: false });
 });
 
 it("clears a visible pane once without renewing, and an already-unread peer doesn't reassert it", () => {
@@ -159,6 +172,34 @@ it.each([false, true])("publishes only real durable composer queue edges, tempor
   expect(a.socket.intents).toEqual(temporary ? [] : [intent, { ...intent, queued: false }]);
 });
 
+it("reports channel unread and queue edges under the catalog key, even when the notice arrives first", async () => {
+  const a = host();
+  const id = "channel.dG9waWM", key = "telegram:123:topic:5";
+  const item = catalog(id).values().next().value!;
+  const session = { ...item.session, key, kind: "channel" as const, channel: "telegram" };
+  const shell = mount(a.client, initial);
+  const updatedChatIds = new Set([id]);
+  shell.rerender({ ...initial, updatedChatIds });
+  expect(a.socket.intents).toEqual([]);
+  const list = vi.spyOn(api, "listSessions").mockResolvedValueOnce([session]).mockResolvedValue([]);
+  const unsubscribe = a.client.sessionCatalog.subscribe("token", false, () => {});
+  await act(async () => {});
+  shell.rerender({ ...initial, catalog: new Map([[key, { ...item, session }]]), updatedChatIds });
+  const composer = renderHook(() => useQueuedPrompt(id, { isStreaming: true, activeTurnId: "turn" },
+    { disabled: false, onSend: vi.fn(), validate: () => true, onSendAttempt: vi.fn() }));
+  act(() => { composer.result.current.enqueue(composer.result.current.collect({ text: "follow up" })); });
+  await a.client.sessionCatalog.refresh();
+  unsubscribe();
+  list.mockRestore();
+  shell.rerender(initial);
+  act(() => composer.result.current.clear());
+  expect(a.socket.intents).toEqual([
+    { type: "update_active_dialogue", key, unread: true },
+    { type: "update_active_dialogue", key, queued: true },
+    { type: "update_active_dialogue", key, queued: false },
+  ]);
+});
+
 it("counts a private live turn completion and expires it without any shared state or storage", async () => {
   vi.useFakeTimers();
   const a = host();
@@ -174,4 +215,68 @@ it("counts a private live turn completion and expires it without any shared stat
   expect(shell.result.current.rows).toEqual([]);
   expect(a.socket.intents).toEqual([]);
   expect(stored()).toEqual(before);
+});
+
+it("keeps pinned durable topics alive past expiry above temporary chats and emits pin intents", async () => {
+  vi.useFakeTimers();
+  const a = host();
+  const local = { ...initial, temporary: [candidate("private")], catalog: catalog("stay", "ttl", "late") };
+  const shell = mount(a.client, local);
+  const broadcast = broadcastTo(a);
+  const created = a.client.newTemporaryChat();
+  const request = a.socket.sent.find(f => f.type === "new_temporary_chat")!;
+  a.socket.receive({ event: "attached", chat_id: "private", temporary: true, request_id: request.request_id });
+  await created;
+
+  const now = Date.now();
+  broadcast(
+    row("stay", 1, { viewed_until_ms: now + 500, pinned: false }),
+    row("ttl", 2, { viewed_until_ms: now + 500, pinned: false }),
+  );
+  act(() => shell.result.current.recordView(key("private"), true));
+  act(() => shell.result.current.togglePin(key("stay"), true));
+  act(() => shell.result.current.togglePin(key("private"), true));
+  expect(a.socket.intents).toEqual([{ type: "update_active_dialogue", key: key("stay"), pinned: true }]);
+  expect(shell.result.current.rows.find(r => r.key === key("private"))?.pinnable).toBe(false);
+  expect(shell.result.current.rows.find(r => r.key === key("stay"))?.pinnable).toBe(true);
+
+  // Gateway broadcasts pinned row first with running status, then idle, then overnight past TTL.
+  broadcast(
+    row("stay", 1, { viewed_until_ms: now + 500, running: true, pinned: true }),
+    row("ttl", 2, { viewed_until_ms: now + 500, pinned: false }),
+    row("late", 3, { viewed_until_ms: now + 1000, pinned: false }),
+  );
+  expect(shell.result.current.keys).toEqual([key("stay"), key("ttl"), key("private"), key("late")]);
+  expect(shell.result.current.rows[0]).toMatchObject({ key: key("stay"), reason: "running", pinned: true });
+
+  broadcast(
+    row("stay", 1, { viewed_until_ms: now + 500, pinned: true }),
+    row("ttl", 2, { viewed_until_ms: now + 500, pinned: false }),
+  );
+  expect(shell.result.current.rows.map(r => [r.key, r.reason, r.pinned])).toEqual([
+    [key("stay"), "pinned", true],
+    [key("ttl"), "viewed", false],
+    [key("private"), "viewed", false],
+  ]);
+
+  // Past the 8h window: unpinned ttl and private expire, while pinned stay remains.
+  act(() => vi.advanceTimersByTime(RECENT_VIEW_MS + 1000));
+  expect(shell.result.current.rows.map(r => [r.key, r.reason, r.pinned])).toEqual([
+    [key("stay"), "pinned", true],
+  ]);
+
+  act(() => shell.result.current.togglePin(key("stay"), false));
+  expect(a.socket.intents.at(-1)).toEqual({ type: "update_active_dialogue", key: key("stay"), pinned: false });
+  broadcast();
+  expect(shell.result.current.rows).toEqual([]);
+});
+
+it("uses localized fallback title instead of raw session key before catalog metadata resolves", () => {
+  const a = host();
+  const shell = mount(a.client, { ...initial, catalog: catalog(), fallbackTitle: "新话题" });
+  broadcastTo(a)(row("unresolved-123", 1, { unread: true }));
+  expect(shell.result.current.rows).toHaveLength(1);
+  expect(shell.result.current.rows[0].key).toBe(key("unresolved-123"));
+  expect(shell.result.current.rows[0].title).toBe("新话题");
+  expect(shell.result.current.rows[0].title).not.toContain("websocket:");
 });

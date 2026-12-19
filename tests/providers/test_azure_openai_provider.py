@@ -65,9 +65,7 @@ async def azure_wire_requests(monkeypatch):
                 await client.aclose()
 
 
-def _make_sdk_response(
-    content="Hello!", tool_calls=None, status="completed", usage=None,
-):
+def _make_sdk_response(content="Hello!", tool_calls=None):
     """Build a mock that quacks like an openai Response object."""
     resp = MagicMock()
     resp.model_dump = MagicMock(return_value={
@@ -81,12 +79,8 @@ def _make_sdk_response(
                 "arguments": tc["arguments"],
             } for tc in (tool_calls or [])]),
         ],
-        "status": status,
-        "usage": {
-            "input_tokens": (usage or {}).get("input_tokens", 10),
-            "output_tokens": (usage or {}).get("output_tokens", 5),
-            "total_tokens": (usage or {}).get("total_tokens", 15),
-        },
+        "status": "completed",
+        "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
     })
     return resp
 
@@ -430,3 +424,9 @@ async def test_chat_stream_text_tool_calls_and_errors() -> None:
     err_res = await provider.chat_stream([{"role": "user", "content": "Hi"}])
     assert "Connection failed" in err_res.content
     assert err_res.finish_reason == "error"
+
+
+@pytest.mark.parametrize("suffix", ["/openai/v1", "/openai/v1/"])
+def test_init_accepts_documented_v1_base_url(suffix):
+    provider = AzureOpenAIProvider(api_key="test", api_base=f"https://res.openai.azure.com{suffix}")
+    assert str(provider._client.base_url) == "https://res.openai.azure.com/openai/v1/"

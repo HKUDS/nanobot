@@ -16,6 +16,7 @@ from nanobot.config.schema import Config, ModelPresetConfig
 from nanobot.events import ContextCompactionEvent, EventSink
 from nanobot.providers.factory import make_provider
 from nanobot.providers.fallback_provider import FallbackProvider
+from nanobot.providers.oauth_catalog_cache import OAuthModelCatalogSnapshot
 from nanobot.providers.openai_codex_provider import (
     OpenAICodexProvider,
     _build_codex_http_error,
@@ -23,6 +24,7 @@ from nanobot.providers.openai_codex_provider import (
     _codex_error_details,
     _codex_error_response,
     _CodexHTTPError,
+    _parse_openai_codex_models,
     _request_codex,
 )
 from nanobot.providers.openai_responses import (
@@ -36,6 +38,8 @@ def _mock_codex_token(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_token(**_kwargs):
         return SimpleNamespace(account_id="acct", access="token")
 
+    fallback = OAuthModelCatalogSnapshot(find_by_name("openai_codex").builtin_models, "fallback", 0)
+    monkeypatch.setattr("nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog", lambda _: fallback)
     monkeypatch.setattr(
         "nanobot.providers.openai_codex_provider.get_codex_token",
         fake_token,
@@ -323,7 +327,7 @@ async def test_codex_error_sanitization_classification_and_http_metadata(monkeyp
             )
 
         def fake_client_429(*, timeout: int, verify: bool, **_kwargs: object) -> httpx.AsyncClient:
-            assert timeout == 90
+            assert timeout == 300
             assert verify is True
             return original_client(transport=httpx.MockTransport(handler_429), timeout=timeout)
 
@@ -945,6 +949,59 @@ async def test_codex_replay_streaming_tools_and_session_fast_mode(monkeypatch) -
         assert captured["tools"][0]["strict"] is False
         assert captured["tools"][0]["parameters"] == parameters
 
+    with monkeypatch.context() as mp:
+        _mock_codex_token(mp)
+        bodies = []
+
+        async def capture_mode(_url, _headers, body, **_kwargs):
+            bodies.append(body)
+            return provider_base.LLMResponse(content="ok")
+
+        mp.setattr("nanobot.providers.openai_codex_provider._request_codex", capture_mode)
+        snapshot = OAuthModelCatalogSnapshot(_parse_openai_codex_models({"models": [{
+            "slug": "test-future", "multi_agent_reasoning_effort": "high",
+            "supported_reasoning_levels": ["high", "max", "ultra", "persistent"],
+            "service_tiers": [{"id": "priority"}],
+        }, {
+            "slug": "test-legacy-speed",
+            "supported_reasoning_levels": ["high", "max"],
+            "service_tiers": [],
+            "additional_speed_tiers": ["fast", "ultrafast"],
+        }, {"slug": "test-unlisted-tiers", "supported_reasoning_levels": ["high", "max", "ultra"]}]}), "remote", 0)
+        assert snapshot.find("test-legacy-speed").supports_ultrafast is True
+        mp.setattr("nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog", lambda _: snapshot)
+        provider = OpenAICodexProvider(default_model="openai-codex/test-future")
+        messages = [{"role": "system", "content": "Existing instructions"}, {"role": "user", "content": "hello"}]
+        for override in ("Ultra", "persistent", None):
+            result = await provider.chat(messages, reasoning_effort="max", provider_context=provider_base.ProviderCallContext(
+                model_options=ModelOptions(override, True),
+            ))
+            assert result.content == "ok"
+        assert [body["reasoning"]["effort"] for body in bodies] == ["high", "disabled", "max"]
+        assert all(body["instructions"] == "Existing instructions" for body in bodies)
+        result = await provider.chat(messages, provider_context=provider_base.ProviderCallContext(
+            model_options=ModelOptions(codex_fast_mode="ultrafast"),
+        ))
+        assert result.finish_reason == "error" and len(bodies) == 3
+        result = await provider.chat(messages, model="test-unlisted-tiers", provider_context=provider_base.ProviderCallContext(
+            model_options=ModelOptions("persistent"),
+        ))
+        assert result.finish_reason == "error" and result.error_should_retry is False and len(bodies) == 3
+        result = await provider.chat(messages, model="test-unlisted-tiers", provider_context=provider_base.ProviderCallContext(
+            model_options=ModelOptions("ultra", "ultrafast"),
+        ))
+        assert result.content == "ok" and bodies[-1]["service_tier"] == "ultrafast"
+        assert bodies[-1]["reasoning"]["effort"] == "max"
+        mp.setattr(
+            "nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog",
+            lambda _: OAuthModelCatalogSnapshot(find_by_name("openai_codex").builtin_models, "fallback", 0),
+        )
+        result = await provider.chat(messages, model="unlisted-on-fallback", provider_context=provider_base.ProviderCallContext(
+            model_options=ModelOptions("ultra"),
+        ))
+        assert result.finish_reason == "error" and result.error_should_retry is False and len(bodies) == 4
+        await provider.aclose()
+
     # Session fast_mode overrides inherited body without mutating provider
     for configured in (None, "priority"):
         with monkeypatch.context() as mp:
@@ -1345,3 +1402,120 @@ async def test_codex_native_compaction_terminal_survives_cancellation(monkeypatc
                 assert all(notice.reason == "provider_native" for notice in notices)
                 assert len({notice.compaction_id for notice in notices}) == 1
                 assert requests == (["compaction", "generation"] if cancel_during == "generation" else ["compaction"])
+
+
+@pytest.mark.asyncio
+async def test_persistent_time_is_turn_local_and_not_a_transcript_instruction(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from nanobot.providers import codex_persistent
+    from nanobot.providers.model_options import ModelOptions
+
+    _mock_codex_token(monkeypatch)
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(codex_persistent, "utc_now", lambda: now)
+    models = _parse_openai_codex_models({"models": [{
+        "slug": "test", "supported_reasoning_levels": ["high", "persistent"],
+        "model_messages": {
+            "persistent_instructions": "Ask via {{ async_message_tool }}.",
+            "persistent_turn_budget": {
+                "instructions": "Verify before finishing.", "deadline_template": "Until {{ deadline }}",
+                "budget_seconds": 120, "refresh_interval_seconds": 60,
+            },
+        },
+    }]})
+    monkeypatch.setattr(
+        "nanobot.providers.openai_codex_provider.get_openai_codex_model_catalog",
+        lambda _: OAuthModelCatalogSnapshot(models, "remote", 0),
+    )
+    provider = OpenAICodexProvider(default_model="test")
+    bodies = []
+
+    async def capture(_url, _headers, body, **_kwargs):
+        bodies.append(body)
+        return provider_base.LLMResponse(content="done")
+
+    monkeypatch.setattr("nanobot.providers.openai_codex_provider._request_codex", capture)
+    messages = [{"role": "system", "content": "Existing instructions"}, {"role": "user", "content": "hello"}]
+    clock = codex_persistent.TurnClock()
+
+    async def send(turn, effort="persistent"):
+        result = await provider.chat(messages, provider_context=provider_base.ProviderCallContext(
+            model_options=ModelOptions(effort), turn_clock=turn,
+        ))
+        assert result.content == "done"
+        return bodies[-1]
+
+    first = await send(clock)
+    assert first["instructions"].startswith("Existing instructions\n")
+    assert "Until 2026-01-01 00:02:00 UTC" in first["input"][-1]["content"]
+    assert "{{" not in first["instructions"]
+    assert "<persistent_mode>" not in json.dumps(first["input"])
+    now += timedelta(seconds=59)
+    messages.append({"role": "user", "content": "additional constraint"})
+    followup = await send(clock)
+    assert first["instructions"] == followup["instructions"]
+    assert "00:00:59 UTC" in followup["input"][-1]["content"]
+    other = await send(codex_persistent.TurnClock())
+    assert "00:02:59 UTC" in other["input"][-1]["content"]
+    now += timedelta(seconds=1)
+    renewed = await send(clock)
+    assert "00:03:00 UTC" in renewed["input"][-1]["content"]
+    assert first["instructions"] == renewed["instructions"]
+    assert await send(clock) == renewed
+    for ordinary in (await send(clock, "high"), await send(None)):
+        assert ordinary["instructions"] == "Existing instructions"
+        assert "current_time_reminder" not in json.dumps(ordinary)
+    await provider.aclose()
+
+
+def test_codex_budget_fields_are_optional_and_cannot_renew_by_accident():
+    from datetime import timedelta
+
+    from nanobot.providers.codex_persistent import PersistentMode, TurnBudget, TurnClock
+
+    fields = {"instructions": "Verify", "deadline_template": "By {{ deadline }}", "budget_seconds": 30}
+    clock = TurnClock()
+    for refresh in (None, 0, -1, True, "15"):
+        budget = TurnBudget.parse({**fields, "refresh_interval_seconds": refresh})
+        assert budget is not None
+        assert clock.deadline(budget, clock.anchor + timedelta(seconds=45)) == clock.anchor + timedelta(seconds=30)
+    for seconds in (None, 0, True, -10, 2**32):
+        assert TurnBudget.parse({**fields, "budget_seconds": seconds}) is None
+    mode = PersistentMode.parse({"persistent_instructions": "", "persistent_turn_budget": {}})
+    assert mode.instructions == "" and mode.budget is None
+
+
+def test_responses_state_before_input_skips_persistent_time_reminders():
+    from nanobot.providers.openai_responses.state import (
+        build_responses_state,
+        responses_state_before_input,
+        responses_state_items,
+    )
+
+    state = build_responses_state(
+        provider="openai_codex:test",
+        model="gpt-6.3-astra",
+        input_items=[
+            {"role": "user", "content": [{"type": "input_text", "text": "first"}]},
+            {"role": "developer", "content": "<current_time_reminder>2026-01-01 00:00:00 UTC</current_time_reminder>"},
+            {"type": "reasoning", "encrypted_content": "enc_1"},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "reply 1"}], "status": "completed"},
+            {"role": "user", "content": [{"type": "input_text", "text": "second"}]},
+            {"role": "developer", "content": "<current_time_reminder>2026-01-01 00:05:00 UTC</current_time_reminder>"},
+        ],
+        output_items=[
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "reply 2"}], "status": "completed"},
+        ],
+    )
+    messages = [
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "reply 1"},
+        {"role": "user", "content": "second"},
+        {"role": "assistant", "content": "reply 2"},
+    ]
+    rewound = responses_state_before_input(state, messages, boundary=2)
+    assert rewound is not None
+    items = responses_state_items(rewound)
+    assert items is not None and len(items) == 4
+    assert items[-1]["role"] == "assistant"

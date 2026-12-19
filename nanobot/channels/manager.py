@@ -39,6 +39,7 @@ from nanobot.channels.contracts import (
     resolve_channel_action_target,
 )
 from nanobot.channels.outbox import RETRY_SECONDS, DeliveryOutbox
+from nanobot.channels.reply_images import is_reply
 from nanobot.channels.turn_notices import turn_failure_notice_text
 from nanobot.command.results import command_result
 from nanobot.config.live_settings import SettingsStore
@@ -54,8 +55,9 @@ from nanobot.utils.restart import (
 if TYPE_CHECKING:
     import socket
 
-    from nanobot.agent.subagent import SubagentManager
+    from nanobot.agent.subagent import SubagentService
     from nanobot.cron.service import CronService
+    from nanobot.session.automation_spec import PendingAutomationLookup
     from nanobot.session.manager import SessionManager
     from nanobot.triggers.local_store import LocalTriggerStore
     from nanobot.webui.gateway_services import EnqueueIfIdle
@@ -117,8 +119,7 @@ class ChannelManager:
         webui_runtime_model_name: Callable[[], str | None] | None = None,
         webui_refresh_runtime_config: Callable[[], None] | None = None,
         webui_apply_state: SettingsApplyState | None = None,
-        webui_cron_pending_job_ids: Callable[[str], set[str]] | None = None,
-        webui_local_trigger_pending_ids: Callable[[str], set[str]] | None = None,
+        webui_pending_automations_for_session: PendingAutomationLookup | None = None,
         webui_static_dist: bool = True,
         webui_socket: socket.socket | None = None,
         webui_runtime_surface: str = "browser",
@@ -132,8 +133,8 @@ class ChannelManager:
         webui_recovery_action: (
             Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None
         ) = None,
-        webui_subagent_manager: SubagentManager | None = None,
         webui_discard_session: Callable[[str], Awaitable[None]] | None = None,
+        webui_subagent_service: SubagentService | None = None,
         enqueue_if_idle: EnqueueIfIdle | None = None,
         config_path: Path | None = None,
     ):
@@ -151,8 +152,7 @@ class ChannelManager:
         self._webui_runtime_model_name = webui_runtime_model_name
         self._webui_refresh_runtime_config = webui_refresh_runtime_config
         self._webui_apply_state = webui_apply_state
-        self._webui_cron_pending_job_ids = webui_cron_pending_job_ids
-        self._webui_local_trigger_pending_ids = webui_local_trigger_pending_ids
+        self._webui_pending_automations_for_session = webui_pending_automations_for_session
         self._webui_static_dist = webui_static_dist
         self._webui_socket = webui_socket
         self._webui_runtime_surface = webui_runtime_surface
@@ -164,8 +164,8 @@ class ChannelManager:
         self._webui_skill_state_action = webui_skill_state_action
         self._webui_recovery_action = webui_recovery_action
         self._webui_request_gateway_stop = webui_request_gateway_stop
-        self._webui_subagent_manager = webui_subagent_manager
         self._webui_discard_session = webui_discard_session
+        self._webui_subagent_service = webui_subagent_service
         self._enqueue_if_idle = enqueue_if_idle
         self.channels: dict[str, BaseChannel] = {}
         self._channel_owners: dict[str, str] = {}
@@ -257,8 +257,7 @@ class ChannelManager:
                 runtime_capabilities_overrides=self._webui_runtime_capabilities,
                 cron_service=self._cron_service,
                 local_trigger_store=self._local_trigger_store,
-                cron_pending_job_ids=self._webui_cron_pending_job_ids,
-                local_trigger_pending_ids=self._webui_local_trigger_pending_ids,
+                pending_automations_for_session=self._webui_pending_automations_for_session,
                 channel_feature_action=self.apply_channel_feature_action,
                 channel_runtime_status=self.get_status,
                 mcp_runtime_snapshot=self._webui_mcp_runtime_snapshot,
@@ -268,8 +267,8 @@ class ChannelManager:
                 skill_state_action=self._webui_skill_state_action,
                 recovery_action=self._webui_recovery_action,
                 request_gateway_stop=self._webui_request_gateway_stop,
-                subagent_manager=self._webui_subagent_manager,
                 discard_session=self._webui_discard_session,
+                subagent_service=self._webui_subagent_service,
                 enqueue_if_idle=self._enqueue_if_idle,
                 logger=logger,
             )
@@ -854,12 +853,19 @@ class ChannelManager:
                 async with self._outbound_sends:
                     # Partial delivery must never cause a blind replay of the batch.
                     await channel.send_batch(batch)
-            elif msg.delivery_id is not None:
-                # Acquire before claiming: queued cancellation must remain pending.
-                async with self._outbound_sends:
-                    await self._send_scheduled(channel, msg)
-            else:
-                await self._send_with_retry(channel, msg)
+                return
+            # Render once, in destination order, not on every transport retry.
+            if is_reply(msg):
+                batch = await channel.prepare_reply(
+                    msg, workspace=self.config.workspace_path, media_dir=self._data_dir / "media",
+                )
+            for part in batch:
+                if part.delivery_id is not None:
+                    # Acquire before claiming: queued cancellation must remain pending.
+                    async with self._outbound_sends:
+                        await self._send_scheduled(channel, part)
+                else:
+                    await self._send_with_retry(channel, part)
 
         task = asyncio.create_task(send(), name=f"outbound-{msg.channel}-{msg.chat_id}")
         self._outbound_tasks[task] = key
@@ -883,7 +889,7 @@ class ChannelManager:
     async def _send_scheduled(self, channel: BaseChannel, msg: OutboundMessage) -> None:
         request = msg.delivery
         if request is not None and request.session_generation is not None and self._session_manager:
-            session = await self._session_manager.state.read(request.session_key)
+            session = await self._session_manager.state.read_header(request.session_key)
             if session is None or session.generation != request.session_generation:
                 self._outbox.finish(msg, "failed", "session_replaced")
                 return

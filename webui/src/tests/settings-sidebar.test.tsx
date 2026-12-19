@@ -193,7 +193,7 @@ describe("Settings navigation on mobile", () => {
       expect(screen.getByRole("menuitem", { name: "Overview" })).toHaveFocus();
       await user.keyboard("{ArrowDown}{Enter}");
       await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
-      expect(screen.getByRole("button", { name: "Settings: Appearance" })).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Settings: Usage" })).toHaveFocus();
       cleanup();
     }
 

@@ -117,7 +117,6 @@ class _FakeChannel:
         self.parent = parent
         self.sent_payloads: list[dict] = []
         self.sent_messages: list[_FakeSentMessage] = []
-        self.trigger_typing_calls = 0
         self.typing_enter_hook = None
 
     async def send(self, **kwargs) -> None:
@@ -138,7 +137,6 @@ class _FakeChannel:
 
         class _TypingContext:
             async def __aenter__(self):
-                channel.trigger_typing_calls += 1
                 if channel.typing_enter_hook is not None:
                     await channel.typing_enter_hook()
 
@@ -447,7 +445,7 @@ async def test_reply_drains_reactions_and_completed_tasks_release_registry(monke
     channel._handle_message = AsyncMock()
     message = _make_message()
     message.add_reaction = AsyncMock()
-    await channel._on_message(message)
+    await channel._handle_discord_message(message)
     tasks = [task for group in channel._working_emoji_tasks.values() for task in group]
     await asyncio.gather(*tasks)
     assert not channel._working_emoji_tasks
@@ -562,7 +560,7 @@ async def test_on_message_bot_filtering_and_handle_exception_cleanup() -> None:
     channel._bot_user_id = "999"
     handled: list[dict] = []
     channel._handle_message = lambda **kwargs: handled.append(kwargs)  # type: ignore[method-assign]
-    await channel._on_message(_make_message(author_id=999, author_bot=True))
+    await channel._handle_discord_message(_make_message(author_id=999, author_bot=True))
     assert handled == []
 
     # Messages from other bots are accepted.
@@ -574,7 +572,7 @@ async def test_on_message_bot_filtering_and_handle_exception_cleanup() -> None:
         handled.append(kwargs)
 
     channel._handle_message = capture_handle  # type: ignore[method-assign]
-    await channel._on_message(_make_message(author_id=123, author_bot=True))
+    await channel._handle_discord_message(_make_message(author_id=123, author_bot=True))
     assert len(handled) == 1
     assert handled[0]["sender_id"] == "123"
 
@@ -586,7 +584,7 @@ async def test_on_message_bot_filtering_and_handle_exception_cleanup() -> None:
 
     channel._handle_message = fail_handle  # type: ignore[method-assign]
     with pytest.raises(RuntimeError, match="boom"):
-        await channel._on_message(_make_message(author_id=123, channel_id=456))
+        await channel._handle_discord_message(_make_message(author_id=123, channel_id=456))
     assert channel._typing_tasks == {}
 
 
@@ -600,7 +598,7 @@ async def test_on_message_dm_authorization_and_pairing(monkeypatch) -> None:
         handled.append(kwargs)
 
     channel._handle_message = capture_handle  # type: ignore[method-assign]
-    await channel._on_message(_make_message(author_id=123, channel_id=456, message_id=789))
+    await channel._handle_discord_message(_make_message(author_id=123, channel_id=456, message_id=789))
     assert len(handled) == 1
     assert handled[0]["chat_id"] == "456"
     assert handled[0]["metadata"] == {"message_id": "789", "guild_id": None, "reply_to": None}
@@ -617,7 +615,7 @@ async def test_on_message_dm_authorization_and_pairing(monkeypatch) -> None:
         mp.setattr(
             "nanobot.channels.base.generate_code", lambda _ch, _sid, *, on_change=None: "ABCD-EFGH"
         )
-        await channel._on_message(message)
+        await channel._handle_discord_message(message)
     assert len(message.channel.sent_payloads) == 1
     assert "ABCD-EFGH" in message.channel.sent_payloads[0]["content"]
     assert channel._typing_tasks == {}
@@ -636,7 +634,7 @@ async def test_on_message_channel_and_thread_allowlist_and_lifecycle() -> None:
         handled.append(kwargs)
 
     channel._handle_message = capture_handle  # type: ignore[method-assign]
-    await channel._on_message(_make_message(author_id=123, channel_id=456))
+    await channel._handle_discord_message(_make_message(author_id=123, channel_id=456))
     assert len(handled) == 1
     assert handled[0]["chat_id"] == "456"
 
@@ -654,7 +652,7 @@ async def test_on_message_channel_and_thread_allowlist_and_lifecycle() -> None:
     handled = []
     channel._handle_message = capture_handle  # type: ignore[method-assign]
 
-    await channel._on_message(
+    await channel._handle_discord_message(
         _make_message(
             channel_id=777,
             parent_channel_id=456,
@@ -669,7 +667,7 @@ async def test_on_message_channel_and_thread_allowlist_and_lifecycle() -> None:
     assert handled[0]["session_key"] == "discord:456:thread:777"
 
     handled.clear()
-    await channel._on_message(
+    await channel._handle_discord_message(
         _make_message(
             channel_id=777,
             parent_channel_id=456,
@@ -702,7 +700,7 @@ async def test_on_message_channel_and_thread_allowlist_and_lifecycle() -> None:
         discord.MessageType.thread_starter_message,
         discord.MessageType.pins_add,
     ):
-        await channel._on_message(
+        await channel._handle_discord_message(
             _make_message(
                 channel_id=777,
                 parent_channel_id=456,
@@ -720,8 +718,8 @@ async def test_on_message_channel_and_thread_allowlist_and_lifecycle() -> None:
     )
     handled = []
     channel._handle_message = capture_handle  # type: ignore[method-assign]
-    await channel._on_message(_make_message(channel_id=777, parent_channel_id=456))
-    await channel._on_message(_make_message(author_id=123, channel_id=456))
+    await channel._handle_discord_message(_make_message(channel_id=777, parent_channel_id=456))
+    await channel._handle_discord_message(_make_message(author_id=123, channel_id=456))
     assert handled == []
 
 
@@ -739,10 +737,10 @@ async def test_on_message_guild_mention_policy() -> None:
 
     channel._handle_message = capture_handle  # type: ignore[method-assign]
 
-    await channel._on_message(_make_message(guild_id=1, content="hello everyone"))
+    await channel._handle_discord_message(_make_message(guild_id=1, content="hello everyone"))
     assert handled == []
 
-    await channel._on_message(
+    await channel._handle_discord_message(
         _make_message(
             guild_id=1,
             content="<@999> hello",
@@ -768,7 +766,7 @@ async def test_on_message_attachment_downloads_and_failures(tmp_path, monkeypatc
     channel._handle_message = capture_handle  # type: ignore[method-assign]
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.channels.discord.runtime.get_media_dir", lambda _name: ok_dir)
-        await channel._on_message(
+        await channel._handle_discord_message(
             _make_message(attachments=[_FakeAttachment(12, "photo.png")], content="see file")
         )
     assert len(handled) == 1
@@ -781,7 +779,7 @@ async def test_on_message_attachment_downloads_and_failures(tmp_path, monkeypatc
     handled.clear()
     with monkeypatch.context() as mp:
         mp.setattr("nanobot.channels.discord.runtime.get_media_dir", lambda _name: fail_dir)
-        await channel._on_message(
+        await channel._handle_discord_message(
             _make_message(attachments=[_FakeAttachment(12, "photo.png", fail=True)], content="")
         )
     assert len(handled) == 1
@@ -947,7 +945,7 @@ async def test_native_menu_sync_payload_localizes_descriptions_but_keeps_command
     client = DiscordBotClient(channel, intents=discord.Intents.none())
     await client.setup_hook()
     tree = client.tree
-    locales = {"zh-CN", "zh-TW", "fr", "es-ES", "es-419", "pt-BR", "vi", "ja", "ko", "id"}
+    locales = {"zh-CN", "zh-TW", "fr", "es-ES", "es-419", "pt-BR", "vi", "ja", "ko", "id", "ru"}
     for cmd in tree.get_commands():
         payload = await cmd.get_translated_payload(tree, tree.translator)
         key = f"palette.{cmd.name}.description"

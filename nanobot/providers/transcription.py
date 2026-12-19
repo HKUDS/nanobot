@@ -1,7 +1,7 @@
 """Provider-specific voice transcription adapters.
 
 This module only knows how to call external transcription APIs such as Groq,
-OpenAI Whisper, OpenRouter, Xiaomi MiMo ASR, and AssemblyAI. Product-level config fallback,
+OpenAI, OpenRouter, Xiaomi MiMo ASR, and AssemblyAI. Product-level config fallback,
 WebUI upload validation, and channel integration live in
 ``nanobot.audio.transcription``.
 """
@@ -182,9 +182,7 @@ async def _post_transcription_with_retry(
     Other errors (including 4xx such as 401/403) return "" immediately — the
     caller's config is wrong and retrying only wastes quota.
 
-    When ``language`` is provided, it is forwarded as the ``language``
-    multipart field on every attempt (the dict is rebuilt per attempt so the
-    same field is present on retries).
+    Language hints use the multipart field supported by the selected model.
     """
     headers = {"Authorization": f"Bearer {api_key}"}
 
@@ -194,7 +192,8 @@ async def _post_transcription_with_retry(
             "model": (None, model),
         }
         if language:
-            files["language"] = (None, language)
+            field = "languages[]" if provider_label == "OpenAI" and model == "gpt-transcribe" else "language"
+            files[field] = (None, language)
         return {"url": url, "headers": headers, "files": files, "timeout": 60.0}
 
     return await _post_with_retry(build_request, provider_label, _text_from_transcription_payload)
@@ -554,11 +553,11 @@ class _SingleRequestTranscriptionProvider:
 
 
 class OpenAITranscriptionProvider(_SingleRequestTranscriptionProvider):
-    """Voice transcription provider using OpenAI's Whisper API."""
+    """Voice transcription provider using OpenAI's audio transcriptions API."""
 
     _label = "OpenAI"
     _key_env = "OPENAI_API_KEY"
-    _default_model = "whisper-1"
+    _default_model = "gpt-transcribe"
 
     _base_env = "OPENAI_TRANSCRIPTION_BASE_URL"
     _default_url = "https://api.openai.com/v1/audio/transcriptions"

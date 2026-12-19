@@ -371,14 +371,6 @@ def create_xai_oauth_login(
     )
 
 
-def complete_xai_oauth_login(
-    flow: XAIOAuthLoginFlow,
-    authorization_code: str | None = None,
-) -> XAIToken | None:
-    """Complete a pending login from loopback state or a pasted authorization code."""
-    return flow.complete(authorization_code)
-
-
 def get_xai_oauth_token(
     *,
     proxy: str | None = None,

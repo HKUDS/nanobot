@@ -29,21 +29,36 @@ import time
 from collections import deque
 from collections.abc import Callable, Mapping
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, BinaryIO, Literal, cast
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import aiohttp
+import httpx
 from loguru import logger
 from pydantic import Field
 
 from nanobot.bus.delivery import ChannelNotReadyError
 from nanobot.bus.events import OutboundMessage
-from nanobot.bus.outbound_events import ContextCompactionEvent
+from nanobot.bus.outbound_events import (
+    ContextCompactionEvent,
+    StreamDeltaEvent,
+    StreamedResponseEvent,
+    StreamEndEvent,
+    TurnEndEvent,
+)
 from nanobot.bus.queue import MessageBus
+from nanobot.bus.runtime_events import TurnCompleted
 from nanobot.channels.base import BaseChannel
+from nanobot.channels.qq.streaming import ReplyStream, UnconfirmedDeliveryError
 from nanobot.config_base import Base
-from nanobot.security.network import validate_url_target
+from nanobot.execution.http import RedirectLimitError, open_redirected_get
+from nanobot.security.network import (
+    PinnedDNSAsyncTransport,
+    UnsafeURLRequestError,
+    validate_url_target,
+)
 from nanobot.utils.logging_bridge import redirect_lib_logging
 
 try:
@@ -67,6 +82,8 @@ except ImportError:  # pragma: no cover
 # (2=voice, 3=video are restricted; we only use image vs file)
 QQ_FILE_TYPE_IMAGE = 1
 QQ_FILE_TYPE_FILE = 4
+QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES = 20 * 1024 * 1024
+QQ_REMOTE_MEDIA_TIMEOUT_S = 120
 
 _IMAGE_EXTS = {
     ".png",
@@ -123,6 +140,7 @@ def _make_bot_class(channel: QQChannel) -> type[Any]:
             # Disable botpy's file log — nanobot uses loguru; default "botpy.log" fails on read-only fs
             super().__init__(  # pyright: ignore[reportUnknownMemberType]
                 intents=intents,
+                timeout=120,  # File uploads use botpy's HTTP client, not the download session.
                 ext_handlers=False,
             )
             self._ws_backoff: dict[int, int] = {}
@@ -138,7 +156,7 @@ def _make_bot_class(channel: QQChannel) -> type[Any]:
             await channel._on_message(message, is_group=True)
 
         async def on_direct_message_create(self, message: object) -> None:
-            await channel._on_message(message, is_group=False)
+            await channel._on_message(message, guild_dm=True)
 
         async def bot_connect(self, session: object) -> None:
             session_id = id(session)
@@ -287,6 +305,7 @@ class QQConfig(Base):
     secret: str = ""
     allow_from: list[str] = Field(default_factory=list)
     msg_format: Literal["plain", "markdown"] = "plain"
+    streaming: bool = True
     ack_message: str = "⏳ Processing..."
 
     # Optional: directory to save inbound attachments. If empty, use nanobot get_media_dir("qq").
@@ -323,6 +342,8 @@ class QQChannel(BaseChannel):
         self._client: Any | None = None
         self._http: aiohttp.ClientSession | None = None
 
+        self._finished: deque[tuple[str, str]] = deque(maxlen=1000)
+        self._streams: dict[tuple[str, str], ReplyStream] = {}
         self._processed_ids: deque[str] = deque(maxlen=1000)
         self._msg_seq: int = 1  # used to avoid QQ API dedup
         self._chat_type_cache: dict[str, str] = {}
@@ -375,7 +396,11 @@ class QQChannel(BaseChannel):
 
         self._client = _make_bot_class(self)()
         self.logger.info("bot started (C2C & Group supported)")
-        await self._run_bot()
+        unsubscribe = self.bus.subscribe(self._turn_completed, TurnCompleted)
+        try:
+            await self._run_bot()
+        finally:
+            unsubscribe()
 
     async def _run_bot(self) -> None:
         backoff = 5
@@ -400,6 +425,8 @@ class QQChannel(BaseChannel):
     async def stop(self) -> None:
         """Stop bot and cleanup resources."""
         self._running = False
+        pending, self._streams = self._streams, {}
+        await asyncio.gather(*(stream.finish() for stream in pending.values()))
         if self._client:
             with suppress(Exception):
                 await self._client.close()
@@ -412,8 +439,99 @@ class QQChannel(BaseChannel):
 
         self.logger.info("bot stopped")
 
+    async def _turn_completed(self, event: TurnCompleted) -> None:
+        ctx = event.context
+        if ctx.channel == self.name and "_qq_received" in ctx.metadata:
+            # Queue cleanup behind any pending frames, including on cancellation.
+            await self.bus.publish_event(
+                TurnEndEvent(), channel=self.name, chat_id=ctx.chat_id, metadata=ctx.metadata,
+            )
+
+    async def _post_frame(self, chat_id: str, frame: dict[str, Any]) -> tuple[int, Any] | None:
+        # botpy.request may replay a POST. None means we know no frame was submitted.
+        if not self._client or not self._http:
+            return None
+        try:
+            http = self._client.api._http
+            async with asyncio.timeout(5):
+                await http.check_session()
+            route = cast(Any, Route)("POST", "/v2/users/{openid}/stream_messages", openid=quote(chat_id, safe=""))
+            route.is_sandbox = http.is_sandbox
+            headers = http._headers
+        except Exception:
+            self.logger.warning("QQ stream unavailable before submission")
+            return None
+        try:
+            async with self._http.post(
+                route.url, headers=headers, json=frame, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=5),
+            ) as response:
+                return response.status, await response.json() if 200 <= response.status < 300 else None
+        except aiohttp.ClientConnectorError:
+            return None
+
+    async def send_delta(
+        self, chat_id: str, delta: str, metadata: dict[str, Any] | None = None, *,
+        stream_id: str | None = None, stream_end: bool = False,
+        resuming: bool = False, merge_next: bool = False,
+    ) -> None:
+        if not metadata or "_qq_received" not in metadata or not stream_id:
+            return
+        key = (chat_id, metadata["message_id"])
+        stream = self._streams.get(key)
+        if stream is None:
+            if not delta or key in self._finished:
+                return
+            self._msg_seq += 1
+            stream = self._streams[key] = ReplyStream(
+                metadata["message_id"], self._msg_seq, metadata["_qq_received"],
+                lambda frame: self._post_frame(chat_id, frame), stream_id,
+            )
+        if stream.stream_id != stream_id:
+            return
+        if delta:
+            await stream.append(delta)
+        if stream_end and resuming and not merge_next:
+            # Tool preambles end here; the next segment starts a new bubble.
+            self._streams.pop(key)
+            await stream.finish(flush=True)
+
+    async def prepare_reply(
+        self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
+    ) -> tuple[OutboundMessage, ...]:
+        native = "_qq_received" in msg.metadata
+        if not native and isinstance(msg.event, StreamDeltaEvent | StreamEndEvent):
+            return ()
+        if isinstance(msg.event, StreamedResponseEvent):
+            # The dispatcher skips streamed finals. QQ needs the complete answer
+            # to finish a native stream or send one ordinary reply elsewhere.
+            msg = replace(msg, event=None, metadata={**msg.metadata, "_qq_final": native})
+        return await super().prepare_reply(msg, workspace=workspace, media_dir=media_dir)
+
+    def should_retry_send_error(self, error: Exception) -> bool:
+        return not isinstance(error, UnconfirmedDeliveryError) and super().should_retry_send_error(error)
 
     async def send(self, msg: OutboundMessage) -> None:
+        if not msg.metadata.get("_qq_final") and not isinstance(msg.event, TurnEndEvent):
+            return await self._send_regular(msg)
+
+        key = (msg.chat_id, msg.metadata.get("message_id", ""))
+        if key in self._finished:
+            return
+        self._finished.append(key)
+        stream = self._streams.pop(key, None)
+        if isinstance(msg.event, TurnEndEvent):
+            if stream:
+                self._reply_images.pop((msg.chat_id, stream.stream_id), None)
+                await stream.finish()
+            return
+        tail = await stream.finish(msg.content.strip()) if stream else msg.content
+        if tail or msg.media:
+            try:
+                await self._send_regular(replace(msg, content=tail))
+            except Exception:
+                raise UnconfirmedDeliveryError("QQ fallback delivery unconfirmed") from None
+
+    async def _send_regular(self, msg: OutboundMessage) -> None:
         """Send attachments first, then text."""
         if (
             isinstance(msg.event, ContextCompactionEvent)
@@ -553,9 +671,10 @@ class QQChannel(BaseChannel):
         if not media_ref:
             return None, None
 
-        if not media_ref.startswith("http://") and not media_ref.startswith("https://"):
+        scheme = urlparse(media_ref).scheme.lower()
+        if scheme not in ("http", "https"):
             try:
-                if media_ref.startswith("file://"):
+                if scheme == "file":
                     parsed = urlparse(media_ref)
                     # Windows: path in netloc; Unix: path in path
                     raw = parsed.path or parsed.netloc
@@ -573,27 +692,50 @@ class QQChannel(BaseChannel):
                 self.logger.warning("outbound media read error ref={} err={}", media_ref, e)
                 return None, None
 
-        ok, err = validate_url_target(media_ref)
-        if not ok:
-            self.logger.warning("outbound media URL validation failed url={} err={}", media_ref, err)
-            return None, None
-
-        if not self._http:
-            self._http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120))
         try:
-            async with self._http.get(media_ref, allow_redirects=True) as resp:
-                if resp.status >= 400:
-                    self.logger.warning(
-                        "outbound media download failed status={} url={}",
-                        resp.status,
-                        media_ref,
+            async with asyncio.timeout(QQ_REMOTE_MEDIA_TIMEOUT_S), httpx.AsyncClient(
+                transport=PinnedDNSAsyncTransport(public_only=True),
+                trust_env=False,
+                timeout=httpx.Timeout(10.0, connect=10.0, read=60.0, write=30.0, pool=10.0),
+            ) as client:
+                async with open_redirected_get(
+                    client,
+                    media_ref,
+                    check_target=None,
+                ) as (resp, _chain):
+                    if resp.status_code >= 400:
+                        self.logger.warning(
+                            "outbound media download failed status={} url={}",
+                            resp.status_code,
+                            media_ref,
+                        )
+                        return None, None
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in resp.aiter_bytes():
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES:
+                            self.logger.warning(
+                                "outbound media download too large url={} bytes>{}",
+                                media_ref,
+                                QQ_MAX_OUTBOUND_REMOTE_MEDIA_BYTES,
+                            )
+                            return None, None
+                        chunks.append(chunk)
+                    data = b"".join(chunks)
+                    if not data:
+                        return None, None
+                    filename = (
+                        os.path.basename(urlparse(media_ref).path)
+                        or os.path.basename(urlparse(str(resp.url)).path)
+                        or "file.bin"
                     )
-                    return None, None
-                data = await resp.read()
-                if not data:
-                    return None, None
-                filename = os.path.basename(urlparse(media_ref).path) or "file.bin"
-                return data, filename
+                    return data, filename
+        except (UnsafeURLRequestError, RedirectLimitError) as e:
+            self.logger.warning("outbound media URL blocked url={} err={}", media_ref, e)
+            return None, None
         except Exception as e:
             self.logger.warning("outbound media download error url={} err={}", media_ref, e)
             return None, None
@@ -643,7 +785,8 @@ class QQChannel(BaseChannel):
         return cast(dict[str, Any], result)
 
 
-    async def _on_message(self, data: object, is_group: bool = False) -> None:
+    async def _on_message(self, data: object, is_group: bool = False, *, guild_dm: bool = False) -> None:
+        received = asyncio.get_running_loop().time()
         try:
             message = cast(Any, data)
             if is_group:
@@ -659,6 +802,7 @@ class QQChannel(BaseChannel):
                 chat_type = "c2c"
 
             content = str(message.content or "").strip()
+            is_command = content.startswith("/")
 
             message_id = cast(str, message.id)
             if message_id in self._processed_ids:
@@ -717,6 +861,8 @@ class QQChannel(BaseChannel):
                 except Exception:
                     self.logger.debug("ack message failed for chat_id={}", chat_id)
 
+            stream = (self.config.streaming and not is_group and not guild_dm and not attachments
+                      and not is_command and message_id and chat_id not in {"", "unknown"})
             await self._handle_message(
                 sender_id=user_id,
                 chat_id=chat_id,
@@ -725,6 +871,7 @@ class QQChannel(BaseChannel):
                 metadata={
                     "message_id": message_id,
                     "attachments": att_meta,
+                    **({"_qq_received": received} if stream else {}),
                 },
                 is_dm=not is_group,
             )

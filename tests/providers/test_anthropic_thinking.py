@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from nanobot.providers.anthropic_provider import AnthropicProvider
 
 
@@ -33,10 +35,11 @@ def test_legacy_claude_thinking_and_budget_controls() -> None:
     kw_adaptive_tokens = _build(_make_provider(), "adaptive", max_tokens=2048)
     assert kw_adaptive_tokens["max_tokens"] == 2048
 
-    kw_high = _build(_make_provider(), "high", max_tokens=4096)
-    assert kw_high["thinking"]["type"] == "enabled"
-    assert kw_high["thinking"]["budget_tokens"] == max(8192, 4096)
-    assert kw_high["max_tokens"] >= kw_high["thinking"]["budget_tokens"] + 4096
+    for max_tokens in (4096, 16_384):
+        for effort in ("high", "xhigh", "max"):
+            kw = _build(_make_provider("claude-opus-4-5"), effort, max_tokens=max_tokens)
+            assert kw["thinking"] == {"type": "enabled", "budget_tokens": max(8192, max_tokens)}
+            assert kw["max_tokens"] >= kw["thinking"]["budget_tokens"] + 4096
 
     for model in ("claude-sonnet-4-6", "claude-haiku-4-5"):
         kw_low = _build(_make_provider(model), "low")
@@ -135,3 +138,15 @@ def test_replay_signed_thinking() -> None:
             assert content == [{"type": "text", "text": "answer"}]
             assert kw["extra_headers"] == {"Anthropic-Beta": "existing"}
             assert kw["thinking"] == {"type": "disabled"}
+
+
+@pytest.mark.parametrize("model", ["MiniMax-M4", "MiniMax-Internal-Model", "MiniMax-M3.1-Flash"])
+@pytest.mark.parametrize(("effort", "expected"), [("none", "low"), ("high", "high"), ("max", "max")])
+def test_minimax_fixed_thinking_uses_effort_without_changing_output_limit(model, effort, expected):
+    with patch("anthropic.AsyncAnthropic"):
+        provider = AnthropicProvider(api_key="test", default_model=model, provider_name="minimax_anthropic")
+    kwargs = _build(provider, effort, max_tokens=2048)
+    assert kwargs["output_config"] == {"effort": expected}
+    assert "thinking" not in kwargs
+    assert kwargs["max_tokens"] == 2048
+    assert "output_config" not in _build(provider, None)

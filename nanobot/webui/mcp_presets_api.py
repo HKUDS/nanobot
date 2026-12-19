@@ -33,7 +33,7 @@ from nanobot.config.schema import Config, MCPServerConfig
 from nanobot.utils.helpers import ensure_dir
 from nanobot.webui.mcp_presets import MCP_PRESETS, McpPreset, McpPresetField
 from nanobot.webui.mentions import MENTION_NAME, mention_rows
-from nanobot.webui.settings_contracts import QueryParams, parameter_value
+from nanobot.webui.settings_contracts import MutationParams, QueryParams, parameter_value
 from nanobot.webui.settings_contracts import query_first as _query_first
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ _MCP_ATTACHMENT_KEYS = (
 )
 _DEFAULT_TEST_TIMEOUT = 20
 _DEFAULT_CUSTOM_TIMEOUT = 30
-_CUSTOM_ACTIONS = {"custom", "import", "import-cursor", "tools"}
+_CUSTOM_ACTIONS = {"custom", "import", "tools"}
 _MCP_RUNTIME_STATUSES = {"connecting", "connected", "failed"}
 
 McpReload = Callable[[], Awaitable[dict[str, Any]]]
@@ -255,12 +255,16 @@ def _resolve_field_value(
 
 
 def _proxy_enabled(query: QueryParams, current: bool = False) -> bool:
-    raw = _query_first(query, "use_proxy")
+    raw = parameter_value(query, "use_proxy")
     if raw is None:
+        if isinstance(query, MutationParams) and "use_proxy" in query:
+            raise McpPresetError("use_proxy must be true or false")
         return current
-    if raw.lower() not in {"true", "false"}:
-        raise McpPresetError("use_proxy must be true or false")
-    return raw.lower() == "true"
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str) and raw.lower() in {"true", "false"}:
+        return raw.lower() == "true"
+    raise McpPresetError("use_proxy must be true or false")
 
 
 def _validate_proxy(cfg: MCPServerConfig, network: NetworkConfig) -> None:
@@ -326,7 +330,7 @@ def _authorization_pending(name: str, cfg: MCPServerConfig) -> bool:
         return False
     from nanobot.agent.tools.mcp_oauth import mcp_oauth_has_credentials
 
-    return not mcp_oauth_has_credentials(name, cfg.url)
+    return not mcp_oauth_has_credentials(name, cfg.url, cfg.oauth_client_metadata_url)
 
 
 def _status_for(preset: McpPreset, cfg: MCPServerConfig | None) -> str:
@@ -532,6 +536,13 @@ def _agent_plugin_payload(plugin: AgentPlugin, configured: Mapping[str, MCPServe
         "docs_url": plugin.repository,
         "transport": "stdio",
         "requires": ", ".join(plugin.permissions),
+        "permissions": list(plugin.permissions),
+        "plugin_skills": [
+            {"name": skill.name, "description": skill.description}
+            for skill in plugin.skills
+        ],
+        "plugin_servers": list(plugin.mcp_servers),
+        **({"version": plugin.version} if plugin.version else {}),
         "note": "",
         "install_supported": False,
         "installed": True,
@@ -678,13 +689,14 @@ def _action_message(action: Literal["enable", "remove"], preset: McpPreset) -> d
 
 
 def _server_action_message(
-    action: Literal["custom", "tools", "remove", "reconnect"], name: str,
+    action: Literal["custom", "tools", "remove", "reconnect", "sign_out"], name: str,
 ) -> dict[str, Any]:
     verb = {
         "custom": "Saved",
         "tools": "Updated tools for",
         "remove": "Removed",
         "reconnect": "Retried connection for",
+        "sign_out": "Signed out of",
     }[action]
     payload: dict[str, Any] = {
         "ok": True,
@@ -994,6 +1006,7 @@ def _build_mcp_server_config(
     use_proxy: bool,
     tool_timeout: int,
     enabled_tools: list[str],
+    oauth_client_metadata_url: str | None = None,
     stdio_error: str,
     remote_error: str,
 ) -> MCPServerConfig:
@@ -1003,19 +1016,23 @@ def _build_mcp_server_config(
     if transport in {"sse", "streamableHttp"} and not url:
         raise McpPresetError(remote_error)
     auth = _normalize_auth(auth_raw, transport=transport, url=url, headers=headers)
-    return MCPServerConfig(
-        type=transport,
-        auth=auth,
-        command=command if transport == "stdio" else "",
-        args=args,
-        env=env,
-        cwd=cwd if transport == "stdio" else "",
-        url=url if transport in {"sse", "streamableHttp"} else "",
-        headers=headers,
-        use_proxy=use_proxy,
-        tool_timeout=tool_timeout,
-        enabled_tools=enabled_tools,
-    )
+    try:
+        return MCPServerConfig(
+            type=transport,
+            auth=auth,
+            oauth_client_metadata_url=oauth_client_metadata_url if transport in {"sse", "streamableHttp"} else None,
+            command=command if transport == "stdio" else "",
+            args=args,
+            env=env,
+            cwd=cwd if transport == "stdio" else "",
+            url=url if transport in {"sse", "streamableHttp"} else "",
+            headers=headers,
+            use_proxy=use_proxy,
+            tool_timeout=tool_timeout,
+            enabled_tools=enabled_tools,
+        )
+    except ValueError as exc:
+        raise McpPresetError(str(exc)) from exc
 
 
 def _custom_server_from_query(query: QueryParams) -> tuple[str, MCPServerConfig]:
@@ -1023,13 +1040,22 @@ def _custom_server_from_query(query: QueryParams) -> tuple[str, MCPServerConfig]
     command = (_query_first(query, "command") or "").strip()
     url = (_query_first(query, "url") or "").strip()
     headers = _parse_string_map(parameter_value(query, "headers"))
-    raw_timeout = (_query_first(query, "tool_timeout") or "").strip()
+    raw_timeout = parameter_value(query, "tool_timeout")
     tool_timeout = _DEFAULT_CUSTOM_TIMEOUT
-    if raw_timeout:
-        try:
-            tool_timeout = max(5, min(int(raw_timeout), 600))
-        except ValueError as exc:
-            raise McpPresetError("tool_timeout must be an integer") from exc
+    if raw_timeout is not None and raw_timeout != "":
+        if isinstance(raw_timeout, bool):
+            raise McpPresetError("tool_timeout must be an integer")
+        if isinstance(raw_timeout, int):
+            tool_timeout = max(5, min(raw_timeout, 600))
+        elif isinstance(raw_timeout, str):
+            stripped_timeout = raw_timeout.strip()
+            if stripped_timeout:
+                try:
+                    tool_timeout = max(5, min(int(stripped_timeout), 600))
+                except ValueError as exc:
+                    raise McpPresetError("tool_timeout must be an integer") from exc
+        else:
+            raise McpPresetError("tool_timeout must be an integer")
     cfg = _build_mcp_server_config(
         transport_raw=_query_first(query, "transport"),
         command=command,
@@ -1085,6 +1111,12 @@ def _mcp_server_config(name: str, raw: Any) -> tuple[str, MCPServerConfig]:
     use_proxy = server.get("useProxy", server.get("use_proxy", False))
     if not isinstance(use_proxy, bool):
         raise McpPresetError(f"MCP server '{server_name}' useProxy must be a boolean")
+    metadata_url_raw: object = server.get(
+        "oauthClientMetadataUrl",
+        server.get("oauth_client_metadata_url"),
+    )
+    if metadata_url_raw is not None and not isinstance(metadata_url_raw, str):
+        raise McpPresetError(f"MCP server '{server_name}' oauthClientMetadataUrl must be a string")
     if not isinstance(enabled_tools_value, list):
         enabled_tools_value = ["*"]
     else:
@@ -1103,6 +1135,7 @@ def _mcp_server_config(name: str, raw: Any) -> tuple[str, MCPServerConfig]:
         use_proxy=use_proxy,
         tool_timeout=timeout_int,
         enabled_tools=cast(list[str], enabled_tools_value),
+        oauth_client_metadata_url=metadata_url_raw,
         stdio_error=f"MCP server '{server_name}' stdio transport requires a command",
         remote_error=f"MCP server '{server_name}' remote transport requires a URL",
     )
@@ -1134,7 +1167,10 @@ def _oauth_credentials_replaced(
 ) -> bool:
     if previous is None or previous.auth != "oauth":
         return False
-    return replacement.auth != "oauth" or replacement.url != previous.url
+    return (
+        replacement.auth != "oauth" or replacement.url != previous.url
+        or replacement.oauth_client_metadata_url != previous.oauth_client_metadata_url
+    )
 
 
 def custom_mcp_action(
@@ -1158,7 +1194,7 @@ def custom_mcp_action(
         name, cfg = _custom_server_from_query(query)
         servers = {name: cfg}
         last_action = _server_action_message(action, name)
-    elif action in {"import", "import-cursor"}:
+    elif action == "import":
         servers = _import_mcp_servers(parameter_value(query, "config"))
         last_action = {"ok": True, "message": f"Imported {len(servers)} MCP server(s)."}
     else:
@@ -1259,6 +1295,16 @@ def mcp_presets_action(
         config.tools.mcp_servers[preset.name] = cfg
         save_config(config, config_path)
         return _restart_required_payload(config_path, _action_message(action, preset))
+
+    if action == "sign_out":
+        if existing is None:
+            raise McpPresetError("unknown MCP server", status=404)
+        if existing.auth != "oauth":
+            raise McpPresetError("MCP server is not configured for OAuth", status=409)
+        from nanobot.agent.tools.mcp_oauth import delete_mcp_oauth_credentials
+
+        delete_mcp_oauth_credentials(name)
+        return _restart_required_payload(config_path, _server_action_message(action, name))
 
     if action == "remove":
         if preset is None and name not in config.tools.mcp_servers:

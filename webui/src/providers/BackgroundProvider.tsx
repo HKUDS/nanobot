@@ -1,9 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useClient } from "@/providers/ClientProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
+import { useLocalPreferences } from "@/hooks/useLocalPreferences";
+import { useThemeArtwork } from "@/hooks/useThemeArtwork";
 import { fetchWithTimeout } from "@/lib/http";
 
-interface BackgroundContextValue {
+interface BackgroundContextValue extends ReturnType<typeof useThemeArtwork> {
   hasBackground: boolean;
   image: Blob | null;
   blur: number;
@@ -30,6 +32,10 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   const hasToken = !!token;
   const [image, setImage] = useState<Blob | null>(null);
   const imageUrl = useObjectUrl(image);
+  const { themeStyle } = useLocalPreferences();
+  const { artwork, saveArtwork } = useThemeArtwork();
+  const light = useObjectUrl(artwork?.light ?? null);
+  const dark = useObjectUrl(artwork?.dark ?? null);
   const [blur, setBlurState] = useState(5);
   const [veil, setVeilState] = useState(88);
   const [busy, setBusy] = useState(false);
@@ -83,16 +89,25 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     };
   }, [hasToken, refresh]);
 
-  useEffect(() => {
-    if (!imageUrl) return;
+  useLayoutEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty("--custom-background-image", `url("${imageUrl}")`);
-    root.setAttribute("data-custom-background", "");
+    // Keep the uploaded image available for its thumbnail while a local style is active.
+    if (imageUrl) root.style.setProperty("--custom-background-image", `url("${imageUrl}")`);
+    if (light || dark) {
+      root.style.setProperty("--art-light", `url("${light ?? dark}")`);
+      root.style.setProperty("--art-dark", `url("${dark ?? light}")`);
+    }
+    if (themeStyle === "custom" && (light || dark)) root.dataset.themeStyle = "custom";
+    else if (themeStyle === "paper" || themeStyle === "sunset") root.dataset.themeStyle = themeStyle;
+    else if (themeStyle === "default" && imageUrl) root.dataset.customBackground = "";
     return () => {
+      root.style.removeProperty("--art-light");
+      root.style.removeProperty("--art-dark");
       root.style.removeProperty("--custom-background-image");
-      root.removeAttribute("data-custom-background");
+      delete root.dataset.customBackground;
+      delete root.dataset.themeStyle;
     };
-  }, [imageUrl]);
+  }, [imageUrl, themeStyle, light, dark]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -129,7 +144,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
       return false;
     } finally { setBusy(false); }
   };
-  return <BackgroundContext.Provider value={{ hasBackground: image !== null, image, blur, veil, setStyle, busy,
+  return <BackgroundContext.Provider value={{ artwork, saveArtwork, hasBackground: image !== null, image, blur, veil, setStyle, busy,
     ready: imageStatus === "ready" && styleStatus === "ready", loadError: imageStatus === "error" || styleStatus === "error",
     retry: refresh, error, upload: saveImage, remove: () => saveImage(null), clearError: () => setError(false) }}>
     {children}

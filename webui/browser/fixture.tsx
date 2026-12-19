@@ -1,6 +1,8 @@
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
+import { LazyMotion, MotionConfig } from "motion/react";
 
+import { loadMotionFeatures } from "@/components/ui/motion-primitives";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { initializeI18n, setAppLanguage } from "@/i18n";
 import { LOCALE_STORAGE_KEY, normalizeLocale } from "@/i18n/config";
@@ -52,14 +54,13 @@ async function loadFixture() {
       const { AppearanceFixture } = await import("./appearance-fixture");
       return <AppearanceFixture />;
     }
+    case "streaming-blur-in": {
+      const { StreamingBlurInFixture } = await import("./streaming-blur-in-fixture");
+      return <StreamingBlurInFixture parameters={parameters} />;
+    }
     case "loaded-session-search": {
       const { LoadedSessionSearchFixture } = await import("./loaded-session-search-fixture");
       return <LoadedSessionSearchFixture />;
-    }
-    case "subagent-dock": {
-      const { installSubagentDockApi, SubagentDockFixture } = await import("./subagent-dock-fixture");
-      installSubagentDockApi();
-      return <SubagentDockFixture parameters={parameters} />;
     }
     case "attachments": {
       const { AttachmentLayoutFixture } = await import("./attachment-layout-fixture");
@@ -76,7 +77,7 @@ async function loadFixture() {
     case "long-user-message": {
       const { LongUserMessageFixture } = await import("./long-user-message-fixture");
       const { MessageEditingProvider } = await import("@/components/thread/MessageEditing");
-      return withClient(<MessageEditingProvider chatId="long-user-message-preview" enabled busy={false}>
+      return withClient(<MessageEditingProvider chatId="long-user-message-preview" enabled busy={false} historyVersion={1} refreshHistory={() => {}}>
         <LongUserMessageFixture parameters={parameters} />
       </MessageEditingProvider>);
     }
@@ -117,9 +118,17 @@ async function loadFixture() {
       const { ActivityWheelFixture } = await import("./activity-wheel-fixture");
       return <ActivityWheelFixture />;
     }
+    case "trajectory-growth": {
+      const { TrajectoryGrowthFixture } = await import("./trajectory-growth-fixture");
+      return <TrajectoryGrowthFixture parameters={parameters} />;
+    }
     case "exec-session": {
       const { ExecSessionFixture } = await import("./exec-session-fixture");
       return <ExecSessionFixture />;
+    }
+    case "clock-activity": {
+      const { ClockActivityFixture } = await import("./clock-activity-fixture");
+      return <ClockActivityFixture parameters={parameters} />;
     }
     case "chat-failure": {
       const { ChatFailureFixture } = await import("./chat-failure-fixture");
@@ -164,7 +173,7 @@ async function loadFixture() {
         const { installHistoryBoundaryPreviewApi } = await import("./history-boundary-preview");
         installHistoryBoundaryPreviewApi(historyPreview);
       }
-      return withClient(<HistoryBoundaryFixture local={parameters.has("local")} navigate={parameters.has("navigate")} tasks={parameters.has("tasks")} />, ["webui.prompt-navigation.v1"]);
+      return withClient(<HistoryBoundaryFixture local={parameters.has("local")} navigate={parameters.has("navigate")} />, ["webui.prompt-navigation.v1"]);
     }
     case "diagrams": {
       const { DiagramFixture } = await import("./diagram-fixture");
@@ -220,6 +229,13 @@ async function loadFixture() {
       const { LocalTriggerFixture } = await import("./local-trigger-fixture");
       return <LocalTriggerFixture />;
     }
+    case "link-preview": {
+      const { LinkPreviewProvider } = await import("@/components/LinkPreview");
+      const { WebLink } = await import("@/components/WebLink");
+      return <LinkPreviewProvider token="fixture">
+        <WebLink href="https://example.org/notes" style={{ position: "fixed", left: 16, top: 208 }}>Release notes</WebLink>
+      </LinkPreviewProvider>;
+    }
     case "history": {
       const { HistoryFixture } = await import("./history-fixture");
       return <HistoryFixture />;
@@ -240,7 +256,13 @@ if (fixtureCase === "toast" && parameters.has("lang")) {
   if (previous === null) localStorage.removeItem(LOCALE_STORAGE_KEY);
   else localStorage.setItem(LOCALE_STORAGE_KEY, previous);
 }
-if ((["appearance", "chat-failure", "composer-action", "local-trigger", "long-user-message", "session-transition", "tools-catalog"].includes(fixtureCase ?? "") || historyPreview) && parameters.has("lang")) {
+if ((["appearance", "chat-failure", "clock-activity", "composer-action", "local-trigger", "long-user-message", "session-transition", "tools-catalog"].includes(fixtureCase ?? "") || historyPreview) && parameters.has("lang")) {
   await setAppLanguage(normalizeLocale(parameters.get("lang")));
 }
-createRoot(document.getElementById("root")!).render(<TooltipProvider>{fixture}</TooltipProvider>);
+createRoot(document.getElementById("root")!).render(
+  <LazyMotion features={loadMotionFeatures}>
+    <MotionConfig reducedMotion="user">
+      <TooltipProvider>{fixture}</TooltipProvider>
+    </MotionConfig>
+  </LazyMotion>,
+);

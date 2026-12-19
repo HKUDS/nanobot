@@ -30,6 +30,24 @@ def _plugin_skill_roots(workspace: Path, target: Path) -> tuple[Path, ...]:
     return enabled_agent_plugin_skill_dirs(workspace, requested_path=target)
 
 
+_TEXT_EXTENSIONS = frozenset({
+    ".txt",
+    ".md",
+    ".csv",
+    ".json",
+    ".xml",
+    ".svg",
+    ".html",
+    ".htm",
+    ".log",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".ini",
+    ".cfg",
+})
+
+
 class _FsTool(Tool):
     """Wire file tools to workspace execution and call-local read receipts."""
 
@@ -244,7 +262,7 @@ def _decode_error_message(error: UnicodeDecodeError, offset: int) -> str:
 )
 class ReadFileTool(_FsTool):
     """Read file contents with optional line-based pagination."""
-    _scopes = {"core", "subagent", "memory"}
+    _scopes = {"core", "memory"}
 
     _MAX_CHARS = 128_000
     _MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024
@@ -311,7 +329,8 @@ class ReadFileTool(_FsTool):
                         return self._file_too_large(len(first))
 
                     mime = detect_image_mime(first) or mimetypes.guess_type(path)[0]
-                    if mime and mime.startswith("image/"):
+                    # Read SVG as XML source; providers can reject it as image input.
+                    if mime and mime.startswith("image/") and mime != "image/svg+xml":
                         chunks = [first]
                         bytes_read = len(first)
                         # Bound each read without preallocating from a size that
@@ -368,8 +387,6 @@ class ReadFileTool(_FsTool):
         self, stream: BinaryIO, first: bytes, fp: Path, path: str, mime: str | None,
         offset: int, limit: int | None,
     ) -> str:
-        from nanobot.utils.document import _is_text_extension
-
         bom_length = 0
         if first.startswith(codecs.BOM_UTF8):
             encoding, bom_length = "utf-8", len(codecs.BOM_UTF8)
@@ -389,7 +406,7 @@ class ReadFileTool(_FsTool):
         text = _TextRange(selected_offset, selected_limit, self._MAX_CHARS)
         # ASCII is identical in UTF-8 and Latin-1. Fork the accumulated range
         # only when a non-ASCII byte makes the two interpretations differ.
-        allow_latin = not bom_length and _is_text_extension(fp.suffix.lower())
+        allow_latin = not bom_length and fp.suffix.lower() in _TEXT_EXTENSIONS
         latin: _TextRange | None = None
         decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
         digest = hashlib.sha256()
@@ -584,7 +601,7 @@ class ReadFileTool(_FsTool):
 )
 class WriteFileTool(_WritableFsTool):
     """Write content to a file."""
-    _scopes = {"core", "subagent", "memory"}
+    _scopes = {"core", "memory"}
 
     @property
     def name(self) -> str:
@@ -627,7 +644,7 @@ class WriteFileTool(_WritableFsTool):
 )
 class ListDirTool(_FsTool):
     """List directory contents with optional recursion."""
-    _scopes = {"core", "subagent"}
+    _scopes = {"core"}
 
     _DEFAULT_MAX = 200
     _IGNORE_DIRS = {

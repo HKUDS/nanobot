@@ -4,10 +4,8 @@ import asyncio
 import os
 import subprocess
 import sys
-from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -43,7 +41,7 @@ CHAT_UI_COMMAND_REPLACEMENTS = {"/skill": "$"}
 
 
 async def cmd_stop(ctx: CommandContext) -> OutboundMessage:
-    """Cancel all active tasks and subagents for the session."""
+    """Cancel all active tasks for the session."""
     loop = ctx.loop
     msg = ctx.msg
     await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
@@ -91,7 +89,7 @@ async def cmd_restart(ctx: CommandContext) -> OutboundMessage:
 async def cmd_status(ctx: CommandContext) -> OutboundMessage:
     """Build an outbound status message for a session."""
     loop = ctx.loop
-    session = ctx.session or await loop.sessions.state.get(ctx.key)
+    session = ctx.session or await loop.sessions.state.get_replay(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
     last_usage = LLMUsage.from_dict(session.metadata.get("_last_usage"))
     snapshot = await loop.sessions.state.project_history(
@@ -115,16 +113,16 @@ async def cmd_status(ctx: CommandContext) -> OutboundMessage:
     usage = None
     # Never let usage fetch break /status
     with suppress(Exception):
+        from nanobot.agent.tools.web import WebSearchTool
         from nanobot.utils.searchusage import fetch_search_usage
-        search_cfg = loop.web_config.search
-        usage = await fetch_search_usage(
-            provider=search_cfg.provider,
-            api_key=search_cfg.api_key or None,
-        )
+        if isinstance(tool := loop.tools.get("web_search"), WebSearchTool):
+            search_cfg = tool.config
+            usage = await fetch_search_usage(
+                provider=search_cfg.provider,
+                api_key=search_cfg.api_key or None,
+            )
     active_tasks = loop._active_tasks.get(ctx.key, [])  # pyright: ignore[reportPrivateUsage]
-    task_count = sum(1 for t in active_tasks if not t.done())
-    with suppress(Exception):
-        task_count += loop.subagents.get_running_count_by_session(ctx.key)
+    task_count = sum(1 for t in active_tasks if not t.done()) + loop.subagents.get_running_count_by_parent(ctx.key)
     return command_reply(ctx.msg, "/status", *status_lines(
         version=__version__, model=runtime.model, start_time=loop._start_time,  # pyright: ignore[reportPrivateUsage]
         last_usage=last_usage, context_window_tokens=window,
@@ -138,11 +136,11 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
     loop = ctx.loop
     await loop._cancel_active_tasks(ctx.key)  # pyright: ignore[reportPrivateUsage]
     loop.discard_session_file_state(ctx.key)
-    session = ctx.session or await loop.sessions.state.get(ctx.key)
+    session = ctx.session or await loop.sessions.state.get_replay(ctx.key)
     snapshot = list(session.messages)
     archive_snapshot = None
     runtime = None
-    if session.last_archived < len(snapshot):
+    if session.last_archived < session.total_message_count:
         runtime = ctx.runtime or await loop.runtime_for_session(session)
         archive_snapshot = replace(
             session,
@@ -157,12 +155,13 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
             loop.schedule_background(
                 loop.consolidator.archive_session(  # pyright: ignore[reportUnknownMemberType]
                     archive_snapshot,
-                    archive_end=len(snapshot),
+                    archive_end=archive_snapshot.total_message_count,
                     runtime=runtime,
                 )
             )
 
     await shield_and_drain(reset_and_schedule_archive())
+    ctx.rebind_session_generation = True
     ctx.record_exchange = False
     return command_reply(ctx.msg, "/new", line("new.done"), outcome="session_reset")
 
@@ -170,7 +169,7 @@ async def cmd_new(ctx: CommandContext) -> OutboundMessage:
 async def cmd_compact(ctx: CommandContext) -> OutboundMessage | None:
     """Compact the current session without resetting the conversation."""
     loop = ctx.loop
-    session = ctx.session or await loop.sessions.state.get(ctx.key)
+    session = ctx.session or await loop.sessions.state.get_header(ctx.key)
     runtime = ctx.runtime or await loop.runtime_for_session(session)
     delivery = loop.turn_delivery_factory.create(ctx.msg, ctx.key)
 
@@ -197,7 +196,7 @@ def _format_preset_names(names: list[str]) -> str:
 
 
 def _model_preset_names(loop: AgentLoop) -> list[str]:
-    names = set(loop.model_presets)
+    names = set(loop.runtime_resolver.model_presets)
     names.add("default")
     return ["default", *sorted(name for name in names if name != "default")]
 
@@ -215,7 +214,7 @@ async def cmd_model(ctx: CommandContext) -> OutboundMessage:
     parts: list[str | CommandLine]
     switched_preset = None
     if not name:
-        session = ctx.session or await loop.sessions.state.get(ctx.key)
+        session = ctx.session or await loop.sessions.state.get_header(ctx.key)
         try:
             runtime = await loop.runtime_for_session(session, recover_removed=False)
         except UnknownModelPresetError as exc:
@@ -272,42 +271,20 @@ async def cmd_dream(ctx: CommandContext) -> OutboundMessage:
     return command_reply(msg, "/dream", line("dream.started"))
 
 
-def _workspace_prompt_reply(
-    ctx: CommandContext, name: str, path: Path, default_prompt: Callable[[], str], has_override: Callable[[], bool],
-) -> OutboundMessage:
-    command = f"/{name}-prompt"
-    display_path = path.relative_to(ctx.loop.context.memory.workspace).as_posix()
-    args = ctx.args.strip().lower()
-    if args == "init":
-        status = "created" if initialize_workspace_prompt(path, default_prompt()) else "exists"
-    elif args:
-        return command_reply(ctx.msg, command, line("dream.prompt.usage", command=command))
-    else:
-        status = "custom" if has_override() else "default"
-    return command_reply(ctx.msg, command, line(f"{name}.prompt.{status}", path=display_path))
-
-
 async def cmd_dream_prompt(ctx: CommandContext) -> OutboundMessage:
     """Show or set up the workspace Dream memory instructions."""
     store = ctx.loop.context.memory
-    return _workspace_prompt_reply(
-        ctx, "dream", store.dream_prompt_file, store.default_dream_prompt, store.has_dream_prompt_override,
-    )
-
-
-async def cmd_evaluator_prompt(ctx: CommandContext) -> OutboundMessage:
-    """Show or set up the workspace heartbeat evaluator prompt."""
-    from nanobot.utils.evaluator import (
-        default_evaluator_prompt,
-        evaluator_prompt_file,
-        has_evaluator_prompt_override,
-    )
-
-    workspace = ctx.loop.context.memory.workspace
-    return _workspace_prompt_reply(
-        ctx, "evaluator", evaluator_prompt_file(workspace), default_evaluator_prompt,
-        lambda: has_evaluator_prompt_override(workspace),
-    )
+    command = "/dream-prompt"
+    path = store.dream_prompt_file
+    display_path = path.relative_to(store.workspace).as_posix()
+    args = ctx.args.strip().lower()
+    if args == "init":
+        status = "created" if initialize_workspace_prompt(path, store.default_dream_prompt()) else "exists"
+    elif args:
+        return command_reply(ctx.msg, command, line("dream.prompt.usage", command=command))
+    else:
+        status = "custom" if store.has_dream_prompt_override() else "default"
+    return command_reply(ctx.msg, command, line(f"dream.prompt.{status}", path=display_path))
 
 
 def _extract_changed_files(diff: str) -> list[str]:
@@ -525,7 +502,6 @@ _CORE_BINDINGS = (
     _binding("/dream-log", cmd_dream_log, "book-open", accepts_args=True),
     _binding("/dream-restore", cmd_dream_restore, "undo-2", accepts_args=True),
     _binding("/dream-prompt", cmd_dream_prompt, "file-text", "[init]"),
-    _binding("/evaluator-prompt", cmd_evaluator_prompt, "file-text", "[init]"),
     _binding("/skill", cmd_skill, "wrench"),
     _binding("/help", cmd_help, "circle-help"),
     _binding("/pairing", cmd_pairing, "shield", "[list|approve <code>|deny <code>|revoke <user_id>]"),

@@ -11,17 +11,20 @@ from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session.model_selection import SESSION_MODEL_KEYS
 from nanobot.session.recovery import RECOVERY_METADATA_KEY
 from nanobot.session.session_handles import SESSION_HANDLE_METADATA_KEY
-from nanobot.session.types import CONVERSATION, SESSION_TYPE_KEY
-from nanobot.webui.metadata import WEBUI_PRESET_DRAFT_KEY
-from nanobot.webui.session_identity import WEBUI_SESSION_STORAGE_PREFIX
+from nanobot.session.types import (
+    CONVERSATION,
+    PARENT_SESSION_KEY,
+    PRESET_DRAFT_METADATA_KEY,
+    SESSION_TYPE_KEY,
+)
 
 # Expressions and field order are persisted in the indexes. Replace the index
 # when changing its definition; an IF NOT EXISTS alone would leave old data.
-_WEBUI_INDEX = "sessions_webui_catalog_exact"
-_HANDLE_INDEX = "sessions_handle_catalog_exact"
-_WEBUI_NAMESPACE = f"key GLOB '{WEBUI_SESSION_STORAGE_PREFIX}*'"
+_WEBUI_INDEX = "sessions_catalog_exact_v4"
+_HANDLE_INDEX = "sessions_handle_catalog_exact_v2"
 _WEBUI_FIELDS = (
-    SESSION_TYPE_KEY, WEBUI_PRESET_DRAFT_KEY, *SESSION_MODEL_KEYS, RECOVERY_METADATA_KEY, WORKSPACE_SCOPE_METADATA_KEY,
+    SESSION_TYPE_KEY, PARENT_SESSION_KEY, PRESET_DRAFT_METADATA_KEY, *SESSION_MODEL_KEYS,
+    RECOVERY_METADATA_KEY, WORKSPACE_SCOPE_METADATA_KEY,
 )
 _PATHS = [f"'$.{field}'" for field in _WEBUI_FIELDS]
 # Multi-path json_extract returns JSON (including true/false, arrays and
@@ -52,6 +55,8 @@ def _string_field(field: str, *, missing: str | None = None) -> str:
 
 _HANDLE = _indexed_text(_string_field(SESSION_HANDLE_METADATA_KEY))
 _KIND = _indexed_text(_string_field(SESSION_TYPE_KEY, missing=CONVERSATION.name))
+# Subagents are never listed in public catalogs or allocated handles; keep NUL-escaped rows in the fallback path.
+_NOT_SUBAGENT = f"{_KIND} IS NOT ':subagent'"
 _HANDLE_SOURCE = f"FROM sessions INDEXED BY {_HANDLE_INDEX}"
 
 
@@ -64,10 +69,15 @@ def ensure_indexes(db: sqlite3.Connection) -> None:
     # also maintain the indexes, with no backfill transaction on later opens.
     db.execute(f"""CREATE INDEX IF NOT EXISTS {_WEBUI_INDEX} ON sessions (
         key, updated_at, created_at, generation, title, preview, visible_updated_at, {_WEBUI_METADATA}
-    ) WHERE {_WEBUI_NAMESPACE}""")
+    ) WHERE {_NOT_SUBAGENT}""")
+    db.execute("DROP INDEX IF EXISTS sessions_webui_catalog_exact")
+    db.execute("DROP INDEX IF EXISTS sessions_catalog_exact")
+    db.execute("DROP INDEX IF EXISTS sessions_catalog_exact_v2")
+    db.execute("DROP INDEX IF EXISTS sessions_catalog_exact_v3")
     db.execute(f"""CREATE INDEX IF NOT EXISTS {_HANDLE_INDEX} ON sessions (
         key, {_KIND}, created_at, {_HANDLE}
-    )""")
+    ) WHERE {_NOT_SUBAGENT}""")
+    db.execute("DROP INDEX IF EXISTS sessions_handle_catalog_exact")
 
 
 def _decode_string(encoded: str, field: str, *, missing: str | None = None) -> str | None:
@@ -82,36 +92,58 @@ def _decode_string(encoded: str, field: str, *, missing: str | None = None) -> s
 def list_handle_metadata(db: sqlite3.Connection) -> list[dict[str, Any]]:
     # Select index values directly: nesting them in a JSON aggregate can make
     # SQLite recompute the expressions from the underlying session instead.
-    rows = db.execute(f"SELECT key, created_at, {_exact_or(_HANDLE)}, {_exact_or(_KIND)} {_HANDLE_SOURCE}")
+    rows = db.execute(
+        f"SELECT key, created_at, {_exact_or(_HANDLE)}, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE {_NOT_SUBAGENT}",
+    )
     return [{"key": key, "created_at": created, "metadata": {
         SESSION_HANDLE_METADATA_KEY: _decode_string(name, SESSION_HANDLE_METADATA_KEY),
         SESSION_TYPE_KEY: _decode_string(kind, SESSION_TYPE_KEY, missing=CONVERSATION.name),
     }} for key, created, name, kind in rows]
 
 
-def list_webui_key_types(db: sqlite3.Connection) -> list[tuple[str, dict[str, Any]]]:
+def list_webui_key_types(db: sqlite3.Connection, key_prefix: str) -> list[tuple[str, dict[str, Any]]]:
     # Key-first index: one namespace range, no sidebar data or joins. A missing
     # legacy kind resolves to conversation, an explicit non-string to no kind.
-    rows = db.execute(f"SELECT key, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE {_WEBUI_NAMESPACE}")
+    rows = db.execute(
+        f"SELECT key, {_exact_or(_KIND)} {_HANDLE_SOURCE} WHERE key GLOB ? AND {_NOT_SUBAGENT}",
+        (f"{key_prefix}*",),
+    )
     return [(key, {SESSION_TYPE_KEY: _decode_string(kind, SESSION_TYPE_KEY, missing=CONVERSATION.name)})
             for key, kind in rows]
 
 
 def list_metadata(
-    db: sqlite3.Connection, path: str, *, archived: bool | None, keys: Sequence[str] | None, webui: bool,
+    db: sqlite3.Connection,
+    path: str,
+    *,
+    archived: bool | None,
+    keys: Sequence[str] | None,
+    key_patterns: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
-    if keys is not None and not keys:
+    if (keys is not None and not keys) or (key_patterns is not None and not key_patterns):
         return []
+    projected = key_patterns is not None
     archive_join = "JOIN" if archived is True else "LEFT JOIN"
     filters = ["session_archives.key IS NULL"] if archived is False else []
-    if keys is not None:
-        filters.append("sessions.key IN (SELECT value FROM json_each(?))")
+    parameters = [] if keys is None else [json.dumps(keys)]
+    candidates = "SELECT key FROM sessions" if keys is None else "SELECT value FROM json_each(?)"
     source = "sessions"
     metadata = "CASE WHEN json_valid(metadata) AND json_type(metadata)='object' THEN metadata ELSE '{}' END"
-    if webui:
+    if key_patterns is not None:
         source += f" INDEXED BY {_WEBUI_INDEX}"
-        filters.append(f"sessions.{_WEBUI_NAMESPACE}")
+        # Resolve namespace ranges from the partial catalog index (which excludes
+        # private subagents), then read each compact row without touching raw metadata.
+        field = "key" if keys is None else "value"
+        namespaces = " OR ".join(f"{field} GLOB ?" for _ in key_patterns)
+        if keys is None:
+            candidates = f"SELECT key FROM sessions INDEXED BY {_WEBUI_INDEX} WHERE ({namespaces}) AND {_NOT_SUBAGENT}"
+        else:
+            candidates += f" WHERE {namespaces}"
+        filters.append(_NOT_SUBAGENT)
+        parameters.extend(key_patterns)
         metadata = _exact_or(_WEBUI_METADATA)
+    if projected or keys is not None:
+        filters.append(f"sessions.key IN ({candidates})")
     where = "WHERE " + " AND ".join(filters) if filters else ""
     # Return one JSON value rather than crossing the SQLite/Python boundary for
     # every session when concurrent workers are busy. Only catalog reads narrow
@@ -132,11 +164,11 @@ def list_metadata(
             {where}
             ORDER BY sessions.updated_at DESC, sessions.rowid
         )
-    """, (json.dumps(keys),) if keys is not None else ()).fetchone()[0]
+    """, parameters).fetchone()[0]
     rows = cast(list[dict[str, Any]], json.loads(encoded))
     for row in rows:
         row["path"] = path
-        if webui:
+        if projected:
             if isinstance(row["metadata"], dict):
                 exact = cast(dict[str, Any], row["metadata"])
                 row["metadata"] = {k: exact[k] for k in _WEBUI_FIELDS if k in exact}

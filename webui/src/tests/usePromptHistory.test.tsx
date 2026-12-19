@@ -10,6 +10,8 @@ import { ThreadViewport, type ThreadViewportHandle } from "@/components/thread/T
 import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import { projectWebuiThreadMessages } from "@/lib/thread-display-projection";
+import { userPromptAnchors } from "@/components/thread/promptNavigation";
+import { setAppLanguage } from "@/i18n";
 
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof api>(), fetchPromptIndex: vi.fn(), fetchWebuiThread: vi.fn() }));
 const index = Array.from({ length: 2000 }, (_, i) => ({
@@ -43,6 +45,156 @@ function resetScenario() {
   });
 }
 beforeEach(resetScenario);
+
+it("opens a cold assistant search hit with one bounded read and keeps the live tail separate", async () => {
+  const selection = { messageId: "a10", cursor: "10" };
+  function Conversation({ messages }: { messages: UIMessage[] }) {
+    const navigation = usePromptHistory("a", 1, messages, undefined, selection);
+    return <ThreadViewport messages={messages} navigation={navigation} isStreaming />;
+  }
+  // Search cursors don't depend on downloading a prompt directory.
+  const view = render(<Conversation messages={latest} />, { wrapper: wrapper(false) });
+  const region = screen.getByTestId("thread-message-region");
+  Object.defineProperties(region, {
+    scrollHeight: { configurable: true, value: 2400 }, clientHeight: { configurable: true, value: 600 },
+  });
+  const offsets = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+    return this.dataset.searchHitId === selection.messageId ? 720 : 0;
+  });
+  try {
+    await waitFor(() => expect(region.querySelector("[data-search-hit-id='a10']")).toHaveTextContent("answer"));
+    await waitFor(() => expect(region.scrollTop).toBe(720));
+  } finally { offsets.mockRestore(); }
+  expect(api.fetchWebuiThread).toHaveBeenCalledTimes(1);
+  expect(api.fetchWebuiThread).toHaveBeenCalledWith("test", "a", expect.objectContaining({ after: "10", limit: 24 }));
+  expect(api.fetchPromptIndex).not.toHaveBeenCalled();
+  const live = [...latest, { id: "live", role: "assistant" as const, content: "new live output", createdAt: 2001 }];
+  view.rerender(<Conversation messages={live} />);
+  expect(within(region).queryByText("new live output")).toBeNull();
+  act(() => screen.getByRole("button", { name: /scroll to bottom/i }).click());
+  await waitFor(() => expect(within(region).getByText("new live output")).toBeInTheDocument());
+  expect(region.querySelector("[data-search-hit-id]")).toBeNull();
+  expect(api.fetchWebuiThread).toHaveBeenCalledTimes(1);
+});
+
+it("does not jump to a reused positional ID in a replaced generation or an unversioned cache", async () => {
+  const selection = { messageId: "u1999", generation: "original", cursor: "1999" };
+  const props: { generation?: string; selection: api.SearchMessageTarget } = { generation: "replacement", selection };
+  const { result, rerender } = renderHook(({ generation, selection }) => usePromptHistory("a", 1, latest, generation, selection),
+    { initialProps: props, wrapper: wrapper(false) });
+  expect(result.current.error).toMatch(/history changed/i);
+  expect(result.current.target).toBeNull();
+  expect(api.fetchWebuiThread).not.toHaveBeenCalled();
+  const reused = page(1999);
+  vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce({ ...reused, page: { ...reused.page, history_generation: "replacement" } });
+  rerender({ selection: { ...selection } });
+  await waitFor(() => expect(result.current.error).toMatch(/history changed/i));
+  expect(result.current.target).toBeNull();
+  expect(result.current.window).toBeNull();
+  expect(api.fetchWebuiThread).toHaveBeenCalledOnce();
+  rerender({ selection: { ...selection }, generation: "original" });
+  expect(result.current.target?.id).toBe("u1999");
+  expect(result.current.window).toBeNull();
+  expect(api.fetchWebuiThread).toHaveBeenCalledOnce();
+});
+
+it("aborts the selected page when the live history owner changes generation", async () => {
+  const hit = { messageId: "a10", generation: "original", cursor: "10" };
+  let finish!: (body: WebuiThreadPersistedPayload) => void;
+  vi.mocked(api.fetchWebuiThread).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const { result, rerender } = renderHook(({ generation }) => usePromptHistory("a", 1, latest, generation, hit),
+    { initialProps: { generation: "original" }, wrapper: wrapper(false) });
+  const options = vi.mocked(api.fetchWebuiThread).mock.lastCall?.[2];
+  if (typeof options !== "object") throw new Error("expected bounded search read");
+  rerender({ generation: "replacement" });
+  await act(async () => finish(page(10)));
+  expect(options.signal?.aborted).toBe(true);
+  expect(result.current.error).toMatch(/history changed/i);
+  expect(result.current.searchRetryable).toBe(false);
+  expect(result.current.target).toBeNull();
+  expect(result.current.window).toBeNull();
+  expect(api.fetchWebuiThread).toHaveBeenCalledOnce();
+});
+
+it("marks the folded bubble for a matching live answer slice without reading history", async () => {
+  const messages: UIMessage[] = [latest[0],
+    { id: "a", role: "assistant", content: "first part", createdAt: 2001 },
+    { id: "b", role: "assistant", content: "second part", createdAt: 2002 },
+    // The selected slice is outside the viewport's initial tail window.
+    ...Array.from({ length: 125 }, (_, i) => ({ id: `later-${i}`, role: "user" as const, content: `Later ${i}`, createdAt: 2003 + i })),
+  ];
+  const selection = { messageId: "b" };
+  function Conversation() {
+    const navigation = usePromptHistory("a", 1, messages, undefined, selection);
+    return <ThreadViewport messages={messages} navigation={navigation} isStreaming />;
+  }
+  render(<Conversation />, { wrapper: wrapper(false) });
+  const region = screen.getByTestId("thread-message-region");
+  await waitFor(() => expect(region.querySelector("[data-search-hit-id='b']")).toHaveTextContent("first part"));
+  expect(region.querySelector("[data-search-hit-id='b']")).toHaveTextContent("second part");
+  expect(api.fetchWebuiThread).not.toHaveBeenCalled();
+});
+
+it("does not report a failed search while only the independent prompt directory has failed", async () => {
+  const hit = { messageId: "a10", cursor: "10" };
+  vi.mocked(api.fetchPromptIndex).mockRejectedValue(new Error("Directory offline"));
+  let finish!: (body: WebuiThreadPersistedPayload) => void;
+  vi.mocked(api.fetchWebuiThread).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { result } = renderHook(() => usePromptHistory("a", 1, latest, undefined, hit), { wrapper: wrapper() });
+  await act(async () => {});
+  expect(result.current.operation).toBe("search");
+  expect(result.current.loading).toBe(true);
+  expect(result.current.error).toBeNull();
+  await act(async () => finish(page(10)));
+  expect(result.current.target?.id).toBe("a10");
+  expect(result.current.operation).toBeNull();
+  expect(result.current.error).toBe("Directory offline");
+});
+
+it("does not cancel a user's subsequent page read when the pane loses its search selection", async () => {
+  const initialProps: { selection?: api.SearchMessageTarget } = { selection: { messageId: "a10", cursor: "10" } };
+  const { result, rerender } = renderHook(({ selection }) => usePromptHistory("a", 1, latest, undefined, selection),
+    { initialProps, wrapper: wrapper(false) });
+  await waitFor(() => expect(result.current.target?.id).toBe("a10"));
+  let finish!: (body: WebuiThreadPersistedPayload) => void;
+  vi.mocked(api.fetchWebuiThread).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  act(() => result.current.older());
+  rerender({ selection: undefined });
+  await act(async () => finish(page(9)));
+  expect(result.current.window?.messages[0].id).toBe("u9");
+});
+
+it("asks for a new selection, not a retry, when the selected history no longer exists", async () => {
+  vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce(null);
+  const hit = { messageId: "a10", generation: "original", cursor: "10" };
+  const { result } = renderHook(() => usePromptHistory("a", 1, latest, "original", hit), { wrapper: wrapper(false) });
+  await waitFor(() => expect(result.current.error).toMatch(/select the message again/i));
+  expect(result.current.searchRetryable).toBe(false);
+  expect(result.current.window).toBeNull();
+  expect(result.current.target).toBeNull();
+});
+
+it("supersedes a cold read with a loaded hit, ignores its late result, and rejects a stale cursor", async () => {
+  let finish!: (body: WebuiThreadPersistedPayload) => void;
+  vi.mocked(api.fetchWebuiThread).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const cold: api.SearchMessageTarget = { messageId: "a10", cursor: "10" };
+  const { result, rerender } = renderHook(({ selection }) => usePromptHistory("a", 1, latest, undefined, selection), {
+    initialProps: { selection: cold }, wrapper: wrapper(false),
+  });
+  const options = vi.mocked(api.fetchWebuiThread).mock.lastCall?.[2];
+  if (typeof options !== "object") throw new Error("expected bounded search read");
+  rerender({ selection: { messageId: "u1999" } });
+  await act(async () => finish(page(10)));
+  expect(options.signal?.aborted).toBe(true);
+  expect(result.current.window).toBeNull();
+  expect(result.current.target?.id).toBe("u1999");
+  expect(api.fetchWebuiThread).toHaveBeenCalledTimes(1);
+  rerender({ selection: { messageId: "gone", cursor: "11" } });
+  await waitFor(() => expect(result.current.error).toMatch(/history changed/i));
+  expect(result.current.target).toBeNull();
+  expect(result.current.window).toBeNull();
+  expect(api.fetchWebuiThread).toHaveBeenCalledTimes(2);
+});
 
 it("filters silent preset switches, loads bounded windows, and respects host capability gating", async () => {
   vi.mocked(api.fetchPromptIndex).mockResolvedValue({
@@ -84,7 +236,7 @@ it("filters silent preset switches, loads bounded windows, and respects host cap
   expect(api.fetchWebuiThread).not.toHaveBeenCalled();
 });
 
-it("reprojects long turns and scans past telemetry-only and hidden task-create fragments", async () => {
+it("reprojects long turns, shows tool-progress fragments, and scans past telemetry-only fragments", async () => {
   const events = [
     { event: "user_message" as const, chat_id: "a", projection_id: "u10", turn_id: "long", turn_seq: 1, text: "question", starts_turn: true },
     { event: "stream_end" as const, chat_id: "a", projection_id: "answer-1", turn_id: "long", turn_seq: 2, stream_id: "wire", text: "First", resuming: true, merge_next: true },
@@ -148,36 +300,52 @@ it("reprojects long turns and scans past telemetry-only and hidden task-create f
   const initial = page(10);
   initial.events = [{ event: "user_message", chat_id: "a", projection_id: "u10", turn_id: "long", turn_seq: 1, text: "question", starts_turn: true }];
   initial.page = { ...initial.page, record_range: { turn: 0, start: 0, end: 1 } };
-  const hidden: WebuiThreadPersistedPayload = {
+  const toolProgress: WebuiThreadPersistedPayload = {
     ...page(11),
     events: [{
-      event: "message", chat_id: "a", projection_id: "create", turn_id: "long", turn_seq: 2,
-      kind: "progress", text: 'subagent({"action":"create"})',
-      tool_events: [{ call_id: "create", name: "subagent", phase: "end", arguments: { action: "create" } }],
+      event: "message", chat_id: "a", projection_id: "read-1", turn_id: "long", turn_seq: 2,
+      kind: "progress", text: 'read_file({"path":"notes.md"})',
+      tool_events: [{ call_id: "read-1", name: "read_file", phase: "end", arguments: { path: "notes.md" } }],
     }],
     page: { ...page(11).page, record_range: { turn: 0, start: 1, end: 2 } },
   };
-  let finish!: (body: WebuiThreadPersistedPayload) => void;
-  vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce(initial).mockResolvedValueOnce(hidden)
-    .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-  const taskCreate = renderHook(() => usePromptHistory("a", 1, latest), { wrapper: wrapper() });
-  await waitFor(() => expect(taskCreate.result.current.prompts).toHaveLength(2000));
-  await act(async () => taskCreate.result.current.jump("u10"));
-  const list = render(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
-  const text = list.container.textContent;
-  await act(async () => taskCreate.result.current.newer());
-  list.rerender(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
-  expect(list.container.textContent).toBe(text);
-  expect(taskCreate.result.current.loading).toBe(true);
-  expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("test", "a", expect.objectContaining({ after: "12" }));
-  await act(async () => finish({
+  const hidden: WebuiThreadPersistedPayload = {
     ...page(12),
-    events: [{ event: "message", chat_id: "a", projection_id: "answer", turn_id: "long", turn_seq: 3, text: "Visible answer" }],
-    page: { has_more_after: false, record_range: { turn: 0, start: 2, end: 3 } },
+    events: [{
+      event: "model_request", chat_id: "a", projection_id: "hidden-req", turn_id: "long", turn_seq: 3,
+      request_id: "r-hidden", run_id: "run", sequence: 1, phase: "started",
+    }],
+    page: { ...page(12).page, record_range: { turn: 0, start: 2, end: 3 } },
+  };
+  let finish!: (body: WebuiThreadPersistedPayload) => void;
+  vi.mocked(api.fetchWebuiThread)
+    .mockResolvedValueOnce(initial)
+    .mockResolvedValueOnce(toolProgress)
+    .mockResolvedValueOnce(hidden)
+    .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const progressTurn = renderHook(() => usePromptHistory("a", 1, latest), { wrapper: wrapper() });
+  await waitFor(() => expect(progressTurn.result.current.prompts).toHaveLength(2000));
+  await act(async () => progressTurn.result.current.jump("u10"));
+  const list = render(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
+  await act(async () => progressTurn.result.current.newer());
+  list.rerender(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
+  expect(list.getByRole("button", { name: /^Worked/ })).toHaveTextContent(/1 lookup/);
+  expect(progressTurn.result.current.loading).toBe(false);
+  expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("test", "a", expect.objectContaining({ after: "11" }));
+  const textWithProgress = list.container.textContent;
+  await act(async () => progressTurn.result.current.newer());
+  list.rerender(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
+  expect(list.container.textContent).toBe(textWithProgress);
+  expect(progressTurn.result.current.loading).toBe(true);
+  expect(api.fetchWebuiThread).toHaveBeenLastCalledWith("test", "a", expect.objectContaining({ after: "13" }));
+  await act(async () => finish({
+    ...page(13),
+    events: [{ event: "message", chat_id: "a", projection_id: "answer", turn_id: "long", turn_seq: 4, text: "Visible answer" }],
+    page: { has_more_after: false, record_range: { turn: 0, start: 3, end: 4 } },
   }));
-  list.rerender(<ThreadMessages messages={taskCreate.result.current.window!.messages} />);
+  list.rerender(<ThreadMessages messages={progressTurn.result.current.window!.messages} />);
   expect(list.getByText("Visible answer")).toBeVisible();
-  expect(taskCreate.result.current.loading).toBe(false);
+  expect(progressTurn.result.current.loading).toBe(false);
 });
 
 it("retains completion metadata across forward and backward bookkeeping scans", async () => {
@@ -601,4 +769,27 @@ it("reuses the directory across streaming updates and merges legacy, transport, 
   byInput.rerender({ messages, version: 2 });
   await waitFor(() => expect(byInput.result.current.prompts.map((prompt) => prompt.id)).toEqual(["persisted-0", "persisted-1"]));
   expect(byInput.result.current.prompts.map((prompt) => prompt.answerPreview)).toEqual(["Original answer", "Session answer"]);
+});
+
+it("localizes history errors and empty prompt fallback labels in non-English locales", async () => {
+  try {
+    await act(async () => { await setAppLanguage("zh-CN"); });
+    vi.mocked(api.fetchPromptIndex).mockResolvedValueOnce({
+      prompts: [{ id: "blank-1", preview: "   ", answerPreview: "", createdAt: 1, cursor: "0", turnId: "turn-blank-1" }],
+      revision: "localized",
+    });
+    const { result } = renderHook(() => usePromptHistory("a", 1, []), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.prompts).toHaveLength(1));
+    expect(result.current.prompts[0].label).toBe("第 1 条消息");
+
+    vi.mocked(api.fetchWebuiThread).mockResolvedValueOnce(null);
+    await act(async () => result.current.jump("blank-1"));
+    expect(result.current.error).toBe("历史记录已不可用");
+
+    const localAnchors = userPromptAnchors([{ id: "u-empty", role: "user", content: "", createdAt: 1 }]);
+    expect(localAnchors[0].label).toBe("第 1 条消息");
+    expect(localAnchors[0].preview).toBe("第 1 条消息");
+  } finally {
+    await act(async () => { await setAppLanguage("en"); });
+  }
 });

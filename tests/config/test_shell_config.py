@@ -185,8 +185,8 @@ def test_exec_config_persistence_webui_updates_and_source_precedence(tmp_path, m
 
 
 @pytest.mark.asyncio
-async def test_my_exec_config_reports_configured_timing(tmp_path) -> None:
-    from nanobot.agent.tools.self import MyTool
+async def test_runtime_inspection_reports_configured_shell_timing(tmp_path) -> None:
+    from nanobot.agent.tools.learn_about_runtime import LearnAboutRuntimeTool
     from nanobot.bus.queue import MessageBus
 
     config = Config.model_validate({"tools": {"exec": {
@@ -198,13 +198,13 @@ async def test_my_exec_config_reports_configured_timing(tmp_path) -> None:
         bus=MessageBus(), provider=provider, workspace=tmp_path,
         tools_config=config.tools, model="test-model",
     )
-    tool = loop.tools.get("my")
-    assert isinstance(tool, MyTool)
+    tool = loop.tools.get("learn_about_runtime")
+    assert isinstance(tool, LearnAboutRuntimeTool)
 
     expected = {
         "max_runtime": 172800, "max_runtime_limit": 86400,
         "idle_timeout": 0, "idle_action": "terminate", "timeout": 172800,
     }
     for key, value in expected.items():
-        result = await tool.execute(action="check", key=f"exec_config.{key}")
+        result = await tool.execute(key=f"exec_config.{key}")
         assert result == f"exec_config.{key}: {value!r}"

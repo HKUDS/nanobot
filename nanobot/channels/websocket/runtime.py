@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Self, TypeGuard, cast
+from typing import Any, Literal, Self, cast
 from urllib.parse import urlsplit, urlunsplit
 from weakref import WeakSet
 
@@ -43,7 +43,6 @@ from nanobot.webui.http_utils import (
 )
 from nanobot.webui.inbound_commands import WebUICommandRouter
 from nanobot.webui.outbound_delivery import ChatAudience, WebUIAudience, WebUIOutboundDelivery
-from nanobot.webui.session_identity import is_valid_webui_chat_id
 from nanobot.webui.websocket_logging import websockets_server_logger
 
 # Plain HTTP WebUI routes also run through websockets.process_request.
@@ -331,10 +330,6 @@ def _parse_inbound_payload(raw: str) -> str | None:
     return text
 
 
-def _is_valid_chat_id(value: Any) -> TypeGuard[str]:  # pyright: ignore[reportUnusedFunction]
-    return is_valid_webui_chat_id(value)
-
-
 def _parse_envelope(raw: str) -> dict[str, Any] | None:
     text = raw.strip()
     if not text.startswith("{"):
@@ -475,9 +470,12 @@ class WebSocketChannel(BaseChannel):
         is_dm: bool,
         require_existing_session: bool,
         session_generation: str | None,
+        session_key: str | None = None,
     ) -> None:
         await self._handle_message(
             sender_id=sender_id,
+            session_key=session_key,
+            assign_input_id=session_key is not None,
             chat_id=chat_id,
             content=content,
             media=media,
@@ -567,19 +565,6 @@ class WebSocketChannel(BaseChannel):
             connection,
             request,
             is_allowed=self.is_allowed,
-        )
-
-    def _authorize_websocket_handshake(
-        self,
-        connection: ServerConnection,
-        query: dict[str, list[str]],
-        headers: Any = None,
-    ) -> Any:
-        """Compatibility proxy for handshake tests and integrations."""
-        return self.gateway.endpoint.authorize_websocket_handshake(
-            connection,
-            query,
-            headers,
         )
 
 
@@ -679,7 +664,6 @@ class WebSocketChannel(BaseChannel):
             )
 
     async def start(self) -> None:
-        await self._outbound.initialize()
         self.gateway.http.remote_instances.resume()
         from nanobot.utils.logging_bridge import redirect_lib_logging
 
@@ -1168,6 +1152,12 @@ class WebSocketChannel(BaseChannel):
 
     async def send_batch(self, messages: Sequence[OutboundMessage]) -> None:
         await self._outbound.deliver(messages)
+
+    async def prepare_reply(
+        self, msg: OutboundMessage, *, workspace: Path, media_dir: Path,
+    ) -> tuple[OutboundMessage, ...]:
+        # WebUI signs image destinations in place for live replies and transcript replay.
+        return (msg,)
 
     def prepare_tool_events(self, msg: OutboundMessage) -> OutboundMessage:
         return msg

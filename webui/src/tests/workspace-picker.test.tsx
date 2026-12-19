@@ -852,7 +852,7 @@ describe("Workspace project picker", () => {
       cleanup();
     }
 
-    // 5. Leaves directory selection unchanged for hjkl and arrow keys
+    // 5. Moves directory highlight with ArrowDown/ArrowUp while ignoring hjkl and horizontal/Alt arrow keys
     {
       const onChange = vi.fn();
       const browse = vi.fn((raw: string, query: string) => {
@@ -864,16 +864,26 @@ describe("Workspace project picker", () => {
       const trigger = screen.getByRole("button", { name: "Switch directory" });
       await user.click(trigger);
       const alpha = await screen.findByRole("option", { name: "/srv/workspace/alpha" });
+      const beta = await screen.findByRole("option", { name: "/srv/workspace/beta" });
       const column = screen.getByRole("listbox");
       act(() => column.focus());
       const requests = browse.mock.calls.length;
-      await user.keyboard("hjkl{ArrowDown}{ArrowUp}{ArrowLeft}{ArrowRight}{Alt>}{ArrowLeft}{ArrowRight}{ArrowUp}{/Alt}");
+      await user.keyboard("hjkl{ArrowLeft}{ArrowRight}{Alt>}{ArrowLeft}{ArrowRight}{ArrowUp}{/Alt}");
       expect(column).not.toHaveAttribute("aria-activedescendant");
       expect(column).toHaveFocus();
       expect(alpha).not.toHaveFocus();
       expect(browse).toHaveBeenCalledTimes(requests);
       expect(trigger).not.toHaveFocus();
       expect(onChange).not.toHaveBeenCalled();
+
+      await user.keyboard("{ArrowDown}");
+      expect(column).toHaveAttribute("aria-activedescendant", alpha.id);
+      await user.keyboard("{ArrowDown}");
+      expect(column).toHaveAttribute("aria-activedescendant", beta.id);
+      await user.keyboard("{ArrowUp}");
+      expect(column).toHaveAttribute("aria-activedescendant", alpha.id);
+      expect(onChange).not.toHaveBeenCalled();
+
       const filter = screen.getByRole("textbox", { name: "Filter folders" });
       await user.type(filter, "hjkl");
       expect(filter).toHaveValue("hjkl");
@@ -886,5 +896,59 @@ describe("Workspace project picker", () => {
       expect(editor).toHaveValue("/srv/hjkl");
       expect(editor).not.toHaveAttribute("aria-activedescendant");
     }
+  });
+
+  it("renders errors and truncation outside the virtualized listbox, keeps errors visible in mobile Locations, and guards IME keyCode 229", async () => {
+    const user = userEvent.setup();
+    const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(max-width: 639px)", media: query, onchange: null,
+      addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+    }));
+    try {
+      const truncatedDir: WorkspaceDirectoriesPayload = {
+        ...directory,
+        truncated: true,
+        entries: Array.from({ length: 20 }, (_, i) => ({ name: `dir-${i}`, path: `/srv/workspace/dir-${i}` })),
+      };
+      const onResolve = vi.fn().mockRejectedValue(new Error("Project path rejected"));
+      render(
+        <WorkspaceProjectPicker
+          scope={scope}
+          defaultScope={scope}
+          controls={{ ...catalog.controls, can_resolve_project: true }}
+          onLoadProjects={vi.fn().mockResolvedValue(catalog)}
+          onBrowseDirectories={vi.fn().mockResolvedValue(truncatedDir)}
+          onResolveProject={onResolve}
+          onChange={vi.fn()}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Switch directory" }));
+      const listbox = await screen.findByRole("listbox", { name: "/srv/workspace" });
+      const truncatedNotice = await screen.findByText("Showing 500 folders. Continue typing the path to narrow the list.");
+      expect(listbox.contains(truncatedNotice)).toBe(false);
+
+      await user.click(screen.getByRole("button", { name: "Confirm" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Project path rejected");
+      expect(listbox.contains(alert)).toBe(false);
+
+      // Error remains outside the hidden directory pane when mobile switches to Locations.
+      await user.click(screen.getByRole("button", { name: "Locations" }));
+      expect(screen.getByRole("alert")).toHaveTextContent("Project path rejected");
+      expect(screen.getByRole("alert").closest(".hidden")).toBeNull();
+      cleanup();
+    } finally {
+      media.mockRestore();
+    }
+
+    const onChange = vi.fn();
+    render(<WorkspaceProjectPicker scope={scope} defaultScope={scope} controls={{ can_change_project: true }} onChange={onChange} />);
+    await user.click(screen.getByRole("button", { name: "Switch directory" }));
+    const editor = screen.getByRole("combobox");
+    await user.clear(editor);
+    await user.type(editor, "/srv/alpha");
+    fireEvent.keyDown(editor, { key: "Enter", keyCode: 229 });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });

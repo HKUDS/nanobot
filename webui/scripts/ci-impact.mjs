@@ -36,9 +36,11 @@ const GLOBAL_WEBUI_FILES = new Set([
 ]);
 
 const GLOBAL_WEBUI_PREFIXES = [
+  "desktop/",
   "webui/src/i18n/",
   "webui/scripts/",
   "packages/client-events/",
+  "packages/client-core/",
   "nanobot/webui/",
   "nanobot/channels/websocket/",
   "nanobot/command/locales/",
@@ -428,10 +430,6 @@ function extractBrowserSpecRoutes(helperTexts, fixtureRouter, fileSet) {
     matchedAnyRoute = true;
     if (fileSet.has("webui/browser/overlay-focus-fixture.tsx")) deps.add("webui/browser/overlay-focus-fixture.tsx");
   }
-  if (combined.includes("brand-mark.html")) {
-    matchedAnyRoute = true;
-    if (fileSet.has("webui/browser/brand-mark.html")) deps.add("webui/browser/brand-mark.html");
-  }
 
   // 4. /gallery.html#component=<encoded> vs general /gallery.html
   const galleryComponents = [...combined.matchAll(/gallery\.html#component=([^'"`\s&]+)/g)];
@@ -467,6 +465,7 @@ export function buildWebuiGraph(repoRoot) {
   walkFiles(path.join(repoRoot, "webui", "src"), repoRoot, allFiles);
   walkFiles(path.join(repoRoot, "webui", "browser"), repoRoot, allFiles);
   walkFiles(path.join(repoRoot, "packages", "client-events"), repoRoot, allFiles);
+  walkFiles(path.join(repoRoot, "packages", "client-core"), repoRoot, allFiles);
   walkFiles(path.join(repoRoot, "nanobot", "command", "locales"), repoRoot, allFiles);
 
   const channelsDir = path.join(repoRoot, "nanobot", "channels");

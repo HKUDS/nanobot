@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from nanobot.session.history_graph import encode_graph_fields, graph_size_adjustment
+from nanobot.session.sqlite_archive import decode_object
 
 MAX_HISTORY_FACT_BYTES = 8 * 1024 * 1024
 HISTORY_GENERATION_METADATA_KEY = "_history_generation"
@@ -72,14 +73,6 @@ class HistoryFact:
 
 
 @dataclass(frozen=True)
-class HistoryImport:
-    key: str
-    facts: list[HistoryFact]
-    created_at_ms: int = 0
-    updated_at_ms: int = 0
-
-
-@dataclass(frozen=True)
 class HistoryTurn:
     ordinal: int
     record_count: int
@@ -138,13 +131,6 @@ class HistoryReader:
             (self.key, after, upper),
         ):
             yield HistoryTurn(*row)
-
-    def read_entries(self, ordinal: int) -> list[tuple[int, HistoryFact]]:
-        return [(row[0], HistoryFact.decode(row[1])) for row in self._db.execute(
-            """SELECT position, record FROM decoded_history_entries
-               WHERE session_key=? AND turn_ordinal=? ORDER BY position""",
-            (self.key, ordinal),
-        )]
 
     def latest_context_usage(self, generation: str) -> tuple[int, int, bool] | None:
         """Read (tokens, window, estimated) from the latest request or compaction boundary."""
@@ -331,6 +317,48 @@ class HistoryReader:
         for ordinal, position, record in self._db.execute(
             """SELECT turn_ordinal, position, record FROM decoded_history_entries WHERE session_key=?
                AND kind='input' AND json_extract(header, '$.content.input_id') IS ?""", (self.key, input_id),
+        ):
+            yield ordinal, position, HistoryFact.decode(record)
+
+    def answers_may_be_recovered(self, ordinal: int) -> bool:
+        """A replay of this incomplete turn may withdraw every stored answer."""
+        return self._db.execute(
+            """SELECT 1 FROM history_turns AS t JOIN history_entries AS e
+               ON e.session_key=t.session_key AND e.turn_ordinal=t.ordinal AND e.position=t.record_count-1
+               WHERE t.session_key=? AND t.ordinal=? AND t.user_count<=1 AND e.kind='completion'
+               AND json_type(e.record, '$.content.transcript_incomplete')='true'
+               AND EXISTS (SELECT 1 FROM messages WHERE session_key=t.session_key)""", (self.key, ordinal),
+        ).fetchone() is not None
+
+    def canonical_messages(
+        self, *, before: tuple[int, int] | None = None, limit: int = -1,
+    ) -> Generator[tuple[int, int, dict[str, Any]]]:
+        """Seek by storage position, but expose replay indices even when positions are sparse."""
+        if before is None:
+            index = self._db.execute("SELECT count(*) FROM messages WHERE session_key=?", (self.key,)).fetchone()[0]
+            rows = self._db.execute(
+                "SELECT position, record FROM messages WHERE session_key=? ORDER BY position DESC LIMIT ?",
+                (self.key, limit),
+            )
+        else:
+            index, position = before
+            rows = self._db.execute(
+                "SELECT position, record FROM messages WHERE session_key=? AND position<? ORDER BY position DESC LIMIT ?",
+                (self.key, position, limit),
+            )
+        try:
+            for position, record in rows:
+                index -= 1
+                yield index, position, decode_object(record)
+        finally:
+            rows.close()
+
+    def message_bodies(self, before: tuple[int, int], limit: int) -> Iterator[tuple[int, int, HistoryFact]]:
+        """Seek past trace records without decoding them (including compressed archives)."""
+        for ordinal, position, record in self._db.execute(
+            """SELECT turn_ordinal, position, record FROM decoded_history_entries WHERE session_key=?
+               AND kind IN ('input','answer','answer_segment') AND (turn_ordinal,position)<(?,?)
+               ORDER BY turn_ordinal DESC, position DESC LIMIT ?""", (self.key, *before, limit),
         ):
             yield ordinal, position, HistoryFact.decode(record)
 

@@ -5,7 +5,6 @@ from pathlib import Path
 
 from nanobot.channels.whatsapp_agent.state import (
     WhatsAppAgentState,
-    local_state_present,
     token_fingerprint,
 )
 
@@ -85,22 +84,3 @@ def test_token_rotation_and_dedup_window():
     assert len(dedup.seen) == 2000
     assert dedup.has_message("wamid.2499") is True
     assert dedup.has_message("wamid.0") is False
-
-
-def test_local_state_present_detection(tmp_path: Path):
-    valid_dir = tmp_path / "valid"
-    valid_dir.mkdir()
-    section = {"stateDir": str(valid_dir)}
-
-    assert local_state_present(section) is False
-
-    state = WhatsAppAgentState()
-    state.reset_for_token("token-a")
-    state.save(valid_dir / "state.json")
-    assert local_state_present(section) is True
-
-    # Unreadable or non-mapping state file reports no local state.
-    invalid_dir = tmp_path / "invalid"
-    invalid_dir.mkdir()
-    (invalid_dir / "state.json").write_text("[]", encoding="utf-8")
-    assert local_state_present({"stateDir": str(invalid_dir)}) is False

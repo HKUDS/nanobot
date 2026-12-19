@@ -18,8 +18,6 @@ from nanobot.release_feed import ReleaseFeed
 from scripts import verify_packaged_update as probe
 from scripts.verify_packaged_update import (
     Timings,
-    assert_canonical_preserved,
-    assert_history_preserved,
     canonical_records,
     digest,
     feed_records,
@@ -139,57 +137,72 @@ def parallel_controller(tmp_path, monkeypatch, *, mode="success"):
     return args, root, Timings(root / "packaged-update-timings.json")
 
 
-def test_history_and_canonical_preservation_guards(tmp_path):
-    # Real retained packages omit unknown timestamps and an inactive goal from
-    # their public projection, although the latter is already in their JSONL.
-    events = [{"event": "user_message", "projection_id": "input", "text": "Keep this"},
-              {"event": "turn_end", "projection_id": "complete"}]
-    before = {"events": events, "completed_turn_ids": ["turn"]}
-    projected = [{**events[0], "created_at_ms": 0},
-                 {**events[1], "created_at_ms": 0, "goal_state": {"active": False}}]
-    after = {**before, "events": projected}
-    assert_history_preserved(before, after)
-    assert_history_preserved(after, after)
-    for change in ({"text": "Changed"}, {"projection_id": "changed"}, {"created_at_ms": 123}):
+@pytest.fixture
+def history_root(tmp_path, monkeypatch):
+    from nanobot.config.paths import get_runtime_subdir
+
+    monkeypatch.setattr("nanobot.config.loader._current_config_path", tmp_path / "account/.nanobot/config.json")
+    monkeypatch.setattr("nanobot.session.location.get_runtime_subdir", get_runtime_subdir)
+    return tmp_path
+
+
+async def test_native_history_fixture_reopens_without_mixing_model_and_display_data(history_root):
+    from nanobot.session.manager import SessionManager
+    from nanobot.webui.transcript import build_webui_thread_response
+
+    probe.seed_history(history_root)
+    sessions = SessionManager(history_root / "workspace")
+    assert sessions.sessions_dir.is_relative_to(history_root / "account/.nanobot")
+    records = canonical_records(sessions.sessions_dir / "sessions.sqlite3")
+    assert len(records["sessions"]) == 3
+    for key in ("websocket:mixed-history", "websocket:canonical-only"):
+        assert sessions.read_session_file(key)["messages"] == [{"role": "user", "content": "配置和聊天不能丢失"}]
+    assert sessions.read_session_file("websocket:display-only")["messages"] == []
+    assert sessions._store.project_history("websocket:canonical-only", lambda history: history.all_facts()) == []
+    for key in ("websocket:mixed-history", "websocket:display-only"):
+        response = sessions._store.project_history(key, lambda history, key=key: build_webui_thread_response(key, history=history))
+        assert response["completed_turn_ids"] == ["fixture-" + key.split(":", 1)[1]]
+        assert {event.get("text") for event in response["events"]} >= {"配置和聊天不能丢失", "独立验收数据"}
+    assert canonical_records(sessions.sessions_dir / "sessions.sqlite3") == records
+
+
+async def test_upgrade_allows_only_the_paused_import_topic_and_preserves_history(history_root):
+    from copy import deepcopy
+
+    from nanobot.cli.legacy_heartbeat import import_heartbeat_task
+    from nanobot.config.schema import Config
+    from nanobot.cron.service import CronService
+    from nanobot.session.manager import SessionManager
+
+    probe.seed_history(history_root)
+    workspace = history_root / "workspace"
+    workspace.mkdir(exist_ok=True)
+    source = workspace / "HEARTBEAT.md"
+    source.write_text("# Heartbeat Tasks\n<!-- Add tasks below -->\n## Active Tasks\n", encoding="utf-8")
+    sessions = SessionManager(workspace)
+    database = sessions.sessions_dir / "sessions.sqlite3"
+    before = canonical_records(database)
+    config = Config()
+    config.agents.defaults.workspace = str(workspace)
+    cron = CronService(workspace / "cron/jobs.json")
+    try:
+        probe.assert_preserved_canonical(before, before, workspace, restored=True)
+        with pytest.raises(AssertionError, match="missing Heartbeat import receipt"):
+            probe.assert_preserved_canonical(before, before, workspace)
+        await import_heartbeat_task(config, history_root / "account/.nanobot/config.json", cron, sessions)
+        current = canonical_records(database)
+        assert len(current["sessions"]) == len(before["sessions"]) + 1
+        probe.assert_preserved_canonical(before, current, workspace)
+        probe.assert_preserved_canonical(current, current, workspace)
+        changed_message = deepcopy(current)
+        changed_message["messages"][0][2] = '{"role":"user","content":"lost old content"}'
         with pytest.raises(AssertionError):
-            assert_history_preserved(before, {**after, "events": [{**projected[0], **change}, projected[1]]})
-    with pytest.raises(AssertionError):
-        assert_history_preserved(before, {**after, "events": [projected[0], {**projected[1], "goal_state": {"active": True}}]})
-    with pytest.raises(AssertionError):
-        assert_history_preserved(before, {**after, "events": projected[:1]})
-    with pytest.raises(AssertionError):
-        assert_history_preserved(before, {**after, "completed_turn_ids": []})
-    with pytest.raises(AssertionError):
-        assert_history_preserved(after, before)
-
-    # Display migration may add an empty display-only owner without masking canonical context loss.
-    from nanobot.session.display_history import HistoryFact, HistoryImport, HistoryKind
-    from nanobot.session.manager import Session
-    from nanobot.session.sqlite_store import SqliteSessionStore
-
-    store = SqliteSessionStore(tmp_path)
-    store.initialize(tmp_path)
-    session = Session(key="websocket:canonical-only")
-    session.add_message("user", "Keep this original context")
-    store.save(session)
-    canonical_before = canonical_records(store.path)
-    store.migrate_history("acceptance-import", lambda _: [HistoryImport(
-        key="websocket:display-only", facts=[HistoryFact(HistoryKind.ANSWER, {"text": "Display only"})],
-    )])
-    canonical_after = canonical_records(store.path)
-    assert_canonical_preserved(canonical_before, canonical_after)
-    assert_canonical_preserved(canonical_after, canonical_after)
-    # The real /api/sessions read allocates the newly imported owner's handle.
-    store.update_metadata("websocket:display-only", {"session_handle": "jeno"})
-    canonical_after = canonical_records(store.path)
-    assert_canonical_preserved(canonical_before, canonical_after)
-    with pytest.raises(AssertionError):
-        assert_canonical_preserved(canonical_before, {**canonical_after, "messages": []})
-    with pytest.raises(AssertionError):
-        assert_canonical_preserved(canonical_before, {**canonical_after, "sessions": canonical_after["sessions"][1:]})
-    store.update_metadata("websocket:display-only", {"unexpected": "context"})
-    with pytest.raises(AssertionError):
-        assert_canonical_preserved(canonical_before, canonical_records(store.path))
+            probe.assert_preserved_canonical(before, changed_message, workspace)
+        current["sessions"].append(["websocket:unrelated-topic"])
+        with pytest.raises(AssertionError, match="only the imported task"):
+            probe.assert_preserved_canonical(before, current, workspace)
+    finally:
+        await sessions.state.aclose()
 
 
 def test_fixture_wheel_instrumentation_and_fault_seams(tmp_path):
@@ -724,3 +737,29 @@ def test_serial_dispatch_lane_cleanup_and_baseline_recovery_chains(tmp_path, mon
             interpreters = {python for _, python in rows}
             assert len(interpreters) == 1
             assert Path(next(iter(interpreters))).is_relative_to(case_root.parent / "managed")
+
+
+def test_shared_pip_cache_lock_serializes_concurrent_processes(tmp_path):
+    cache_dir = tmp_path / "pip-cache"
+    script = textwrap.dedent("""\
+        import sys
+        from pathlib import Path
+
+        sys.path.insert(0, sys.argv[1])
+        from scripts.verify_packaged_update import _pip_cache_lock
+
+        cache = Path(sys.argv[2])
+        try:
+            with _pip_cache_lock(cache, timeout=0.1):
+                print("acquired")
+        except TimeoutError:
+            print("timed out")
+    """)
+    command = [sys.executable, "-c", script, str(Path(__file__).resolve().parents[1]), str(cache_dir)]
+
+    def try_lock_in_child():
+        return subprocess.run(command, check=True, capture_output=True, text=True, timeout=10).stdout.strip()
+
+    with probe._pip_cache_lock(cache_dir):
+        assert try_lock_in_child() == "timed out"
+    assert try_lock_in_child() == "acquired"

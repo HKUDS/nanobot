@@ -10,16 +10,19 @@ import {
   useState,
 } from "react";
 import { ArrowDown } from "@/icons";
+import { m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 import { useMessageEditing } from "@/components/thread/MessageEditing";
 import { PromptRail } from "@/components/thread/PromptRail";
 import { matchHistoryRow, type HistoryRowIdentity } from "@/components/thread/history-row-identity";
-import { SubagentThreadMessages } from "@/components/thread/SubagentTaskResults";
+import type { QuoteSelection } from "./AssistantSelectionAction";
+import { ThreadMessages } from "@/components/thread/ThreadMessages";
 import { DiagramScope } from "@/components/markdown-diagrams/context";
 import { DiffViewportContext } from "./activity/DiffViewportContext";
 import { ThreadHistoryStatus } from "@/components/thread/ThreadHistoryStatus";
+import { HeroThemeScene } from "@/components/thread/HeroThemeScene";
 import { isActivityWindowMember } from "@/lib/activity-timeline";
 import { ThreadCameraController } from "@/components/thread/thread-camera";
 import { HISTORY_HOLD_PX, ThreadHistorySpring, type HistoryRevealPhase } from "@/components/thread/thread-history-spring";
@@ -28,12 +31,18 @@ import {
   type ThreadMotionGeometry,
 } from "@/components/thread/thread-motion";
 import { Button } from "@/components/ui/button";
+import { MOTION_SPRINGS } from "@/components/ui/motion-presets";
+import { useMotionAllowed } from "@/components/ui/motion-primitives";
 import {
+  cachedUserPromptAnchors,
   findPromptElement,
   promptTop,
+  type PromptAnchor,
+  type PromptAnchorCache,
 } from "@/components/thread/promptNavigation";
 import { useLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
+import { Scrollbar } from "@/components/ui/scrollbar";
 import type { PromptHistoryNavigation } from "@/hooks/usePromptHistory";
 import type { CliAppInfo, McpPresetInfo, RetryStatus, SlashCommand, UIMessage } from "@/lib/types";
 
@@ -58,14 +67,13 @@ interface ThreadViewportProps {
   initialLoading?: boolean;
   initialError?: string | null;
   onRetryInitial?: () => void;
-  scrollToBottomSignal?: number;
   activeTurnId?: string | null;
   submittedPromptTurnId?: string | null;
   conversationKey?: string | null;
   /** Override when message ownership changes after the selected conversation. */
   messagesKey?: string | null;
+  fromWelcome?: boolean;
   conversationReady?: boolean;
-  onVisibleMessagesChange?: (messages: UIMessage[]) => void;
   showScrollToBottomButton?: boolean;
   cliApps?: CliAppInfo[];
   mcpPresets?: McpPresetInfo[];
@@ -80,11 +88,11 @@ interface ThreadViewportProps {
   onLoadTraceDetails?: (refs: string[]) => void | Promise<void>;
   onOpenFilePreview?: (path: string) => void;
   onForkFromMessage?: (beforeUserIndex: number) => void;
-  onQuoteSelection?: (text: string) => void;
+  quotedUnits?: ReadonlySet<string>;
+  onQuoteSelection?: QuoteSelection;
 }
 
 const NEAR_BOTTOM_PX = 48;
-const PROMPT_TOP_INSET_PX = 48;
 const HISTORY_PREFETCH_MIN_PX = 160;
 const HISTORY_PREFETCH_MAX_PX = 480;
 const DEFAULT_SCROLL_BUTTON_BOTTOM_PX = 192;
@@ -96,6 +104,7 @@ const SESSION_HANDOFF_ENTER_DURATION_MS = 140;
 const SESSION_HANDOFF_OPACITY = 0.82;
 export const INITIAL_HISTORY_WINDOW = 120;
 export const HISTORY_WINDOW_INCREMENT = 120;
+const EMPTY_PROMPTS: PromptAnchor[] = [];
 
 interface HistoryScrollAnchor {
   identity: HistoryRowIdentity;
@@ -105,21 +114,22 @@ interface HistoryScrollAnchor {
 
 const THREAD_DISPLAY_UNIT_SELECTOR = "[data-thread-display-unit]";
 
-function promptTopInset(scroller: HTMLElement): number {
-  const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop);
-  return Number.isFinite(padding) ? padding : PROMPT_TOP_INSET_PX;
+function findNavigationElement(scroller: HTMLElement, id: string): HTMLElement | null {
+  const hit = scroller.querySelector<HTMLElement>("[data-search-hit-id]");
+  return hit?.dataset.searchHitId === id ? hit : findPromptElement(scroller, id);
 }
 
-function submittedPromptInset(scroller: HTMLElement, prompt: HTMLElement): number {
-  const inset = promptTopInset(scroller);
-  const previous = prompt.previousElementSibling;
-  let previousUnit = previous;
-  while (previousUnit && !previousUnit.hasAttribute("data-thread-display-unit")) {
-    previousUnit = previousUnit.previousElementSibling;
-  }
-  if (!previous || !previousUnit) return inset;
-  const gap = prompt.getBoundingClientRect().top - previous.getBoundingClientRect().bottom;
-  return Math.max(0, Math.min(inset, gap));
+function promptTopInset(scroller: HTMLElement): number {
+  const raw = scroller.style.scrollPaddingTop || getComputedStyle(scroller).scrollPaddingTop;
+  const padding = Number.parseFloat(raw);
+  return Number.isFinite(padding) ? padding : 0;
+}
+
+// Opening or following a thread should show its answer, not scroll into the
+// extra room reserved for someone who wants to align the question manually.
+function contentEndTop(scroller: HTMLElement, end: HTMLElement | null): number {
+  const height = end?.offsetParent === scroller ? end.offsetTop + end.offsetHeight : scroller.scrollHeight;
+  return Math.max(0, height - scroller.clientHeight);
 }
 
 function historyPrefetchDistance(scroller: HTMLElement): number {
@@ -248,6 +258,27 @@ function canScrollInDirection(
   }
 }
 
+function hasNestedVerticalScroller(
+  target: EventTarget | null,
+  boundary: HTMLElement,
+  direction: ThreadScrollDirection | null,
+): boolean {
+  if (!direction) return false;
+  let node = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  for (; node && node !== boundary && boundary.contains(node); node = node.parentElement) {
+    if (!(node instanceof HTMLElement)) continue;
+    const style = getComputedStyle(node);
+    if (!/(auto|scroll|overlay)/.test(style.overflowY)) continue;
+    const overscrollY = style.overscrollBehaviorY || style.overscrollBehavior?.trim().split(/\s+/).at(-1);
+    if (overscrollY === "contain" || overscrollY === "none") return true;
+    const maxScroll = node.scrollHeight - node.clientHeight;
+    if (maxScroll > 1 && (direction === "backward" ? node.scrollTop > 0.5 : maxScroll - node.scrollTop > 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function readSoftKeyboardInsetBottom(container: HTMLElement | null): number {
   // The touch App shell already fits the visual viewport, including portaled
   // composers. Keep the existing local inset only for unfitted/native layouts.
@@ -288,13 +319,12 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   initialLoading = false,
   initialError = null,
   onRetryInitial,
-  scrollToBottomSignal = 0,
   activeTurnId: liveTurnId = null,
   submittedPromptTurnId = null,
   conversationKey = null,
   messagesKey = conversationKey,
+  fromWelcome = false,
   conversationReady = true,
-  onVisibleMessagesChange,
   showScrollToBottomButton = true,
   cliApps = [],
   mcpPresets = [],
@@ -309,9 +339,10 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   onLoadTraceDetails,
   onOpenFilePreview,
   onForkFromMessage,
+  quotedUnits,
   onQuoteSelection,
 }, ref) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const smallScreen = useMediaQuery("(max-width: 767px)");
   const historyWindow = navigation?.window;
   const messages = historyWindow?.messages ?? latestMessages;
@@ -338,7 +369,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const promptSpaceRef = useRef<HTMLDivElement>(null);
   const endGapRef = useRef<HTMLDivElement>(null);
   const anchoredTurnIdRef = useRef<string | null>(null);
-  const anchoredPromptIdRef = useRef<string | null>(null);
+  const latestPromptRef = useRef<HTMLElement | null>(null);
   const openingMessagesRef = useRef<UIMessage[] | null>(null);
   const finishOpeningAfterLayoutRef = useRef(false);
   const conversationIdentity = conversationKey ?? messagesKey;
@@ -354,10 +385,14 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   const composerDockHeightRef = useRef(0);
   const [contentBelowViewport, setContentBelowViewport] = useState(false);
   const [navigatingToBottom, setNavigatingToBottom] = useState(false);
+  const reconcilingObservedGeometryRef = useRef(false);
+  const pendingVisibilityAfterJumpRef = useRef(false);
   const lastMessageRowRef = useRef<HTMLElement | null>(null);
+  const lastMessageRowDirtyRef = useRef(true);
   const refreshLastMessageRow = useCallback(() => {
     const container = messageContentRef.current;
     lastMessageRowRef.current = null;
+    lastMessageRowDirtyRef.current = false;
     if (!container) return;
     // Walk backwards through children first to avoid scanning the full DOM subtree on every tick.
     const walkBack = (parent: Element): HTMLElement | null => {
@@ -373,13 +408,20 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     };
     lastMessageRowRef.current = walkBack(container);
   }, []);
+  const ensureLastMessageRow = useCallback(() => {
+    const current = lastMessageRowRef.current;
+    if (lastMessageRowDirtyRef.current || !current?.isConnected || current.nextElementSibling !== null) {
+      refreshLastMessageRow();
+    }
+  }, [refreshLastMessageRow]);
   const updateContentVisibility = useCallback(() => {
     const viewport = messageRegionRef.current;
+    ensureLastMessageRow();
     const lastRow = lastMessageRowRef.current;
     setContentBelowViewport(Boolean(viewport && lastRow
       && lastRow.getBoundingClientRect().bottom > viewport.getBoundingClientRect().bottom
         - (endGapRef.current?.getBoundingClientRect().height ?? 0)));
-  }, []);
+  }, [ensureLastMessageRow]);
   const [atHistoryTop, setAtHistoryTop] = useState(false);
   const [historyPhase, setHistoryPhase] = useState<HistoryRevealPhase>("hidden");
   const historyPhaseRef = useRef(historyPhase);
@@ -439,6 +481,14 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const camera = new ThreadCameraController(() => scrollRef.current, {
       onSettled: () => threadMotionRef.current?.cameraSettled(),
     });
+    const baseJumpTo = camera.jumpTo.bind(camera);
+    camera.jumpTo = (top: number) => {
+      baseJumpTo(top);
+      if (pendingVisibilityAfterJumpRef.current) {
+        pendingVisibilityAfterJumpRef.current = false;
+        updateContentVisibility();
+      }
+    };
     threadMotionRef.current = new ThreadMotionCoordinator({
       camera,
       measure: (promptId, submitted = false) => {
@@ -448,17 +498,19 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         const composerHeight = composerDock
           ? composerDock.getBoundingClientRect().height || composerDock.offsetHeight
           : 0;
-        const anchor = anchoredPromptIdRef.current
-          ? findPromptElement(scrollEl, anchoredPromptIdRef.current) : null;
-        const submittedTop = anchor
-          ? Math.ceil(promptTop(scrollEl, anchor) - submittedPromptInset(scrollEl, anchor)) : null;
-        // Reserve a live scrollport below the prompt, outside the observed transcript.
-        // This keeps resize from clamping scrollTop or feeding back into ResizeObserver.
+        const inset = promptTopInset(scrollEl);
+        // The last prompt stays reachable even when no send animation owns the camera.
+        // This absolute spacer sets a minimum extent, not extra space after a long reply.
+        const latest = latestPromptRef.current;
+        const latestTop = latest ? Math.floor(Math.max(0, promptTop(scrollEl, latest) - inset)) : null;
         if (promptSpaceRef.current) {
-          promptSpaceRef.current.style.height = submittedTop === null ? "" : `calc(100% + ${submittedTop}px)`;
+          const nextPromptSpaceHeight = latestTop === null ? "" : `calc(100% + ${latestTop}px)`;
+          if (promptSpaceRef.current.style.height !== nextPromptSpaceHeight) {
+            promptSpaceRef.current.style.height = nextPromptSpaceHeight;
+          }
         }
-        const prompt = !submitted && promptId ? findPromptElement(scrollEl, promptId) : null;
-        const targetTop = submitted ? submittedTop : prompt && promptTop(scrollEl, prompt) - promptTopInset(scrollEl);
+        const target = promptId && (submitted ? findPromptElement(scrollEl, promptId) : findNavigationElement(scrollEl, promptId));
+        const targetTop = target === latest ? latestTop : target ? promptTop(scrollEl, target) - inset : null;
         const scrollHeight = scrollEl.scrollHeight;
         const clientHeight = scrollEl.clientHeight;
         const maxScrollTop = Math.max(0, scrollHeight - clientHeight);
@@ -466,7 +518,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           scrollTop: scrollEl.scrollTop,
           scrollHeight,
           clientHeight,
-          maxScrollTop,
+          contentEndTop: contentEndTop(scrollEl, bottomRef.current),
           composerHeight,
           promptTop: targetTop !== null
             ? Math.min(maxScrollTop, Math.max(0, targetTop))
@@ -478,14 +530,28 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         updateContentVisibility();
       },
       onGeometry: (geometry: ThreadMotionGeometry) => {
+        pendingVisibilityAfterJumpRef.current = false;
         const frameHeight = viewportFrameRef.current?.clientHeight ?? 0;
         if (finishOpeningAfterLayoutRef.current && geometry.clientHeight > 0
           && frameHeight > 0 && geometry.clientHeight <= frameHeight) {
           finishOpeningAfterLayoutRef.current = false;
           const motion = threadMotionRef.current;
           if (motion?.snapshot().mode === "follow-latest") {
-            motion.jumpTo(geometry.maxScrollTop);
+            motion.jumpTo(geometry.contentEndTop);
             motion.finishOpeningLayout();
+          }
+        }
+        if (!reconcilingObservedGeometryRef.current) {
+          const mode = threadMotionRef.current?.snapshot().mode;
+          const willJumpAfterGeometry = (
+            (mode === "follow-latest" && geometry.contentEndTop - geometry.scrollTop > 0.5)
+            || (mode === "reading-prompt" && geometry.promptTop !== null
+              && Math.abs(geometry.promptTop - geometry.scrollTop) > 0.5)
+          );
+          if (willJumpAfterGeometry) {
+            pendingVisibilityAfterJumpRef.current = true;
+          } else {
+            updateContentVisibility();
           }
         }
         composerLayoutChangeRef.current?.();
@@ -502,7 +568,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   }
   const editing = useMessageEditing(messagesKey);
   const hasMessages = messages.length > 0 || !!editing?.message;
-  const hasThreadLayout = hasMessages || initialLoading;
+  const hasThreadLayout = hasMessages || initialLoading || Boolean(initialError);
   useLayoutEffect(() => {
     scrollRef.current = hasMessages
       ? messageRegionRef.current
@@ -512,9 +578,6 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     () => windowMessages(messages, visibleMessageCount),
     [messages, visibleMessageCount],
   );
-  useLayoutEffect(() => {
-    if (conversationReady) onVisibleMessagesChange?.(visibleMessages);
-  }, [conversationReady, onVisibleMessagesChange, visibleMessages]);
   const hiddenMessageCount = messages.length - visibleMessages.length;
   const historyUnknown = hasMoreBefore === null;
   const historyExhausted = hasMoreBefore === false && hiddenMessageCount === 0;
@@ -546,7 +609,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     updateContentVisibility();
   }, [updateContentVisibility]);
 
-  const captureHistoryScrollAnchor = useCallback(() => {
+  const captureHistoryScrollAnchor = useCallback((preferredUnit?: HTMLElement | null) => {
     const scroller = scrollRef.current;
     const content = messageContentRef.current;
     if (!scroller || !content) {
@@ -554,7 +617,9 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       return false;
     }
     const viewport = scroller.getBoundingClientRect();
-    const element = visibleHistoryUnit(content, viewport);
+    const element = preferredUnit && content.contains(preferredUnit)
+      ? preferredUnit
+      : visibleHistoryUnit(content, viewport);
     const identity = element ? historyRows.get(element) : undefined;
     if (!element || !identity || (identity.sources.length === 0 && !identity.fallback)) {
       historyScrollAnchorRef.current = null;
@@ -629,7 +694,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const marker = bottomRef.current;
     const behavior: ScrollBehavior = smooth ? "smooth" : "auto";
     if (el) {
-      const top = Math.max(0, el.scrollHeight - el.clientHeight);
+      const top = contentEndTop(el, marker);
       if (smooth) {
         const result = threadMotionRef.current?.navigateLatestTo(top);
         setNavigatingToBottom(result === "started" || result === "retargeted");
@@ -689,7 +754,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   const maybeLoadEarlierFromScroll = useCallback(() => {
     const el = scrollRef.current;
-    if (!el || !hasMessages || pendingConversationScrollRef.current) return;
+    if (!el || !hasMessages || pendingConversationScrollRef.current || pendingPromptJumpRef.current) return;
     if (!threadMotionRef.current?.isBrowsingHistory()) return;
     if (el.scrollTop > historyPrefetchDistance(el)) return;
     if (hiddenMessageCount <= 0 && (historyInputRef.current === "touch" || el.scrollTop > 1)) return;
@@ -699,7 +764,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   const navigateToVisiblePrompt = useCallback((promptId: string) => {
     const scrollEl = scrollRef.current;
-    const prompt = scrollEl ? findPromptElement(scrollEl, promptId) : null;
+    const prompt = scrollEl ? findNavigationElement(scrollEl, promptId) : null;
     if (!scrollEl || !prompt) return false;
     historyScrollAnchorRef.current = null;
     resetHistoryHeader();
@@ -707,34 +772,82 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     return true;
   }, [resetHistoryHeader]);
 
+  const promptJumpStateRef = useRef({
+    historyWindow,
+    latestMessages,
+    messages,
+    navigation,
+  });
+  promptJumpStateRef.current = {
+    historyWindow,
+    latestMessages,
+    messages,
+    navigation,
+  };
+
   const jumpToUserPrompt = useCallback((promptId: string) => {
+    const {
+      historyWindow: currentHistoryWindow,
+      latestMessages: currentLatestMessages,
+      messages: currentMessages,
+      navigation: currentNavigation,
+    } = promptJumpStateRef.current;
     // A local destination also supersedes an in-flight remote jump.
-    navigation?.cancel();
+    currentNavigation?.cancel();
     pendingPromptJumpRef.current = null;
     if (navigateToVisiblePrompt(promptId)) return;
-    if (navigation?.prompts.some((prompt) => prompt.id === promptId && prompt.cursor)) {
+    if (currentNavigation?.prompts.some((prompt) => prompt.id === promptId && prompt.cursor)) {
       threadMotionRef.current?.takeUserControl();
-      navigation.jump(promptId);
+      currentNavigation.jump(promptId);
       return;
     }
-    const localMessages = historyWindow ? latestMessages : messages;
+    const localMessages = currentHistoryWindow ? currentLatestMessages : currentMessages;
     const index = localMessages.findIndex((message) => message.id === promptId);
     if (index < 0) return;
-    if (historyWindow) navigation?.latest();
+    if (currentHistoryWindow) currentNavigation?.latest();
     threadMotionRef.current?.takeUserControl();
     pendingPromptJumpRef.current = promptId;
     setVisibleMessageCount((count) => Math.max(count, localMessages.length - index));
-  }, [historyWindow, latestMessages, messages, navigateToVisiblePrompt, navigation]);
+  }, [navigateToVisiblePrompt]);
+
+  const fallbackPromptAnchorCacheRef = useRef<PromptAnchorCache | null>(null);
+  const suppliedPrompts = navigation?.prompts;
+  const fallbackLocale = i18n.resolvedLanguage || i18n.language;
+  const fallbackPrompts = useMemo(
+    () => (suppliedPrompts ? EMPTY_PROMPTS : cachedUserPromptAnchors(fallbackPromptAnchorCacheRef, messages, fallbackLocale)),
+    [fallbackLocale, messages, suppliedPrompts],
+  );
+  const railPrompts = suppliedPrompts ?? fallbackPrompts;
+  // Assistant token updates do not change which user elements need observation.
+  const railUserIds = useMemo(() => {
+    let ids = "";
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index];
+      if (message.role === "user") {
+        ids = ids ? `${ids}\n${message.id}` : message.id;
+      }
+    }
+    return ids;
+  }, [messages]);
 
   useLayoutEffect(() => {
     if (!navigation?.target) return;
     historyScrollAnchorRef.current = null;
     restoreScrollAfterPrependRef.current = null;
     pendingConversationScrollRef.current = false;
-    pendingPromptJumpRef.current = navigation.target.id;
+    const { id } = navigation.target;
+    pendingPromptJumpRef.current = id;
     threadMotionRef.current?.takeUserControl();
-    const index = messages.findIndex((message) => message.id === navigation.target!.id);
-    setVisibleMessageCount(Math.max(INITIAL_HISTORY_WINDOW, messages.length - Math.max(0, index)));
+    let start = messages.findIndex((message) => message.id === id);
+    if (navigation.target.search && messages[start]?.role === "assistant") {
+      // Folded answers are projected *after* windowing. Keep the selected turn
+      // intact rather than starting its bubble halfway through an answer.
+      const turn = messages[start].turnId;
+      while (start > 0 && messages[start - 1].role !== "user"
+        && !(turn && messages[start - 1].turnId && messages[start - 1].turnId !== turn)) start--;
+    }
+    setVisibleMessageCount(Math.max(INITIAL_HISTORY_WINDOW, messages.length - Math.max(0, start)));
+    return () => { if (pendingPromptJumpRef.current === id) pendingPromptJumpRef.current = null; };
   }, [navigation?.target]);
 
   useEffect(() => {
@@ -758,19 +871,10 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   useLayoutEffect(() => {
     const updateKeyboardInset = () => {
-      const composerDock = composerDockRef.current;
-      const next = readSoftKeyboardInsetBottom(composerDock);
-      const active = document.activeElement;
-      const composerFocused =
-        hasMessages
-        && isKeyboardEditableElement(active)
-        && Boolean(composerDock?.contains(active));
+      const next = readSoftKeyboardInsetBottom(composerDockRef.current);
       setKeyboardInsetBottom((current) =>
         Math.abs(current - next) < 1 ? current : next,
       );
-      if (composerFocused && !isStreaming && !anchoredTurnIdRef.current) {
-        scrollToBottom(false, { force: true });
-      }
     };
     updateKeyboardInset();
     const viewport = window.visualViewport;
@@ -786,16 +890,14 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       document.removeEventListener("focusin", updateKeyboardInset);
       document.removeEventListener("focusout", updateKeyboardInset);
     };
-  }, [hasMessages, isStreaming, scrollToBottom]);
-
-  useEffect(() => {
-    if (scrollToBottomSignal <= 0) return;
-    scrollToBottom(false, { force: true });
-  }, [scrollToBottomSignal, scrollToBottom]);
+  }, []);
 
   useLayoutEffect(() => {
     if (lastConversationKeyRef.current === conversationIdentity) return;
+    // Assigning the first prompt a chat ID is not a conversation switch.
+    const adoptingPrompt = fromWelcome && lastConversationKeyRef.current === null;
     lastConversationKeyRef.current = conversationIdentity;
+    if (adoptingPrompt) return;
     clearHistoryTouchTarget();
     historyTouchRef.current = null;
     historyInputRef.current = "other";
@@ -807,7 +909,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     historyScrollAnchorRef.current = null;
     restoreScrollAfterPrependRef.current = null;
     anchoredTurnIdRef.current = null;
-    anchoredPromptIdRef.current = null;
+    latestPromptRef.current = null;
     openingMessagesRef.current = null;
     finishOpeningAfterLayoutRef.current = false;
     promptSpaceRef.current?.style.removeProperty("height");
@@ -828,7 +930,33 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         fill: "forwards",
       },
     );
-  }, [clearHistoryTouchTarget, conversationIdentity, hasMessages, resetHistoryHeader]);
+  }, [clearHistoryTouchTarget, conversationIdentity, fromWelcome, hasMessages, resetHistoryHeader]);
+
+  const latestPromptId = useMemo(() => {
+    // A detached search/history window is not the end of the conversation.
+    if (!conversationReady || historyWindow) return null;
+    for (let i = visibleMessages.length - 1; i >= 0; i -= 1) {
+      const message = visibleMessages[i];
+      if (message.role === "user" && message.deliveryStatus !== "failed") {
+        return message.id;
+      }
+    }
+    return null;
+  }, [conversationReady, historyWindow, visibleMessages]);
+
+  useLayoutEffect(() => {
+    if (!latestPromptId || !messageRegionRef.current) {
+      latestPromptRef.current = null;
+      return;
+    }
+    if (
+      latestPromptRef.current?.isConnected
+      && latestPromptRef.current.dataset.userPromptId === latestPromptId
+    ) {
+      return;
+    }
+    latestPromptRef.current = findPromptElement(messageRegionRef.current, latestPromptId);
+  }, [latestPromptId, conversationIdentity, hasMessages]);
 
   useLayoutEffect(() => {
     if (!conversationReady) {
@@ -850,8 +978,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     }
     threadMotionRef.current?.updateTurn(activeTurnId);
     const turnId = submittedPromptTurnId ?? anchoredTurnIdRef.current;
-    const prompt = messages.find((message) => message.role === "user" && message.turnId === turnId);
-    anchoredPromptIdRef.current = prompt?.id ?? null;
+    const prompt = turnId ? messages.find((message) => message.role === "user" && message.turnId === turnId) : null;
     if (submittedPromptTurnId && prompt && anchoredTurnIdRef.current !== submittedPromptTurnId) {
       anchoredTurnIdRef.current = submittedPromptTurnId;
       historyScrollAnchorRef.current = null;
@@ -877,11 +1004,30 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     resetHistoryHeader();
   }, [loadingOlder, olderError, historySlotKey, historyExhausted, resetHistoryHeader]);
 
+  const lastVisibleBoundaryRef = useRef<{ firstId: string | null; length: number; lastId: string | null } | null>(null);
   useLayoutEffect(() => {
+    const firstId = visibleMessages[0]?.id ?? null;
+    const lastMessage = visibleMessages[visibleMessages.length - 1];
+    const lastId = lastMessage?.id ?? null;
+    const previousBoundary = lastVisibleBoundaryRef.current;
+    lastVisibleBoundaryRef.current = { firstId, length: visibleMessages.length, lastId };
     const pending = restoreScrollAfterPrependRef.current;
     const el = scrollRef.current;
     restoreScrollAfterPrependRef.current = null;
     if (!el) return;
+    // Streaming text deltas appended to the active tail message cannot shift
+    // an earlier history anchor; ResizeObserver reconciles any actual upstream reflow.
+    if (
+      !pending
+      && isStreaming
+      && Boolean(lastMessage?.isStreaming)
+      && previousBoundary !== null
+      && previousBoundary.firstId === firstId
+      && previousBoundary.length === visibleMessages.length
+      && previousBoundary.lastId === lastId
+    ) {
+      return;
+    }
     if (reconcileHistoryScrollAnchor()) return;
     if (!pending) return;
     const delta = el.scrollHeight - pending.height;
@@ -890,12 +1036,12 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       Math.max(0, pending.top + delta),
     );
     threadMotionRef.current?.jumpTo(nextTop);
-  }, [reconcileHistoryScrollAnchor, visibleMessages.length, messages, loadingOlder]);
+  }, [isStreaming, reconcileHistoryScrollAnchor, visibleMessages, messages, loadingOlder]);
 
   useLayoutEffect(() => {
     const promptId = pendingPromptJumpRef.current;
     const scrollEl = scrollRef.current;
-    if (!promptId || !scrollEl || !findPromptElement(scrollEl, promptId)) return;
+    if (!promptId || !scrollEl || !findNavigationElement(scrollEl, promptId)) return;
     const frame = window.requestAnimationFrame(() => {
       if (pendingPromptJumpRef.current === promptId && navigateToVisiblePrompt(promptId)) {
         pendingPromptJumpRef.current = null;
@@ -965,11 +1111,35 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     animation.oncancel = clearAnimation;
   }, [conversationReady, hasMessages]);
 
+  const lastLayoutMessagesRef = useRef<{
+    composer: ReactNode;
+    firstId: string | null;
+    length: number;
+    lastId: string | null;
+  } | null>(null);
   useLayoutEffect(() => {
-    refreshLastMessageRow();
-    updateContentVisibility();
+    const firstId = visibleMessages[0]?.id ?? null;
+    const lastMessage = visibleMessages[visibleMessages.length - 1];
+    const lastId = lastMessage?.id ?? null;
+    const previous = lastLayoutMessagesRef.current;
+    lastLayoutMessagesRef.current = { composer, firstId, length: visibleMessages.length, lastId };
+    lastMessageRowDirtyRef.current = true;
+    // During streaming tail updates, ResizeObserver reconciles any height growth
+    // after natural layout without scheduling a premature rAF measure before layout.
+    const pureStreamingTailUpdate = (
+      typeof ResizeObserver !== "undefined"
+      && hasMessages
+      && isStreaming
+      && Boolean(lastMessage?.isStreaming)
+      && previous !== null
+      && previous.composer === composer
+      && previous.firstId === firstId
+      && previous.length === visibleMessages.length
+      && previous.lastId === lastId
+    );
+    if (pureStreamingTailUpdate) return;
     threadMotionRef.current?.invalidateGeometry();
-  }, [composer, hasMessages, visibleMessages, refreshLastMessageRow, updateContentVisibility]);
+  }, [composer, hasMessages, isStreaming, visibleMessages]);
 
   useEffect(() => () => {
     conversationHandoffAnimationRef.current?.cancel();
@@ -992,21 +1162,30 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       updateContentVisibility();
     };
     const reconcileObservedGeometry = () => {
-      refreshLastMessageRow();
-      reconcileHistoryScrollAnchor();
-      threadMotionRef.current?.reconcileObservedGeometry();
+      pendingVisibilityAfterJumpRef.current = false;
+      reconcilingObservedGeometryRef.current = true;
+      try {
+        reconcileHistoryScrollAnchor();
+        threadMotionRef.current?.reconcileObservedGeometry();
+      } finally {
+        reconcilingObservedGeometryRef.current = false;
+      }
       updateContentVisibility();
     };
-    reconcileObservedGeometry();
     const observer = typeof ResizeObserver === "undefined"
       ? null
       : new ResizeObserver(reconcileObservedGeometry);
-    observer?.observe(el);
-    if (content) observer?.observe(content);
-    if (contentRegion) observer?.observe(contentRegion);
-    if (messageContent) observer?.observe(messageContent);
-    if (endGapRef.current) observer?.observe(endGapRef.current);
-    if (composerDock) observer?.observe(composerDock);
+    if (observer) {
+      observer.observe(el);
+      if (content) observer.observe(content);
+      if (contentRegion) observer.observe(contentRegion);
+      if (messageContent) observer.observe(messageContent);
+      if (endGapRef.current) observer.observe(endGapRef.current);
+      if (composerDock) observer.observe(composerDock);
+      threadMotionRef.current?.invalidateGeometry();
+    } else {
+      reconcileObservedGeometry();
+    }
     window.addEventListener("resize", invalidateGeometry);
     return () => {
       observer?.disconnect();
@@ -1014,8 +1193,15 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     };
   }, [hasMessages, messagesKey, reconcileHistoryScrollAnchor, refreshLastMessageRow, updateContentVisibility]);
 
+  const reattachToLatest = useCallback(() => {
+    navigation?.latest();
+    pendingConversationScrollRef.current = true;
+    setVisibleMessageCount(INITIAL_HISTORY_WINDOW);
+  }, [navigation]);
+
   const scrollEffectDepsRef = useRef({
     captureHistoryScrollAnchor,
+    reattachToLatest,
     clearHistoryTouchTarget,
     conversationReady,
     hasMessages,
@@ -1035,6 +1221,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   });
   scrollEffectDepsRef.current = {
     captureHistoryScrollAnchor,
+    reattachToLatest,
     clearHistoryTouchTarget,
     conversationReady,
     hasMessages,
@@ -1056,14 +1243,18 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    let lastScrollTop = el.scrollTop;
 
     const onScroll = (allowHistoryLoad = true) => {
       const deps = scrollEffectDepsRef.current;
+      const previousScrollTop = lastScrollTop;
+      lastScrollTop = el.scrollTop;
       deps.updateContentVisibility();
       setAtHistoryTop(el.scrollTop <= 1);
       if (el.scrollTop > 1) historySpringRef.current?.leaveBoundary();
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-      const near = distance < NEAR_BOTTOM_PX;
+      const contentDistance = contentEndTop(el, bottomRef.current) - el.scrollTop;
+      const near = contentDistance < NEAR_BOTTOM_PX;
       // A detached history page's bottom is not the live tail.
       const owner = threadMotionRef.current?.observeScroll(near && !deps.historyWindow) ?? "automatic";
       if (threadMotionRef.current?.snapshot().mode !== "navigating-latest") setNavigatingToBottom(false);
@@ -1075,6 +1266,15 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         if (allowHistoryLoad) deps.maybeLoadEarlierFromScroll();
         if (allowHistoryLoad && distance < HISTORY_PREFETCH_MIN_PX
           && deps.historyWindow?.hasMoreAfter && !deps.navigation?.loading && !deps.navigation?.error) deps.navigation?.newer();
+        else if (allowHistoryLoad && near && el.scrollTop > previousScrollTop
+          && deps.historyWindow && !deps.historyWindow.hasMoreAfter
+          && !deps.navigation?.loading && !deps.navigation?.error && !pendingPromptJumpRef.current) {
+          deps.reattachToLatest();
+        }
+      } else if (owner === "navigation" && deps.navigation?.target?.search
+        && threadMotionRef.current?.isBrowsingHistory()) {
+        // The camera has landed, but offscreen rows above the hit can still resize.
+        deps.captureHistoryScrollAnchor(findNavigationElement(el, deps.navigation.target.id));
       } else if (near) {
         historyScrollAnchorRef.current = null;
       }
@@ -1085,7 +1285,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     const atHistoryBoundary = () => {
       const deps = scrollEffectDepsRef.current;
       return el.scrollTop <= 1 && deps.messageCount > 0 && deps.conversationReady
-        && !pendingConversationScrollRef.current;
+        && !pendingConversationScrollRef.current && !pendingPromptJumpRef.current;
     };
     const canLoadAtTop = () => {
       const deps = scrollEffectDepsRef.current;
@@ -1107,6 +1307,11 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         && !deps.navigation?.loading) {
         deps.captureHistoryScrollAnchor();
         deps.navigation?.newer();
+      } else if (direction === "forward" && deps.historyWindow && !deps.historyWindow.hasMoreAfter
+        && contentEndTop(el, bottomRef.current) - el.scrollTop < NEAR_BOTTOM_PX
+        && !deps.navigation?.loading && !deps.navigation?.error && !pendingPromptJumpRef.current) {
+        deps.reattachToLatest();
+        return;
       }
       // At the top (including a page too short to scroll), backward intent
       // produces no scroll event. It must still be able to reveal history.
@@ -1139,6 +1344,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       ) {
         return;
       }
+      const direction = directionFromDelta(event.deltaY);
+      if (hasNestedVerticalScroller(event.target, el, direction)) return;
       const deps = scrollEffectDepsRef.current;
       historyInputRef.current = "other";
       if (atHistoryBoundary() && deps.hasMoreBefore !== null) {
@@ -1153,14 +1360,26 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           return;
         }
       }
-      handleDirectionalInput(directionFromDelta(event.deltaY));
+      handleDirectionalInput(direction);
+    };
+    const anchorDisclosureTarget = (target: EventTarget | null) => {
+      const unit = target instanceof Element
+        ? target.closest<HTMLElement>(THREAD_DISPLAY_UNIT_SELECTOR)
+        : null;
+      if (unit) {
+        scrollEffectDepsRef.current.captureHistoryScrollAnchor(unit);
+      } else {
+        historyScrollAnchorRef.current = null;
+      }
     };
     const handlePointerDown = (event: PointerEvent) => {
+      const isDisclosure = isThreadDisclosureTarget(event.target);
       if (
         event.button === 0
-        && (event.target === el || isThreadDisclosureTarget(event.target))
+        && (event.target === el || isDisclosure)
       ) {
         scrollEffectDepsRef.current.yieldCameraToUser();
+        if (isDisclosure) anchorDisclosureTarget(event.target);
       }
     };
     const handleTouchCancel = () => {
@@ -1202,6 +1421,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       const verticalTravel = Math.abs(touch.clientY - gesture.startY);
       if (!gesture.pulling && horizontalTravel > verticalTravel) gesture.horizontal = true;
       if (gesture.horizontal) return;
+      const direction = directionFromDelta(delta);
+      if (!gesture.pulling && hasNestedVerticalScroller(gesture.target, el, direction)) return;
       if (gesture.pulling || (atHistoryBoundary() && deps.hasMoreBefore !== null && delta < 0 && deps.hiddenMessageCount === 0)) {
         if (!gesture.pulling) {
           prepareHistoryPull();
@@ -1214,7 +1435,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         setAtHistoryTop(true);
         return;
       }
-      handleDirectionalInput(directionFromDelta(delta));
+      handleDirectionalInput(direction);
     };
     const handleTouchEnd = () => {
       const pulling = historyTouchRef.current?.pulling;
@@ -1258,11 +1479,14 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         && isThreadDisclosureTarget(event.target)
       ) {
         scrollEffectDepsRef.current.yieldCameraToUser();
+        anchorDisclosureTarget(event.target);
         return;
       }
       if (isKeyboardControl(event.target as Element | null)) return;
+      const direction = keyboardScrollDirection(event);
+      if (hasNestedVerticalScroller(event.target, el, direction)) return;
       historyInputRef.current = "other";
-      handleDirectionalInput(keyboardScrollDirection(event));
+      handleDirectionalInput(direction);
     };
     if (historyTouchRef.current) observeHistoryTouchTarget(historyTouchRef.current.target);
     el.addEventListener("scroll", handleScroll, { passive: true });
@@ -1286,11 +1510,18 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
     };
   }, [hasMessages]);
 
-  const navigationStatus = navigation?.operation !== "older" && Boolean(navigation?.loading || navigation?.error);
+  const navigationStatus = navigation?.operation !== "older"
+    && Boolean(navigation?.loading || (navigation?.operation !== "search" && navigation?.error));
   const showInitialHistoryStatus = !navigationStatus && historyUnknown && hasMessages && conversationReady
     && atHistoryTop && Boolean(initialLoading || initialError);
   const showHistoryStatus = !historyUnknown && !historySlotCompleted && !navigationStatus && messages.length > 0 && conversationReady
     && (atHistoryTop && (!historyExhausted || showHistoryExhausted) || historyPhase !== "hidden" || loadingOlder);
+  const detachedAtTail = Boolean(historyWindow && !historyWindow.hasMoreAfter);
+  const showScrollButton = showScrollToBottomButton && (historyWindow || (contentBelowViewport && !navigatingToBottom));
+  const navigationAtBottom = navigation?.operation === "newer";
+  const navigationBottomOffset = navigationAtBottom
+    ? (showScrollButton ? scrollButtonBottom + 44 : (hasComposer ? scrollButtonBottom : 8))
+    : undefined;
   const historyStatus = showHistoryStatus ? (
     <ThreadHistoryStatus
       ref={setHistoryStatus}
@@ -1298,6 +1529,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
       error={olderError}
       exhausted={historyExhausted}
       preview={historyPhase === "feedback"}
+      operation="older"
+      floating={!retainedHistorySlotKey && Boolean(loadingOlder || olderError)}
       onRetry={loadEarlierMessages}
       className={!retainedHistorySlotKey && !(historyExhausted && showHistoryExhausted) ? cn("thread-history-reveal", historyPhase === "feedback" && "thread-history-feedback") : undefined}
     />
@@ -1305,6 +1538,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 
   return (
     <div className="thread-viewport relative flex min-h-0 flex-1 overflow-hidden">
+      {hasComposer && !hasThreadLayout ? <HeroThemeScene /> : null}
       {toastViewport}
       <div
         ref={viewportFrameRef}
@@ -1326,8 +1560,9 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
           data-testid={!hasThreadLayout ? "thread-welcome-layout" : undefined}
           data-layout={hasComposer ? (hasThreadLayout ? "thread" : "hero") : "external"}
           data-inline-composer={hasComposer && hasThreadLayout ? "true" : undefined}
+          style={hasComposer && hasThreadLayout ? { "--scrollbar-bottom": `${composerDockHeight}px` } as React.CSSProperties : undefined}
           className={cn(
-            "thread-layout mx-auto grid min-h-full w-full",
+            "thread-layout relative mx-auto grid min-h-full w-full",
             hasThreadLayout
               ? "h-full"
               : "max-w-[72rem] px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-6 sm:px-4 sm:py-12",
@@ -1341,7 +1576,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
               className={cn(
                 "thread-message-viewport thread-viewport-scrollbar relative col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col",
                 hasComposer && hasThreadLayout && "row-span-2",
-                "scroll-auto justify-start overflow-x-hidden overscroll-y-none pb-0 scroll-pt-12",
+                "scroll-auto justify-start overflow-x-hidden overscroll-y-none pb-0",
                 "[overflow-anchor:none] [scrollbar-width:none]",
                 "[&::-webkit-scrollbar]:hidden",
                 hasVerticalOverflow ? "overflow-y-auto" : "overflow-hidden",
@@ -1350,13 +1585,14 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
               <div ref={messageContentRef} className="w-full shrink-0">
                 <DiffViewportContext.Provider value={diffViewport}>
                 <DiagramScope identity={conversationKey}>
-                <SubagentThreadMessages
+                <ThreadMessages
                   editScope={messagesKey}
                   historyComplete={historyExhausted && !historyWindow?.hasMoreAfter}
                   historyRows={historyRows}
-                  key={messagesKey}
+                  searchHitId={navigation?.target?.search ? navigation.target.id : undefined}
+                  key={fromWelcome ? null : messagesKey}
                   messages={visibleMessages}
-                  topInset={PROMPT_TOP_INSET_PX}
+                  topInset
                   beforeUnit={retainedHistorySlotKey ? { key: retainedHistorySlotKey, content: (
                     <div ref={setHistorySlot} className="thread-history-slot relative" style={{ height: HISTORY_HOLD_PX }}>
                       {historyStatus}
@@ -1376,8 +1612,8 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
                   onLoadTraceDetails={onLoadTraceDetails}
                   onOpenFilePreview={onOpenFilePreview}
                   onForkFromMessage={onForkFromMessage}
+                  quotedUnits={quotedUnits}
                   onQuoteSelection={onQuoteSelection}
-                  onActivityToggle={yieldCameraToUser}
                 />
                 </DiagramScope>
                 </DiffViewportContext.Provider>
@@ -1396,7 +1632,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
               ref={emptyStateRef}
               data-testid="thread-empty-region"
               className={cn(
-                "relative row-start-1 min-h-0 min-w-0 w-full [container-type:inline-size]",
+                "relative row-start-1 min-h-0 min-w-0 w-full",
                 initialLoading
                   ? "overflow-hidden"
                   : cn("flex items-center justify-center", hasComposer && "sm:items-end sm:pb-8"),
@@ -1407,6 +1643,7 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
             </div>
           )}
 
+          {hasMessages && hasVerticalOverflow && <Scrollbar viewport={messageRegionRef} onInteract={yieldCameraToUser} />}
           {hasComposer ? (
             <div
               ref={composerDockRef}
@@ -1448,35 +1685,45 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
         </div>
         {!retainedHistorySlotKey ? historyStatus : null}
         {showInitialHistoryStatus ? <ThreadHistoryStatus loading={initialLoading}
-          error={initialError} onRetry={() => onRetryInitial?.()} /> : null}
-        {navigationStatus && navigation ? <ThreadHistoryStatus loading={navigation.loading}
-          error={navigation.error} onRetry={navigation.retry} /> : null}
+          error={initialError} floating onRetry={() => onRetryInitial?.()} /> : null}
+        {navigationStatus && navigation ? <ThreadHistoryStatus
+          loading={navigation.loading}
+          error={navigation.error}
+          operation={navigation.operation}
+          placement={navigationAtBottom ? "bottom" : "top"}
+          floating
+          className={navigationAtBottom ? "mb-[var(--pane-composer-overlap,0px)]" : undefined}
+          style={navigationBottomOffset !== undefined ? { bottom: navigationBottomOffset } : undefined}
+          onRetry={navigation.retry}
+        /> : null}
         {!hasMessages ? <div ref={bottomRef} aria-hidden className="h-px" /> : null}
       </div>
 
       {hasMessages && !smallScreen ? (
         <PromptRail
-          messages={messages}
-          prompts={navigation?.prompts}
+          prompts={railPrompts}
+          userIds={railUserIds}
           scrollRef={scrollRef}
           navigationFrame={navigationFrame}
           onJumpToPrompt={jumpToUserPrompt}
         />
       ) : null}
 
-      {showScrollToBottomButton && (historyWindow || (contentBelowViewport && !navigatingToBottom)) && (
+      {showScrollButton ? (
         <ScrollToBottomGlassButton
           bottom={scrollButtonBottom}
-          label={t("thread.scrollToBottom")}
+          label={detachedAtTail ? t("thread.returnToLive") : t("thread.scrollToBottom")}
+          showLabel={detachedAtTail}
           onClick={() => {
-            navigation?.latest();
             if (historyWindow) {
-              pendingConversationScrollRef.current = true;
-              setVisibleMessageCount(INITIAL_HISTORY_WINDOW);
-            } else scrollToBottom(true, { force: true });
+              reattachToLatest();
+            } else {
+              navigation?.latest();
+              scrollToBottom(true, { force: true });
+            }
           }}
         />
-      )}
+      ) : null}
     </div>
   );
 });
@@ -1484,33 +1731,50 @@ export const ThreadViewport = forwardRef<ThreadViewportHandle, ThreadViewportPro
 function ScrollToBottomGlassButton({
   bottom,
   label,
+  showLabel = false,
   onClick,
 }: {
   bottom: number;
   label: string;
+  showLabel?: boolean;
   onClick: () => void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const motionAllowed = useMotionAllowed();
   useLiquidGlass(buttonRef, { rim: "along", refract: true });
+  const button = (
+    <Button
+      ref={buttonRef}
+      variant="ghost"
+      size={showLabel ? "sm" : "icon"}
+      onClick={onClick}
+      className={cn(
+        "liquid-glass-capsule h-9 rounded-full text-foreground/80",
+        showLabel ? "gap-1.5 px-3 text-xs font-medium" : "w-9",
+        "transition-[color,transform] duration-150 hover:text-foreground",
+        "motion-safe:active:scale-90 motion-reduce:transition-none",
+      )}
+      aria-label={showLabel ? undefined : label}
+    >
+      <ArrowDown className={cn(showLabel ? "h-3.5 w-3.5 shrink-0" : "h-4 w-4")} aria-hidden={showLabel || undefined} />
+      {showLabel ? <span>{label}</span> : null}
+    </Button>
+  );
   return (
     <div
       className="absolute left-1/2 z-20 mb-[var(--pane-composer-overlap,0px)] -translate-x-1/2"
       style={{ bottom }}
     >
-      <Button
-        ref={buttonRef}
-        variant="ghost"
-        size="icon"
-        onClick={onClick}
-        className={cn(
-          "liquid-glass-capsule h-9 w-9 rounded-full text-foreground/80",
-          "transition-colors duration-150 hover:text-foreground",
-          "motion-safe:animate-in fade-in-0 zoom-in-95 motion-reduce:transition-none",
-        )}
-        aria-label={label}
-      >
-        <ArrowDown className="h-4 w-4" />
-      </Button>
+      {motionAllowed ? (
+        <m.div
+          initial={{ scale: 0.85, y: 8, opacity: 0 }}
+          animate={{ scale: 1, y: 0, opacity: 1 }}
+          exit={{ scale: 0.85, y: 8, opacity: 0 }}
+          transition={MOTION_SPRINGS.snappy}
+        >
+          {button}
+        </m.div>
+      ) : button}
     </div>
   );
 }

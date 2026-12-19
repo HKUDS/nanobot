@@ -22,7 +22,7 @@ from nanobot.utils.prompt_templates import render_template
 def _make_store(workspace):
     workspace.mkdir(parents=True, exist_ok=True)
     s = MemoryStore(workspace)
-    s.write_soul("# Soul\n- Helpful")
+    s.soul_file.write_text("# Soul\n- Helpful", encoding="utf-8")
     s.write_memory("# Memory\n- Project X active")
     return s
 
@@ -31,13 +31,12 @@ def _make_loop(workspace, *, hooks=None):
     """Build a minimal AgentLoop with mocked deps."""
     workspace.mkdir(parents=True, exist_ok=True)
     store = MemoryStore(workspace)
-    store.write_soul("# Soul")
+    store.soul_file.write_text("# Soul", encoding="utf-8")
     store.write_memory("# Memory")
 
     bus = MessageBus()
     provider = MagicMock()
     provider.get_default_model.return_value = "test-model"
-    provider.supports_tools = True
     provider.generation = MagicMock(max_tokens=4096)
     provider.estimate_prompt_tokens.return_value = (100, "test")
     provider.chat_stream_with_retry = AsyncMock(
@@ -53,9 +52,7 @@ def _make_loop(workspace, *, hooks=None):
     if hooks is not None:
         kwargs["hooks"] = hooks
 
-    with patch("nanobot.agent.loop.SubagentManager") as mock_sub:
-        mock_sub.return_value.cancel_by_session = AsyncMock(return_value=0)
-        loop = make_agent_loop(**kwargs)
+    loop = make_agent_loop(**kwargs)
 
     return loop, store
 
@@ -178,7 +175,7 @@ class TestDreamRunCompletion:
 
     def test_completion_status_and_incompletion_reasons(self):
         assert MemoryStore.dream_run_completed(self._Resp())
-        for stop_reason in ("error", "tool_error", "max_iterations", "cancelled"):
+        for stop_reason in ("error", "max_iterations", "cancelled"):
             assert not MemoryStore.dream_run_completed(self._Resp(stop_reason)), stop_reason
         assert not MemoryStore.dream_run_completed(None)
         assert MemoryStore.dream_incompletion_reason(
@@ -353,23 +350,23 @@ class TestEphemeralDirect:
         assert runtime is not None
         assert runtime.model == "dream-model"
         assert runtime.model_preset == "dream"
-        assert loop.model == "test-model"
-        assert loop.model_preset is None
+        assert loop.runtime_resolver.runtime.model == "test-model"
+        assert loop.runtime_resolver.model_preset is None
 
         # Dream stays pending when initial request exceeds context budget.
         loop_budget, _ = _make_loop(tmp_path / "budget")
         store = loop_budget.context.memory
         checkpoint = "[durable] Project knowledge.\n" * 500 + "TAIL: current decision"
         cursor = store.append_history(checkpoint)
-        loop_budget.provider.estimate_prompt_tokens.return_value = (100_000, "test-provider")
+        loop_budget.runtime_resolver.runtime.provider.estimate_prompt_tokens.return_value = (100_000, "test-provider")
 
         result = await run_dream(loop_budget, commit_prefix="dream: manual run")
         assert result.error and "context budget" in result.error
         assert store.get_last_dream_cursor() == 0
         assert store.read_unprocessed_history(0)[0]["cursor"] == cursor
-        measured = loop_budget.provider.estimate_prompt_tokens.call_args.args[0]
+        measured = loop_budget.runtime_resolver.runtime.provider.estimate_prompt_tokens.call_args.args[0]
         assert any("Read lines 1-1" in str(message.get("content")) for message in measured)
-        loop_budget.provider.chat_stream_with_retry.assert_not_awaited()
+        loop_budget.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_not_awaited()
 
     async def test_ephemeral_vs_normal_turn_flags_journal_and_snapshots(self, tmp_path):
         # Ephemeral turn sets ctx.ephemeral=True and leaves dream journal unchanged.
@@ -402,7 +399,7 @@ class TestEphemeralDirect:
         assert captured_norm.get("ephemeral") is False
         assert response is not None
         assert response.content == "done"
-        loop_norm.provider.chat_stream_with_retry.assert_awaited()
+        loop_norm.runtime_resolver.runtime.provider.chat_stream_with_retry.assert_awaited()
 
         # Progress-only dream turn skips run transcript snapshots.
         snap_ws = tmp_path / "snapshots"
@@ -415,7 +412,6 @@ class TestEphemeralDirect:
         prompt, _ = dream_prompt
         provider = MagicMock()
         provider.get_default_model.return_value = "test-model"
-        provider.supports_tools = True
         provider.generation = GenerationSettings()
         provider.estimate_prompt_tokens.return_value = (100, "test")
         provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(content="done"))
@@ -446,7 +442,7 @@ class TestEphemeralDirect:
     async def test_ephemeral_stop_reasons_and_recovered_tool_error(self, tmp_path):
         # Provider error reports stop_reason='error' and marks dream incomplete.
         loop_err, _ = _make_loop(tmp_path / "provider_error")
-        loop_err.provider.chat_stream_with_retry.return_value = LLMResponse(
+        loop_err.runtime_resolver.runtime.provider.chat_stream_with_retry.return_value = LLMResponse(
             content="provider error",
             finish_reason="error",
         )
@@ -459,7 +455,7 @@ class TestEphemeralDirect:
 
         # Completed response after a recoverable tool error is still a success.
         loop_ok, store_ok = _make_loop(tmp_path / "tool_error_recovered")
-        loop_ok.provider.chat_stream_with_retry = AsyncMock(side_effect=[
+        loop_ok.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(side_effect=[
             LLMResponse(
                 content="trying an edit",
                 finish_reason="tool_calls",
@@ -486,7 +482,7 @@ class TestEphemeralDirect:
         assert resp is not None
         assert resp.metadata["_stop_reason"] == "completed"
         assert MemoryStore.dream_run_completed(resp) is True
-        second_request = loop_ok.provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
+        second_request = loop_ok.runtime_resolver.runtime.provider.chat_stream_with_retry.await_args_list[1].kwargs["messages"]
         tool_result = next(message for message in second_request if message["role"] == "tool")
         assert "Error" in tool_result["content"]
 
@@ -534,7 +530,7 @@ class TestDreamCommitMessage:
 
         # Bare prefix when no tracked changes exist.
         s = MemoryStore(tmp_path)
-        s.write_soul("# Soul")
+        s.soul_file.write_text("# Soul", encoding="utf-8")
         s.write_memory("# Memory")
         s.git.init()
         s.git.auto_commit("initial state")

@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { MotionGlobalConfig } from "motion/react";
 import { beforeAll, beforeEach } from "vitest";
 
 import i18n, { initializeI18n, loadLocaleResources } from "@/i18n";
@@ -14,6 +15,7 @@ if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {};
 }
 // happy-dom has no animation timeline; rendered motion is covered in browser tests.
+MotionGlobalConfig.skipAnimations = true;
 if (!Element.prototype.getAnimations) {
   Element.prototype.getAnimations = () => [];
 }

@@ -2,7 +2,9 @@ import i18n from "i18next";
 
 import type { NanobotClient } from "@/lib/nanobot-client";
 
-export async function switchModelPreset(client: NanobotClient, chatId: string, name: string): Promise<string> {
+export async function switchModelPreset(
+  client: Pick<NanobotClient, "status" | "sendSystemCommand">, chatId: string, name: string,
+): Promise<string> {
   if (client.status !== "open") throw new Error(i18n.t("connection.closed"));
   const reply = await client.sendSystemCommand(chatId, `/model ${name}`);
   const result = reply?.command_result;

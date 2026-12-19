@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useClient } from "@/providers/ClientProvider";
-import { fetchPromptIndex, fetchWebuiThread } from "@/lib/api";
+import { fetchPromptIndex, fetchWebuiThread, type SearchMessageTarget } from "@/lib/api";
 import { projectThreadEvents } from "@/lib/thread-event-projection";
 import { historyContentSnapshot, projectWebuiThreadMessages, sameHistoryContent } from "@/lib/thread-display-projection";
 import { joinThreadFragments } from "@/lib/thread-page-fragments";
 import { isSystemCommandTurnId } from "@/lib/nanobot-client";
 import type { PromptIndex, ThreadProjectionEvent, UIMessage, WebuiThreadPersistedPayload } from "@/lib/types";
-import { type PromptAnchor, userPromptAnchors } from "@/components/thread/promptNavigation";
+import {
+  cachedUserPromptAnchors,
+  samePromptUserMessage,
+  type PromptAnchor,
+  type PromptAnchorCache,
+  userPromptAnchors,
+} from "@/components/thread/promptNavigation";
 
 interface HistoryPage {
   messages: UIMessage[];
@@ -39,6 +46,17 @@ function expandDetails(messages: UIMessage[], details: ReadonlyMap<string, UIMes
 
 const HISTORY_PAGE_LIMIT = 3;
 
+type HistoryErrorKey = "changed" | "unavailable" | "cursorStalled";
+type HistoryErrorState = { key: HistoryErrorKey } | { message: string } | null;
+
+class HistoryError extends Error {
+  readonly key: HistoryErrorKey;
+  constructor(key: HistoryErrorKey) {
+    super(key);
+    this.key = key;
+  }
+}
+
 export interface PromptHistoryNavigation {
   prompts: PromptAnchor[];
   window: {
@@ -48,11 +66,12 @@ export interface PromptHistoryNavigation {
     hasMoreAfter: boolean;
     forkBoundaryMessageCount: number | null;
   } | null;
-  target: { id: string; sequence: number } | null;
+  target: { id: string; sequence: number; search?: boolean } | null;
   /** Pending or failed page read; index errors have no page operation. */
-  operation: "jump" | "older" | "newer" | null;
+  operation: "jump" | "search" | "older" | "newer" | null;
   loading: boolean;
   error: string | null;
+  searchRetryable?: boolean;
   jump: (id: string) => void;
   older: () => void;
   newer: () => void;
@@ -106,10 +125,12 @@ function projectHistoryWindow(pages: HistoryPage[]): NonNullable<PromptHistoryNa
 }
 
 /** Browsing pages never replace the canonical latest page or live turn state. */
-export function usePromptHistory(key: string | null, version: number, messages: UIMessage[], generation?: string | null): PromptHistoryNavigation {
+export function usePromptHistory(key: string | null, version: number, messages: UIMessage[], generation?: string | null,
+  selection?: SearchMessageTarget): PromptHistoryNavigation & { openSearch: (hit: SearchMessageTarget) => void } {
+  const { t, i18n } = useTranslation();
   const { client, getToken, webuiCapabilities } = useClient();
   const enabled = !!key && webuiCapabilities.includes("webui.prompt-navigation.v1");
-  const [index, setIndex] = useState<{ key: string; prompts: PromptAnchor[] } | null>(null);
+  const [index, setIndex] = useState<{ key: string; prompts: Omit<PromptAnchor, "index" | "label">[] } | null>(null);
   const indexSnapshot = useRef<PromptIndex>();
   const [pages, setPages] = useState<HistoryPage[]>([]);
   const pagesRef = useRef(pages);
@@ -121,16 +142,18 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   const [target, setTarget] = useState<PromptHistoryNavigation["target"]>(null);
   const [operation, setOperation] = useState<PromptHistoryNavigation["operation"]>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<HistoryErrorState>(null);
   const [indexError, setIndexError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const request = useRef<AbortController | null>(null);
   const sequence = useRef(0);
   const retry = useRef<(() => void) | null>(null);
+  const activeSearch = useRef<{ target: SearchMessageTarget; open: () => void } | null>(null);
   const scope = useRef({ key, client, generation });
   const currentScope = scope.current.key === key && scope.current.client === client && scope.current.generation === generation;
 
   const cancel = useCallback(() => {
+    activeSearch.current = null;
     request.current?.abort();
     request.current = null;
     retry.current = null;
@@ -145,8 +168,19 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   }, [cancel, publishPages]);
 
   useEffect(() => {
+    const previous = scope.current;
+    const recheck = previous.key === key && previous.client === client && previous.generation !== generation
+      ? activeSearch.current : null;
     scope.current = { key, client, generation };
     latest();
+    if (recheck) {
+      if (generation && generation === recheck.target.generation) recheck.open();
+      else {
+        activeSearch.current = recheck;
+        setOperation("search");
+        setError({ key: "changed" });
+      }
+    }
     setIndex(null);
     indexSnapshot.current = undefined;
     setIndexError(null);
@@ -160,9 +194,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       if (controller.signal.aborted) return;
       if (snapshot === indexSnapshot.current) { setIndexError(null); return; }
       indexSnapshot.current = snapshot;
-      setIndex({ key, prompts: snapshot.prompts.filter((item) => !isSystemCommandTurnId(item.turnId)).map((item, position) => ({ ...item, index: position,
-        label: item.preview.replace(/\s+/g, " ").slice(0, 80) || `Prompt ${position + 1}`,
-      })) });
+      setIndex({ key, prompts: snapshot.prompts.filter((item) => !isSystemCommandTurnId(item.turnId)) });
       setIndexError(null);
     }).catch((cause: unknown) => {
       if (controller.signal.aborted) return;
@@ -171,20 +203,32 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     return () => controller.abort();
   }, [client, enabled, getToken, key, version, refresh, generation]);
 
+  const indexedPrompts = useMemo<PromptAnchor[]>(() => {
+    if (!index) return [];
+    return index.prompts.map((item, position) => ({
+      ...item,
+      index: position,
+      label: item.preview.replace(/\s+/g, " ").trim().slice(0, 80)
+        || t("thread.promptNavigator.promptFallback", { index: position + 1 }),
+    }));
+  }, [index, t]);
+
   const indexed = useMemo(() => {
     const ids = new Set<string>();
     const inputIds = new Set<string>();
     const turns = new Map<string, PromptAnchor | null>();
-    for (const prompt of index?.prompts ?? []) {
+    for (const prompt of indexedPrompts) {
       ids.add(prompt.id);
       if (prompt.inputId) inputIds.add(prompt.inputId);
       if (prompt.turnId) turns.set(prompt.turnId, turns.has(prompt.turnId) ? null : prompt);
     }
     return { ids, inputIds, turns };
-  }, [index]);
-  const localCache = useRef<{ index: typeof index; users: UIMessage[]; responses: string; prompts: PromptAnchor[] }>();
+  }, [indexedPrompts]);
+  const disabledCache = useRef<PromptAnchorCache | null>(null);
+  const localCache = useRef<{ index: PromptAnchor[]; locale: string; users: UIMessage[]; responses: string; prompts: PromptAnchor[] }>();
+  const locale = i18n.resolvedLanguage || i18n.language;
   const prompts = useMemo(() => {
-    if (!enabled) return userPromptAnchors(messages);
+    if (!enabled) return cachedUserPromptAnchors(disabledCache, messages, locale);
     if (!currentScope || index?.key !== key) return [];
     // Live rows can still have optimistic render ids after admission. Match the
     // host's unambiguous original transport id and content, not text alone.
@@ -194,7 +238,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       const admitted = message.turnId ? indexed.turns.get(message.turnId) : null;
       return !admitted || admitted.preview !== message.content.trim().slice(0, 320);
     });
-    if (!users.length) return index.prompts;
+    if (!users.length) return indexedPrompts;
     // Refresh consumed-input previews at response boundaries, not on every token.
     let responses = "";
     for (let i = 0; i < messages.length; i += 1) {
@@ -203,16 +247,16 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       responses += `${message.id}\0${message.responseInputIds.join(",")}\0${message.isStreaming ? "" : message.content.slice(0, 240)}\x01`;
     }
     const cached = localCache.current;
-    if (cached?.index === index && cached.responses === responses && users.length === cached.users.length
-      && users.every((user, position) => user === cached.users[position])) return cached.prompts;
+    if (cached?.index === indexedPrompts && cached.locale === locale && cached.responses === responses && users.length === cached.users.length
+      && users.every((user, position) => samePromptUserMessage(user, cached.users[position]))) return cached.prompts;
     const localIds = new Set(users.map((message) => message.id));
     const local = userPromptAnchors(messages).filter((prompt) => localIds.has(prompt.id));
     // Directory order is logical admission order. Unknown legacy times are zero,
     // not a reason to move an old prompt ahead of its preceding inputs.
-    const merged = [...index.prompts, ...local].map((prompt, position) => ({ ...prompt, index: position }));
-    localCache.current = { index, users, responses, prompts: merged };
+    const merged = [...indexedPrompts, ...local].map((prompt, position) => ({ ...prompt, index: position }));
+    localCache.current = { index: indexedPrompts, locale, users, responses, prompts: merged };
     return merged;
-  }, [currentScope, enabled, index, indexed, key, messages]);
+  }, [currentScope, enabled, index?.key, indexed, indexedPrompts, key, locale, messages]);
 
   const expandTraceDetail = useCallback((ref: string, rows: UIMessage[]) => {
     publishPages(pagesRef.current.map((page) => {
@@ -222,13 +266,16 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     }));
   }, [publishPages]);
 
-  const read = useCallback(async (cursor: string, direction: "before" | "after", id?: string, resume?: HistoryPage[]) => {
+  const read = useCallback(async (cursor: string, direction: "before" | "after",
+    destination?: { id: string; search?: SearchMessageTarget }, resume?: HistoryPage[]) => {
+    const { id, search } = destination ?? {};
     // Boundary inputs can arrive before loading renders; only a new jump supersedes a read.
     if (!key || (!id && request.current)) return;
+    if (!search) activeSearch.current = null;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setOperation(id ? "jump" : direction === "before" ? "older" : "newer");
+    setOperation(search ? "search" : id ? "jump" : direction === "before" ? "older" : "newer");
     setLoading(true);
     setError(null);
     retry.current = null;
@@ -238,24 +285,25 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       while (true) {
         const requestedCursor = cursor;
         const retryPages = staged;
-        retryRead = () => { void read(requestedCursor, direction, id, retryPages); };
+        retryRead = () => { void read(requestedCursor, direction, destination, retryPages); };
         const body = await fetchWebuiThread(getToken(), key, {
           [direction]: cursor, limit: 24, signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        if (!body) throw new Error("History is no longer available");
-        const generation = body.page?.history_generation;
-        const previousGeneration = staged[0]?.body.page?.history_generation;
-        if (!id && generation && previousGeneration && generation !== previousGeneration) {
-          throw new Error("History changed; select the message again");
+        if (!body) throw new HistoryError(search ? "changed" : "unavailable");
+        const pageGeneration = body.page?.history_generation;
+        const expectedGeneration = search ? generation : !id ? staged[0]?.body.page?.history_generation : null;
+        if ((search?.generation && search.generation !== pageGeneration)
+          || (pageGeneration && expectedGeneration && pageGeneration !== expectedGeneration)) {
+          throw new HistoryError("changed");
         }
         const turn = body.page?.record_range?.turn;
         const page: HistoryPage = { body, messages: projectWebuiThreadMessages(projectThreadEvents(body.events)), details: new Map(),
           completion: body.events.find((event) => event.event === "turn_end")
             ?? (!id && turn !== undefined ? staged.find((saved) => saved.body.page?.record_range?.turn === turn)?.completion : undefined) };
         if (id && !page.messages.some((message) => message.id === id)) {
-          setRefresh((value) => value + 1);
-          throw new Error("History changed; select the message again");
+          if (!search) setRefresh((value) => value + 1);
+          throw new HistoryError("changed");
         }
         // Trace details can finish while this read is pending; preserve those visible updates.
         const updated = staged.map((saved) => pagesRef.current.find((current) => current.body === saved.body) ?? saved);
@@ -280,7 +328,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
         );
         const nextCursor = direction === "before" ? body.page?.before_cursor : body.page?.after_cursor;
         const more = direction === "before" ? body.page?.has_more_before : body.page?.has_more_after;
-        if (!id && more && (!nextCursor || nextCursor === cursor)) throw new Error("History cursor did not advance");
+        if (!id && more && (!nextCursor || nextCursor === cursor)) throw new HistoryError("cursorStalled");
         if (!ready && direction === "before" && body.fork_boundary_event_index !== undefined) {
           // Admit the crossed boundary without ending a pull that still has no
           // visible content before it. It must survive discarded staging pages.
@@ -299,7 +347,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
             return { ...saved, body: { ...saved.body, page: { ...saved.body.page, ...boundary } } };
           });
           publishPages(staged);
-          if (id) setTarget({ id, sequence: ++sequence.current });
+          if (id) setTarget({ id, sequence: ++sequence.current, ...(search && { search: true }) });
           break;
         }
         cursor = nextCursor!;
@@ -307,7 +355,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     } catch (cause) {
       if (!controller.signal.aborted) {
         retry.current = retryRead;
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(cause instanceof HistoryError ? { key: cause.key } : { message: cause instanceof Error ? cause.message : String(cause) });
       }
     } finally {
       if (request.current === controller) {
@@ -316,6 +364,46 @@ export function usePromptHistory(key: string | null, version: number, messages: 
       }
     }
   }, [generation, getToken, key, publishPages]);
+
+  // A selection is an intent, not a subscription: later live tokens and index
+  // refreshes must not replay it or steal the viewport from the reader.
+  const searchContext = useRef({ messages, read, generation });
+  searchContext.current = { messages, read, generation };
+  const openSearch = useCallback((searchTarget: SearchMessageTarget) => {
+    cancel();
+    const open = () => {
+      activeSearch.current = { target: searchTarget, open };
+      const { messageId: id, cursor, generation: hitGeneration } = searchTarget;
+      const context = searchContext.current;
+      const currentPages = pagesRef.current;
+      // A positional id may be reused after a history rewrite. Never trust a
+      // persisted anchor against an unversioned cache, even if the id exists.
+      const validCache = (version?: string | null) => !cursor || (!!hitGeneration && hitGeneration === version);
+      const stale = !!hitGeneration && !!context.generation && hitGeneration !== context.generation;
+      const inWindow = !stale && currentPages.length > 0 && validCache(currentPages[0].body.page?.history_generation)
+        && projectHistoryWindow(currentPages).messages.some((row) => row.id === id);
+      if (inWindow || (!stale && validCache(context.generation) && context.messages.some((row) => row.id === id))) {
+        if (!inWindow) publishPages([]);
+        setError(null);
+        setTarget({ id, sequence: ++sequence.current, search: true });
+      } else if (!stale && key && cursor) {
+        void context.read(cursor, "after", { id, search: searchTarget });
+      } else {
+        setOperation("search");
+        setError({ key: "changed" });
+      }
+    };
+    open();
+  }, [key, cancel, publishPages]);
+
+  useEffect(() => {
+    if (!selection) return;
+    openSearch(selection);
+    return () => {
+      if (activeSearch.current?.target === selection) cancel();
+      else if (!activeSearch.current) setTarget(current => current?.search ? null : current);
+    };
+  }, [client, selection, cancel, openSearch]);
 
   const first = pages[0]?.body.page;
   const last = pages[pages.length - 1]?.body.page;
@@ -349,7 +437,7 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   const jumpAction = useCallback((id: string) => {
     const { prompts: currentPrompts, enabled: isEnabled, read: readPage } = boundaryRef.current;
     const prompt = currentPrompts.find((item) => item.id === id);
-    if (isEnabled && prompt?.cursor) void readPage(prompt.cursor, "after", id);
+    if (isEnabled && prompt?.cursor) void readPage(prompt.cursor, "after", { id });
   }, []);
 
   const olderAction = useCallback(() => {
@@ -375,7 +463,11 @@ export function usePromptHistory(key: string | null, version: number, messages: 
   const resolvedTarget = currentScope ? target : null;
   const resolvedLoading = currentScope && loading;
   const resolvedOperation = currentScope && (loading || error) ? operation : null;
-  const resolvedError = currentScope ? error ?? indexError : null;
+  const resolvedPageError = error
+    ? ("key" in error ? t(`thread.history.errors.${error.key}`) : error.message)
+    : null;
+  const resolvedError = currentScope ? resolvedPageError ?? (loading ? null : indexError) : null;
+  const searchRetryable = resolvedOperation === "search" && !(error && "key" in error && error.key === "changed");
 
   return useMemo(() => ({
     prompts,
@@ -384,6 +476,8 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     loading: resolvedLoading,
     operation: resolvedOperation,
     error: resolvedError,
+    searchRetryable,
+    openSearch,
     cancel,
     latest,
     expandTraceDetail,
@@ -398,6 +492,8 @@ export function usePromptHistory(key: string | null, version: number, messages: 
     resolvedLoading,
     resolvedOperation,
     resolvedError,
+    searchRetryable,
+    openSearch,
     cancel,
     latest,
     expandTraceDetail,

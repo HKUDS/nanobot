@@ -12,7 +12,7 @@ from nanobot.agent.tools import mcp as mcp_mod
 from nanobot.agent.tools.mcp import _probe_http_url, connect_mcp_servers
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.config.schema import MCPServerConfig
-from nanobot.security.network import configure_ssrf_whitelist
+from nanobot.security.network import ProxyRoutes, configure_ssrf_whitelist
 
 _PROXY_ENV_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
 
@@ -110,7 +110,7 @@ async def test_probe_http_url_ssrf_and_proxy_handling(monkeypatch: pytest.Monkey
             patch("nanobot.security.network.socket.getaddrinfo", _loopback_resolver),
             patch("nanobot.agent.tools.mcp.asyncio.open_connection") as open_connection,
         ):
-            assert await _probe_http_url("http://example.com:8765/mcp", proxy=proxy) is False
+            assert await _probe_http_url("http://example.com:8765/mcp", routes=ProxyRoutes(proxy)) is False
         open_connection.assert_not_called()
 
     # Global proxy env skips direct TCP probe while still validating target DNS.
@@ -127,18 +127,21 @@ async def test_probe_http_url_ssrf_and_proxy_handling(monkeypatch: pytest.Monkey
         with patch("nanobot.security.network.socket.getaddrinfo", _public_resolver):
             assert await _probe_http_url("https://mcp.example.com/mcp") is True
 
-    # Only an explicit proxy can probe an unresolved hostname.
-    for proxy in (None, "http://shared-proxy.example:8080"):
-        with monkeypatch.context() as mp:
-            mp.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
-            if proxy:
-                mp.setenv("NO_PROXY", "mcp.example.com")
-            with (
-                patch.object(socket, "getaddrinfo", side_effect=socket.gaierror),
-                patch("nanobot.agent.tools.mcp.asyncio.open_connection") as open_connection,
-            ):
-                assert await _probe_http_url("https://mcp.example.com/mcp", proxy=proxy) is bool(proxy)
-            open_connection.assert_not_called()
+    # An unresolved host needs a matching proxy, not just a proxy in the environment.
+    url = "https://mcp.example.com/mcp"
+    monkeypatch.setenv("HTTPS_PROXY", "http://env-proxy.example:8080")
+    with (
+        patch.object(socket, "getaddrinfo", side_effect=socket.gaierror),
+        patch("nanobot.agent.tools.mcp.asyncio.open_connection") as open_connection,
+    ):
+        assert await _probe_http_url(url)
+        monkeypatch.setenv("NO_PROXY", "mcp.example.com")
+        assert not await _probe_http_url(url)
+        assert not await _probe_http_url(url, routes=ProxyRoutes("http://shared-proxy.example:8080"))
+        monkeypatch.setenv("NO_PROXY", "example.com:443")
+        assert not await _probe_http_url(url)
+        assert await _probe_http_url("https://mcp.example.com:8443/mcp")
+    open_connection.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -146,7 +149,7 @@ async def test_connect_mcp_servers_probe_skip_and_error_isolation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Unreachable streamableHttp and SSE servers are skipped without registering tools.
-    async def _unreachable(_url: str, *, proxy: str | None = None) -> bool:
+    async def _unreachable(_url: str, *, routes: ProxyRoutes) -> bool:
         return False
 
     for url, transport in (
@@ -175,7 +178,7 @@ async def test_connect_mcp_servers_probe_skip_and_error_isolation(
     assert not called, "probe should not be called for stdio transport"
 
     # StreamableHttp status failures are isolated with no leaked background tasks or unhandled exceptions.
-    async def _reachable(_url: str, *, proxy: str | None = None) -> bool:
+    async def _reachable(_url: str, *, routes: ProxyRoutes) -> bool:
         return True
 
     def _return_http_530(request: httpx.Request) -> httpx.Response:

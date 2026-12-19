@@ -10,13 +10,14 @@ import {
 function motionHarness(initial?: Partial<ThreadMotionGeometry>) {
   let nextFrameId = 1;
   let cameraFollowing = false;
+  let pendingNavigationScroll = false;
   let nextNavigationResult: ThreadCameraFollowResult = "started";
   const frames = new Map<number, FrameRequestCallback>();
   let geometry: ThreadMotionGeometry = {
     scrollTop: 400,
     scrollHeight: 1_900,
     clientHeight: 500,
-    maxScrollTop: 1_400,
+    contentEndTop: 1_400,
     composerHeight: 120,
     promptTop: 404,
     ...initial,
@@ -38,12 +39,26 @@ function motionHarness(initial?: Partial<ThreadMotionGeometry>) {
     }),
     dispose: vi.fn(),
     observeScroll: vi.fn(() => 0),
-    reset: vi.fn(() => { cameraFollowing = false; }),
-    jumpTo: vi.fn((top: number) => { geometry = { ...geometry, scrollTop: top }; }),
+    consumeNavigationScroll: vi.fn(() => {
+      if (!pendingNavigationScroll) return false;
+      pendingNavigationScroll = false;
+      return true;
+    }),
+    reset: vi.fn(() => {
+      cameraFollowing = false;
+      pendingNavigationScroll = false;
+    }),
+    jumpTo: vi.fn((top: number) => {
+      pendingNavigationScroll = false;
+      geometry = { ...geometry, scrollTop: top };
+    }),
     isFollowing: vi.fn(() => cameraFollowing),
     navigateTo: vi.fn((top: number) => {
       cameraFollowing = nextNavigationResult !== "settled";
-      if (!cameraFollowing) geometry = { ...geometry, scrollTop: top };
+      if (!cameraFollowing && geometry.scrollTop !== top) {
+        pendingNavigationScroll = true;
+        geometry = { ...geometry, scrollTop: top };
+      }
       return nextNavigationResult;
     }),
   };
@@ -66,7 +81,7 @@ function motionHarness(initial?: Partial<ThreadMotionGeometry>) {
     const updated = { ...geometry, ...next };
     geometry = {
       ...updated,
-      maxScrollTop: next.maxScrollTop
+      contentEndTop: next.contentEndTop
         ?? Math.max(0, updated.scrollHeight - updated.clientHeight),
     };
   };
@@ -75,7 +90,9 @@ function motionHarness(initial?: Partial<ThreadMotionGeometry>) {
   };
   const settleCamera = () => {
     if (cameraFollowing) {
-      geometry = { ...geometry, scrollTop: camera.navigateTo.mock.lastCall![0] };
+      const target = camera.navigateTo.mock.lastCall![0];
+      if (geometry.scrollTop !== target) pendingNavigationScroll = true;
+      geometry = { ...geometry, scrollTop: target };
     }
     cameraFollowing = false;
     coordinator.cameraSettled();
@@ -259,11 +276,11 @@ describe("ThreadMotionCoordinator", () => {
       advanceFrame();
       coordinator.takeUserControl();
       camera.navigateTo.mockClear();
-      coordinator.navigateLatestTo(1_400);
-      setGeometry({ scrollTop: 900, scrollHeight: 2_100 });
+      coordinator.navigateLatestTo(1_200);
+      setGeometry({ scrollTop: 900, scrollHeight: 2_100, contentEndTop: 1_350 });
       coordinator.invalidateGeometry();
       advanceFrame();
-      expect(camera.navigateTo.mock.calls).toEqual([[1_400], [1_600]]);
+      expect(camera.navigateTo.mock.calls).toEqual([[1_200], [1_350]]);
       setCameraFollowing(false);
       expect(coordinator.observeScroll(true)).toBe("navigation");
       expect(coordinator.snapshot().mode).toBe("idle");
@@ -407,11 +424,30 @@ describe("ThreadMotionCoordinator", () => {
       expect(coordinator.navigateHistoryToPrompt("prompt-46")).toBe("settled");
       expect(measure).toHaveBeenCalledWith("prompt-46");
       expect(coordinator.snapshot().mode).toBe("browsing-history");
+      // The browser's queued scroll event from the settling camera write still belongs to navigation.
+      expect(coordinator.observeScroll(false)).toBe("navigation");
+      expect(coordinator.observeScroll(false)).toBe("user");
       const callsAfterSettle = camera.navigateTo.mock.calls.length;
       setGeometry({ promptTop: 720 });
       coordinator.reconcileObservedGeometry();
       expect(camera.navigateTo).toHaveBeenCalledTimes(callsAfterSettle);
       expect(coordinator.snapshot().mode).toBe("browsing-history");
+    }
+
+    // Keeps the queued DOM scroll event owned by navigation when geometry flushes after camera settlement.
+    {
+      const { coordinator, advanceFrame, settleCamera, setNextNavigationResult } = motionHarness({
+        scrollTop: 1_400,
+        promptTop: 0,
+      });
+      coordinator.navigateHistoryToPrompt("prompt-38");
+      coordinator.invalidateGeometry();
+      settleCamera();
+      setNextNavigationResult("settled");
+      advanceFrame();
+      expect(coordinator.snapshot().mode).toBe("browsing-history");
+      expect(coordinator.observeScroll(false)).toBe("navigation");
+      expect(coordinator.observeScroll(false)).toBe("user");
     }
   });
 });

@@ -1,10 +1,11 @@
 import { ClearSearch, SearchSummary } from "@/components/ui/search";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { RotateCcw, ShieldCheck, X } from "@/icons";
+import { RotateCcw, ShieldCheck } from "@/icons";
 import { useTranslation } from "react-i18next";
+import { Scrollbar } from "@/components/ui/scrollbar";
 
 import { useChannelPairing } from "@/components/pairing/ChannelPairing";
-import { CatalogControls, CatalogToggle, CatalogToolbar } from "@/components/settings/shared/CatalogToolbar";
+import { CatalogAnimatedBody, CatalogControls, CatalogToggle, CatalogToolbar } from "@/components/settings/shared/CatalogToolbar";
 import { CatalogSkeleton } from "@/components/settings/shared/CatalogSkeleton";
 import type { ChannelFeatureAction } from "@/channel-plugins/types";
 import { ChannelCatalogRow } from "@/components/settings/channels/ChannelCatalogRow";
@@ -13,9 +14,10 @@ import { ChannelHelpMenu } from "@/components/settings/channels/ChannelHelpMenu"
 import { ChannelSetupPanel } from "@/components/settings/channels/ChannelSetupPanel";
 import { SettingsGroup } from "@/components/settings/shared/SettingsControls";
 import { Button } from "@/components/ui/button";
+import { BlurMorph } from "@/components/ui/motion-primitives";
 import { LocalToastViewport, PersistentToast } from "@/components/ui/toast";
 import type { NanobotFeatureInfo, NanobotFeaturesPayload } from "@/lib/types";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 type ChannelFilter = "all" | "enabled";
 
@@ -63,10 +65,17 @@ export function ChannelsSettings({
     filterInitializedRef.current = true;
     setFilter(hasEnabledConfigurableChannels ? "enabled" : "all");
   }, [hasEnabledConfigurableChannels, nanobotFeatures]);
-  const visibleChannels = channels.filter((feature) =>
-    (filter === "all" || feature.enabled)
-    && `${feature.name} ${localizedChannelDisplayName(feature, t)}`.toLocaleLowerCase()
-      .includes(query.trim().toLocaleLowerCase()));
+  const trimmedQuery = query.trim().toLocaleLowerCase();
+  const matchingChannels = channels.filter((feature) =>
+    !trimmedQuery
+    || `${feature.name} ${localizedChannelDisplayName(feature, t)}`.toLocaleLowerCase()
+      .includes(trimmedQuery));
+  const visibleChannels = filter === "all"
+    ? matchingChannels
+    : matchingChannels.filter((feature) => feature.enabled);
+  const hiddenDisabledMatches = filter === "enabled" && trimmedQuery
+    ? matchingChannels.length - visibleChannels.length
+    : 0;
   const needsDependencyInstall = (feature: NanobotFeatureInfo) =>
     !feature.installed || restartReasons.includes(`feature:${feature.name}`);
   const hasPendingInstallRestart = channels.some((feature) => restartReasons.includes(`feature:${feature.name}`));
@@ -133,7 +142,9 @@ export function ChannelsSettings({
               className="h-7 shrink-0 gap-1.5 rounded-full border-border/70 bg-background ps-2.5 pe-3 text-[12px] font-medium text-foreground"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
-              <span>{t("app.pairing.pendingBadge", { count: snoozedPairingCount, defaultValue: "Pending pairing ({{count}})" })}</span>
+              <BlurMorph contentKey={snoozedPairingCount} inline>
+                <span>{t("app.pairing.pendingBadge", { count: snoozedPairingCount, defaultValue: "Pending pairing ({{count}})" })}</span>
+              </BlurMorph>
             </Button>
           ) : null}
         </CatalogControls>
@@ -165,48 +176,96 @@ export function ChannelsSettings({
           />
         ) : null}
       </LocalToastViewport>
-      {loading && !nanobotFeatures ? (
-        <SettingsGroup>
-          <CatalogSkeleton label={t("settings.channels.loading")} layout="channels" />
-        </SettingsGroup>
-      ) : visibleChannels.length ? (
-        channelGroups.map((group) => (
-        <section
-          key={group.key}
-          aria-labelledby={group.label ? `channel-group-${group.key}` : undefined}
-          aria-label={group.label ? undefined : t("settings.channels.filterEnabled")}
-          className={group.label ? "space-y-2" : undefined}
-        >
-          {group.label ? (
-            <h2 id={`channel-group-${group.key}`} className="px-4 text-[12px] font-medium text-muted-foreground">{group.label}</h2>
-          ) : null}
+      <CatalogAnimatedBody className="space-y-5">
+        {loading && !nanobotFeatures ? (
           <SettingsGroup>
-          <div className="grid grid-cols-1 gap-x-4 gap-y-1 min-[640px]:grid-cols-2">
-          {group.channels.map((feature) => (
-            <ChannelCatalogRow searchQuery={query} key={feature.name} feature={feature} showBrandLogos={showBrandLogos}
-              actionKey={actionKey} onAction={onAction}
-              installationPending={restartReasons.includes(`feature:${feature.name}`)}
-              channelPending={restartReasons.includes(`channel:${feature.name}`)}
-              onRestart={onRestart} isRestarting={isRestarting}
-              onSelect={(trigger, connect = false) => {
-                triggerRef.current = trigger;
-                beforeCloseRef.current = null;
-                setConnectRequestId(connect ? 1 : 0);
-                setSelectedChannelName(feature.name);
-              }} />
-          ))}
-          </div>
+            <CatalogSkeleton label={t("settings.channels.loading")} layout="channels" />
           </SettingsGroup>
-        </section>
-        ))
-      ) : !error ? (
-        <div className="px-3 py-12 text-center text-sm text-muted-foreground">
-          <p>{t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}</p>
-          {!query && filter === "enabled" && channels.length > 0 ? (
-            <ClearSearch label={t("common.clearFilter")} onClick={() => setFilter("all")} />
+        ) : visibleChannels.length ? (
+          <>
+          {channelGroups.map((group) => (
+          <section
+            key={group.key}
+            aria-labelledby={group.label ? `channel-group-${group.key}` : undefined}
+            aria-label={group.label ? undefined : t("settings.channels.filterEnabled")}
+            className={group.label ? "space-y-2" : undefined}
+          >
+            {group.label ? (
+              <h2 id={`channel-group-${group.key}`} className="px-4 text-[12px] font-medium text-muted-foreground">{group.label}</h2>
+            ) : null}
+            <SettingsGroup>
+            <div className="grid grid-cols-1 gap-x-4 gap-y-1 min-[640px]:grid-cols-2">
+            {group.channels.map((feature) => (
+              <ChannelCatalogRow searchQuery={query} key={feature.name} feature={feature} showBrandLogos={showBrandLogos}
+                actionKey={actionKey} onAction={onAction}
+                installationPending={restartReasons.includes(`feature:${feature.name}`)}
+                channelPending={restartReasons.includes(`channel:${feature.name}`)}
+                onRestart={onRestart} isRestarting={isRestarting}
+                onSelect={(trigger, connect = false) => {
+                  triggerRef.current = trigger;
+                  beforeCloseRef.current = null;
+                  setConnectRequestId(connect ? 1 : 0);
+                  setSelectedChannelName(feature.name);
+                }} />
+            ))}
+            </div>
+            </SettingsGroup>
+          </section>
+          ))}
+          {hiddenDisabledMatches > 0 ? (
+            <div className="px-3 pt-1 text-center text-[12px] text-muted-foreground">
+              <p>
+                {t("settings.channels.disabledMatchesHidden", {
+                  count: hiddenDisabledMatches,
+                  defaultValue: "{{count}} disabled matching channels are hidden.",
+                })}
+              </p>
+              <ClearSearch
+                label={t("settings.channels.showAllMatching", {
+                  count: matchingChannels.length,
+                  defaultValue: "Show all matching ({{count}})",
+                })}
+                onClick={() => {
+                  filterInitializedRef.current = true;
+                  setFilter("all");
+                }}
+              />
+            </div>
           ) : null}
-        </div>
-      ) : null}
+          </>
+        ) : !error ? (
+          <div className="px-3 py-12 text-center text-sm text-muted-foreground">
+            <p>
+              {hiddenDisabledMatches > 0
+                ? t("settings.channels.disabledMatchesHidden", {
+                  count: hiddenDisabledMatches,
+                  defaultValue: "{{count}} disabled matching channels are hidden.",
+                })
+                : t(channels.length ? "settings.channels.noResults" : "settings.channels.empty")}
+            </p>
+            {hiddenDisabledMatches > 0 ? (
+              <ClearSearch
+                label={t("settings.channels.showAllMatching", {
+                  count: matchingChannels.length,
+                  defaultValue: "Show all matching ({{count}})",
+                })}
+                onClick={() => {
+                  filterInitializedRef.current = true;
+                  setFilter("all");
+                }}
+              />
+            ) : !query && filter === "enabled" && channels.length > 0 ? (
+              <ClearSearch
+                label={t("common.clearFilter")}
+                onClick={() => {
+                  filterInitializedRef.current = true;
+                  setFilter("all");
+                }}
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </CatalogAnimatedBody>
       <Dialog open={Boolean(selectedChannel)} onOpenChange={(open) => { if (!open) requestChannelClose(); }}>
         <DialogContent ref={dialogRef} showCloseButton={false} aria-describedby={undefined} className="max-h-[85dvh] w-[min(calc(100vw-2rem),40rem)] max-w-none overflow-hidden p-0 outline-none"
           onOpenAutoFocus={(event) => {
@@ -218,14 +277,12 @@ export function ChannelsSettings({
             triggerRef.current?.focus({ preventScroll: true });
           }}>
           <DialogTitle className="sr-only">{t("settings.nav.channels")}</DialogTitle>
-          <div className="max-h-[85dvh] min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="max-h-[85dvh] min-h-0 overflow-y-auto overscroll-contain">
+            <Scrollbar />
             <div className="relative">
-              <div className="absolute end-6 top-6 z-10 flex h-10 items-center gap-1">
+              <div className="absolute end-4 top-6 z-10 flex h-8 items-center gap-1">
                 {selectedChannel ? <ChannelHelpMenu feature={selectedChannel} chatAppsDocsUrl={chatAppsDocsUrl} /> : null}
-                <DialogClose className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                  <X className="h-4 w-4" aria-hidden />
-                  <span className="sr-only">{t("common.close")}</span>
-                </DialogClose>
+                <DialogCloseButton />
               </div>
               <LocalToastViewport surface="catalog">
                 {error ? (

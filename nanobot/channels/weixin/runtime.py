@@ -39,6 +39,9 @@ from nanobot.channels.base import BaseChannel
 from nanobot.config.paths import get_media_dir, get_runtime_subdir
 from nanobot.config_base import Base
 from nanobot.events import ContextCompactionEvent
+from nanobot.execution.http import RedirectLimitError, open_redirected_get
+from nanobot.security.network import PinnedDNSAsyncTransport, UnsafeURLRequestError
+from nanobot.utils.helpers import safe_filename
 from nanobot.utils.logging_bridge import redirect_lib_logging
 
 # Protocol constants (from openclaw-weixin types.ts)
@@ -57,6 +60,7 @@ MESSAGE_TYPE_BOT = 2
 MESSAGE_STATE_FINISH = 2
 
 WEIXIN_MAX_MESSAGE_LEN = 1800
+WEIXIN_MAX_MEDIA_DOWNLOAD_BYTES = 50 * 1024 * 1024
 WEIXIN_CHANNEL_VERSION = "2.4.6"
 ILINK_APP_ID = "bot"
 
@@ -337,6 +341,8 @@ class WeixinChannel(BaseChannel):
         return self.config.send_progress, self.config.send_tool_hints
 
     def should_retry_send_error(self, error: Exception) -> bool:
+        if isinstance(error, UnsafeURLRequestError):
+            return False
         if isinstance(error, WeixinAPIError):
             return error.retryable
         if isinstance(error, httpx.HTTPStatusError):
@@ -353,8 +359,18 @@ class WeixinChannel(BaseChannel):
         """Create a direct-route client shared by login, connect, and polling."""
         return httpx.AsyncClient(
             timeout=timeout,
-            follow_redirects=True,
+            follow_redirects=False,
             trust_env=False,
+        )
+
+    @staticmethod
+    def _new_media_http_client() -> httpx.AsyncClient:
+        """Create an SSRF-guarded, direct-route client for CDN media transfers."""
+        return httpx.AsyncClient(
+            timeout=httpx.Timeout(60.0, connect=30.0),
+            follow_redirects=False,
+            trust_env=False,
+            transport=PinnedDNSAsyncTransport(public_only=True),
         )
 
 
@@ -1389,7 +1405,6 @@ class WeixinChannel(BaseChannel):
             if media_type != "image" and not aes_key_b64:
                 return None
 
-            assert self._client is not None
             fallback_url = ""
             if encrypt_query_param:
                 fallback_url = (
@@ -1404,27 +1419,53 @@ class WeixinChannel(BaseChannel):
                 download_candidates.append(("encrypt_query_param", fallback_url))
 
             data = b""
-            for idx, (download_source, cdn_url) in enumerate(download_candidates):
-                try:
-                    resp = await self._client.get(cdn_url)
-                    resp.raise_for_status()
-                    data = resp.content
-                    break
-                except Exception as e:
-                    has_more_candidates = idx + 1 < len(download_candidates)
-                    should_fallback = (
-                        download_source == "full_url"
-                        and has_more_candidates
-                        and self._is_retryable_media_download_error(e)
-                    )
-                    if should_fallback:
+            async with self._new_media_http_client() as media_client:
+                for idx, (download_source, cdn_url) in enumerate(download_candidates):
+                    try:
+                        async with open_redirected_get(
+                            media_client,
+                            cdn_url,
+                            check_target=None,
+                        ) as (resp, _chain):
+                            resp.raise_for_status()
+                            chunks: list[bytes] = []
+                            total = 0
+                            async for chunk in resp.aiter_bytes():
+                                if not chunk:
+                                    continue
+                                total += len(chunk)
+                                if total > WEIXIN_MAX_MEDIA_DOWNLOAD_BYTES:
+                                    self.logger.warning(
+                                        "media download exceeded max bytes ({}) for type={}",
+                                        WEIXIN_MAX_MEDIA_DOWNLOAD_BYTES,
+                                        media_type,
+                                    )
+                                    return None
+                                chunks.append(chunk)
+                            data = b"".join(chunks)
+                        break
+                    except (UnsafeURLRequestError, RedirectLimitError) as e:
                         self.logger.warning(
-                            "media download failed via full_url, falling back to encrypt_query_param: type={} err={}",
+                            "media download URL blocked: type={} err={}",
                             media_type,
                             e,
                         )
-                        continue
-                    raise
+                        return None
+                    except Exception as e:
+                        has_more_candidates = idx + 1 < len(download_candidates)
+                        should_fallback = (
+                            download_source == "full_url"
+                            and has_more_candidates
+                            and self._is_retryable_media_download_error(e)
+                        )
+                        if should_fallback:
+                            self.logger.warning(
+                                "media download failed via full_url, falling back to encrypt_query_param: type={} err={}",
+                                media_type,
+                                e,
+                            )
+                            continue
+                        raise
 
             if aes_key_b64 and data:
                 data = _decrypt_aes_ecb(data, aes_key_b64)
@@ -1432,16 +1473,20 @@ class WeixinChannel(BaseChannel):
             if not data:
                 return None
 
-            media_dir = get_media_dir("weixin")
+            media_dir = Path(get_media_dir("weixin")).resolve()
             ext = _ext_for_type(media_type)
             if not filename:
                 ts = int(time.time())
                 hash_seed = encrypt_query_param or full_url
                 h = abs(hash(hash_seed)) % 100000
                 filename = f"{media_type}_{ts}_{h}{ext}"
-            safe_name = os.path.basename(filename)
-            file_path = media_dir / safe_name
-            file_path.write_bytes(data)
+            raw_name = str(filename).replace("\x00", "")
+            safe_name = safe_filename(Path(raw_name).name or raw_name)
+            if not safe_name or safe_name in (".", ".."):
+                safe_name = f"{media_type}_{int(time.time())}{ext}"
+            file_path = (media_dir / safe_name).resolve()
+            file_path.relative_to(media_dir)
+            await asyncio.to_thread(file_path.write_bytes, data)
             return str(file_path)
 
         except Exception:
@@ -2339,14 +2384,19 @@ class WeixinChannel(BaseChannel):
                 f"&filekey={quote(file_key)}"
             )
 
-        cdn_resp = await self._client.post(
-            cdn_upload_url,
-            content=encrypted_data,
-            headers={"Content-Type": "application/octet-stream"},
-        )
-        cdn_resp.raise_for_status()
-
-        download_param = cdn_resp.headers.get("x-encrypted-param", "")
+        async with self._new_media_http_client() as media_client:
+            async with media_client.stream(
+                "POST", cdn_upload_url,
+                content=encrypted_data,
+                headers={"Content-Type": "application/octet-stream"},
+            ) as cdn_resp:
+                if cdn_resp.is_redirect:
+                    raise UnsafeURLRequestError(
+                        f"CDN upload redirect refused: status={cdn_resp.status_code}",
+                        request=cdn_resp.request,
+                    )
+                cdn_resp.raise_for_status()
+                download_param = cdn_resp.headers.get("x-encrypted-param", "")
         if not download_param:
             raise RuntimeError(
                 "CDN upload response missing x-encrypted-param header; "

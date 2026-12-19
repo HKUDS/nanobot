@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from nanobot.providers.codex_persistent import is_time_reminder
+
 _COMPACTION_RETAINED_CHAR_BUDGET = 256_000
 
 
@@ -38,7 +40,7 @@ def retained_compaction_messages(
             "user",
             "developer",
             "system",
-        }:
+        } or is_time_reminder(item):
             continue
         size = len(json.dumps(item, ensure_ascii=False))
         if size > remaining and retained_reversed:

@@ -24,7 +24,7 @@ from nanobot.events import ContextCompactionEvent
 from nanobot.pairing import is_approved
 from nanobot.security.network import (
     PinnedDNSAsyncTransport,
-    httpx_env_proxy_mounts,
+    ProxyRoutes,
     validate_url_target,
 )
 from nanobot.utils.helpers import safe_filename, split_message
@@ -352,6 +352,9 @@ class SlackChannel(BaseChannel):
         if cache_key in self._target_cache:
             return self._target_cache[cache_key]
 
+        # A later page can supply a stronger match or make the current one ambiguous.
+        username_matches: set[str] = set()
+        profile_matches: set[str] = set()
         cursor: str | None = None
         web_api = self._require_web_api()
         while True:
@@ -361,13 +364,13 @@ class SlackChannel(BaseChannel):
             )
             for member_value in cast(list[object], response.get("members", [])):
                 member = cast(dict[str, Any], member_value)
-                if self._member_matches_handle(member, normalized):
-                    user_id = str(member.get("id") or "")
-                    if not user_id:
-                        continue
-                    dm_id = await self._open_dm_for_user(user_id)
-                    self._target_cache[cache_key] = dm_id
-                    return dm_id
+                user_id = str(member.get("id") or "")
+                if not user_id:
+                    continue
+                if self._normalize_target_name(str(member.get("name") or "")) == normalized:
+                    username_matches.add(user_id)
+                elif self._profile_matches_handle(member, normalized):
+                    profile_matches.add(user_id)
             response_metadata = cast(
                 dict[str, Any],
                 response.get("response_metadata") or {},
@@ -376,9 +379,20 @@ class SlackChannel(BaseChannel):
             if not cursor:
                 break
 
-        raise ValueError(
-            f"Slack user '{handle}' was not found. Use '@name' or a concrete DM/channel ID."
-        )
+        matches = username_matches or profile_matches
+        if not matches:
+            raise ValueError(
+                f"Slack user '{handle}' was not found. Use '@name' or a concrete DM/channel ID."
+            )
+        if len(matches) > 1:
+            raise ValueError(
+                f"Slack user '@{handle}' is ambiguous. Use a unique username or a Slack user ID."
+            )
+
+        (user_id,) = matches
+        dm_id = await self._open_dm_for_user(user_id)
+        self._target_cache[cache_key] = dm_id
+        return dm_id
 
     async def _open_dm_for_user(self, user_id: str) -> str:
         web_api = self._require_web_api()
@@ -397,16 +411,13 @@ class SlackChannel(BaseChannel):
         return value.strip().lstrip("#@").lower()
 
     @classmethod
-    def _member_matches_handle(cls, member: dict[str, Any], normalized: str) -> bool:
+    def _profile_matches_handle(cls, member: dict[str, Any], normalized: str) -> bool:
         profile = cast(dict[str, Any], member.get("profile") or {})
-        candidates = {
-            str(member.get("name") or ""),
-            str(profile.get("display_name") or ""),
-            str(profile.get("display_name_normalized") or ""),
-            str(profile.get("real_name") or ""),
-            str(profile.get("real_name_normalized") or ""),
-        }
-        return normalized in {cls._normalize_target_name(candidate) for candidate in candidates if candidate}
+        fields = ("display_name", "display_name_normalized", "real_name", "real_name_normalized")
+        return any(
+            cls._normalize_target_name(str(profile.get(field) or "")) == normalized
+            for field in fields
+        )
 
     async def _on_socket_request(
         self,
@@ -467,12 +478,7 @@ class SlackChannel(BaseChannel):
 
         if not self._is_allowed(sender_id, chat_id, channel_type):
             if channel_type == "im" and self.config.dm.enabled:
-                await self._handle_message(
-                    sender_id=sender_id,
-                    chat_id=chat_id,
-                    content="",
-                    is_dm=True,
-                )
+                await self._send_pairing_reply(sender_id, chat_id)
             return
 
         if channel_type != "im" and not self._should_respond_in_channel(event_type, text, chat_id):
@@ -580,15 +586,10 @@ class SlackChannel(BaseChannel):
             async with httpx.AsyncClient(
                 timeout=SLACK_DOWNLOAD_TIMEOUT,
                 follow_redirects=True,
-                transport=PinnedDNSAsyncTransport(),
-                mounts=(
-                    {
-                        "all://": httpx.AsyncHTTPTransport(
-                            proxy=httpx.Proxy(self._proxy)
-                        )
-                    }
+                transport=(
+                    httpx.AsyncHTTPTransport(proxy=httpx.Proxy(self._proxy))
                     if self._proxy
-                    else httpx_env_proxy_mounts()
+                    else ProxyRoutes().transport(PinnedDNSAsyncTransport())
                 ),
                 event_hooks={"request": [_validate_slack_download_request]},
             ) as client:

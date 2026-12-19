@@ -37,9 +37,7 @@ def _make_loop(tmp_path, hooks=None, hook_factories=None):
     provider.get_default_model.return_value = "test-model"
     provider.generation.max_tokens = 4096
 
-    with patch("nanobot.agent.loop.SubagentManager") as mock_sub_mgr, \
-         patch("nanobot.agent.loop.Consolidator"):
-        mock_sub_mgr.return_value.cancel_by_session = AsyncMock(return_value=0)
+    with patch("nanobot.agent.loop.Consolidator"):
         loop = make_agent_loop(
             context_builder=MagicMock(workspace=tmp_path),
             session_manager=mock_session_manager(),
@@ -377,7 +375,7 @@ async def test_agent_loop_extra_hooks_and_turn_factories(tmp_path):
             events.append(f"after_run:{context.stop_reason}")
 
     loop = _make_loop(ws1, hooks=[LifecycleHook()])
-    loop.provider.chat_stream_with_retry = AsyncMock(
+    loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="done", tool_calls=[], usage=None)
     )
     loop.tools.get_definitions = MagicMock(return_value=[])
@@ -414,7 +412,7 @@ async def test_agent_loop_extra_hooks_and_turn_factories(tmp_path):
         return _create
 
     f_loop = _make_loop(ws2, hook_factories=[factory("registered")])
-    f_loop.provider.chat_stream_with_retry = AsyncMock(
+    f_loop.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="done", tool_calls=[], usage=None)
     )
     f_loop.tools.get_definitions = MagicMock(return_value=[])
@@ -462,7 +460,7 @@ async def test_agent_loop_hook_error_isolation_propagation_and_default(tmp_path)
             raise RuntimeError("I am broken")
 
     loop1 = _make_loop(ws1, hooks=[BadHook()])
-    loop1.provider.chat_stream_with_retry = AsyncMock(
+    loop1.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(
         return_value=LLMResponse(content="still works", tool_calls=[], usage=None)
     )
     loop1.tools.get_definitions = MagicMock(return_value=[])
@@ -476,7 +474,7 @@ async def test_agent_loop_hook_error_isolation_propagation_and_default(tmp_path)
     ws2 = tmp_path / "propagate"
     ws2.mkdir()
     loop2 = _make_loop(ws2, hooks=[AgentHook()])
-    loop2.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+    loop2.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="working",
         tool_calls=[ToolCallRequest(id="c1", name="list_dir", arguments={"path": "."})],
         usage=None,
@@ -498,7 +496,7 @@ async def test_agent_loop_hook_error_isolation_propagation_and_default(tmp_path)
     ws3 = tmp_path / "no_hooks"
     ws3.mkdir()
     loop3 = _make_loop(ws3)
-    loop3.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
+    loop3.runtime_resolver.runtime.provider.chat_stream_with_retry = AsyncMock(return_value=LLMResponse(
         content="working",
         tool_calls=[ToolCallRequest(id="c1", name="list_dir", arguments={"path": "."})],
     ))

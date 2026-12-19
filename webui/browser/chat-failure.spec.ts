@@ -13,7 +13,7 @@ test("recovery toasts preserve drafts, promote provider settings, and show diagn
     await continuationPage.setViewportSize({ width: 390, height: 844 });
     await continuationPage.addInitScript(() => localStorage.setItem("nanobot.locale", "zh-CN"));
     await openChatFailure(continuationPage, "&notice=recovery&reason=empty_final_response_length");
-    const toast = continuationPage.getByRole("main").locator('[data-toast-viewport="thread"] .toast-card[data-toast-timed="false"]');
+    const toast = continuationPage.locator('[data-toast-viewport="thread"] .toast-card[data-toast-timed="false"]');
     await expect(toast).toContainText("输出上限");
     const input = continuationPage.getByRole("textbox");
     await input.fill("保留草稿");

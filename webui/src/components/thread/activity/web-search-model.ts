@@ -6,8 +6,8 @@ import type { ToolProgressEvent } from "@/lib/types";
 import { redactActivityText, safeActivityDetail } from "./activity-text";
 import { displayWebHost, formatCompactWebUrl, parseSafeActivityHttpUrl } from "./web-url";
 
-export type WebSearchStatus = "running" | "done" | "error";
-export type WebSearchTarget = "web" | "x";
+type WebSearchStatus = "running" | "done" | "error";
+type WebSearchTarget = "web" | "x";
 
 interface WebSearchSource {
   title: string;

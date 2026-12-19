@@ -5,7 +5,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence, cast
+from typing import Any, Mapping, Sequence
 
 from nanobot.agent.memory import MemoryStore
 from nanobot.agent.skills import SkillsLoader
@@ -20,19 +20,11 @@ from nanobot.runtime_context import (
     append_runtime_context,
 )
 from nanobot.security.workspace_access import WorkspaceScopeResolver
+from nanobot.session.image_attachments import image_source_block
 from nanobot.session.manager import Session
-from nanobot.session.summary import SessionSummary, is_empty_summary
+from nanobot.session.summary import RecoveredToolBatch, SessionSummary, is_empty_summary
 from nanobot.utils.helpers import detect_image_mime, load_bundled_template
 from nanobot.utils.prompt_templates import render_template
-
-
-def message_content_blocks(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return [] if value is None else [{"type": "text", "text": str(value)}]
-    return [
-        cast(dict[str, Any], item) if isinstance(item, dict) else {"type": "text", "text": str(item)}
-        for item in cast(list[Any], value)
-    ]
 
 
 def session_extra(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -71,6 +63,9 @@ class TranscriptInput:
     session_summary: SessionSummary | None = None
     runtime_context_blocks: Sequence[RuntimeContextBlock] | None = None
     input_metadata: Mapping[str, Any] | None = None
+    expand_explicit_skills: bool = True
+    recovered_batch: RecoveredToolBatch | None = None
+    history_positions: tuple[int, ...] = ()
 
     @property
     def message_count(self) -> int:
@@ -81,7 +76,6 @@ class TranscriptInput:
 class ContextBuilder:
     """Builds the context (system prompt + messages) for the agent."""
 
-    BOOTSTRAP_FILES = ["AGENTS.md", "SOUL.md", "USER.md"]
     _SKIPPABLE_DEFAULTS = {"AGENTS.md", "USER.md"}
     _MEMORY_SKILLS = frozenset({"memory"})
 
@@ -183,17 +177,6 @@ class ContextBuilder:
             reply_format=self._reply_format_for(channel) if channel and self._reply_format_for else "",
         )
 
-    @staticmethod
-    def _merge_message_content(left: Any, right: Any) -> str | list[dict[str, Any]]:
-        if isinstance(left, str) and isinstance(right, str):
-            if not left:
-                return right
-            if not right:
-                return left
-            return f"{left}\n\n{right}"
-
-        return message_content_blocks(left) + message_content_blocks(right)
-
     def _load_bootstrap_files(self, workspace: Path | None = None, *, include_memory: bool = True) -> str:
         parts: list[str] = []
         sources = [("AGENTS.md", workspace or self.workspace)]
@@ -229,53 +212,6 @@ class ContextBuilder:
         if tpl is not None:
             return content.strip() == tpl.strip()
         return False
-
-    def build_messages(
-        self,
-        history: list[dict[str, Any]],
-        current_message: str | None,
-        *,
-        media: list[str] | None = None,
-        channel: str | None = None,
-        current_role: str = "user",
-        session_summary: SessionSummary | None = None,
-        runtime_context_blocks: Sequence[RuntimeContextBlock] | None = None,
-        workspace: Path | None = None,
-        include_memory: bool = True,
-        has_cron: bool = True,
-    ) -> list[dict[str, Any]]:
-        """Compatibility wrapper for callers that need merged adjacent roles."""
-        messages = self.build_transcript(
-            TranscriptInput(
-                history=history,
-                current_message=current_message,
-                media=media,
-                current_role=current_role,
-                session_summary=session_summary,
-                runtime_context_blocks=runtime_context_blocks,
-            ),
-            channel=channel,
-            workspace=workspace,
-            include_memory=include_memory,
-            has_cron=has_cron,
-        )
-        if current_message is None:
-            return messages
-        current = messages[-1]
-        if len(messages) < 2 or messages[-2].get("role") != current.get("role"):
-            return messages
-
-        merged = dict(messages[-2])
-        merged["content"] = self._merge_message_content(
-            merged.get("content"),
-            current.get("content"),
-        )
-        current_meta = current.get("_meta")
-        if current.get("role") == "user" and isinstance(current_meta, dict):
-            internal_meta = dict(merged.get("_meta") or {})
-            internal_meta.update(cast(dict[str, Any], current_meta))
-            merged["_meta"] = internal_meta
-        return [*messages[:-2], merged]
 
     def build_transcript(
         self,
@@ -313,6 +249,7 @@ class ContextBuilder:
                 runtime_context_blocks=transcript.runtime_context_blocks,
                 include_memory=include_memory,
                 has_cron=has_cron,
+                expand_explicit_skills=transcript.expand_explicit_skills,
             )
             if transcript.input_metadata:
                 current["_meta"] = {**current.get("_meta", {}), **transcript.input_metadata}
@@ -342,17 +279,19 @@ class ContextBuilder:
         runtime_context_blocks: Sequence[RuntimeContextBlock] | None = None,
         include_memory: bool = True,
         has_cron: bool = True,
+        expand_explicit_skills: bool = True,
     ) -> dict[str, Any]:
         """Build only the fresh turn message without merging it into history."""
         content = self.build_user_content(current_message, image_paths=media)
         blocks: list[RuntimeContextBlock] = []
         if current_role == "user":
             blocks.extend(runtime_context_blocks or ())
-            skill_context = self.build_explicit_skill_context(
-                current_message, include_memory=include_memory, has_cron=has_cron,
-            )
-            if skill_context is not None and skill_context not in blocks:
-                blocks.append(skill_context)
+            if expand_explicit_skills and "$" in current_message:
+                skill_context = self.build_explicit_skill_context(
+                    current_message, include_memory=include_memory, has_cron=has_cron,
+                )
+                if skill_context is not None and skill_context not in blocks:
+                    blocks.append(skill_context)
         merged, runtime_context_meta = append_runtime_context(content, blocks)
         current: dict[str, Any] = {"role": current_role, "content": merged}
         if current_role == "user" and runtime_context_meta is not None:
@@ -370,7 +309,7 @@ class ContextBuilder:
         media_blocks: list[dict[str, Any]] = []
         slots: list[tuple[str, bool]] = []
         has_references = "[Image #" in text
-        for path in image_paths or ():
+        for index, path in enumerate(image_paths or ()):
             p = Path(path)
             try:
                 raw = p.read_bytes() if p.is_file() else b""
@@ -379,16 +318,19 @@ class ContextBuilder:
             if not raw and not has_references:
                 continue
             mime = detect_image_mime(raw) or mimetypes.guess_type(path)[0]
-            if not mime or not mime.startswith("image/"):
+            if not mime or not mime.startswith("image/") or mime == "image/svg+xml":
                 continue
             if has_references:
                 slots.append((f"[Image #{len(slots) + 1}: {p.name}]", bool(raw)))
             if not raw:
                 continue
             b64 = base64.b64encode(raw).decode()
+            media_blocks.append(image_source_block(str(p)))
             media_blocks.append({
                 "type": "image_url",
                 "image_url": {"url": f"data:{mime};base64,{b64}"},
+                # A skipped file still occupies its original slot in the message's media list.
+                "_meta": {"media_index": index},
             })
 
         # A borrowed file can disappear after inspection. Never let a later image silently take its number.

@@ -14,7 +14,8 @@ from agent.runner_helpers import make_run_spec
 from nanobot.agent.runner import AgentRunner
 from nanobot.agent.tools.registry import ToolRegistry
 from nanobot.agent.tools.web import WebSearchTool
-from nanobot.config.schema import AgentDefaults, WebSearchConfig
+from nanobot.agent.tools.web_config import WebSearchConfig
+from nanobot.config.schema import AgentDefaults
 from nanobot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 
 

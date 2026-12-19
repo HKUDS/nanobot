@@ -503,10 +503,6 @@ class TestReadOfficeDocuments:
         workbook.close()
         monkeypatch.setattr(document_utils, "_MAX_TEXT_LENGTH", 50)
 
-        preview = document_utils.extract_text(workbook_path)
-        assert preview is not None
-        assert "late-content" not in preview
-
         result = await tool.execute(path=str(workbook_path), offset=21, limit=1)
 
         assert "21| late-content" in result

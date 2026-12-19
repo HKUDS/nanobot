@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
+from providers.stream_helpers import parse_chunks
 
 from nanobot.providers.openai_compat_provider import OpenAICompatProvider
 
@@ -159,7 +160,7 @@ def test_parse_chunks_preserves_usage_only_chunk() -> None:
                     **chunk,
                 }) for chunk in chunks]
 
-            result = OpenAICompatProvider._parse_chunks(chunks)
+            result = parse_chunks(chunks)
 
             assert result.content == "Hello"
             assert result.finish_reason == "stop"

@@ -20,7 +20,6 @@ def test_orcarouter_provider_in_registry() -> None:
     assert orcarouter.env_key == "ORCAROUTER_API_KEY"
     assert orcarouter.display_name == "OrcaRouter"
     assert orcarouter.is_gateway is True
-    assert orcarouter.detect_by_key_prefix == "sk-orca-"
     assert orcarouter.detect_by_base_keyword == "orcarouter"
     assert orcarouter.default_api_base == "https://api.orcarouter.ai/v1"
     assert orcarouter.strip_model_prefix is False

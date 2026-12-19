@@ -37,7 +37,7 @@ test("restores canonical history, edit targets, literal shell output, and resume
       { role: "activity", content: "", fileEdits: edits },
       { role: "assistant", content: "answer", forkIndex: 8 },
     ],
-    hasMoreBefore: true, beforeCursor: "older", userMessageOffset: 7,
+    hasMoreBefore: true, beforeCursor: "older",
   })
 
   // Authoritative edit targets for editable projected inputs only

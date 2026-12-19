@@ -1,4 +1,5 @@
-import { fetchCliApps, fetchMcpPresets } from "./api";
+import { fetchCliApps } from "./endpoints/apps";
+import { fetchMcpPresets } from "./endpoints/mcp";
 import type { CliAppsPayload, McpPresetsPayload } from "./types";
 
 export const TOOLS_CATALOG_TTL_MS = 30_000;

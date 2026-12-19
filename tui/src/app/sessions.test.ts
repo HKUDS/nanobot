@@ -1029,4 +1029,257 @@ describe("NanobotTui session navigation", () => {
       expect(s.captureCharFrame()).toContain("Ask nanobot anything")
     }
   })
+
+  test("syncs open session menu in real time from WebSocket events and reconnects with zero idle HTTP polling", async () => {
+    const s = await createRenderer({ width: 96, height: 24, screenMode: "alternate-screen" })
+    const original = globalThis.fetch
+    let sessionRequests = 0
+    let sidebarRequests = 0
+    let serverSessions: Array<Record<string, unknown>> = [
+      { key: "websocket:chat", title: "Current chat", preview: "Current work" },
+      { key: "websocket:other", title: "Release checklist", preview: "Ship it" },
+    ]
+    let serverSidebar: Record<string, unknown> = {
+      pinned_keys: [],
+      title_overrides: {},
+    }
+    let holdNextSessionsFetch = false
+    let releaseHeldSessionsFetch: (() => void) | undefined
+
+    globalThis.fetch = ((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith("/api/sessions")) {
+        sessionRequests += 1
+        if (holdNextSessionsFetch) {
+          holdNextSessionsFetch = false
+          return new Promise<Response>((resolve) => {
+            releaseHeldSessionsFetch = () => resolve(Response.json({ sessions: serverSessions }))
+          })
+        }
+        return Promise.resolve(Response.json({ sessions: serverSessions }))
+      }
+      if (url.endsWith("/api/webui/sidebar-state")) {
+        sidebarRequests += 1
+        return Promise.resolve(Response.json(serverSidebar))
+      }
+      return Promise.resolve(Response.json({
+        schemaVersion: 3,
+        projection: "events",
+        events: [],
+        page: { has_more_before: false },
+      }))
+    }) as typeof fetch
+
+    const app = NanobotTui.mount(
+      s.renderer,
+      { ...options, apiUrl: "http://nanobot.test", apiToken: "secret" },
+      client(),
+      new MockTreeSitterClient({ autoResolveTimeout: 0 }),
+    )
+    const ui = app as unknown as {
+      ready: boolean
+      sessionTitle: string
+      composer: TextareaRenderable
+      sessionMenu: { visible: boolean }
+      status: TextRenderable
+      handleStatus(
+        status: "connected" | "reconnecting",
+        detail?: string,
+        info?: { endpoint: string; attempt: number; elapsedMs: number },
+      ): void
+    }
+
+    try {
+      ui.handleStatus("connected")
+      app.accept({ event: "attached", chat_id: "chat" })
+      await waitUntil(() => ui.ready)
+
+      ui.composer.setText("/sessions")
+      ui.composer.submit()
+      await waitUntil(() => ui.sessionMenu.visible)
+      await s.flush()
+      expect(sessionRequests).toBe(1)
+      expect(sidebarRequests).toBe(1)
+      expect(s.captureCharFrame()).toContain("Release checklist")
+      expect(ui.status.plainText).toBe("2 sessions")
+
+      // Zero 1 Hz idle HTTP polling while /sessions stays open past >1,000 ms
+      await Bun.sleep(1_250)
+      expect(sessionRequests).toBe(1)
+      expect(sidebarRequests).toBe(1)
+
+      // Instant in-memory update on sidebar_state_updated with zero HTTP requests
+      app.accept({
+        event: "sidebar_state_updated",
+        state: {
+          pinned_keys: ["websocket:other"],
+          title_overrides: {
+            "websocket:chat": "Renamed active chat",
+            "websocket:other": "Pinned release v2",
+          },
+        },
+      })
+      await s.flush()
+      expect(sessionRequests).toBe(1)
+      expect(sidebarRequests).toBe(1)
+      expect(ui.sessionTitle).toBe("Renamed active chat")
+      expect(s.captureCharFrame()).toContain("◆ Pinned release v2")
+
+      // Clearing title overrides restores the server base title with zero HTTP requests
+      app.accept({
+        event: "sidebar_state_updated",
+        state: {
+          pinned_keys: [],
+          title_overrides: {},
+        },
+      })
+      await s.flush()
+      expect(sessionRequests).toBe(1)
+      expect(sidebarRequests).toBe(1)
+      expect(ui.sessionTitle).toBe("Current chat")
+      expect(s.captureCharFrame()).toContain("Release checklist")
+      expect(s.captureCharFrame()).not.toContain("◆ Pinned release v2")
+
+      // Synchronous burst of cross-session session_updated + sessions_changed coalesces
+      // into 1 /api/sessions fetch and reuses live sidebar state (0 sidebar-state fetches)
+      serverSessions = [
+        ...serverSessions,
+        { key: "websocket:third", title: "Background deploy", preview: "Deploying", run_started_at: 1_700_000_100 },
+      ]
+      app.accept({ event: "session_updated", chat_id: "third", scope: "metadata" })
+      app.accept({ event: "sessions_changed" })
+      await waitUntil(() => ui.status.plainText === "3 sessions")
+      await s.flush()
+      expect(sessionRequests).toBe(2)
+      expect(sidebarRequests).toBe(1)
+      expect(s.captureCharFrame()).toContain("Background deploy")
+
+      // Mid-flight event during an active refresh queues exactly one trailing fetch
+      holdNextSessionsFetch = true
+      serverSessions = [
+        { key: "websocket:chat", title: "Current chat", preview: "Current work" },
+        { key: "websocket:other", title: "Release checklist", preview: "Ship it" },
+        { key: "websocket:third", title: "Background deploy", preview: "Finished" },
+      ]
+      app.accept({ event: "session_updated", chat_id: "third", scope: "thread" })
+      await waitUntil(() => releaseHeldSessionsFetch !== undefined)
+      expect(sessionRequests).toBe(3)
+
+      serverSessions = [
+        ...serverSessions,
+        { key: "websocket:fourth", title: "Post-deploy audit", preview: "All green" },
+      ]
+      app.accept({ event: "sessions_changed" })
+      app.accept({ event: "sessions_changed" })
+      releaseHeldSessionsFetch!()
+      releaseHeldSessionsFetch = undefined
+
+      await waitUntil(() => ui.status.plainText === "4 sessions")
+      await s.flush()
+      expect(sessionRequests).toBe(4)
+      expect(sidebarRequests).toBe(1)
+      expect(s.captureCharFrame()).toContain("Post-deploy audit")
+
+      // Reconnecting invalidates cached sidebar state and refreshes both endpoints once
+      ui.handleStatus("reconnecting", "connection closed", {
+        endpoint: "127.0.0.1:8769",
+        attempt: 1,
+        elapsedMs: 100,
+      })
+      serverSidebar = {
+        pinned_keys: ["websocket:fourth"],
+        title_overrides: { "websocket:fourth": "Pinned after reconnect" },
+      }
+      serverSessions = [
+        ...serverSessions,
+        { key: "websocket:fifth", title: "Created while offline", preview: "Recovered" },
+      ]
+      ui.handleStatus("connected")
+      app.accept({ event: "attached", chat_id: "chat" })
+      await waitUntil(() => ui.status.plainText === "5 sessions")
+      await s.flush()
+      expect(sessionRequests).toBe(5)
+      expect(sidebarRequests).toBe(2)
+      const reconnectedFrame = s.captureCharFrame()
+      expect(reconnectedFrame).toContain("◆ Pinned after reconnect")
+      expect(reconnectedFrame).toContain("Created while offline")
+
+      // Events arriving while /sessions is still loading are not lost or overwritten
+      s.mockInput.pressEscape()
+      await waitUntil(() => !ui.sessionMenu.visible)
+      ui.handleStatus("reconnecting", "connection closed", {
+        endpoint: "127.0.0.1:8769",
+        attempt: 1,
+        elapsedMs: 100,
+      })
+      ui.handleStatus("connected")
+      app.accept({ event: "attached", chat_id: "chat" })
+      await waitUntil(() => ui.ready)
+
+      holdNextSessionsFetch = true
+      ui.composer.setText("/sessions")
+      ui.composer.submit()
+      await waitUntil(() => releaseHeldSessionsFetch !== undefined)
+
+      // Push newer sidebar state and a catalog mutation before initial /api/sessions resolves
+      app.accept({
+        event: "sidebar_state_updated",
+        state: {
+          pinned_keys: ["websocket:fifth"],
+          title_overrides: { "websocket:fifth": "Live WS override wins" },
+        },
+      })
+      const snapshotWhileLoading = [...serverSessions]
+      releaseHeldSessionsFetch!()
+      releaseHeldSessionsFetch = undefined
+      serverSessions = [
+        ...snapshotWhileLoading,
+        { key: "websocket:sixth", title: "Added during initial load", preview: "Queued" },
+      ]
+      app.accept({ event: "sessions_changed" })
+
+      await waitUntil(() => ui.sessionMenu.visible && ui.status.plainText === "6 sessions")
+      await s.flush()
+      const postLoadFrame = s.captureCharFrame()
+      expect(postLoadFrame).toContain("◆ Live WS override wins")
+      expect(postLoadFrame).toContain("Added during initial load")
+
+      // Switching sessions while a refreshSessionMenu fetch is in flight does not clobber the new session's metadata
+      holdNextSessionsFetch = true
+      app.accept({ event: "sessions_changed" })
+      await waitUntil(() => releaseHeldSessionsFetch !== undefined)
+      ;(app as unknown as { switchSession(session: {
+        chatId: string
+        title: string
+        preview: string
+        pinned: boolean
+        modelPreset: string
+      }): void }).switchSession({
+        chatId: "other",
+        title: "Release checklist",
+        preview: "Ship it",
+        pinned: false,
+        modelPreset: "pro",
+      })
+      releaseHeldSessionsFetch!()
+      releaseHeldSessionsFetch = undefined
+      await s.flush()
+      expect((app as unknown as { sessionTitle: string }).sessionTitle).toBe("Release checklist")
+      expect((app as unknown as { modelPreset: string | null }).modelPreset).toBe("pro")
+
+      // Renaming a newly attached session not in the stale loadedSessions list still updates sessionTitle
+      ;(app as unknown as { client: { activeChatId: string } }).client.activeChatId = "brand-new-chat"
+      app.accept({ event: "attached", chat_id: "brand-new-chat" })
+      app.accept({
+        event: "sidebar_state_updated",
+        state: {
+          pinned_keys: [],
+          title_overrides: { "websocket:brand-new-chat": "Renamed from WebUI" },
+        },
+      })
+      expect((app as unknown as { sessionTitle: string }).sessionTitle).toBe("Renamed from WebUI")
+    } finally {
+      globalThis.fetch = original
+    }
+  })
 })

@@ -1,8 +1,10 @@
+import { useEffect, useRef, useState } from "react";
 import { Clipboard } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { channelUiPresentation } from "@/channel-plugins/registry";
 import { Button } from "@/components/ui/button";
+import { MorphCopyIcon } from "@/components/ui/motion-primitives";
 import {
   type ChannelProviderPreset,
   type ChannelSetupPresentation,
@@ -20,6 +22,13 @@ export function ChannelSetupActions({
   onNotice: (message: string | null) => void;
 }) {
   const { t } = useTranslation();
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimer = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (copyTimer.current != null) window.clearTimeout(copyTimer.current);
+  }, []);
+
   if (!setup.actions?.length) return null;
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -32,7 +41,12 @@ export function ChannelSetupActions({
           className="h-8 rounded-full bg-background/80 px-3.5 text-[12px] font-semibold settings-hover"
           onClick={() => {
             if (action.copyText) {
-              void copyTextToClipboard(action.copyText).then((ok) =>
+              void copyTextToClipboard(action.copyText).then((ok) => {
+                if (ok) {
+                  setCopiedId(action.id);
+                  if (copyTimer.current != null) window.clearTimeout(copyTimer.current);
+                  copyTimer.current = window.setTimeout(() => setCopiedId(null), 1600);
+                }
                 onNotice(
                   ok
                     ? t("settings.channels.helperCopied", {
@@ -43,12 +57,18 @@ export function ChannelSetupActions({
                       name: action.label,
                       defaultValue: "Could not copy {{name}}.",
                     }),
-                ),
-              );
+                );
+              });
             }
           }}
         >
-          {action.copyText ? <Clipboard className="mr-1.5 h-3.5 w-3.5" aria-hidden /> : null}
+          {action.copyText ? (
+            <MorphCopyIcon
+              copied={copiedId === action.id}
+              icon={Clipboard}
+              className="mr-1.5 h-3.5 w-3.5"
+            />
+          ) : null}
           {action.label}
         </Button>
       ))}

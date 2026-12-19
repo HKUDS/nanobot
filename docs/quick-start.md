@@ -48,7 +48,7 @@ If the browser did not open automatically, run:
 nanobot webui
 ```
 
-On a headless server or over SSH, use the terminal wizard instead:
+On a headless server, over SSH, or anytime you prefer staying in the terminal, run the Agent TUI setup wizard instead (and reopen full settings anytime inside chat with `/config`):
 
 ```bash
 nanobot onboard --wizard

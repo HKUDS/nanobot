@@ -743,8 +743,9 @@ describe("SettingsView Apps catalog", () => {
       const dialog = await screen.findByRole("dialog", { name: "Xmind" });
       fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
       fireEvent.click(within(dialog).getByRole("switch", { name: "Use proxy" }));
-      const notice = await within(dialog).findByText(timeout ? i18n.t("settings.mcp.requestTimeout") : message);
-      expect(notice.closest('[data-toast-tone="error"]'), `status=${status}`).not.toBeNull();
+      const notice = await screen.findByRole("alert");
+      expect(notice).toHaveTextContent(timeout ? i18n.t("settings.mcp.requestTimeout") : message);
+      expect(notice.closest('body > [data-toast-viewport="catalog"] [data-toast-tone="error"]'), `status=${status}`).not.toBeNull();
       if (timeout) {
         expect(await within(dialog).findByText(i18n.t("settings.mcp.connectingLabel"), { exact: true })).toBeInTheDocument();
         await waitFor(() => expect(readsAfterSubmit).toBe(2), { timeout: 2500 });
@@ -800,6 +801,8 @@ describe("SettingsView Apps catalog", () => {
       const dialog = screen.getByRole("dialog", { name: "Xmind" });
       fireEvent.click(within(dialog).getByRole("tab", { name: "Connection" }));
       fireEvent.click(within(dialog).getByRole("button", { name: "Remove connection" }));
+      const removeConfirm = await screen.findByRole("alertdialog", { name: "Remove Xmind?" });
+      fireEvent.click(within(removeConfirm).getByRole("button", { name: "Remove" }));
 
       await waitFor(() => expect(requestMutationMock).toHaveBeenCalledWith(
         "settings.mcp.remove",
@@ -983,5 +986,90 @@ describe("SettingsView Apps catalog", () => {
       );
       expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     }
+  });
+
+  it("aborts MCP OAuth polling on unmount and isolates concurrent action busy states across items", async () => {
+    // 1. Stops OAuth status polling when Settings unmounts even if an in-flight status response resolves afterward.
+    let resolveStatus!: (response: Response) => void;
+    let statusCalls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return jsonResponse(settingsPayload());
+      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [xmindMcpPreset], installed_count: 0 });
+      if (url === "/api/settings/mcp-oauth/status?flow_id=flow-unmount") {
+        statusCalls += 1;
+        return new Promise<Response>((resolve) => {
+          resolveStatus = resolve;
+        });
+      }
+      return { ok: false, status: 404, text: async () => "Not found" } as Response;
+    }));
+    requestMutationMock.mockImplementation(async (action: string) => {
+      if (action === "settings.mcp.oauth_start") {
+        return {
+          flow_id: "flow-unmount", name: "xmind", status: "authorization_required", expires_in: 300,
+          authorization_url: "https://accounts.xmind.test/authorize?state=unmount",
+        };
+      }
+      return settingsPayload();
+    });
+    vi.stubGlobal("open", vi.fn(() => null));
+    const view = renderSettingsView({ initialSection: "apps" });
+    await selectToolType("MCP");
+    await showOnlyReadyTools(false);
+    await connectXmind();
+    await waitFor(() => expect(statusCalls).toBe(1), { timeout: 2500 });
+    view.unmount();
+    resolveStatus(jsonResponse({
+      flow_id: "flow-unmount", name: "xmind", status: "authorization_required", expires_in: 300,
+      authorization_url: "https://accounts.xmind.test/authorize?state=unmount",
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 950));
+    expect(statusCalls).toBe(1);
+    resetSubScenario();
+
+    // 2. Concurrent MCP actions track busy state per item without clobbering siblings.
+    const firstPreset = { ...xmindMcpPreset, transport: "stdio" as const, auth: null, required_fields: [] };
+    const secondPreset = { ...firstPreset, name: "linear", display_name: "Linear" };
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/settings") return jsonResponse(settingsPayload());
+      if (url === "/api/settings/cli-apps") return jsonResponse({ apps: [], installed_count: 0 });
+      if (url === "/api/settings/mcp-presets") return jsonResponse({ presets: [firstPreset, secondPreset], installed_count: 0 });
+      return jsonResponse({});
+    }));
+    requestMutationMock.mockImplementation((_action: string, args: { name?: string }) => {
+      if (args.name === "xmind") return new Promise((resolve) => { resolveFirst = resolve; });
+      return new Promise((resolve) => { resolveSecond = resolve; });
+    });
+    renderSettingsView({ initialSection: "apps" });
+    await selectToolType("MCP");
+    await showOnlyReadyTools(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Xmind" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect Linear" }));
+    await waitFor(() => expect(requestMutationMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "Connect Xmind" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
+
+    await act(async () => {
+      resolveFirst({ presets: [{ ...firstPreset, installed: true, configured: true, status: "configured" }, secondPreset], installed_count: 1 });
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Manage Xmind" })).toBeEnabled());
+    // Finishing Xmind must NOT clear Linear's still-in-flight busy lock.
+    expect(screen.getByRole("button", { name: "Connect Linear" })).toBeDisabled();
+
+    await act(async () => {
+      resolveSecond({
+        presets: [
+          { ...firstPreset, installed: true, configured: true, status: "configured" },
+          { ...secondPreset, installed: true, configured: true, status: "configured" },
+        ],
+        installed_count: 2,
+      });
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Manage Linear" })).toBeEnabled());
   });
 });

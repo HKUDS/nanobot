@@ -5,7 +5,11 @@ import re
 from typing import Any, cast
 
 from nanobot.config.schema import ProviderConfig
-from nanobot.webui.settings_contracts import QueryParams, WebUISettingsError, parameter_value
+from nanobot.webui.settings_contracts import (
+    QueryParams,
+    WebUISettingsError,
+    parameter_value_alias,
+)
 
 _REDACTED_PROVIDER_SECRET = "••••••••"
 _PROVIDER_STRUCTURED_FIELDS = ("extra_headers", "extra_body", "extra_query")
@@ -45,7 +49,7 @@ def parse_request_object(
     snake: str,
     camel: str,
 ) -> dict[str, Any] | None:
-    value = parameter_value(query, snake if snake in query else camel)
+    value = parameter_value_alias(query, snake, camel)
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
     if isinstance(value, str):

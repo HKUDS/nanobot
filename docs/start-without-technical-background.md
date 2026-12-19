@@ -125,7 +125,7 @@ If a setting asks you to restart nanobot, click the **Restart** button shown in 
 ## Your First File Task
 
 1. Create a practice folder (for example `Documents/nanobot-practice`) and copy a short text file into it so your originals stay safe.
-2. Start a new topic in the WebUI, click the folder selector, pick that practice folder, and click **Confirm**. Leave access set to **Restricted** (this keeps nanobot safely inside your chosen folder so it cannot touch files elsewhere on your computer).
+2. Start a new topic in the WebUI, click the folder selector, pick that practice folder, and click **Confirm**. Leave access set to **Workspace only** (this keeps nanobot safely inside your chosen folder so it cannot touch files elsewhere on your computer).
 3. Send: *"Read notes.txt and write a short summary to summary.md in this folder."* (Replace `notes.txt` with your file's name.)
 
 Open your practice folder—you should see a new `summary.md` file there.

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable
+from functools import cache
 from typing import Any, Protocol, cast
 
 from nanobot.cron.binding import binding_revision
 from nanobot.cron.session_turns import is_bound_cron_job
 from nanobot.cron.types import CronJob
+from nanobot.session.automation_spec import PendingAutomationLookup
 from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.manager import (
     message_preview_text,
@@ -18,6 +20,8 @@ AutomationJob = CronJob | LocalTrigger
 
 
 class _CronServiceLike(Protocol):
+    def is_running(self, job_id: str) -> bool: ...
+
     def list_jobs(self, include_disabled: bool = False) -> list[CronJob]: ...
 
     def list_bound_cron_jobs_for_session(
@@ -76,7 +80,7 @@ def session_automations_payload(
     *,
     local_trigger_store: _LocalTriggerStoreLike | None = None,
     session_manager: _SessionManagerLike | None = None,
-    pending_job_ids: Collection[str] | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
 ) -> dict[str, Any]:
     """Return user-created automation jobs attached to a WebUI session."""
     return {
@@ -86,8 +90,9 @@ def session_automations_payload(
                 session_key,
                 local_trigger_store=local_trigger_store,
             ),
+            cron_service=cron_service,
             local_trigger_store=local_trigger_store,
-            pending_job_ids=pending_job_ids,
+            pending_automations_for_session=pending_automations_for_session,
             include_details=True,
             session_manager=session_manager,
         )
@@ -117,7 +122,7 @@ def all_automations_payload(
     *,
     local_trigger_store: _LocalTriggerStoreLike | None = None,
     session_manager: _SessionManagerLike | None = None,
-    pending_job_ids: Collection[str] | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
 ) -> dict[str, Any]:
     """Return all cron jobs visible to the WebUI automation manager."""
     jobs: list[AutomationJob] = []
@@ -128,8 +133,9 @@ def all_automations_payload(
     return {
         "jobs": serialize_automation_jobs(
             jobs,
+            cron_service=cron_service,
             local_trigger_store=local_trigger_store,
-            pending_job_ids=pending_job_ids,
+            pending_automations_for_session=pending_automations_for_session,
             include_details=True,
             session_manager=session_manager,
         )
@@ -139,15 +145,18 @@ def all_automations_payload(
 def serialize_automation_jobs(
     jobs: list[AutomationJob],
     *,
+    cron_service: _CronServiceLike | None = None,
     local_trigger_store: _LocalTriggerStoreLike | None = None,
-    pending_job_ids: Collection[str] | None = None,
+    pending_automations_for_session: PendingAutomationLookup | None = None,
     include_details: bool = False,
     session_manager: _SessionManagerLike | None = None,
 ) -> list[dict[str, Any]]:
+    # Share each session snapshot only within this response.
+    pending_for = cache(pending_automations_for_session) if pending_automations_for_session else None
     rows: list[dict[str, Any]] = []
     for job in jobs:
-        pending = job.id in (pending_job_ids or ())
         if isinstance(job, LocalTrigger):
+            pending = pending_for is not None and ("local_trigger", job.id) in pending_for(job.session_key)
             command = None
             if include_details:
                 if local_trigger_store is None:
@@ -155,6 +164,7 @@ def serialize_automation_jobs(
                 command = local_trigger_store.command_for(job.id)
             rows.append(_serialize_trigger(job, command, pending=pending, session_manager=session_manager))
         else:
+            pending = cron_service is not None and cron_service.is_running(job.id)
             rows.append(_serialize_cron_job(job, pending=pending, include_details=include_details,
                                             session_manager=session_manager))
     return rows

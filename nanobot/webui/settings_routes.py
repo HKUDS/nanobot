@@ -74,6 +74,7 @@ from nanobot.webui.settings_contracts import (
     SettingsRequest,
     SettingsRouteResult,
 )
+from nanobot.webui.settings_probe import probe_model_reply
 from nanobot.webui.settings_services import WebUISettingsServices
 from nanobot.webui.version_check import check_for_update
 
@@ -116,6 +117,7 @@ _SETTINGS_ROUTES = {
     "/api/settings/provider/update": _SettingsRoute("models", "provider-update", "settings.provider.update"),
     "/api/settings/provider/create": _SettingsRoute("models", "provider-create", "settings.provider.create"),
     "/api/settings/provider/test": _SettingsRoute("models", "provider-test", "settings.provider.test"),
+    "/api/settings/model/probe": _SettingsRoute("probe", "model-probe", "settings.model.probe"),
     "/api/settings/provider-models": _SettingsRoute("models", "provider-models"),
     "/api/settings/model-api": _SettingsRoute("models", "model-api"),
     "/api/settings/provider/oauth-login": _SettingsRoute("models", "oauth-login", "settings.provider.oauth_login"),
@@ -155,16 +157,24 @@ _SETTINGS_ROUTES = {
     "/api/settings/mcp-presets/remove": _SettingsRoute("system", "mcp-remove", "settings.mcp.remove"),
     "/api/settings/mcp-presets/test": _SettingsRoute("system", "mcp-test", "settings.mcp.test"),
     "/api/settings/mcp-presets/reconnect": _SettingsRoute("system", "mcp-reconnect", "settings.mcp.reconnect"),
+    "/api/settings/mcp-presets/sign-out": _SettingsRoute("system", "mcp-sign_out", "settings.mcp.sign_out"),
     "/api/settings/mcp-presets/proxy": _SettingsRoute("system", "mcp-proxy", "settings.mcp.proxy"),
     "/api/settings/mcp-presets/custom": _SettingsRoute("system", "mcp-custom", "settings.mcp.custom"),
     "/api/settings/mcp-presets/import": _SettingsRoute("system", "mcp-import", "settings.mcp.import"),
-    "/api/settings/mcp-presets/import-cursor": _SettingsRoute("system", "mcp-import-cursor", "settings.mcp.import_cursor"),
     "/api/settings/mcp-presets/tools": _SettingsRoute("system", "mcp-tools", "settings.mcp.tools"),
     "/api/settings/mcp-oauth/start": _SettingsRoute("oauth", "start", "settings.mcp.oauth_start"),
     "/api/settings/mcp-oauth/complete": _SettingsRoute("oauth", "complete", "settings.mcp.oauth_complete"),
     "/api/settings/mcp-oauth/cancel": _SettingsRoute("oauth", "cancel", "settings.mcp.oauth_cancel"),
 }
-_SETTINGS_WS_ROUTES = {route.mutation: route for route in _SETTINGS_ROUTES.values() if route.mutation}
+_SETTINGS_READ_ROUTES = {
+    path: route for path, route in _SETTINGS_ROUTES.items() if route.mutation is None
+}
+_SETTINGS_MUTATION_PATHS = frozenset(
+    path for path, route in _SETTINGS_ROUTES.items() if route.mutation is not None
+)
+_SETTINGS_WS_ROUTES = {
+    route.mutation: route for route in _SETTINGS_ROUTES.values() if route.mutation is not None
+}
 _CHANNEL_CONNECT_WS = {f"settings.channel.connect.{action}": action for action in _CHANNEL_CONNECT_ACTIONS}
 _CHANNEL_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _LOCAL_BROWSER_ACTIONS = frozenset({
@@ -244,7 +254,7 @@ class WebUISettingsRouter:
             return self._error_response(405, "WebUI mutations require an authenticated WebSocket")
         if path == MCP_OAUTH_CALLBACK_PATH:
             return self._handle_mcp_oauth_callback(request)
-        if path not in {"/api/settings", "/api/settings/usage", "/api/settings/mcp-oauth/status"} and path not in _SETTINGS_ROUTES:
+        if path not in {"/api/settings", "/api/settings/usage", "/api/settings/mcp-oauth/status"} and path not in _SETTINGS_READ_ROUTES:
             return None
         if not self._authorized(request):
             return self._unauthorized()
@@ -258,9 +268,9 @@ class WebUISettingsRouter:
             finally:
                 _CURRENT_ACCEPT_ENCODING.reset(token)
         if path == "/api/settings/usage":
-            return await asyncio.to_thread(self._handle_settings_usage, request)
+            return await asyncio.to_thread(self._handle_settings_usage, request, accept_encoding)
 
-        route = _SETTINGS_ROUTES[path]
+        route = _SETTINGS_READ_ROUTES[path]
         domain_request = SettingsRequest(
             query=self._parse_query(request.path),
             local_browser=self._local_browser_for(route.action, connection, request.headers),
@@ -335,6 +345,8 @@ class WebUISettingsRouter:
             result = await self._models.handle(action, domain_request, self._model_ops)
         elif domain == "capabilities":
             result = await self._capabilities.handle(action, domain_request, self._capability_ops)
+        elif domain == "probe":
+            result = await self._handle_probe(action, domain_request)
         else:
             result = await self._system.handle(
                 action, domain_request, self._system_ops,
@@ -344,8 +356,7 @@ class WebUISettingsRouter:
 
     @staticmethod
     def is_mutation_path(path: str) -> bool:
-        route = _SETTINGS_ROUTES.get(path)
-        return (route is not None and route.mutation is not None) or _channel_connect_route(path) is not None
+        return path in _SETTINGS_MUTATION_PATHS or _channel_connect_route(path) is not None
 
     def _authorized(self, request: WsRequest) -> bool:
         return self._check_api_token(request)
@@ -411,7 +422,16 @@ class WebUISettingsRouter:
             accept_encoding=_CURRENT_ACCEPT_ENCODING.get(),
         )
 
-    def _handle_settings_usage(self, request: WsRequest) -> Response:
+    async def _handle_probe(
+        self, action: str, request: SettingsRequest,
+    ) -> SettingsRouteResult:
+        if action != "model-probe":
+            return SettingsRouteResult.failure(404, "unknown settings probe action")
+        config = await asyncio.to_thread(self.settings.config.load)
+        result = await probe_model_reply(config, dict(request.payload or {}))
+        return SettingsRouteResult.success(result)
+
+    def _handle_settings_usage(self, request: WsRequest, accept_encoding: str) -> Response:
         details = contracts.query_first(self._parse_query(request.path), "details")
         if details not in (None, "true", "false"):
             return self._error_response(400, "details must be true or false")
@@ -427,7 +447,7 @@ class WebUISettingsRouter:
                 )
         return http_json_response(
             payload,
-            accept_encoding=request.headers.get("Accept-Encoding", ""),
+            accept_encoding=accept_encoding,
             extra_headers=headers,
         )
 
@@ -544,22 +564,6 @@ class WebUISettingsRouter:
                 "error": str(exc),
             }
 
-    def _save_channel_config_values(
-        self,
-        name: str,
-        raw_values: dict[str, Any],
-        instance_id: str = "default",
-    ) -> list[str]:
-        return self.settings.config.update(
-            lambda config: system_domain.save_channel_config_values(
-                config,
-                name,
-                raw_values,
-                instance_id,
-                load_channel_plugin=load_channel_plugin,
-            )
-        )
-
     async def _handle_mcp_oauth_start(self, headers: Any, query: MutationParams) -> MutationResult:
         if self._mcp_oauth_redirect_uri is None:
             return MutationResult.failure(500, "MCP OAuth callback is not configured")
@@ -570,7 +574,7 @@ class WebUISettingsRouter:
                 query,
             )
             redirect_uri = self._mcp_oauth_redirect_uri(headers)
-            reset = (_query_first(query, "reset") or "").lower() in {"1", "true", "yes"}
+            reset = contracts.flag_param(query, "reset")
             payload = await self._mcp_oauth.start(
                 name,
                 cfg,

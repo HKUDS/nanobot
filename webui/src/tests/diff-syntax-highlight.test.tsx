@@ -1,6 +1,8 @@
+import { cleanup, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { getDiffMetadata } from "@/components/thread/activity/PierreFileDiff";
+import { PlainDiffLines } from "@/components/thread/activity/DiffSyntaxHighlight";
+import { PierreFileDiff, getDiffMetadata } from "@/components/thread/activity/PierreFileDiff";
 import { cancelDiffRender, scheduleDiffRender } from "@/components/thread/activity/diff-render-batch";
 import { DIFF_GAP_HEIGHT, diffRenderWindow, diffRowOffsets } from "@/components/thread/activity/diff-render-window";
 import { parseRenderableFileDiff } from "@/lib/file-diff";
@@ -32,6 +34,43 @@ describe("file diff render metadata", () => {
     const reloaded = getDiffMetadata(oldText, "typescript");
     expect(reloaded.cacheKey).not.toBe(old.cacheKey);
     expect(reloaded.additionLines).toEqual(old.additionLines);
+  });
+
+  it("falls back to horizontally scrollable PlainDiffLines on headerless or multi-file patches instead of crashing", () => {
+    const longLine = `const payload = "${"x".repeat(200)}";`;
+    const headerless = `@@ -1,2 +1,2 @@\n-const payload = "old";\n+${longLine}\n export const ready = true;\n`;
+    const headerlessDiff = parseRenderableFileDiff({ format: "unified", text: headerless });
+    const { unmount } = render(
+      <PierreFileDiff text={headerless} language="typescript" diff={headerlessDiff} lineLimit={160} />,
+    );
+    const plain = screen.getByTestId("plain-diff-hunk");
+    expect(plain).toHaveClass("max-w-full", "overflow-x-auto");
+    expect(plain).toHaveTextContent(longLine);
+    expect(screen.queryByTestId("syntax-highlighted-diff-hunk")).not.toBeInTheDocument();
+    unmount();
+
+    const multiFile = [
+      "--- a/one.ts",
+      "+++ b/one.ts",
+      "@@ -1 +1 @@",
+      "-export const one = 1;",
+      "+export const one = 2;",
+      "--- a/two.ts",
+      "+++ b/two.ts",
+      "@@ -1 +1 @@",
+      "-export const two = 1;",
+      "+export const two = 2;",
+    ].join("\n") + "\n";
+    const multiFileDiff = parseRenderableFileDiff({ format: "unified", text: multiFile });
+    render(<PierreFileDiff text={multiFile} language="typescript" diff={multiFileDiff} lineLimit={160} />);
+    const multiPlain = screen.getByTestId("plain-diff-hunk");
+    expect(multiPlain).toHaveClass("max-w-full", "overflow-x-auto");
+    expect(multiPlain).toHaveTextContent("export const one = 2;");
+    expect(multiPlain).toHaveTextContent("export const two = 2;");
+    cleanup();
+
+    render(<PlainDiffLines diff={headerlessDiff} lineLimit={160} />);
+    expect(screen.getByTestId("plain-diff-hunk")).toHaveClass("max-w-full", "overflow-x-auto");
   });
 });
 
