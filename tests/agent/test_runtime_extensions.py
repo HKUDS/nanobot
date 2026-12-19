@@ -209,7 +209,13 @@ _STANDARD_PLUGIN_SCRIPT = textwrap.dedent(
             sys.stdout.flush()
         elif method == "event.notify":
             if mode == "slow_notify":
-                time.sleep(0.25)
+                fence = data_dir / "notify.hold"
+                if fence.exists():
+                    fence_deadline = time.monotonic() + 2.0
+                    while fence.exists() and time.monotonic() < fence_deadline:
+                        time.sleep(0.01)
+                else:
+                    time.sleep(0.25)
             record({"kind": "notify_ack", "id": req_id})
             sys.stdout.write(
                 json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"ok": True}}) + "\\n"
@@ -1121,21 +1127,30 @@ async def test_timeouts_crashes_backpressure_and_stubborn_process_tree_cleanup(
     grandchild_pid = int(grandchild_files[0].read_text(encoding="utf-8").strip())
     assert process_is_running(grandchild_pid)
 
-    # 1. In-flight notification accounting: wait until plugin has dequeued/read event.notify
-    #    (queue is empty, 250ms ACK still in flight), and prove flush_notifications(0.02) is False!
-    await agent.process_direct("inflight-probe", session_key="cli:inflight")
-    read_deadline = time.monotonic() + 2.0
-    while time.monotonic() < read_deadline:
-        bp_events = _read_plugin_events(config_dir, "backpressure-ext")
-        if any(e.get("method") == "event.notify" for e in bp_events):
-            break
-        await asyncio.sleep(0.01)
-    bp_events_mid = _read_plugin_events(config_dir, "backpressure-ext")
-    assert any(e.get("method") == "event.notify" for e in bp_events_mid)
-    assert not any(e.get("kind") == "notify_ack" for e in bp_events_mid)
+    bp_data_dirs = list((config_dir / "plugin-data").glob("*/backpressure-ext"))
+    assert len(bp_data_dirs) == 1
+    notify_fence = bp_data_dirs[0] / "notify.hold"
 
-    assert await ext.flush_notifications(timeout_s=0.02) is False
-    assert ext.inflight_notifications("backpressure-ext") == 1
+    # 1. In-flight notification accounting: hold the worker's explicit ACK fence so
+    #    event.notify is deterministically read and in-flight (queue empty, ACK held),
+    #    then prove flush_notifications(0.02) is False until the fence is released!
+    notify_fence.write_text("hold", encoding="utf-8")
+    try:
+        await agent.process_direct("inflight-probe", session_key="cli:inflight")
+        read_deadline = time.monotonic() + 2.0
+        while time.monotonic() < read_deadline:
+            bp_events = _read_plugin_events(config_dir, "backpressure-ext")
+            if any(e.get("method") == "event.notify" for e in bp_events):
+                break
+            await asyncio.sleep(0.01)
+        bp_events_mid = _read_plugin_events(config_dir, "backpressure-ext")
+        assert any(e.get("method") == "event.notify" for e in bp_events_mid)
+        assert not any(e.get("kind") == "notify_ack" for e in bp_events_mid)
+
+        assert await ext.flush_notifications(timeout_s=0.02) is False
+        assert ext.inflight_notifications("backpressure-ext") == 1
+    finally:
+        notify_fence.unlink(missing_ok=True)
     assert await ext.flush_notifications(timeout_s=1.5) is True
     assert ext.inflight_notifications("backpressure-ext") == 0
     assert any(
@@ -1143,15 +1158,20 @@ async def test_timeouts_crashes_backpressure_and_stubborn_process_tree_cleanup(
         for e in _read_plugin_events(config_dir, "backpressure-ext")
     )
 
-    # 2. Burst 6 turns across timeout, crash, and slow_notify (queueSize=1) without hanging chat
-    t_start = time.monotonic()
-    for index in range(6):
-        reply = await agent.process_direct(f"burst-{index}", session_key="cli:faults")
-        assert reply is not None and reply.content.startswith("reply:")
-    turn_elapsed = time.monotonic() - t_start
-    assert turn_elapsed < 2.5
-    assert "crash-ext" not in ext.active_names
-    assert ext.dropped_notifications("backpressure-ext") >= 1
+    # 2. Burst 6 turns across timeout, crash, and slow_notify (queueSize=1) without hanging chat;
+    #    arm the worker ACK fence so queue saturation is deterministic even on slow hosts.
+    notify_fence.write_text("hold", encoding="utf-8")
+    try:
+        t_start = time.monotonic()
+        for index in range(6):
+            reply = await agent.process_direct(f"burst-{index}", session_key="cli:faults")
+            assert reply is not None and reply.content.startswith("reply:")
+        turn_elapsed = time.monotonic() - t_start
+        assert turn_elapsed < 2.5
+        assert "crash-ext" not in ext.active_names
+        assert ext.dropped_notifications("backpressure-ext") >= 1
+    finally:
+        notify_fence.unlink(missing_ok=True)
 
     # 3. Shutdown must bound stubborn-ext and reap its entire process tree (including grandchild)
     t_close = time.monotonic()
