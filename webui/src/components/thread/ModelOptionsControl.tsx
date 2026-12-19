@@ -160,9 +160,9 @@ export function ThinkingPicker({ options, onBack, onSelect }: {
         }}>
         {scale.length > 0 && (
           <div className="thinking-rail" style={{ "--fill": `${100 * (index + 0.5) / scale.length}%` } as CSSProperties}
-            onMouseDown={(event) => event.preventDefault()}
             onPointerDown={(event) => {
               if (!event.isPrimary || event.button !== 0) return;
+              event.preventDefault();
               event.currentTarget.setPointerCapture(event.pointerId);
               hit(event).focus({ preventScroll: true });
             }}
