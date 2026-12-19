@@ -40,10 +40,10 @@ def _init_repo(root: Path):
 
 def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
     existing_cases = [
-        ("docs/releasing.md", set()),
-        ("ICONS.md", set()),
-        ("webui/README.md", set()),
-        ("webui/COMPONENTS.md", set()),
+        ("docs/updating.md", set()),
+        ("SECURITY.md", set()),
+        ("COMMUNICATION.md", set()),
+        ("tui/README.md", set()),
         ("README.md", {"docker"}),
         ("Dockerfile", {"docker"}),
         ("deploy/entrypoint.sh", {"docker"}),
@@ -119,11 +119,12 @@ def test_path_classification_policy_union_fixtures_and_worker_archive(tmp_path):
     ):
         assert all(classify_paths([path])["outputs"].values()), path
 
-    union = classify_paths(["docs/releasing.md", "tui/package.json", "nanobot/providers/registry.py"])
+    union = classify_paths(["docs/updating.md", "tui/package.json", "nanobot/providers/registry.py"])
     assert selected(union) == {"python", "docker", "tui", "native"}
     assert len(union["paths"]) == 3
 
     fixture_cases = [
+        (["docs/releasing.md", "ICONS.md", "webui/README.md", "webui/COMPONENTS.md"], set()),
         (["desktop/README.md", "desktop/README.zh-CN.md", "desktop/docs/setup.md"], set()),
         (["desktop/macos/App.swift"], {"python", "webui"}),
         (["desktop/windows/App.cs", "desktop/windows/window.css"], {"python", "webui"}),
